@@ -25,10 +25,10 @@
   ],
   "scripts": {
     "prepare": "node scripts/vendor-fontoxpath.mjs",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node scripts/vendor-fontoxpath.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "prepack": "node scripts/vendor-fontoxpath.mjs && tsc -p tsconfig.build.json"
+    "prepack": "pnpm run build"
   },
   "dependencies": {
     "effect": "4.2.1",
