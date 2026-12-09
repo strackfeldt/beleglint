@@ -31,7 +31,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Report
         if: failure() && hashFiles('packages/conformance/results/fuzz-issue.md') != ''
-        run: gh issue create --title "fuzz: beleglint differs from KoSIT (seed ${SEED:-$(date +%G%V)})" --body-file packages/conformance/results/fuzz-issue.md --label fuzz --assignee "${{ github.repository_owner }}"
+        run: |
+          gh issue create --title "fuzz: beleglint differs from KoSIT (seed ${SEED:-$(date +%G%V)})" \
+            --body-file packages/conformance/results/fuzz-issue.md --assignee "${{ github.repository_owner }}"
         env:
           GH_TOKEN: ${{ github.token }}
           SEED: ${{ inputs.seed }}
