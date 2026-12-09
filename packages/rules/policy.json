@@ -1,0 +1,8 @@
+{
+  "$comment": "Sync policy for scripts/sync.ts. specValidity: when a specification version applies (invoice date). Within one specification version the newest rule release wins.",
+  "xrechnungVersions": 2,
+  "latestEn16931": true,
+  "specValidity": {
+    "en16931": { "validFrom": "2017-10-01" }
+  }
+}

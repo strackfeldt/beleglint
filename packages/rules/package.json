@@ -1,0 +1,26 @@
+{
+  "name": "@beleglint/rules",
+  "version": "0.1.0",
+  "description": "Pinned, unmodified upstream EN 16931 / XRechnung validation artefacts plus a generated manifest, for beleglint.",
+  "license": "SEE LICENSE IN README.md",
+  "type": "module",
+  "exports": {
+    "./manifest.json": "./manifest.json",
+    "./data/*": "./data/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "data",
+    "manifest.json",
+    "README.md"
+  ],
+  "scripts": {
+    "sync": "node scripts/sync.ts",
+    "verify": "node scripts/sync.ts --verify"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "fflate": "^0.8.4",
+    "slimdom": "4.3.5"
+  }
+}

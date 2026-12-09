@@ -1,0 +1,6542 @@
+[
+ {
+  "name": "m00000.cii.xml",
+  "parent": "en16931/cii/examples/CII_business_example_Z.xml#xrechnung",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "SpecifiedLineTradeAgreement"
+   }
+  ],
+  "fresh": [
+   "cii:BR-26|fail",
+   "cii:BR-27|fail"
+  ]
+ },
+ {
+  "name": "m00001.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/01.11a-INVOICE_ubl.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/InvoiceLine/InvoicedQuantity/@unitCode",
+    "detail": "XPP → SEPA"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-23|fail"
+  ]
+ },
+ {
+  "name": "m00002.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/01.10a-INVOICE_ubl.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "RegistrationName"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-06|fail"
+  ]
+ },
+ {
+  "name": "m00003.cii.xml",
+  "parent": "en16931/cii/examples/CII_example6.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/DuePayableAmount"
+   },
+   {
+    "kind": "attr-delete",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/TaxTotalAmount/@currencyID"
+   },
+   {
+    "kind": "delete",
+    "path": "DuePayableAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CO-15|fail"
+  ]
+ },
+ {
+  "name": "m00004.ubl.xml",
+  "parent": "mutated/m00001.ubl.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/LegalMonetaryTotal/LineExtensionAmount/@currencyID",
+    "detail": "EUR → 9930"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-03|fail"
+  ]
+ },
+ {
+  "name": "m00005.cii.xml",
+  "parent": "mutated/m00003.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "DueDateDateTime"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax/RateApplicablePercent",
+    "detail": "12 → 24"
+   }
+  ],
+  "fresh": [
+   "cii:BR-S-08|fail"
+  ]
+ },
+ {
+  "name": "m00006.ubl.xml",
+  "parent": "mutated/m00001.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/LegalMonetaryTotal/TaxExclusiveAmount",
+    "detail": "234.77 → 469.54"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CO-13|fail",
+   "ubl:BR-CO-15|fail"
+  ]
+ },
+ {
+  "name": "m00007.cii.xml",
+  "parent": "mutated/m00005.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/ExchangedDocument/TypeCode",
+    "detail": "380 → 381"
+   },
+   {
+    "kind": "delete",
+    "path": "ApplicableTradeTax"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CO-04|fail",
+   "cii:CII-SR-454|fail"
+  ]
+ },
+ {
+  "name": "m00008.cii.xml",
+  "parent": "xrechnung-testsuite/technical-cases/cius/01.06_minimal_test_uncefact.xml#en16931",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString",
+    "detail": "20180413 → ADR"
+   }
+  ],
+  "fresh": [
+   "cii:CII-DT-097|fail"
+  ]
+ },
+ {
+  "name": "m00009.cii.xml",
+  "parent": "xrechnung-testsuite/standard/01.03a-INVOICE_uncefact.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/ExchangedDocumentContext/GuidelineSpecifiedDocumentContextParameter"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-009|fail",
+   "cii:CII-SR-010|fail"
+  ]
+ },
+ {
+  "name": "m00010.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-Elnat.xml#en16931",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/InvoiceLine/LineExtensionAmount/@currencyID",
+    "detail": "SEK → 9930"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/InvoicedQuantity",
+    "detail": "1701 → 1700"
+   },
+   {
+    "kind": "attr-delete",
+    "path": "Invoice/AccountingSupplierParty/Party/EndpointID/@schemeID"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-62|fail"
+  ]
+ },
+ {
+  "name": "m00011.cii.xml",
+  "parent": "mutated/m00000.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeDelivery/BilledQuantity",
+    "detail": "1.000 → 1.001"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CO-10|fail"
+  ]
+ },
+ {
+  "name": "m00012.ubl.xml",
+  "parent": "mutated/m00004.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "PaymentMeans"
+   },
+   {
+    "kind": "delete",
+    "path": "Name"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-25|fail"
+  ]
+ },
+ {
+  "name": "m00013.ubl.xml",
+  "parent": "mutated/m00001.ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingSupplierParty/Party/PartyTaxScheme/CompanyID",
+    "detail": "DE123456789 → DE79000000001234567890"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-48|fail"
+  ]
+ },
+ {
+  "name": "m00014.ubl.xml",
+  "parent": "en16931/test/testfiles/Invoice-Min_content_without_VAT.xml#xrechnung",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "TaxExemptionReason"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceTypeCode",
+    "detail": "380 → 379"
+   },
+   {
+    "kind": "delete",
+    "path": "TaxExclusiveAmount"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-13|fail",
+   "ubl:BR-O-10|fail",
+   "ubl:BR-CL-01|fail",
+   "ubl:BR-DE-17|fail"
+  ]
+ },
+ {
+  "name": "m00015.ubl.xml",
+  "parent": "mutated/m00001.ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/InvoiceLine"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CO-10|fail",
+   "ubl:BR-Z-01|fail"
+  ]
+ },
+ {
+  "name": "m00016.cii.xml",
+  "parent": "xrechnung-testsuite/standard/01.21a-INVOICE_uncefact.xml#en16931",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/SpecifiedTaxRegistration/ID/@schemeID",
+    "detail": "VA → "
+   }
+  ],
+  "fresh": [
+   "cii:BR-AE-04|fail",
+   "cii:BR-AE-02|fail"
+  ]
+ },
+ {
+  "name": "m00017.cii.xml",
+  "parent": "generated/g0059-xrechnung-extension.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/NetPriceProductTradePrice/BasisQuantity/@unitCode",
+    "detail": "KGM → 203"
+   },
+   {
+    "kind": "delete",
+    "path": "LineOne"
+   },
+   {
+    "kind": "delete",
+    "path": "Reason"
+   }
+  ],
+  "fresh": [
+   "cii:BR-44|fail",
+   "cii:BR-CO-24|fail",
+   "cii:BR-CL-23|fail",
+   "cii:PEPPOL-EN16931-R130|fail"
+  ]
+ },
+ {
+  "name": "m00018.cii.xml",
+  "parent": "generated/g0017-xrechnung.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Name"
+   }
+  ],
+  "fresh": [
+   "cii:BR-07|fail"
+  ]
+ },
+ {
+  "name": "m00019.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-Tjanster_Bevakning.xml#en16931",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "CompanyLegalForm"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/Percent",
+    "detail": "25 → 10"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CO-17|fail",
+   "ubl:BR-S-08|fail",
+   "ubl:BR-S-09|fail"
+  ]
+ },
+ {
+  "name": "m00020.ubl.xml",
+  "parent": "xrechnung-testsuite/technical-cases/cvd/02.01a-cvd_INVOICE_ubl.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/InvoiceLine/AllowanceCharge/Amount/@currencyID",
+    "detail": "EUR → 203"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AllowanceCharge/AllowanceChargeReasonCode",
+    "detail": "102 → 0204"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-19|fail"
+  ]
+ },
+ {
+  "name": "m00021.cii.xml",
+  "parent": "mutated/m00011.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/DuePayableAmount",
+    "detail": "11693.87 → -11693.87"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CO-16|fail"
+  ]
+ },
+ {
+  "name": "m00022.cii.xml",
+  "parent": "en16931/cii/examples/CII-BR-CO-10-RoundingIssue.xml#en16931",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax/RateApplicablePercent",
+    "detail": "0 → -1"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount",
+    "detail": "-720.81 → 720.81"
+   }
+  ],
+  "fresh": [
+   "cii:BR-Z-05|fail"
+  ]
+ },
+ {
+  "name": "m00023.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-Kreditering_med_kreditnota.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CreditNote/AccountingSupplierParty/Party/PartyLegalEntity/CompanyID/@schemeID",
+    "detail": "0007 → x"
+   },
+   {
+    "kind": "delete",
+    "path": "LineExtensionAmount"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-12|fail",
+   "ubl:BR-CL-11|fail"
+  ]
+ },
+ {
+  "name": "m00024.cii.xml",
+  "parent": "mutated/m00008.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "SpecifiedTradeSettlementLineMonetarySummation"
+   }
+  ],
+  "fresh": [
+   "cii:BR-24|fail"
+  ]
+ },
+ {
+  "name": "m00025.ubl.xml",
+  "parent": "en16931/ubl/examples/ubl-tc434-example5.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/TaxScheme/ID",
+    "detail": "VAT → 30"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CO-04|fail"
+  ]
+ },
+ {
+  "name": "m00026.cii.xml",
+  "parent": "mutated/m00000.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ActualDeliverySupplyChainEvent/OccurrenceDateTime/DateTimeString/@format",
+    "detail": "102 → ZZZ"
+   }
+  ],
+  "fresh": [
+   "cii:BR-TMP-7|fail"
+  ]
+ },
+ {
+  "name": "m00027.ubl.xml",
+  "parent": "en16931/ubl/examples/guide-example2.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Percent"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/PayeeParty/PartyIdentification/ID",
+    "detail": "2298740918237 → B"
+   },
+   {
+    "kind": "delete",
+    "path": "StreetName"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-E-05|fail"
+  ]
+ },
+ {
+  "name": "m00028.cii.xml",
+  "parent": "generated/g0039-xrechnung-extension.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/AllowanceTotalAmount",
+    "detail": "0.03 → 0.04"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/PostalTradeAddress/CountryID",
+    "detail": "BE → 31"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CO-11|fail",
+   "cii:BR-CO-13|fail",
+   "cii:BR-CL-14|fail"
+  ]
+ },
+ {
+  "name": "m00029.ubl.xml",
+  "parent": "mutated/m00002.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/LegalMonetaryTotal/TaxInclusiveAmount",
+    "detail": "2594.2 → 2594.3"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-DEX-09|fail"
+  ]
+ },
+ {
+  "name": "m00030.cii.xml",
+  "parent": "mutated/m00000.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-439|fail",
+   "cii:CII-SR-441|fail"
+  ]
+ },
+ {
+  "name": "m00031.ubl.xml",
+  "parent": "mutated/m00010.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/Percent",
+    "detail": "25 → -25"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-S-05|fail"
+  ]
+ },
+ {
+  "name": "m00032.cii.xml",
+  "parent": "mutated/m00008.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/DuePayableAmount"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-487|fail"
+  ]
+ },
+ {
+  "name": "m00033.cii.xml",
+  "parent": "xrechnung-testsuite/standard/01.07a-INVOICE_uncefact.xml#en16931",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "LineTotalAmount"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementPaymentMeans/PayeePartyCreditorFinancialAccount/IBANID",
+    "detail": "DE79000000001234567890 → 49"
+   }
+  ],
+  "fresh": [
+   "cii:BR-12|fail"
+  ]
+ },
+ {
+  "name": "m00034.cii.xml",
+  "parent": "mutated/m00011.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/LineTotalAmount"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-477|fail"
+  ]
+ },
+ {
+  "name": "m00035.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/01.11a-INVOICE_ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingSupplierParty/Party/PostalAddress/StreetName",
+    "detail": "[Seller address line 1] → HRB 123"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingCustomerParty/Party/PostalAddress/CityName",
+    "detail": "[Buyer city] → 2025-1-1"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingSupplierParty/Party/PartyTaxScheme/CompanyID",
+    "detail": "DE123456789 → AA"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CO-09|fail"
+  ]
+ },
+ {
+  "name": "m00036.cii.xml",
+  "parent": "mutated/m00026.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr-delete",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ActualDeliverySupplyChainEvent/OccurrenceDateTime/DateTimeString/@format"
+   },
+   {
+    "kind": "delete",
+    "path": "LineTotalAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-Z-08|fail"
+  ]
+ },
+ {
+  "name": "m00037.ubl.xml",
+  "parent": "mutated/m00001.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/Percent",
+    "detail": "19 → 3"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingCustomerParty/Party/PostalAddress/CityName",
+    "detail": "[Buyer city] → 3"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/ID",
+    "detail": "S → VATEX-FR-FRANCHISE"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-18|fail"
+  ]
+ },
+ {
+  "name": "m00038.cii.xml",
+  "parent": "xrechnung-testsuite/technical-cases/cius/01.05_minimal_test_uncefact.xml#en16931",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "LineTotalAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-O-08|fail"
+  ]
+ },
+ {
+  "name": "m00039.cii.xml",
+  "parent": "xrechnung-testsuite/standard/03.03a-INVOICE_uncefact.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "BasisAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-S-09|fail",
+   "cii:BR-45|fail",
+   "cii:BR-CO-17|fail"
+  ]
+ },
+ {
+  "name": "m00040.cii.xml",
+  "parent": "mutated/m00033.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/BillingSpecifiedPeriod/EndDateTime/DateTimeString",
+    "detail": "20160630 → 100"
+   }
+  ],
+  "fresh": [
+   "cii:BR-30|fail"
+  ]
+ },
+ {
+  "name": "m00041.cii.xml",
+  "parent": "mutated/m00018.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/ExchangedDocument/TypeCode",
+    "detail": "380 → DE123456789"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CL-01|fail",
+   "cii:BR-DE-17|fail"
+  ]
+ },
+ {
+  "name": "m00042.ubl.xml",
+  "parent": "en16931/ubl/examples/ubl-tc434-example5.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "AllowanceChargeReason"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/InvoiceLine/Item/StandardItemIdentification/ID/@schemeID",
+    "detail": "0088 → 203"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/AllowanceCharge/BaseAmount",
+    "detail": "1000.00 → 68"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-21|fail"
+  ]
+ },
+ {
+  "name": "m00043.cii.xml",
+  "parent": "xrechnung-testsuite/standard/01.18a-INVOICE_uncefact.xml#en16931",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/ExchangedDocument/IncludedNote/SubjectCode",
+    "detail": "ADU → 10555.3"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CL-08|fail"
+  ]
+ },
+ {
+  "name": "m00044.ubl.xml",
+  "parent": "mutated/m00042.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/Delivery/DeliveryLocation/Address/Country/IdentificationCode",
+    "detail": "DK → FC"
+   },
+   {
+    "kind": "delete",
+    "path": "AllowanceChargeReasonCode"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-44|fail",
+   "ubl:BR-CO-24|fail",
+   "ubl:BR-CL-14|fail"
+  ]
+ },
+ {
+  "name": "m00045.cii.xml",
+  "parent": "mutated/m00018.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge/CategoryTradeTax/CategoryCode",
+    "detail": "O → FR"
+   }
+  ],
+  "fresh": [
+   "cii:BR-O-13|fail",
+   "cii:BR-O-14|fail",
+   "cii:BR-CL-17|fail"
+  ]
+ },
+ {
+  "name": "m00046.cii.xml",
+  "parent": "xrechnung-testsuite/extension/04.05a-INVOICE_uncefact.xml#xrechnung",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CO-14|fail"
+  ]
+ },
+ {
+  "name": "m00047.cii.xml",
+  "parent": "generated/g0016-en16931.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "SellerTradeParty"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ShipToTradeParty/PostalTradeAddress/LineOne",
+    "detail": "Hauptstraße 1 → 9930"
+   },
+   {
+    "kind": "attr-delete",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/SpecifiedTaxRegistration/ID/@schemeID"
+   }
+  ],
+  "fresh": [
+   "cii:BR-06|fail",
+   "cii:BR-08|fail",
+   "cii:BR-09|fail"
+  ]
+ },
+ {
+  "name": "m00048.ubl.xml",
+  "parent": "mutated/m00001.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "PartyTaxScheme"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-S-02|fail",
+   "ubl:BR-DE-16|fail"
+  ]
+ },
+ {
+  "name": "m00049.cii.xml",
+  "parent": "mutated/m00040.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/BillingSpecifiedPeriod/EndDateTime/DateTimeString/@format",
+    "detail": "102 → 0088"
+   }
+  ],
+  "fresh": [
+   "cii:BR-29|fail"
+  ]
+ },
+ {
+  "name": "m00050.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/03.03a-INVOICE_ubl.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/Percent",
+    "detail": "19 → 20"
+   },
+   {
+    "kind": "delete",
+    "path": "TaxableAmount"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-45|fail"
+  ]
+ },
+ {
+  "name": "m00051.cii.xml",
+  "parent": "xrechnung-testsuite/standard/01.01a-INVOICE_uncefact.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/PostalTradeAddress/PostcodeCode",
+    "detail": "12345 → 12344"
+   },
+   {
+    "kind": "delete",
+    "path": "BuyerTradeParty"
+   }
+  ],
+  "fresh": [
+   "cii:BR-10|fail",
+   "cii:BR-11|fail"
+  ]
+ },
+ {
+  "name": "m00052.cii.xml",
+  "parent": "mutated/m00016.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/SpecifiedTaxRegistration/ID",
+    "detail": "DE152338654 → XXX"
+   },
+   {
+    "kind": "delete",
+    "path": "SpecifiedTradeAllowanceCharge"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementPaymentMeans"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CO-12|fail",
+   "cii:BR-CO-09|fail",
+   "cii:BR-AE-08|fail",
+   "cii:CII-SR-467|fail"
+  ]
+ },
+ {
+  "name": "m00053.ubl.xml",
+  "parent": "mutated/m00019.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingSupplierParty/Party/PostalAddress/CityName",
+    "detail": "STOCKHOLM → XI"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/AccountingCustomerParty/Party/EndpointID/@schemeID",
+    "detail": "0007 → VA"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-25|fail"
+  ]
+ },
+ {
+  "name": "m00054.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/01.02a-INVOICE_ubl.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/PaymentTerms/Note"
+   },
+   {
+    "kind": "delete",
+    "path": "CompanyID"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/AccountingSupplierParty/Party/PartyName"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-05|fail",
+   "ubl:UBL-SR-10|fail"
+  ]
+ },
+ {
+  "name": "m00055.cii.xml",
+  "parent": "mutated/m00052.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/PostalTradeAddress/LineOne",
+    "detail": "Musterweg 1 → 876"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ActualDeliverySupplyChainEvent/OccurrenceDateTime/DateTimeString",
+    "detail": "20201123 → G"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax/CategoryCode",
+    "detail": "AE → 116078"
+   }
+  ],
+  "fresh": [
+   "cii:BR-AE-01|fail",
+   "cii:BR-CL-18|fail"
+  ]
+ },
+ {
+  "name": "m00056.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-Telefoni.xml#xrechnung",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "InvoicedQuantity"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-22|fail",
+   "ubl:BR-23|fail"
+  ]
+ },
+ {
+  "name": "m00057.cii.xml",
+  "parent": "mutated/m00030.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/ExchangedDocument/IssueDateTime/DateTimeString/@format",
+    "detail": "102 → 610"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount",
+    "detail": "12122.59 → 875"
+   }
+  ],
+  "fresh": [
+   "cii:BR-03|fail"
+  ]
+ },
+ {
+  "name": "m00058.ubl.xml",
+  "parent": "en16931/test/testfiles/Invoice-Min_content_with_VAT.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/InvoiceLine"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/DueDate"
+   },
+   {
+    "kind": "delete",
+    "path": "Country"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-11|fail",
+   "ubl:BR-O-01|fail",
+   "ubl:BR-O-02|fail"
+  ]
+ },
+ {
+  "name": "m00059.cii.xml",
+  "parent": "mutated/m00024.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/SpecifiedTaxRegistration/ID/@schemeID",
+    "detail": "VA → 203"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/AssociatedDocumentLineDocument/LineID",
+    "detail": "1 → GB"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/BasisAmount",
+    "detail": "3986.34 → 7972.68"
+   }
+  ],
+  "fresh": [
+   "cii:BR-S-02|fail"
+  ]
+ },
+ {
+  "name": "m00060.cii.xml",
+  "parent": "mutated/m00024.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementPaymentMeans/TypeCode",
+    "detail": "58 → [Buyer name]"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/Name"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CL-16|fail"
+  ]
+ },
+ {
+  "name": "m00061.ubl.xml",
+  "parent": "generated/g0014-xrechnung-cvd.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxableAmount",
+    "detail": "124941.21 → 100"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxAmount",
+    "detail": "0.00 → 0.00"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-G-08|fail"
+  ]
+ },
+ {
+  "name": "m00062.cii.xml",
+  "parent": "mutated/m00033.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "BasisAmount"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/DefinedTradeContact"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-455|fail"
+  ]
+ },
+ {
+  "name": "m00063.cii.xml",
+  "parent": "mutated/m00051.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ApplicableTradeTax"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/BuyerOrderReferencedDocument/LineID",
+    "detail": "6171175.1 → 19"
+   },
+   {
+    "kind": "delete",
+    "path": "SpecifiedTaxRegistration"
+   }
+  ],
+  "fresh": [
+   "cii:BR-DE-16|fail"
+  ]
+ },
+ {
+  "name": "m00064.cii.xml",
+  "parent": "mutated/m00063.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr-delete",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeDelivery/BilledQuantity/@unitCode"
+   }
+  ],
+  "fresh": [
+   "cii:BR-23|fail"
+  ]
+ },
+ {
+  "name": "m00065.cii.xml",
+  "parent": "mutated/m00030.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax"
+   }
+  ],
+  "fresh": [
+   "cii:BR-S-01|fail"
+  ]
+ },
+ {
+  "name": "m00066.cii.xml",
+  "parent": "generated/g0026-xrechnung-cvd.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "LineID"
+   }
+  ],
+  "fresh": [
+   "cii:BR-21|fail"
+  ]
+ },
+ {
+  "name": "m00067.cii.xml",
+  "parent": "mutated/m00034.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax/TypeCode",
+    "detail": "VAT → 0"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString/@format",
+    "detail": "102 → EM"
+   },
+   {
+    "kind": "delete",
+    "path": "SellerAssignedID"
+   }
+  ],
+  "fresh": [
+   "cii:CII-DT-037|fail"
+  ]
+ },
+ {
+  "name": "m00068.cii.xml",
+  "parent": "mutated/m00041.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ActualDeliverySupplyChainEvent/OccurrenceDateTime/DateTimeString/@format",
+    "detail": "102 → SEPA"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/DefinedTradeContact/TelephoneUniversalCommunication/CompleteNumber",
+    "detail": "+49 30 1234567 → 875"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem"
+   }
+  ],
+  "fresh": [
+   "cii:BR-O-11|fail",
+   "cii:BR-O-12|fail",
+   "cii:PEPPOL-EN16931-R110|fail"
+  ]
+ },
+ {
+  "name": "m00069.cii.xml",
+  "parent": "mutated/m00038.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "TaxBasisTotalAmount"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/ExchangedDocument/IssueDateTime/DateTimeString/@format",
+    "detail": "102 → 0088"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/URIUniversalCommunication/URIID/@schemeID",
+    "detail": "EM → ZZZ"
+   }
+  ],
+  "fresh": [
+   "cii:BR-13|fail",
+   "cii:BR-CL-25|fail"
+  ]
+ },
+ {
+  "name": "m00070.cii.xml",
+  "parent": "generated/g0030-xrechnung-cvd.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/AssociatedDocumentLineDocument/LineID",
+    "detail": "2 → -2"
+   },
+   {
+    "kind": "delete",
+    "path": "PostcodeCode"
+   }
+  ],
+  "fresh": [
+   "cii:BR-DE-11|fail"
+  ]
+ },
+ {
+  "name": "m00071.cii.xml",
+  "parent": "mutated/m00066.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/ExchangedDocument/IssueDateTime/DateTimeString/@format",
+    "detail": "102 → true"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem"
+   }
+  ],
+  "fresh": [
+   "cii:BR-E-01|fail"
+  ]
+ },
+ {
+  "name": "m00072.ubl.xml",
+  "parent": "mutated/m00058.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/TaxTotal/TaxAmount",
+    "detail": "100 → 0"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/LegalMonetaryTotal/PayableAmount/@currencyID",
+    "detail": "SEK → EM"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CO-14|fail"
+  ]
+ },
+ {
+  "name": "m00073.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-Telefoni.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/ID",
+    "detail": "S → B"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-B-01|fail",
+   "ubl:BR-B-02|fail"
+  ]
+ },
+ {
+  "name": "m00074.cii.xml",
+  "parent": "mutated/m00033.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/TaxTotalAmount/@currencyID",
+    "detail": "EUR → 610"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CL-03|fail"
+  ]
+ },
+ {
+  "name": "m00075.cii.xml",
+  "parent": "en16931/cii/examples/CII_example5.xml#xrechnung",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge/ReasonCode",
+    "detail": "95 → XPP"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CL-19|fail"
+  ]
+ },
+ {
+  "name": "m00076.cii.xml",
+  "parent": "mutated/m00047.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "SpecifiedTradeProduct"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount",
+    "detail": "2279.69 → 2279.68"
+   }
+  ],
+  "fresh": [
+   "cii:BR-25|fail"
+  ]
+ },
+ {
+  "name": "m00077.cii.xml",
+  "parent": "en16931/cii/examples/CII_example3.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/ExchangedDocument/IncludedNote/Content",
+    "detail": "Contract was established through our website → SEK"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/BasisAmount"
+   },
+   {
+    "kind": "delete",
+    "path": "ID"
+   }
+  ],
+  "fresh": [
+   "cii:BR-S-04|fail"
+  ]
+ },
+ {
+  "name": "m00078.ubl.xml",
+  "parent": "en16931/test/testfiles/Invoice-Max_content.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "PayeeFinancialAccount"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/ContractDocumentReference"
+   },
+   {
+    "kind": "delete",
+    "path": "ID"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-61|fail",
+   "ubl:UBL-SR-53|fail",
+   "ubl:UBL-SR-01|fail",
+   "ubl:UBL-SR-13|fail",
+   "ubl:BR-DE-23-a|fail"
+  ]
+ },
+ {
+  "name": "m00079.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/03.06a-INVOICE_ubl.xml#en16931",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/AccountingSupplierParty/Party/PostalAddress/CityName",
+    "detail": "12345 → -12345"
+   },
+   {
+    "kind": "delete",
+    "path": "ID"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-47|fail"
+  ]
+ },
+ {
+  "name": "m00080.ubl.xml",
+  "parent": "en16931/ubl/examples/issue116.xml#xrechnung",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/Price/PriceAmount",
+    "detail": "50 → 49"
+   },
+   {
+    "kind": "delete",
+    "path": "InvoiceLine"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/ID",
+    "detail": "S → VAT"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-17|fail"
+  ]
+ },
+ {
+  "name": "m00081.ubl.xml",
+  "parent": "en16931/test/testfiles/Invoice-Min_content_without_VAT.xml#en16931",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/Price/PriceAmount",
+    "detail": "400 → 0"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/Percent"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-O-05|fail"
+  ]
+ },
+ {
+  "name": "m00082.ubl.xml",
+  "parent": "mutated/m00053.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/PaymentMeans/PaymentMeansCode",
+    "detail": "30 → GR"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-16|fail"
+  ]
+ },
+ {
+  "name": "m00083.ubl.xml",
+  "parent": "mutated/m00061.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/AccountingCustomerParty/Party/PostalAddress/PostalZone",
+    "detail": "75002 → 75003"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/TaxTotal/TaxSubtotal"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-S-01|fail"
+  ]
+ },
+ {
+  "name": "m00084.cii.xml",
+  "parent": "xrechnung-testsuite/technical-cases/cvd/02.01a-cvd_INVOICE_uncefact.xml#xrechnung",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "CategoryCode"
+   }
+  ],
+  "fresh": [
+   "cii:BR-37|fail",
+   "cii:BR-E-08|fail"
+  ]
+ },
+ {
+  "name": "m00085.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/01.20a-INVOICE_ubl.xml#en16931",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/TaxTotal"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/LegalMonetaryTotal/TaxInclusiveAmount/@currencyID",
+    "detail": "EUR → EM"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-O-11|fail",
+   "ubl:BR-O-12|fail",
+   "ubl:BR-O-08|fail"
+  ]
+ },
+ {
+  "name": "m00086.cii.xml",
+  "parent": "generated/g0057-xrechnung.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/NetPriceProductTradePrice/BasisQuantity",
+    "detail": "100 → 99"
+   },
+   {
+    "kind": "delete",
+    "path": "SpecifiedLineTradeDelivery"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-22|fail"
+  ]
+ },
+ {
+  "name": "m00087.cii.xml",
+  "parent": "xrechnung-testsuite/standard/01.14a-INVOICE_uncefact.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/ExchangedDocumentContext/BusinessProcessSpecifiedDocumentContextParameter"
+   },
+   {
+    "kind": "delete",
+    "path": "URIID"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/Name",
+    "detail": "[Seller name] → ADR"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-003|fail"
+  ]
+ },
+ {
+  "name": "m00088.ubl.xml",
+  "parent": "generated/g0026-xrechnung-cvd.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingSupplierParty/Party/PostalAddress/Country/IdentificationCode",
+    "detail": "BE → 0"
+   },
+   {
+    "kind": "delete",
+    "path": "PartyLegalEntity"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/Price/BaseQuantity",
+    "detail": "100 → 101"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-07|fail"
+  ]
+ },
+ {
+  "name": "m00089.ubl.xml",
+  "parent": "mutated/m00083.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Price"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/AccountingSupplierParty/Party/PartyLegalEntity"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Price/PriceAmount",
+    "detail": "1068.10 → 58"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-26|fail",
+   "ubl:BR-27|fail",
+   "ubl:UBL-SR-09|fail"
+  ]
+ },
+ {
+  "name": "m00090.cii.xml",
+  "parent": "mutated/m00066.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/CalculatedAmount",
+    "detail": "0.00 → -1"
+   },
+   {
+    "kind": "delete",
+    "path": "LineID"
+   }
+  ],
+  "fresh": [
+   "cii:BR-Z-09|fail"
+  ]
+ },
+ {
+  "name": "m00091.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-Forskott_(ej moms).xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ID"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingSupplierParty/Party/PartyLegalEntity/RegistrationName",
+    "detail": "AB Intelligent Tooling → VATEX-EU-132"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/InvoiceLine/InvoicedQuantity/@unitCode",
+    "detail": "C62 → 203"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-48|fail"
+  ]
+ },
+ {
+  "name": "m00092.ubl.xml",
+  "parent": "mutated/m00083.ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/InvoiceLine"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-IC-01|fail",
+   "ubl:BR-IC-02|fail"
+  ]
+ },
+ {
+  "name": "m00093.ubl.xml",
+  "parent": "en16931/ubl/examples/ubl-tc434-example2.xml#xrechnung",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/OrderLineReference/LineID",
+    "detail": "5 → ES"
+   },
+   {
+    "kind": "duplicate",
+    "path": "Invoice/InvoiceLine/OrderLineReference"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/TaxScheme/ID",
+    "detail": "VAT → 71"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-35|fail"
+  ]
+ },
+ {
+  "name": "m00094.cii.xml",
+  "parent": "mutated/m00063.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "RateApplicablePercent"
+   }
+  ],
+  "fresh": [
+   "cii:BR-48|fail"
+  ]
+ },
+ {
+  "name": "m00095.cii.xml",
+  "parent": "mutated/m00076.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ActualDeliverySupplyChainEvent"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/TypeCode",
+    "detail": "VAT → 9930"
+   }
+  ],
+  "fresh": [
+   "cii:BR-47|fail"
+  ]
+ },
+ {
+  "name": "m00096.cii.xml",
+  "parent": "mutated/m00071.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax/TypeCode",
+    "detail": "VAT → abc"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/URIUniversalCommunication"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-460|fail"
+  ]
+ },
+ {
+  "name": "m00097.ubl.xml",
+  "parent": "mutated/m00082.ubl.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "Invoice/AccountingSupplierParty/Party/PartyTaxScheme"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/LineExtensionAmount",
+    "detail": "25000 → 48"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/LegalMonetaryTotal/TaxInclusiveAmount",
+    "detail": "31250 → 57"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-42|fail",
+   "ubl:UBL-SR-12|fail"
+  ]
+ },
+ {
+  "name": "m00098.ubl.xml",
+  "parent": "mutated/m00083.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/PaymentMeans/PaymentMandate/PayerFinancialAccount/ID",
+    "detail": "DE89370400440532013000 → INVALIDIBAN"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-DE-20|fail"
+  ]
+ },
+ {
+  "name": "m00099.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/01.19a-INVOICE_ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingSupplierParty/Party/PostalAddress/StreetName",
+    "detail": "[Seller address line 1] → L"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/BuyerReference",
+    "detail": "99000000-18188-18 → 1.001"
+   },
+   {
+    "kind": "delete",
+    "path": "TaxInclusiveAmount"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-14|fail"
+  ]
+ },
+ {
+  "name": "m00100.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-Valutor i faktura.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/TaxTotal/TaxAmount/@currencyID",
+    "detail": "USD → 0204"
+   },
+   {
+    "kind": "duplicate",
+    "path": "Invoice/PaymentTerms/Note"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/LineExtensionAmount",
+    "detail": "42000 → 84000"
+   }
+  ],
+  "fresh": [
+   "ubl:PEPPOL-EN16931-R055|fail"
+  ]
+ },
+ {
+  "name": "m00101.cii.xml",
+  "parent": "xrechnung-testsuite/standard/01.05a-INVOICE_uncefact.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "URIID"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/SpecifiedLegalOrganization/ID",
+    "detail": "HRB 123456 → 2025-01-01"
+   }
+  ],
+  "fresh": [
+   "cii:BR-62|fail"
+  ]
+ },
+ {
+  "name": "m00102.cii.xml",
+  "parent": "xrechnung-testsuite/standard/01.04a-INVOICE_uncefact.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/PostalTradeAddress/LineTwo",
+    "detail": "[Seller address line 2] → DE"
+   },
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/DefinedTradeContact"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/RateApplicablePercent",
+    "detail": "0 → 0"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-456|fail"
+  ]
+ },
+ {
+  "name": "m00103.cii.xml",
+  "parent": "mutated/m00066.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ActualAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-43|fail"
+  ]
+ },
+ {
+  "name": "m00104.ubl.xml",
+  "parent": "generated/g0052-en16931.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/AllowanceCharge/TaxCategory/TaxScheme/ID",
+    "detail": "VAT → 7"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingCustomerParty/Party/PostalAddress/Country/IdentificationCode",
+    "detail": "BE → 877"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-32|fail"
+  ]
+ },
+ {
+  "name": "m00105.cii.xml",
+  "parent": "mutated/m00067.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax/TypeCode",
+    "detail": "VAT → 389"
+   },
+   {
+    "kind": "delete",
+    "path": "PayeePartyCreditorFinancialAccount"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-470|fail",
+   "cii:BR-DE-23-a|fail"
+  ]
+ },
+ {
+  "name": "m00106.ubl.xml",
+  "parent": "mutated/m00100.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/PaymentMeans/PaymentMeansCode",
+    "detail": "30 → 0"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-47|fail"
+  ]
+ },
+ {
+  "name": "m00107.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/01.07a-INVOICE_ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "DueDate"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/PaymentTerms/Note"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/TaxTotal/TaxSubtotal"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-Z-08|fail"
+  ]
+ },
+ {
+  "name": "m00108.cii.xml",
+  "parent": "mutated/m00066.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "TypeCode"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/PostalTradeAddress/LineOne",
+    "detail": "Rue de la Paix 3 → urn:cen.eu:en16931:2017"
+   }
+  ],
+  "fresh": [
+   "cii:BR-04|fail",
+   "cii:CII-SR-014|fail"
+  ]
+ },
+ {
+  "name": "m00109.ubl.xml",
+  "parent": "mutated/m00081.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Price"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxAmount",
+    "detail": "0 → 19"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-O-09|fail"
+  ]
+ },
+ {
+  "name": "m00110.ubl.xml",
+  "parent": "mutated/m00073.ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/PaymentMeans"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-44|fail"
+  ]
+ },
+ {
+  "name": "m00111.ubl.xml",
+  "parent": "mutated/m00080.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/ID",
+    "detail": "VAT → G"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/Percent",
+    "detail": "12 → 13"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/AccountingSupplierParty/Party/PartyLegalEntity/CompanyID/@schemeID",
+    "detail": "0007 → EM"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-G-09|fail",
+   "ubl:BR-G-10|fail"
+  ]
+ },
+ {
+  "name": "m00112.cii.xml",
+  "parent": "generated/g0006-xrechnung-cvd.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "CategoryCode"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradePaymentTerms/Description",
+    "detail": "Zahlbar innerhalb von 14 Tagen ohne Abzug. → 71"
+   },
+   {
+    "kind": "delete",
+    "path": "SpecifiedTradeSettlementPaymentMeans"
+   }
+  ],
+  "fresh": [
+   "cii:BR-O-01|fail"
+  ]
+ },
+ {
+  "name": "m00113.ubl.xml",
+  "parent": "mutated/m00054.ubl.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/AccountingCustomerParty/Party/EndpointID/@schemeID",
+    "detail": "EM → EUR"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/LegalMonetaryTotal/TaxExclusiveAmount",
+    "detail": "11.78 → 0.00"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-DEX-07|fail"
+  ]
+ },
+ {
+  "name": "m00114.ubl.xml",
+  "parent": "mutated/m00089.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/LineExtensionAmount",
+    "detail": "63314.40 → -63314.40"
+   },
+   {
+    "kind": "delete",
+    "path": "PostalAddress"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-10|fail"
+  ]
+ },
+ {
+  "name": "m00115.cii.xml",
+  "parent": "generated/g0055-xrechnung-extension.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "SpecifiedTradeSettlementLineMonetarySummation"
+   }
+  ],
+  "fresh": [
+   "cii:BR-IC-08|fail"
+  ]
+ },
+ {
+  "name": "m00116.cii.xml",
+  "parent": "generated/g0016-en16931.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr-delete",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/URIUniversalCommunication/URIID/@schemeID"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/RateApplicablePercent",
+    "detail": "0 → 95"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/DuePayableAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-63|fail"
+  ]
+ },
+ {
+  "name": "m00117.cii.xml",
+  "parent": "xrechnung-testsuite/standard/01.17a-INVOICE_uncefact.xml#en16931",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/URIUniversalCommunication"
+   },
+   {
+    "kind": "attr-delete",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/BillingSpecifiedPeriod/StartDateTime/DateTimeString/@format"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-459|fail"
+  ]
+ },
+ {
+  "name": "m00118.cii.xml",
+  "parent": "mutated/m00095.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/InvoiceCurrencyCode",
+    "detail": "USD → urn:cen.eu:en16931:2017"
+   },
+   {
+    "kind": "delete",
+    "path": "LineOne"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString/@format",
+    "detail": "102 → SEPA"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CL-04|fail"
+  ]
+ },
+ {
+  "name": "m00119.cii.xml",
+  "parent": "mutated/m00090.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/BillingSpecifiedPeriod/EndDateTime/DateTimeString",
+    "detail": "20250212 → VATEX-EU-AE"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/ID"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/SpecifiedTaxRegistration/ID/@schemeID",
+    "detail": "FC → 0088"
+   }
+  ],
+  "fresh": [
+   "cii:BR-Z-02|fail",
+   "cii:PEPPOL-EN16931-R111|fail"
+  ]
+ },
+ {
+  "name": "m00120.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-Elnat.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/PaymentTerms"
+   },
+   {
+    "kind": "duplicate",
+    "path": "Invoice/InvoiceLine/InvoicePeriod"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-36|fail"
+  ]
+ },
+ {
+  "name": "m00121.cii.xml",
+  "parent": "mutated/m00105.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/CategoryCode",
+    "detail": "Z → -0.01"
+   }
+  ],
+  "fresh": [
+   "cii:BR-Z-01|fail"
+  ]
+ },
+ {
+  "name": "m00122.ubl.xml",
+  "parent": "generated/g0030-xrechnung-cvd.ubl.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/InvoiceLine/InvoicedQuantity/@unitCode",
+    "detail": "H87 → EM"
+   }
+  ],
+  "fresh": [
+   "ubl:PEPPOL-EN16931-R130|fail"
+  ]
+ },
+ {
+  "name": "m00123.cii.xml",
+  "parent": "mutated/m00118.cii.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/GrandTotalAmount"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-482|fail"
+  ]
+ },
+ {
+  "name": "m00124.ubl.xml",
+  "parent": "generated/g0057-xrechnung.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/AllowanceCharge/Amount",
+    "detail": "26.24 → 54"
+   },
+   {
+    "kind": "delete",
+    "path": "AllowanceChargeReason"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/Price/BaseQuantity",
+    "detail": "100 → -100"
+   }
+  ],
+  "fresh": [
+   "ubl:PEPPOL-EN16931-R121|fail"
+  ]
+ },
+ {
+  "name": "m00125.cii.xml",
+  "parent": "en16931/cii/examples/CII-BR-CO-10-RoundingIssue.xml#xrechnung",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/ExchangedDocument/IssueDateTime/DateTimeString/@format",
+    "detail": "102 → XXX"
+   },
+   {
+    "kind": "delete",
+    "path": "RateApplicablePercent"
+   },
+   {
+    "kind": "delete",
+    "path": "InvoiceReferencedDocument"
+   }
+  ],
+  "fresh": [
+   "cii:BR-S-05|fail"
+  ]
+ },
+ {
+  "name": "m00126.cii.xml",
+  "parent": "mutated/m00087.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/PaymentReference"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerOrderReferencedDocument/IssuerAssignedID",
+    "detail": "65002278 → 65002279"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeDelivery/BilledQuantity",
+    "detail": "42 → 19"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-469|fail"
+  ]
+ },
+ {
+  "name": "m00127.cii.xml",
+  "parent": "mutated/m00119.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/DuePayableAmount",
+    "detail": "9509.62 → 9509.61"
+   }
+  ],
+  "fresh": [
+   "cii:BR-S-03|fail"
+  ]
+ },
+ {
+  "name": "m00128.cii.xml",
+  "parent": "mutated/m00096.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr-delete",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/NetPriceProductTradePrice/BasisQuantity/@unitCode"
+   },
+   {
+    "kind": "attr-delete",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/SpecifiedTaxRegistration/ID/@schemeID"
+   }
+  ],
+  "fresh": [
+   "cii:BR-E-02|fail"
+  ]
+ },
+ {
+  "name": "m00129.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/01.18a-INVOICE_ubl.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/DocumentCurrencyCode",
+    "detail": "EUR → AE"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/TaxScheme/ID",
+    "detail": "VAT → 877"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-04|fail"
+  ]
+ },
+ {
+  "name": "m00130.ubl.xml",
+  "parent": "mutated/m00092.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "CompanyID"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/Name",
+    "detail": "Software-Lizenz → EM"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/InvoiceLine/AllowanceCharge/Amount/@currencyID",
+    "detail": "EUR → x"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-G-02|fail",
+   "ubl:BR-CO-26|fail"
+  ]
+ },
+ {
+  "name": "m00131.cii.xml",
+  "parent": "xrechnung-testsuite/standard/01.09a-INVOICE_uncefact.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "TypeCode"
+   }
+  ],
+  "fresh": [
+   "cii:BR-49|fail"
+  ]
+ },
+ {
+  "name": "m00132.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/01.11a-INVOICE_ubl.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/ID",
+    "detail": "S → K"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-IC-11|fail",
+   "ubl:BR-IC-12|fail",
+   "ubl:BR-IC-08|fail",
+   "ubl:BR-IC-09|fail",
+   "ubl:BR-IC-10|fail"
+  ]
+ },
+ {
+  "name": "m00133.cii.xml",
+  "parent": "xrechnung-testsuite/extension/04.05a-INVOICE_uncefact.xml#en16931",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "InvoiceCurrencyCode"
+   }
+  ],
+  "fresh": [
+   "cii:BR-05|fail"
+  ]
+ },
+ {
+  "name": "m00134.ubl.xml",
+  "parent": "en16931/test/testfiles/ubl-tc434-test-1.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Percent"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-S-07|fail"
+  ]
+ },
+ {
+  "name": "m00135.cii.xml",
+  "parent": "mutated/m00021.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/TaxTotalAmount/@currencyID",
+    "detail": "EUR → XXX"
+   }
+  ],
+  "fresh": [
+   "cii:PEPPOL-EN16931-R054|fail"
+  ]
+ },
+ {
+  "name": "m00136.ubl.xml",
+  "parent": "mutated/m00093.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ID"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-50|fail"
+  ]
+ },
+ {
+  "name": "m00137.cii.xml",
+  "parent": "mutated/m00095.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "EndDateTime"
+   },
+   {
+    "kind": "delete",
+    "path": "ChargeIndicator"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/CategoryCode",
+    "detail": "AE → 10"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-463|fail"
+  ]
+ },
+ {
+  "name": "m00138.ubl.xml",
+  "parent": "en16931/ubl/examples/BIS3_Invoice_negativ.XML#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "IdentificationCode"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-09|fail"
+  ]
+ },
+ {
+  "name": "m00139.cii.xml",
+  "parent": "xrechnung-testsuite/technical-cases/cvd/02.01a-cvd_INVOICE_uncefact.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "CountryID"
+   }
+  ],
+  "fresh": [
+   "cii:BR-20|fail"
+  ]
+ },
+ {
+  "name": "m00140.cii.xml",
+  "parent": "xrechnung-testsuite/technical-cases/cius/01.06_minimal_test_uncefact.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradePaymentTerms"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/ContractReferencedDocument"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-452|fail"
+  ]
+ },
+ {
+  "name": "m00141.cii.xml",
+  "parent": "mutated/m00121.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "DuePayableAmount"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementPaymentMeans/PayeePartyCreditorFinancialAccount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-15|fail"
+  ]
+ },
+ {
+  "name": "m00142.cii.xml",
+  "parent": "mutated/m00064.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "GrandTotalAmount"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/SpecifiedTaxRegistration"
+   }
+  ],
+  "fresh": [
+   "cii:BR-14|fail"
+  ]
+ },
+ {
+  "name": "m00143.ubl.xml",
+  "parent": "mutated/m00138.ubl.xml",
+  "mutations": [
+   {
+    "kind": "attr-delete",
+    "path": "Invoice/AccountingCustomerParty/Party/EndpointID/@schemeID"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/Name",
+    "detail": "text → -1"
+   },
+   {
+    "kind": "delete",
+    "path": "PartyName"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-63|fail"
+  ]
+ },
+ {
+  "name": "m00144.ubl.xml",
+  "parent": "mutated/m00111.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Percent"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/ID",
+    "detail": "E → ATU12345678"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-E-01|fail"
+  ]
+ },
+ {
+  "name": "m00145.cii.xml",
+  "parent": "mutated/m00131.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/AdditionalReferencedDocument/TypeCode",
+    "detail": "50 → 9930"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/ExchangedDocument/IssueDateTime/DateTimeString/@format",
+    "detail": "102 → "
+   }
+  ],
+  "fresh": [
+   "cii:CII-DT-018|fail"
+  ]
+ },
+ {
+  "name": "m00146.ubl.xml",
+  "parent": "mutated/m00134.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ClassifiedTaxCategory"
+   },
+   {
+    "kind": "delete",
+    "path": "Contact"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-E-08|fail"
+  ]
+ },
+ {
+  "name": "m00147.ubl.xml",
+  "parent": "mutated/m00097.ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/TaxExemptionReasonCode"
+   },
+   {
+    "kind": "delete",
+    "path": "RegistrationName"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/LegalMonetaryTotal/TaxExclusiveAmount/@currencyID",
+    "detail": "SEK → 203"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-S-10|fail"
+  ]
+ },
+ {
+  "name": "m00148.ubl.xml",
+  "parent": "mutated/m00120.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/ID",
+    "detail": "S → ATU12345678"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/AccountingSupplierParty/Party/PartyLegalEntity/CompanyID/@schemeID",
+    "detail": "0007 → C62"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-DEX-05|fail"
+  ]
+ },
+ {
+  "name": "m00149.cii.xml",
+  "parent": "mutated/m00103.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/ExchangedDocument/IncludedNote/SubjectCode"
+   },
+   {
+    "kind": "delete",
+    "path": "ActualAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-41|fail"
+  ]
+ },
+ {
+  "name": "m00150.ubl.xml",
+  "parent": "generated/g0050-xrechnung-cvd.ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/AllowanceCharge/AllowanceChargeReason"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingCustomerParty/Party/Contact/ElectronicMail",
+    "detail": "info@example.com → USD"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-31|fail"
+  ]
+ },
+ {
+  "name": "m00151.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/01.04a-INVOICE_ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/TaxTotal"
+   },
+   {
+    "kind": "delete",
+    "path": "PostalZone"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceTypeCode",
+    "detail": "380 → -380"
+   }
+  ],
+  "fresh": [
+   "ubl:PEPPOL-EN16931-R053|fail"
+  ]
+ },
+ {
+  "name": "m00152.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-Kreditering_med_kreditnota.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CreditNote/PaymentMeans/PaymentID"
+   },
+   {
+    "kind": "delete",
+    "path": "PayeeFinancialAccount"
+   },
+   {
+    "kind": "attr",
+    "path": "CreditNote/AccountingCustomerParty/Party/PartyLegalEntity/CompanyID/@schemeID",
+    "detail": "0007 → FC"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-26|fail"
+  ]
+ },
+ {
+  "name": "m00153.ubl.xml",
+  "parent": "mutated/m00138.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/DocumentCurrencyCode",
+    "detail": "DKK → K"
+   },
+   {
+    "kind": "duplicate",
+    "path": "Invoice/TaxTotal"
+   },
+   {
+    "kind": "delete",
+    "path": "IdentificationCode"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-57|fail"
+  ]
+ },
+ {
+  "name": "m00154.ubl.xml",
+  "parent": "mutated/m00109.ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/TaxExemptionReason"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-32|fail"
+  ]
+ },
+ {
+  "name": "m00155.cii.xml",
+  "parent": "mutated/m00139.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax"
+   },
+   {
+    "kind": "delete",
+    "path": "ChargeIndicator"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/ApplicableProductCharacteristic/Description",
+    "detail": "Leistung → 100"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-461|fail",
+   "cii:PEPPOL-EN16931-R043-1|fail"
+  ]
+ },
+ {
+  "name": "m00156.cii.xml",
+  "parent": "generated/g0025-xrechnung.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Reason"
+   }
+  ],
+  "fresh": [
+   "cii:BR-42|fail",
+   "cii:BR-CO-23|fail"
+  ]
+ },
+ {
+  "name": "m00157.cii.xml",
+  "parent": "mutated/m00095.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/SpecifiedTradeAllowanceCharge/ActualAmount"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-473|fail"
+  ]
+ },
+ {
+  "name": "m00158.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/01.19a-INVOICE_ubl.xml#en16931",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxAmount",
+    "detail": "1685.3 → 97"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingSupplierParty/Party/Contact/Name",
+    "detail": "[Seller contact person] → DE00370400440532013000"
+   },
+   {
+    "kind": "duplicate",
+    "path": "Invoice/AccountingCustomerParty/Party/PartyLegalEntity"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-15|fail"
+  ]
+ },
+ {
+  "name": "m00159.cii.xml",
+  "parent": "mutated/m00128.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/AssociatedDocumentLineDocument/LineID",
+    "detail": "2 → 04011000-12345-34"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax"
+   }
+  ],
+  "fresh": [
+   "cii:BR-O-02|fail"
+  ]
+ },
+ {
+  "name": "m00160.cii.xml",
+  "parent": "mutated/m00112.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/ExchangedDocument/ID",
+    "detail": "RE-2026-0001 → AA"
+   },
+   {
+    "kind": "delete",
+    "path": "IncludedSupplyChainTradeLineItem"
+   }
+  ],
+  "fresh": [
+   "cii:BR-16|fail"
+  ]
+ },
+ {
+  "name": "m00161.cii.xml",
+  "parent": "mutated/m00155.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "BasisAmount"
+   },
+   {
+    "kind": "delete",
+    "path": "BilledQuantity"
+   }
+  ],
+  "fresh": [
+   "cii:PEPPOL-EN16931-R041|fail"
+  ]
+ },
+ {
+  "name": "m00162.cii.xml",
+  "parent": "mutated/m00145.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/TaxCurrencyCode"
+   }
+  ],
+  "fresh": [
+   "cii:BR-53|fail",
+   "cii:BR-DEC-15|fail",
+   "cii:PEPPOL-EN16931-R055|fail"
+  ]
+ },
+ {
+  "name": "m00163.ubl.xml",
+  "parent": "mutated/m00152.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "MultiplierFactorNumeric"
+   }
+  ],
+  "fresh": [
+   "ubl:PEPPOL-EN16931-R042|fail"
+  ]
+ },
+ {
+  "name": "m00164.cii.xml",
+  "parent": "mutated/m00157.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/ExemptionReasonCode",
+    "detail": "VATEX-EU-AE → 875"
+   },
+   {
+    "kind": "delete",
+    "path": "SpecifiedLineTradeDelivery"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CL-22|fail"
+  ]
+ },
+ {
+  "name": "m00165.ubl.xml",
+  "parent": "mutated/m00014.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "TaxSubtotal"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CO-18|fail"
+  ]
+ },
+ {
+  "name": "m00166.cii.xml",
+  "parent": "generated/g0039-xrechnung-extension.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "IssuerAssignedID"
+   }
+  ],
+  "fresh": [
+   "cii:BR-55|fail"
+  ]
+ },
+ {
+  "name": "m00167.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/01.07a-INVOICE_ubl.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "Invoice/AccountingCustomerParty/Party/PartyIdentification"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-16|fail"
+  ]
+ },
+ {
+  "name": "m00168.cii.xml",
+  "parent": "mutated/m00118.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "LineOne"
+   },
+   {
+    "kind": "delete",
+    "path": "RateApplicablePercent"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/DefinedTradeContact/EmailURIUniversalCommunication/URIID",
+    "detail": "info@example.com → urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0"
+   }
+  ],
+  "fresh": [
+   "cii:BR-AE-05|fail"
+  ]
+ },
+ {
+  "name": "m00169.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-Tjanster_Bevakning.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/AccountingCustomerParty/Party/PartyIdentification/ID/@schemeID",
+    "detail": "0088 → C62"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-10|fail"
+  ]
+ },
+ {
+  "name": "m00170.cii.xml",
+  "parent": "xrechnung-testsuite/standard/01.01a-INVOICE_uncefact.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "CalculatedAmount"
+   },
+   {
+    "kind": "delete",
+    "path": "LineTotalAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-46|fail"
+  ]
+ },
+ {
+  "name": "m00171.cii.xml",
+  "parent": "mutated/m00155.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Name"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/ApplicableProductCharacteristic"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/SpecifiedTradeAllowanceCharge/Reason",
+    "detail": "Testing 2 → Bayern"
+   }
+  ],
+  "fresh": [
+   "cii:BR-18|fail"
+  ]
+ },
+ {
+  "name": "m00172.ubl.xml",
+  "parent": "mutated/m00124.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/ID",
+    "detail": "O → 0.00"
+   },
+   {
+    "kind": "delete",
+    "path": "AllowanceCharge"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CO-12|fail"
+  ]
+ },
+ {
+  "name": "m00173.cii.xml",
+  "parent": "mutated/m00116.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ID"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/ExchangedDocument/IncludedNote/Content"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CO-26|fail",
+   "cii:CII-SR-030|fail"
+  ]
+ },
+ {
+  "name": "m00174.ubl.xml",
+  "parent": "mutated/m00163.ubl.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CreditNote/LegalMonetaryTotal/PrepaidAmount/@currencyID",
+    "detail": "SEK → EUR"
+   },
+   {
+    "kind": "number",
+    "path": "CreditNote/AllowanceCharge/BaseAmount",
+    "detail": "10200 → 10199"
+   },
+   {
+    "kind": "delete",
+    "path": "Name"
+   }
+  ],
+  "fresh": [
+   "ubl:PEPPOL-EN16931-R040|fail"
+  ]
+ },
+ {
+  "name": "m00175.cii.xml",
+  "parent": "xrechnung-testsuite/standard/01.04a-INVOICE_uncefact.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/TaxTotalAmount"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/AssociatedDocumentLineDocument/LineID",
+    "detail": "Teilnahmegebühr → O"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/LineTotalAmount",
+    "detail": "120 → 120"
+   }
+  ],
+  "fresh": [
+   "cii:PEPPOL-EN16931-R053|fail"
+  ]
+ },
+ {
+  "name": "m00176.cii.xml",
+  "parent": "mutated/m00139.cii.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/AdditionalReferencedDocument"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/InvoiceReferencedDocument/FormattedIssueDateTime/DateTimeString",
+    "detail": "20180204 → 20180203"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-458|fail"
+  ]
+ },
+ {
+  "name": "m00177.ubl.xml",
+  "parent": "mutated/m00130.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/AllowanceCharge/AllowanceChargeReason",
+    "detail": "Verpackung → 100"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/ID",
+    "detail": "G → DE89370400440532013000"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/ID",
+    "detail": "G → not-an-email"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-G-01|fail"
+  ]
+ },
+ {
+  "name": "m00178.cii.xml",
+  "parent": "mutated/m00161.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/TaxCurrencyCode",
+    "detail": "GBP → 68"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/GrandTotalAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CL-05|fail"
+  ]
+ },
+ {
+  "name": "m00179.ubl.xml",
+  "parent": "mutated/m00136.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "PartyLegalEntity"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/TaxRepresentativeParty/PartyTaxScheme/CompanyID",
+    "detail": "NO967611265MVA → Damage"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingSupplierParty/Party/PostalAddress/StreetName",
+    "detail": "Main street 34 → abc"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-19|fail",
+   "ubl:UBL-SR-20|fail",
+   "ubl:UBL-SR-21|fail"
+  ]
+ },
+ {
+  "name": "m00180.cii.xml",
+  "parent": "mutated/m00159.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/DefinedTradeContact/EmailURIUniversalCommunication/URIID",
+    "detail": "rechnung@example.de → S"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/TaxBasisTotalAmount"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount",
+    "detail": "0.09 → 0.08"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-480|fail"
+  ]
+ },
+ {
+  "name": "m00181.cii.xml",
+  "parent": "mutated/m00145.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementPaymentMeans/TypeCode",
+    "detail": "58 → 59"
+   }
+  ],
+  "fresh": [
+   "cii:PEPPOL-EN16931-R061|fail",
+   "cii:BR-DE-20|fail",
+   "cii:BR-DE-25-a|fail",
+   "cii:BR-DE-25-b|fail"
+  ]
+ },
+ {
+  "name": "m00182.ubl.xml",
+  "parent": "en16931/test/testfiles/Invoice-Max_content.xml#xrechnung",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/InvoiceLine/DocumentReference/ID/@schemeID",
+    "detail": "ABZ → 203"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/AccountingSupplierParty/Party/EndpointID/@schemeID",
+    "detail": "0007 → EM"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/TaxRepresentativeParty/PartyTaxScheme/TaxScheme/ID",
+    "detail": "VAT → 95"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-56|fail",
+   "ubl:BR-CL-07|fail"
+  ]
+ },
+ {
+  "name": "m00183.cii.xml",
+  "parent": "mutated/m00162.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/RateApplicablePercent",
+    "detail": "19 → 38"
+   },
+   {
+    "kind": "delete",
+    "path": "IssuerAssignedID"
+   }
+  ],
+  "fresh": [
+   "cii:BR-52|fail"
+  ]
+ },
+ {
+  "name": "m00184.ubl.xml",
+  "parent": "mutated/m00144.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingSupplierParty/Party/PostalAddress/Country/IdentificationCode",
+    "detail": "AF → 875"
+   },
+   {
+    "kind": "delete",
+    "path": "Percent"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-S-06|fail"
+  ]
+ },
+ {
+  "name": "m00185.ubl.xml",
+  "parent": "en16931/test/testfiles/ubl-tc434-test-1.xml",
+  "mutations": [
+   {
+    "kind": "attr-delete",
+    "path": "Invoice/InvoiceLine/Item/CommodityClassification/ItemClassificationCode/@listID"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-65|fail"
+  ]
+ },
+ {
+  "name": "m00186.cii.xml",
+  "parent": "mutated/m00162.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "IBANID"
+   },
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementPaymentMeans/TypeCode",
+    "detail": "58 → DE"
+   }
+  ],
+  "fresh": [
+   "cii:BR-50|fail",
+   "cii:BR-61|fail"
+  ]
+ },
+ {
+  "name": "m00187.ubl.xml",
+  "parent": "mutated/m00185.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Party"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/Note",
+    "detail": "Ordered in our booth at the convention → H87"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-08|fail",
+   "ubl:BR-E-02|fail",
+   "ubl:BR-S-03|fail",
+   "ubl:BR-S-04|fail"
+  ]
+ },
+ {
+  "name": "m00188.cii.xml",
+  "parent": "mutated/m00160.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ShipToTradeParty/PostalTradeAddress/LineOne",
+    "detail": "Hauptstraße 1 → Beispiel AG"
+   },
+   {
+    "kind": "delete",
+    "path": "CalculatedAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-O-09|fail"
+  ]
+ },
+ {
+  "name": "m00189.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-Rantefaktura_Saml.xml#xrechnung",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "InvoiceTypeCode"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/PaymentMeans/PaymentMeansCode",
+    "detail": "30 → 2025-01-01"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-04|fail"
+  ]
+ },
+ {
+  "name": "m00190.cii.xml",
+  "parent": "mutated/m00067.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ApplicableTradeTax"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeDelivery/BilledQuantity/@unitCode",
+    "detail": "C62 → XXX"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CO-18|fail"
+  ]
+ },
+ {
+  "name": "m00191.ubl.xml",
+  "parent": "mutated/m00152.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ID"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-37|fail"
+  ]
+ },
+ {
+  "name": "m00192.ubl.xml",
+  "parent": "en16931/ubl/examples/ubl-tc434-creditnote1.xml#xrechnung",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CreditNote/CreditNoteLine"
+   },
+   {
+    "kind": "value",
+    "path": "CreditNote/CreditNoteLine/Item/SellersItemIdentification/ID",
+    "detail": "V55 → VA"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-AE-01|fail",
+   "ubl:PEPPOL-EN16931-R111|fail"
+  ]
+ },
+ {
+  "name": "m00193.cii.xml",
+  "parent": "mutated/m00171.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "GlobalID"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/PayeeTradeParty/SpecifiedLegalOrganization/ID/@schemeID",
+    "detail": "0204 → ZZZ"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CL-11|fail",
+   "cii:BR-DEX-05|fail"
+  ]
+ },
+ {
+  "name": "m00194.cii.xml",
+  "parent": "mutated/m00166.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/URIUniversalCommunication/URIID/@schemeID",
+    "detail": "0204 → x"
+   }
+  ],
+  "fresh": [
+   "cii:BR-DEX-07|fail"
+  ]
+ },
+ {
+  "name": "m00195.ubl.xml",
+  "parent": "generated/g0023-xrechnung-extension.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/InvoicedQuantity",
+    "detail": "5 → -5"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/ID",
+    "detail": "AE → FC"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-AE-08|fail"
+  ]
+ },
+ {
+  "name": "m00196.cii.xml",
+  "parent": "mutated/m00194.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/LineTotalAmount",
+    "detail": "2633.99 → 0.00"
+   },
+   {
+    "kind": "delete",
+    "path": "LineTotalAmount"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/URIUniversalCommunication/URIID",
+    "detail": "DE123456789 → 877"
+   }
+  ],
+  "fresh": [
+   "cii:BR-G-08|fail"
+  ]
+ },
+ {
+  "name": "m00197.ubl.xml",
+  "parent": "mutated/m00152.ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CreditNote/AccountingSupplierParty/Party/PartyLegalEntity"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-11|fail"
+  ]
+ },
+ {
+  "name": "m00198.ubl.xml",
+  "parent": "en16931/test/testfiles/Invoice-Max_content.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/UBLVersionID",
+    "detail": "2.1 → AT"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-CR-002|fail"
+  ]
+ },
+ {
+  "name": "m00199.ubl.xml",
+  "parent": "mutated/m00187.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/AllowanceCharge/Amount",
+    "detail": "100.00 → -100.00"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CO-11|fail"
+  ]
+ },
+ {
+  "name": "m00200.cii.xml",
+  "parent": "mutated/m00180.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/AssociatedDocumentLineDocument/IncludedNote/Content"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeDelivery/BilledQuantity/@unitCode",
+    "detail": "XPP → VA"
+   },
+   {
+    "kind": "delete",
+    "path": "CategoryCode"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-040|fail"
+  ]
+ },
+ {
+  "name": "m00201.cii.xml",
+  "parent": "mutated/m00193.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge/CategoryTradeTax/RateApplicablePercent",
+    "detail": "0 → 1"
+   },
+   {
+    "kind": "delete",
+    "path": "Name"
+   }
+  ],
+  "fresh": [
+   "cii:BR-E-07|fail"
+  ]
+ },
+ {
+  "name": "m00202.cii.xml",
+  "parent": "mutated/m00171.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "CountryID"
+   }
+  ],
+  "fresh": [
+   "cii:BR-57|fail"
+  ]
+ },
+ {
+  "name": "m00203.ubl.xml",
+  "parent": "mutated/m00104.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/TaxExemptionReasonCode",
+    "detail": "VATEX-EU-IC → München"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-22|fail"
+  ]
+ },
+ {
+  "name": "m00204.cii.xml",
+  "parent": "mutated/m00193.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge/Reason",
+    "detail": "Fixed long term 2 → G"
+   },
+   {
+    "kind": "attr-delete",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/DesignatedProductClassification/ClassCode/@listID"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/ApplicableProductCharacteristic/Description",
+    "detail": "Leistung → 100000"
+   }
+  ],
+  "fresh": [
+   "cii:BR-65|fail"
+  ]
+ },
+ {
+  "name": "m00205.cii.xml",
+  "parent": "mutated/m00155.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/InvoiceCurrencyCode",
+    "detail": "EUR → Z"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/GlobalID/@schemeID",
+    "detail": "0088 → XXX"
+   }
+  ],
+  "fresh": [
+   "cii:BR-DEX-06|fail"
+  ]
+ },
+ {
+  "name": "m00206.cii.xml",
+  "parent": "xrechnung-testsuite/standard/01.09a-INVOICE_uncefact.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/AdditionalReferencedDocument"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-457|fail"
+  ]
+ },
+ {
+  "name": "m00207.cii.xml",
+  "parent": "mutated/m00176.cii.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/ApplicableProductCharacteristic/Description"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-069|fail"
+  ]
+ },
+ {
+  "name": "m00208.cii.xml",
+  "parent": "mutated/m00070.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/BasisAmount",
+    "detail": "42412.65 → 42412.64"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax/CategoryCode",
+    "detail": "K → G"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/PostalTradeAddress/LineOne",
+    "detail": "Am Markt 12a → XPP"
+   }
+  ],
+  "fresh": [
+   "cii:BR-G-01|fail"
+  ]
+ },
+ {
+  "name": "m00209.ubl.xml",
+  "parent": "mutated/m00169.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/LegalMonetaryTotal/TaxExclusiveAmount",
+    "detail": "25000 → 1.001"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/LegalMonetaryTotal/TaxExclusiveAmount",
+    "detail": "1.001 → 2.002"
+   },
+   {
+    "kind": "delete",
+    "path": "ID"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-DEC-12|fail",
+   "ubl:UBL-DT-01|fail"
+  ]
+ },
+ {
+  "name": "m00210.ubl.xml",
+  "parent": "mutated/m00174.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "BaseAmount"
+   }
+  ],
+  "fresh": [
+   "ubl:PEPPOL-EN16931-R041|fail"
+  ]
+ },
+ {
+  "name": "m00211.ubl.xml",
+  "parent": "mutated/m00146.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/AdditionalDocumentReference/DocumentTypeCode",
+    "detail": "130 → -130"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-43|fail",
+   "ubl:UBL-CR-665|fail"
+  ]
+ },
+ {
+  "name": "m00212.cii.xml",
+  "parent": "mutated/m00193.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Description"
+   }
+  ],
+  "fresh": [
+   "cii:BR-54|fail"
+  ]
+ },
+ {
+  "name": "m00213.ubl.xml",
+  "parent": "mutated/m00192.ubl.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "CreditNote/AccountingCustomerParty/Party/PartyTaxScheme"
+   },
+   {
+    "kind": "value",
+    "path": "CreditNote/CreditNoteLine/Item/Description",
+    "detail": "Exonération du versement du PP → 97"
+   },
+   {
+    "kind": "attr",
+    "path": "CreditNote/TaxTotal/TaxSubtotal/TaxAmount/@currencyID",
+    "detail": "EUR → USD"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-18|fail"
+  ]
+ },
+ {
+  "name": "m00214.cii.xml",
+  "parent": "generated/g0058-xrechnung-cvd.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax/RateApplicablePercent",
+    "detail": "0 → 381"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ShipToTradeParty/PostalTradeAddress/PostcodeCode",
+    "detail": "10115 → 1"
+   }
+  ],
+  "fresh": [
+   "cii:BR-IC-05|fail"
+  ]
+ },
+ {
+  "name": "m00215.cii.xml",
+  "parent": "mutated/m00178.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ChargeIndicator"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-119|fail",
+   "cii:PEPPOL-EN16931-R043-2|fail",
+   "cii:PEPPOL-EN16931-R044|fail"
+  ]
+ },
+ {
+  "name": "m00216.cii.xml",
+  "parent": "mutated/m00202.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/BuyerOrderReferencedDocument/LineID",
+    "detail": "6171175.1 → -6171175.1"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/AdditionalReferencedDocument/Name"
+   }
+  ],
+  "fresh": [
+   "cii:CII-DT-021|fail"
+  ]
+ },
+ {
+  "name": "m00217.ubl.xml",
+  "parent": "mutated/m00083.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/Percent",
+    "detail": "0 → 1"
+   },
+   {
+    "kind": "duplicate",
+    "path": "Invoice/InvoiceLine"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-G-05|fail"
+  ]
+ },
+ {
+  "name": "m00218.cii.xml",
+  "parent": "mutated/m00178.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementPaymentMeans/TypeCode",
+    "detail": "58 → 0.00"
+   },
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ShipToTradeParty/ID"
+   }
+  ],
+  "fresh": [
+   "cii:BR-IC-01|fail"
+  ]
+ },
+ {
+  "name": "m00219.ubl.xml",
+  "parent": "mutated/m00213.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Percent"
+   },
+   {
+    "kind": "attr",
+    "path": "CreditNote/LegalMonetaryTotal/LineExtensionAmount/@currencyID",
+    "detail": "EUR → 610"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-AE-05|fail"
+  ]
+ },
+ {
+  "name": "m00220.cii.xml",
+  "parent": "mutated/m00215.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/BillingSpecifiedPeriod/StartDateTime/DateTimeString",
+    "detail": "20180413 → 100000"
+   },
+   {
+    "kind": "delete",
+    "path": "ID"
+   }
+  ],
+  "fresh": [
+   "cii:BR-56|fail"
+  ]
+ },
+ {
+  "name": "m00221.cii.xml",
+  "parent": "en16931/cii/examples/CII_business_example_02.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ActualAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-31|fail"
+  ]
+ },
+ {
+  "name": "m00222.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/01.06a-INVOICE_ubl.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/Percent",
+    "detail": "19 → 1.001"
+   },
+   {
+    "kind": "duplicate",
+    "path": "Invoice/InvoicePeriod"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-08|fail"
+  ]
+ },
+ {
+  "name": "m00223.ubl.xml",
+  "parent": "mutated/m00210.ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CreditNote/CreditNoteLine/AllowanceCharge/AllowanceChargeReason"
+   },
+   {
+    "kind": "delete",
+    "path": "Country"
+   },
+   {
+    "kind": "value",
+    "path": "CreditNote/ProfileID",
+    "detail": "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0 → 876"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-30|fail"
+  ]
+ },
+ {
+  "name": "m00224.cii.xml",
+  "parent": "mutated/m00204.cii.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/ApplicableProductCharacteristic/Value"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-072|fail"
+  ]
+ },
+ {
+  "name": "m00225.cii.xml",
+  "parent": "mutated/m00224.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "CategoryTradeTax"
+   }
+  ],
+  "fresh": [
+   "cii:BR-32|fail"
+  ]
+ },
+ {
+  "name": "m00226.cii.xml",
+  "parent": "mutated/m00176.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/SpecifiedTradeAllowanceCharge/ReasonCode",
+    "detail": "TAC → VA"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/DesignatedProductClassification/ClassCode/@listVersionID",
+    "detail": "88 → "
+   }
+  ],
+  "fresh": [
+   "cii:BR-CL-20|fail"
+  ]
+ },
+ {
+  "name": "m00227.ubl.xml",
+  "parent": "mutated/m00179.ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/AccountingCustomerParty/Party/PartyLegalEntity"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-17|fail"
+  ]
+ },
+ {
+  "name": "m00228.cii.xml",
+  "parent": "mutated/m00201.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge/CategoryTradeTax/RateApplicablePercent",
+    "detail": "0 → 1"
+   }
+  ],
+  "fresh": [
+   "cii:BR-E-06|fail"
+  ]
+ },
+ {
+  "name": "m00229.cii.xml",
+  "parent": "mutated/m00218.cii.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/AllowanceTotalAmount"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-479|fail"
+  ]
+ },
+ {
+  "name": "m00230.ubl.xml",
+  "parent": "mutated/m00184.ubl.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/TaxExemptionReason"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AllowanceCharge/TaxCategory/Percent",
+    "detail": "0 → 389"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-E-06|fail"
+  ]
+ },
+ {
+  "name": "m00231.cii.xml",
+  "parent": "mutated/m00194.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge/CategoryTradeTax/RateApplicablePercent",
+    "detail": "0 → 0"
+   },
+   {
+    "kind": "delete",
+    "path": "CategoryTradeTax"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/CalculatedAmount",
+    "detail": "0.00 → 97"
+   }
+  ],
+  "fresh": [
+   "cii:BR-G-09|fail"
+  ]
+ },
+ {
+  "name": "m00232.ubl.xml",
+  "parent": "mutated/m00209.ubl.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "Invoice/InvoiceLine/Note"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxAmount",
+    "detail": "6250 → 12500"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-34|fail"
+  ]
+ },
+ {
+  "name": "m00233.ubl.xml",
+  "parent": "en16931/ubl/examples/ubl-tc434-example6.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Price"
+   },
+   {
+    "kind": "delete",
+    "path": "PostalAddress"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/ID",
+    "detail": "S → K"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-IC-05|fail"
+  ]
+ },
+ {
+  "name": "m00234.cii.xml",
+  "parent": "xrechnung-testsuite/standard/01.02a-INVOICE_uncefact.xml#en16931",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax/RateApplicablePercent",
+    "detail": "7 → 0"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/ExemptionReasonCode"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax"
+   }
+  ],
+  "fresh": [
+   "cii:BR-S-10|fail"
+  ]
+ },
+ {
+  "name": "m00235.cii.xml",
+  "parent": "mutated/m00215.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/TotalPrepaidAmount"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-484|fail"
+  ]
+ },
+ {
+  "name": "m00236.ubl.xml",
+  "parent": "generated/g0029-xrechnung.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/OrderReference/ID",
+    "detail": "PO-4711 → 0"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/TaxTotal/TaxAmount",
+    "detail": "0.00 → 0.00"
+   },
+   {
+    "kind": "delete",
+    "path": "InvoiceDocumentReference"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-55|fail",
+   "ubl:UBL-SR-07|fail",
+   "ubl:BR-DE-26|fail"
+  ]
+ },
+ {
+  "name": "m00237.cii.xml",
+  "parent": "mutated/m00228.cii.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/ApplicableProductCharacteristic/Description"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/GrossPriceProductTradePrice/BasisQuantity/@unitCode",
+    "detail": "XPP → FC"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/CalculatedAmount",
+    "detail": "0 → 100000"
+   }
+  ],
+  "fresh": [
+   "cii:BR-E-09|fail"
+  ]
+ },
+ {
+  "name": "m00238.cii.xml",
+  "parent": "en16931/cii/examples/CII-BR-CO-10-RoundingIssue.xml#en16931",
+  "mutations": [
+   {
+    "kind": "attr-delete",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeDelivery/BilledQuantity/@unitCode"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradePaymentTerms/Description"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-453|fail"
+  ]
+ },
+ {
+  "name": "m00239.cii.xml",
+  "parent": "mutated/m00170.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "URIID"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradePaymentTerms/DirectDebitMandateID"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/Description",
+    "detail": "123/456/7890, HRA-Eintrag in […] → EUR"
+   }
+  ],
+  "fresh": [
+   "cii:BR-DE-30|fail"
+  ]
+ },
+ {
+  "name": "m00240.ubl.xml",
+  "parent": "en16931/test/testfiles/Invoice-Max_content.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/InvoiceLine"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/AllowanceCharge/BaseAmount",
+    "detail": "0 → 0"
+   }
+  ],
+  "fresh": [
+   "ubl:PEPPOL-EN16931-R110|fail"
+  ]
+ },
+ {
+  "name": "m00241.cii.xml",
+  "parent": "mutated/m00218.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Name"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/ApplicableProductCharacteristic/Description",
+    "detail": "100 → 99"
+   }
+  ],
+  "fresh": [
+   "cii:BR-17|fail"
+  ]
+ },
+ {
+  "name": "m00242.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/01.21a-INVOICE_ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ID"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/InvoiceLine/Price/AllowanceCharge"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-37|fail"
+  ]
+ },
+ {
+  "name": "m00243.cii.xml",
+  "parent": "mutated/m00224.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/AdditionalReferencedDocument/TypeCode",
+    "detail": "130 → 260"
+   },
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/ApplicableProductCharacteristic/Value"
+   }
+  ],
+  "fresh": [
+   "cii:CII-DT-024|fail"
+  ]
+ },
+ {
+  "name": "m00244.cii.xml",
+  "parent": "mutated/m00194.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "SpecifiedTradeAllowanceCharge"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/URIUniversalCommunication/URIID",
+    "detail": "DE123456789 → Software-Lizenz"
+   },
+   {
+    "kind": "delete",
+    "path": "ActualAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-36|fail"
+  ]
+ },
+ {
+  "name": "m00245.ubl.xml",
+  "parent": "generated/g0008-en16931.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Percent"
+   },
+   {
+    "kind": "delete",
+    "path": "ID"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-AE-07|fail"
+  ]
+ },
+ {
+  "name": "m00246.cii.xml",
+  "parent": "mutated/m00224.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/InvoiceReferencedDocument/FormattedIssueDateTime/DateTimeString",
+    "detail": "20180204 → 200000"
+   },
+   {
+    "kind": "delete",
+    "path": "CalculationPercent"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/DefinedTradeContact/PersonName",
+    "detail": "Tina Tester → 20180413"
+   }
+  ],
+  "fresh": [
+   "cii:PEPPOL-EN16931-R042|fail"
+  ]
+ },
+ {
+  "name": "m00247.cii.xml",
+  "parent": "mutated/m00244.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr-delete",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString/@format"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/SpecifiedTaxRegistration/ID/@schemeID",
+    "detail": "VA → 0088"
+   }
+  ],
+  "fresh": [
+   "cii:BR-G-03|fail",
+   "cii:BR-G-04|fail",
+   "cii:BR-G-02|fail"
+  ]
+ },
+ {
+  "name": "m00248.ubl.xml",
+  "parent": "mutated/m00203.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingCustomerParty/Party/PartyTaxScheme/TaxScheme/ID",
+    "detail": "VAT → 877"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/InvoiceLine/InvoicedQuantity/@unitCode",
+    "detail": "XPP → 0204"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-IC-03|fail"
+  ]
+ },
+ {
+  "name": "m00249.ubl.xml",
+  "parent": "en16931/test/testfiles/Invoice-Max_content.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/Delivery/DeliveryLocation/Address/CityName",
+    "detail": "DELIV Town → 17350053850016"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/ProjectReference"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-39|fail"
+  ]
+ },
+ {
+  "name": "m00250.ubl.xml",
+  "parent": "mutated/m00236.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "PartyName"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingSupplierParty/Party/PartyTaxScheme/CompanyID",
+    "detail": "AT123456789 → USD"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingCustomerParty/Party/PartyTaxScheme/TaxScheme/ID",
+    "detail": "VAT → EL"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-AE-02|fail"
+  ]
+ },
+ {
+  "name": "m00251.cii.xml",
+  "parent": "mutated/m00235.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge/CategoryTradeTax"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-472|fail"
+  ]
+ },
+ {
+  "name": "m00252.cii.xml",
+  "parent": "mutated/m00207.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge/Reason",
+    "detail": "Fixed long term 2 → 4743750"
+   },
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/AssociatedDocumentLineDocument/IncludedNote"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-039|fail"
+  ]
+ },
+ {
+  "name": "m00253.ubl.xml",
+  "parent": "mutated/m00245.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CreditNote/AllowanceCharge/AllowanceChargeReasonCode",
+    "detail": "FC → 100"
+   },
+   {
+    "kind": "attr",
+    "path": "CreditNote/CreditNoteLine/Price/PriceAmount/@currencyID",
+    "detail": "EUR → 9930"
+   },
+   {
+    "kind": "number",
+    "path": "CreditNote/CreditNoteLine/ID",
+    "detail": "3 → 4"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-20|fail"
+  ]
+ },
+ {
+  "name": "m00254.cii.xml",
+  "parent": "mutated/m00247.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ChargeTotalAmount"
+   },
+   {
+    "kind": "delete",
+    "path": "RateApplicablePercent"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradePaymentTerms/Description",
+    "detail": "Zahlbar innerhalb von 14 Tagen ohne Abzug. → SEK"
+   }
+  ],
+  "fresh": [
+   "cii:BR-G-06|fail"
+  ]
+ },
+ {
+  "name": "m00255.cii.xml",
+  "parent": "mutated/m00214.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "SpecifiedTaxRegistration"
+   },
+   {
+    "kind": "delete",
+    "path": "EmailURIUniversalCommunication"
+   }
+  ],
+  "fresh": [
+   "cii:BR-IC-04|fail",
+   "cii:BR-IC-02|fail"
+  ]
+ },
+ {
+  "name": "m00256.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-Tjanster_Bevakning.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "Invoice/AdditionalDocumentReference/DocumentDescription"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-33|fail"
+  ]
+ },
+ {
+  "name": "m00257.cii.xml",
+  "parent": "mutated/m00226.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/DefinedTradeContact/TelephoneUniversalCommunication/CompleteNumber",
+    "detail": "012 3456789 → VATEX-FR-FRANCHISE"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/GlobalID/@schemeID",
+    "detail": "0088 → 9930"
+   }
+  ],
+  "fresh": [
+   "cii:BR-DEX-04|fail"
+  ]
+ },
+ {
+  "name": "m00258.ubl.xml",
+  "parent": "mutated/m00136.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/LineExtensionAmount",
+    "detail": "4.96 → 1.001"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AdditionalDocumentReference/ID",
+    "detail": "Doc2 → G"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-DEC-23|fail"
+  ]
+ },
+ {
+  "name": "m00259.ubl.xml",
+  "parent": "mutated/m00248.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/TaxTotal/TaxAmount",
+    "detail": "0.00 → 0.00"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/TaxScheme/ID",
+    "detail": "VAT → 9958"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/AccountingCustomerParty/Party/PartyName"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-40|fail"
+  ]
+ },
+ {
+  "name": "m00260.cii.xml",
+  "parent": "mutated/m00226.cii.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/AdditionalReferencedDocument"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/Name"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-474|fail"
+  ]
+ },
+ {
+  "name": "m00261.ubl.xml",
+  "parent": "mutated/m00100.ubl.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "Invoice/AccountingSupplierParty/Party/PartyLegalEntity"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-14|fail"
+  ]
+ },
+ {
+  "name": "m00262.cii.xml",
+  "parent": "mutated/m00212.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr-delete",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/GlobalID/@schemeID"
+   }
+  ],
+  "fresh": [
+   "cii:BR-64|fail",
+   "cii:CII-SR-046|fail"
+  ]
+ },
+ {
+  "name": "m00263.ubl.xml",
+  "parent": "mutated/m00245.ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CreditNote/AccountingSupplierParty/Party/PartyIdentification"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-29|fail"
+  ]
+ },
+ {
+  "name": "m00264.cii.xml",
+  "parent": "mutated/m00243.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/ApplicableProductCharacteristic/Value",
+    "detail": "[Zeitpunkt Inbetriebnahme Value] → HUR"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge/CategoryTradeTax"
+   },
+   {
+    "kind": "delete",
+    "path": "Value"
+   }
+  ],
+  "fresh": [
+   "cii:BR-O-03|fail"
+  ]
+ },
+ {
+  "name": "m00265.cii.xml",
+  "parent": "xrechnung-testsuite/standard/03.06a-INVOICE_uncefact.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/GrossPriceProductTradePrice/ChargeAmount",
+    "detail": "510.00 → 31"
+   },
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/GrossPriceProductTradePrice/AppliedTradeAllowanceCharge/ActualAmount"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeDelivery/BilledQuantity/@unitCode",
+    "detail": "C62 → 0204"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-440|fail"
+  ]
+ },
+ {
+  "name": "m00266.cii.xml",
+  "parent": "mutated/m00260.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/AdditionalReferencedDocument/ReferenceTypeCode",
+    "detail": "ABZ → 20250101"
+   },
+   {
+    "kind": "delete",
+    "path": "CategoryTradeTax"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CL-07|fail"
+  ]
+ },
+ {
+  "name": "m00267.ubl.xml",
+  "parent": "mutated/m00242.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Percent"
+   },
+   {
+    "kind": "delete",
+    "path": "PartyTaxScheme"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxableAmount",
+    "detail": "233.00 → 232.99"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-AE-04|fail"
+  ]
+ },
+ {
+  "name": "m00268.cii.xml",
+  "parent": "mutated/m00231.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax/RateApplicablePercent",
+    "detail": "0 → 1"
+   }
+  ],
+  "fresh": [
+   "cii:BR-G-05|fail"
+  ]
+ },
+ {
+  "name": "m00269.cii.xml",
+  "parent": "mutated/m00226.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "PostalTradeAddress"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/CalculatedAmount",
+    "detail": "2048437.50 → 4096875.00"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/ApplicableProductCharacteristic/Value",
+    "detail": "clean → [Payment account name]"
+   }
+  ],
+  "fresh": [
+   "cii:BR-19|fail"
+  ]
+ },
+ {
+  "name": "m00270.ubl.xml",
+  "parent": "mutated/m00250.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ID"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/AllowanceCharge/Amount",
+    "detail": "48.36 → -48.36"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-DE-31|fail"
+  ]
+ },
+ {
+  "name": "m00271.cii.xml",
+  "parent": "mutated/m00075.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "IssuerAssignedID"
+   },
+   {
+    "kind": "delete",
+    "path": "ID"
+   },
+   {
+    "kind": "attr-delete",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/SpecifiedTaxRegistration/ID/@schemeID"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-090|fail"
+  ]
+ },
+ {
+  "name": "m00272.ubl.xml",
+  "parent": "mutated/m00256.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/ID",
+    "detail": "S → L"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-AF-01|fail",
+   "ubl:BR-AF-05|pass"
+  ]
+ },
+ {
+  "name": "m00273.ubl.xml",
+  "parent": "generated/g0042-xrechnung-cvd.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/AllowanceCharge/TaxCategory/Percent",
+    "detail": "0 → -1"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-Z-06|fail"
+  ]
+ },
+ {
+  "name": "m00274.ubl.xml",
+  "parent": "xrechnung-testsuite/technical-cases/cius/01.06_minimal_test_ubl.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "DocumentCurrencyCode"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-05|fail"
+  ]
+ },
+ {
+  "name": "m00275.ubl.xml",
+  "parent": "mutated/m00248.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "InvoicePeriod"
+   },
+   {
+    "kind": "delete",
+    "path": "Percent"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-IC-06|fail"
+  ]
+ },
+ {
+  "name": "m00276.ubl.xml",
+  "parent": "mutated/m00267.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "AllowanceCharge"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/InvoiceLine/Price/AllowanceCharge/BaseAmount/@currencyID",
+    "detail": "EUR → EUR"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/PaymentMeans"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-46|fail"
+  ]
+ },
+ {
+  "name": "m00277.ubl.xml",
+  "parent": "mutated/m00227.ubl.xml",
+  "mutations": [
+   {
+    "kind": "attr-delete",
+    "path": "Invoice/InvoiceLine/InvoicedQuantity/@unitCode"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/LegalMonetaryTotal/AllowanceTotalAmount/@currencyID",
+    "detail": "NOK → FC"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/InvoicePeriod/DescriptionCode",
+    "detail": "3 → 6"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-06|fail"
+  ]
+ },
+ {
+  "name": "m00278.cii.xml",
+  "parent": "mutated/m00257.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ShipToTradeParty/GlobalID"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/URIUniversalCommunication"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-449|fail"
+  ]
+ },
+ {
+  "name": "m00279.ubl.xml",
+  "parent": "mutated/m00249.ubl.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "Invoice/Delivery/DeliveryParty/PartyName"
+   },
+   {
+    "kind": "delete",
+    "path": "Party"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/BillingReference/InvoiceDocumentReference/ID",
+    "detail": "Preceding invoice no.2 → H87"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-25|fail"
+  ]
+ },
+ {
+  "name": "m00280.ubl.xml",
+  "parent": "generated/g0048-en16931.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/Percent",
+    "detail": "0 → 1"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/Delivery"
+   },
+   {
+    "kind": "delete",
+    "path": "StartDate"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-24|fail"
+  ]
+ },
+ {
+  "name": "m00281.cii.xml",
+  "parent": "generated/g0034-xrechnung-cvd.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/URIUniversalCommunication/URIID",
+    "detail": "DE123456789 → SEPA"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/SpecifiedTaxRegistration/ID/@schemeID",
+    "detail": "VA → 0204"
+   }
+  ],
+  "fresh": [
+   "cii:BR-AE-03|fail"
+  ]
+ },
+ {
+  "name": "m00282.ubl.xml",
+  "parent": "mutated/m00261.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/LegalMonetaryTotal/PayableAmount",
+    "detail": "115000 → 0"
+   },
+   {
+    "kind": "duplicate",
+    "path": "Invoice/Delivery/DeliveryLocation/Address/AddressLine"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingSupplierParty/Party/PartyLegalEntity/RegistrationName",
+    "detail": "QVK Montage AB → 389"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-51|fail"
+  ]
+ },
+ {
+  "name": "m00283.ubl.xml",
+  "parent": "mutated/m00249.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/AccountingSupplierParty/Party/PartyLegalEntity/CompanyID",
+    "detail": "1234567890 → 1234567891"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/OriginCountry/IdentificationCode",
+    "detail": "SE → DE123456789"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-15|fail"
+  ]
+ },
+ {
+  "name": "m00284.cii.xml",
+  "parent": "mutated/m00246.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/GrossPriceProductTradePrice/BasisQuantity",
+    "detail": "1 → -1"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/GrandTotalAmount"
+   }
+  ],
+  "fresh": [
+   "cii:PEPPOL-EN16931-R121|fail"
+  ]
+ },
+ {
+  "name": "m00285.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-InomstatligFakturering.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Note"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/InvoiceLine/SubInvoiceLine"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-DEX-02|fail"
+  ]
+ },
+ {
+  "name": "m00286.ubl.xml",
+  "parent": "mutated/m00236.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "CityName"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-DE-10|fail"
+  ]
+ },
+ {
+  "name": "m00287.cii.xml",
+  "parent": "mutated/m00265.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/CategoryCode",
+    "detail": "Z → -100.00"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/GrossPriceProductTradePrice/ChargeAmount",
+    "detail": "110.00 → -110.00"
+   }
+  ],
+  "fresh": [
+   "cii:BR-28|fail"
+  ]
+ },
+ {
+  "name": "m00288.cii.xml",
+  "parent": "mutated/m00045.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/PostalTradeAddress/CityName",
+    "detail": "Berlin → 48"
+   },
+   {
+    "kind": "delete",
+    "path": "TypeCode"
+   },
+   {
+    "kind": "delete",
+    "path": "BilledQuantity"
+   }
+  ],
+  "fresh": [
+   "cii:CII-DT-033|fail"
+  ]
+ },
+ {
+  "name": "m00289.ubl.xml",
+  "parent": "en16931/test/testfiles/Invoice-Max_content.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/TaxTotal/TaxAmount/@currencyID",
+    "detail": "EUR → ZZZ"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-53|fail"
+  ]
+ },
+ {
+  "name": "m00290.ubl.xml",
+  "parent": "mutated/m00279.ubl.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/AdditionalDocumentReference/Attachment/EmbeddedDocumentBinaryObject/@filename",
+    "detail": "testfilnamn.abc → 0088"
+   },
+   {
+    "kind": "duplicate",
+    "path": "Invoice/AdditionalDocumentReference"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/AllowanceCharge/BaseAmount",
+    "detail": "0 → 0"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-DE-22|fail"
+  ]
+ },
+ {
+  "name": "m00291.ubl.xml",
+  "parent": "mutated/m00273.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxAmount",
+    "detail": "0.00 → -0.01"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-Z-09|fail"
+  ]
+ },
+ {
+  "name": "m00292.ubl.xml",
+  "parent": "mutated/m00283.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "IdentificationCode"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-20|fail"
+  ]
+ },
+ {
+  "name": "m00293.ubl.xml",
+  "parent": "mutated/m00285.ubl.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/InvoiceLine/SubInvoiceLine/SubInvoiceLine/InvoicedQuantity/@unitCode",
+    "detail": "HWE → "
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/SubInvoiceLine/SubInvoiceLine/Item/ClassifiedTaxCategory/ID",
+    "detail": "S → M"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-AG-01|fail",
+   "ubl:BR-AG-02|fail"
+  ]
+ },
+ {
+  "name": "m00294.ubl.xml",
+  "parent": "mutated/m00293.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ClassifiedTaxCategory"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-DEX-03|fail"
+  ]
+ },
+ {
+  "name": "m00295.cii.xml",
+  "parent": "en16931/cii/examples/CII_business_example_Z.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ActualDeliverySupplyChainEvent/OccurrenceDateTime/DateTimeString/@format",
+    "detail": "102 → 0088"
+   },
+   {
+    "kind": "delete",
+    "path": "SpecifiedTradeSettlementLineMonetarySummation"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/GrandTotalAmount",
+    "detail": "11693.87 → 1.000"
+   }
+  ],
+  "fresh": [
+   "cii:BR-DEC-14|fail"
+  ]
+ },
+ {
+  "name": "m00296.ubl.xml",
+  "parent": "mutated/m00263.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "LineExtensionAmount"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-24|fail"
+  ]
+ },
+ {
+  "name": "m00297.ubl.xml",
+  "parent": "xrechnung-testsuite/standard/03.06a-INVOICE_ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "ID"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/LegalMonetaryTotal/TaxInclusiveAmount",
+    "detail": "1804.00 → 1.001"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-DEC-14|fail"
+  ]
+ },
+ {
+  "name": "m00298.cii.xml",
+  "parent": "mutated/m00271.cii.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/AdditionalReferencedDocument"
+   }
+  ],
+  "fresh": [
+   "cii:BR-DE-22|fail"
+  ]
+ },
+ {
+  "name": "m00299.cii.xml",
+  "parent": "mutated/m00298.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge/CategoryTradeTax/CategoryCode",
+    "detail": "S → 100"
+   },
+   {
+    "kind": "delete",
+    "path": "TypeCode"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedTradeProduct/OriginTradeCountry/ID",
+    "detail": "NL → John Hansen"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CL-15|fail"
+  ]
+ },
+ {
+  "name": "m00300.ubl.xml",
+  "parent": "mutated/m00130.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "AllowanceChargeReason"
+   },
+   {
+    "kind": "delete",
+    "path": "TaxSubtotal"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/AdditionalDocumentReference"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-42|fail",
+   "ubl:BR-CO-23|fail"
+  ]
+ },
+ {
+  "name": "m00301.cii.xml",
+  "parent": "mutated/m00254.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/DuePayableAmount",
+    "detail": "2680.42 → 48"
+   },
+   {
+    "kind": "delete",
+    "path": "BuyerReference"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge/CategoryTradeTax"
+   }
+  ],
+  "fresh": [
+   "cii:BR-E-04|fail"
+  ]
+ },
+ {
+  "name": "m00302.cii.xml",
+  "parent": "xrechnung-testsuite/standard/03.03a-INVOICE_uncefact.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/ExchangedDocument/IssueDateTime/DateTimeString",
+    "detail": "20171211 → 20171212"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/AdditionalReferencedDocument/TypeCode",
+    "detail": "916 → 0"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount",
+    "detail": "850 → 849"
+   }
+  ],
+  "fresh": [
+   "cii:CII-DT-015|fail"
+  ]
+ },
+ {
+  "name": "m00303.ubl.xml",
+  "parent": "mutated/m00277.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Party"
+   },
+   {
+    "kind": "attr-delete",
+    "path": "Invoice/InvoiceLine/Item/StandardItemIdentification/ID/@schemeID"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-64|fail"
+  ]
+ },
+ {
+  "name": "m00304.cii.xml",
+  "parent": "mutated/m00298.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/CalculatedAmount",
+    "detail": "300 → 1.001"
+   }
+  ],
+  "fresh": [
+   "cii:BR-DEC-20|fail"
+  ]
+ },
+ {
+  "name": "m00305.cii.xml",
+  "parent": "mutated/m00298.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeDelivery/BilledQuantity/@unitCode",
+    "detail": "C62 → XXX"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/BillingSpecifiedPeriod/EndDateTime/DateTimeString",
+    "detail": "20130310 → 0"
+   },
+   {
+    "kind": "delete",
+    "path": "TypeCode"
+   }
+  ],
+  "fresh": [
+   "cii:CII-DT-022|fail"
+  ]
+ },
+ {
+  "name": "m00306.cii.xml",
+  "parent": "mutated/m00284.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/ExchangedDocumentContext/GuidelineSpecifiedDocumentContextParameter"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTaxRepresentativeTradeParty/PostalTradeAddress/CityName",
+    "detail": "[Seller tax representative city] → ATU12345678"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString",
+    "detail": "20180413 → EL"
+   }
+  ],
+  "fresh": [
+   "cii:BR-DE-CVD-06-b|fail"
+  ]
+ },
+ {
+  "name": "m00307.cii.xml",
+  "parent": "mutated/m00281.cii.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/ChargeTotalAmount"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-478|fail"
+  ]
+ },
+ {
+  "name": "m00308.cii.xml",
+  "parent": "mutated/m00305.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ShipToTradeParty/GlobalID/@schemeID",
+    "detail": "0088 → VA"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CL-26|fail"
+  ]
+ },
+ {
+  "name": "m00309.cii.xml",
+  "parent": "generated/g0021-xrechnung.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount"
+   },
+   {
+    "kind": "attr-delete",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/BillingSpecifiedPeriod/EndDateTime/DateTimeString/@format"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/SpecifiedTaxRegistration/ID/@schemeID",
+    "detail": "VA → EUR"
+   }
+  ],
+  "fresh": [
+   "cii:BR-IC-03|fail"
+  ]
+ },
+ {
+  "name": "m00310.ubl.xml",
+  "parent": "mutated/m00277.ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/AllowanceCharge/TaxCategory"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-O-04|fail"
+  ]
+ },
+ {
+  "name": "m00311.ubl.xml",
+  "parent": "generated/g0008-en16931.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CreditNote/TaxTotal/TaxSubtotal/TaxAmount",
+    "detail": "0.00 → 0.01"
+   },
+   {
+    "kind": "duplicate",
+    "path": "CreditNote/CreditNoteLine/AllowanceCharge/AllowanceChargeReason"
+   },
+   {
+    "kind": "value",
+    "path": "CreditNote/PaymentTerms/Note",
+    "detail": "Zahlbar innerhalb von 14 Tagen ohne Abzug. → 57"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-AE-09|fail"
+  ]
+ },
+ {
+  "name": "m00312.cii.xml",
+  "parent": "mutated/m00278.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/DefinedTradeContact/PersonName",
+    "detail": "Tim Tester → 58"
+   }
+  ],
+  "fresh": [
+   "cii:BR-O-04|fail"
+  ]
+ },
+ {
+  "name": "m00313.ubl.xml",
+  "parent": "mutated/m00279.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "PartyName"
+   },
+   {
+    "kind": "delete",
+    "path": "IdentificationCode"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-17|fail"
+  ]
+ },
+ {
+  "name": "m00314.ubl.xml",
+  "parent": "mutated/m00272.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/Percent",
+    "detail": "25 → -25"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-AF-05|fail"
+  ]
+ },
+ {
+  "name": "m00315.cii.xml",
+  "parent": "mutated/m00295.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/LineTotalAmount",
+    "detail": "11693.87 → 1.001"
+   }
+  ],
+  "fresh": [
+   "cii:BR-DEC-09|fail"
+  ]
+ },
+ {
+  "name": "m00316.ubl.xml",
+  "parent": "mutated/m00297.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Percent"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/LegalMonetaryTotal/PayableAmount/@currencyID",
+    "detail": "EUR → "
+   }
+  ],
+  "fresh": [
+   "ubl:BR-Z-05|fail"
+  ]
+ },
+ {
+  "name": "m00317.cii.xml",
+  "parent": "mutated/m00047.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/SpecifiedTradeAllowanceCharge/ActualAmount"
+   },
+   {
+    "kind": "delete",
+    "path": "CalculatedAmount"
+   }
+  ],
+  "fresh": [
+   "cii:BR-AE-09|fail"
+  ]
+ },
+ {
+  "name": "m00318.ubl.xml",
+  "parent": "mutated/m00272.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "DocumentDescription"
+   },
+   {
+    "kind": "duplicate",
+    "path": "Invoice/InvoiceLine/DocumentReference"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-52|fail"
+  ]
+ },
+ {
+  "name": "m00319.cii.xml",
+  "parent": "xrechnung-testsuite/standard/03.06a-INVOICE_uncefact.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/PayeeTradeParty"
+   },
+   {
+    "kind": "delete",
+    "path": "IncludedNote"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/CategoryCode",
+    "detail": "Z → B"
+   }
+  ],
+  "fresh": [
+   "cii:BR-B-01|fail",
+   "cii:BR-B-02|fail"
+  ]
+ },
+ {
+  "name": "m00320.cii.xml",
+  "parent": "mutated/m00021.cii.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax/RateApplicablePercent",
+    "detail": "0.00 → -0.01"
+   },
+   {
+    "kind": "delete",
+    "path": "Name"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/CategoryCode",
+    "detail": "Z → G"
+   }
+  ],
+  "fresh": [
+   "cii:BR-G-10|fail"
+  ]
+ },
+ {
+  "name": "m00321.cii.xml",
+  "parent": "mutated/m00271.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "SellerTradeParty"
+   },
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/AdditionalReferencedDocument/AttachmentBinaryObject"
+   }
+  ],
+  "fresh": [
+   "cii:BR-TMP-5|fail"
+  ]
+ },
+ {
+  "name": "m00322.cii.xml",
+  "parent": "mutated/m00284.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementPaymentMeans/Information"
+   },
+   {
+    "kind": "duplicate",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/GrossPriceProductTradePrice/AppliedTradeAllowanceCharge/ActualAmount"
+   },
+   {
+    "kind": "delete",
+    "path": "IssuerAssignedID"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-468|fail"
+  ]
+ },
+ {
+  "name": "m00323.cii.xml",
+  "parent": "mutated/m00084.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge/CategoryTradeTax/CategoryCode",
+    "detail": "E → S"
+   }
+  ],
+  "fresh": [
+   "cii:BR-S-06|fail"
+  ]
+ },
+ {
+  "name": "m00324.cii.xml",
+  "parent": "mutated/m00321.cii.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax"
+   },
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/AdditionalReferencedDocument/AttachmentBinaryObject/@filename",
+    "detail": "EHF.pdf → ZZZ"
+   },
+   {
+    "kind": "delete",
+    "path": "RateApplicablePercent"
+   }
+  ],
+  "fresh": [
+   "cii:BR-S-07|fail"
+  ]
+ },
+ {
+  "name": "m00325.cii.xml",
+  "parent": "mutated/m00005.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/AssociatedDocumentLineDocument/LineID",
+    "detail": "2 → 2500"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/CategoryCode",
+    "detail": "S → E"
+   }
+  ],
+  "fresh": [
+   "cii:BR-E-10|fail"
+  ]
+ },
+ {
+  "name": "m00326.ubl.xml",
+  "parent": "en16931/ubl/examples/ubl-tc434-example3.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/PaymentMeans"
+   },
+   {
+    "kind": "duplicate",
+    "path": "Invoice/InvoiceLine/Item/Description"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-50|fail"
+  ]
+ },
+ {
+  "name": "m00327.ubl.xml",
+  "parent": "mutated/m00313.ubl.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/InvoiceLine/Price/AllowanceCharge/Amount/@currencyID",
+    "detail": "SEK → x"
+   },
+   {
+    "kind": "duplicate",
+    "path": "Invoice/ReceiptDocumentReference"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-02|fail"
+  ]
+ },
+ {
+  "name": "m00328.ubl.xml",
+  "parent": "mutated/m00327.ubl.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/InvoiceLine/Item/CommodityClassification/ItemClassificationCode/@listID",
+    "detail": "SST → 102"
+   },
+   {
+    "kind": "number",
+    "path": "Invoice/InvoiceTypeCode",
+    "detail": "380 → 381"
+   },
+   {
+    "kind": "delete",
+    "path": "StreetName"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-TMP-CVD-01|fail"
+  ]
+ },
+ {
+  "name": "m00329.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-Inkopskort.xml#xrechnung",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "PayeeFinancialAccount"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/Name",
+    "detail": "Parkeringsbolaget → Musiktjänst: Månadens låtar, december 2017"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/AllowanceCharge"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-O-14|fail"
+  ]
+ },
+ {
+  "name": "m00330.cii.xml",
+  "parent": "generated/g0004-en16931.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/ExchangedDocument/ID",
+    "detail": "RE-2026-0001 →  "
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/BuyerTradeParty/PostalTradeAddress/CityName",
+    "detail": "Berlin → FC"
+   },
+   {
+    "kind": "delete",
+    "path": "RateApplicablePercent"
+   }
+  ],
+  "fresh": [
+   "cii:BR-02|fail"
+  ]
+ },
+ {
+  "name": "m00331.ubl.xml",
+  "parent": "mutated/m00318.ubl.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/AccountingCustomerParty/Party/PartyIdentification/ID/@schemeID",
+    "detail": "0088 → 9930"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/AccountingSupplierParty/Party/PostalAddress/AdditionalStreetName",
+    "detail": "BOX 123 → 95"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-DEX-04|fail"
+  ]
+ },
+ {
+  "name": "m00332.cii.xml",
+  "parent": "mutated/m00324.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/AdditionalReferencedDocument/AttachmentBinaryObject/@mimeCode",
+    "detail": "application/pdf → USD"
+   },
+   {
+    "kind": "delete",
+    "path": "SellerOrderReferencedDocument"
+   },
+   {
+    "kind": "delete",
+    "path": "CategoryCode"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CL-24|fail"
+  ]
+ },
+ {
+  "name": "m00333.ubl.xml",
+  "parent": "mutated/m00283.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "CityName"
+   },
+   {
+    "kind": "delete",
+    "path": "PostalAddress"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-19|fail"
+  ]
+ },
+ {
+  "name": "m00334.ubl.xml",
+  "parent": "mutated/m00303.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "PartyName"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-18|fail"
+  ]
+ },
+ {
+  "name": "m00335.cii.xml",
+  "parent": "en16931/cii/examples/CII_example7.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/DefinedTradeContact/DepartmentName"
+   }
+  ],
+  "fresh": [
+   "cii:CII-SR-465|fail"
+  ]
+ },
+ {
+  "name": "m00336.cii.xml",
+  "parent": "mutated/m00278.cii.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ShipToTradeParty/GlobalID/@schemeID",
+    "detail": "0088 → FC"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeAllowanceCharge/Reason",
+    "detail": "Fixed long term → 875"
+   },
+   {
+    "kind": "delete",
+    "path": "LineID"
+   }
+  ],
+  "fresh": [
+   "cii:BR-DEX-08|fail"
+  ]
+ },
+ {
+  "name": "m00337.cii.xml",
+  "parent": "mutated/m00298.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeAgreement/BuyerOrderReferencedDocument/LineID",
+    "detail": "2 → XPP"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/AdditionalReferencedDocument/Name"
+   }
+  ],
+  "fresh": [
+   "cii:BR-TMP-4|fail"
+  ]
+ },
+ {
+  "name": "m00338.ubl.xml",
+  "parent": "mutated/m00182.ubl.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/Delivery/DeliveryLocation/ID/@schemeID",
+    "detail": "0088 → 610"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-26|fail"
+  ]
+ },
+ {
+  "name": "m00339.ubl.xml",
+  "parent": "en16931/ubl/examples/ubl-tc434-example8.xml#xrechnung-cvd",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxAmount/@currencyID",
+    "detail": "EUR → 0204"
+   },
+   {
+    "kind": "delete",
+    "path": "Value"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/InvoiceLine/Price/PriceAmount/@currencyID",
+    "detail": "EUR → 610"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-54|fail"
+  ]
+ },
+ {
+  "name": "m00340.ubl.xml",
+  "parent": "mutated/m00338.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/LegalMonetaryTotal/PrepaidAmount",
+    "detail": "0 → 2018210"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/ID",
+    "detail": "2018210 → "
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/TaxRepresentativeParty/PostalAddress/AddressLine/Line",
+    "detail": "TaxREP-line3 → SEK"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-02|fail"
+  ]
+ },
+ {
+  "name": "m00341.ubl.xml",
+  "parent": "mutated/m00002.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/PaymentMeans/PaymentMeansCode",
+    "detail": "58 → 59"
+   }
+  ],
+  "fresh": [
+   "ubl:PEPPOL-EN16931-R061|fail",
+   "ubl:BR-DE-25-a|fail",
+   "ubl:BR-DE-25-b|fail"
+  ]
+ },
+ {
+  "name": "m00342.ubl.xml",
+  "parent": "mutated/m00292.ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/TaxRepresentativeParty/PartyTaxScheme"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-23|fail"
+  ]
+ },
+ {
+  "name": "m00343.ubl.xml",
+  "parent": "mutated/m00249.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/AdditionalDocumentReference/Attachment/ExternalReference/URI",
+    "detail": "http://www.example.com/index.html → FC"
+   },
+   {
+    "kind": "attr-delete",
+    "path": "Invoice/InvoiceLine/Item/StandardItemIdentification/ID/@schemeID"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-TMP-2|fail"
+  ]
+ },
+ {
+  "name": "m00344.ubl.xml",
+  "parent": "en16931/ubl/examples/issue116.xml#en16931",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/AllowanceCharge/TaxCategory/Percent",
+    "detail": "0 → 12"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-E-07|fail"
+  ]
+ },
+ {
+  "name": "m00345.ubl.xml",
+  "parent": "mutated/m00343.ubl.xml",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/AdditionalDocumentReference/Attachment/EmbeddedDocumentBinaryObject/@mimeCode",
+    "detail": "text/csv → 610"
+   },
+   {
+    "kind": "attr",
+    "path": "Invoice/Delivery/DeliveryLocation/ID/@schemeID",
+    "detail": "0088 → SEPA"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-CL-24|fail"
+  ]
+ },
+ {
+  "name": "m00346.ubl.xml",
+  "parent": "mutated/m00318.ubl.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "Party"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/OrderReference"
+   },
+   {
+    "kind": "delete",
+    "path": "InvoiceTypeCode"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-AF-02|fail"
+  ]
+ },
+ {
+  "name": "m00347.cii.xml",
+  "parent": "mutated/m00299.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "NetPriceProductTradePrice"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/InvoiceCurrencyCode",
+    "detail": "DKK → EUR"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ShipToTradeParty/Name",
+    "detail": "Logistic service Ltd → 20250101"
+   }
+  ],
+  "fresh": [
+   "cii:PEPPOL-EN16931-R005|fail"
+  ]
+ },
+ {
+  "name": "m00348.cii.xml",
+  "parent": "generated/g0030-xrechnung-cvd.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "PostalTradeAddress"
+   },
+   {
+    "kind": "number",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax/RateApplicablePercent",
+    "detail": "0 → 0"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTradeParty/DefinedTradeContact/PersonName",
+    "detail": "Max Mustermann → INVALIDIBAN"
+   }
+  ],
+  "fresh": [
+   "cii:BR-IC-12|fail"
+  ]
+ },
+ {
+  "name": "m00349.ubl.xml",
+  "parent": "en16931/test/testfiles/Invoice-Max_content.xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "attr",
+    "path": "Invoice/LegalMonetaryTotal/PayableRoundingAmount/@currencyID",
+    "detail": "SEK → x"
+   },
+   {
+    "kind": "attr-delete",
+    "path": "Invoice/AdditionalDocumentReference/Attachment/EmbeddedDocumentBinaryObject/@filename"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-DT-07|fail"
+  ]
+ },
+ {
+  "name": "m00350.cii.xml",
+  "parent": "mutated/m00323.cii.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/SellerTaxRepresentativeTradeParty/PostalTradeAddress/CountrySubDivisionName",
+    "detail": "Bayern → urn:cen.eu:en16931:2017#conformant#urn:xeinkauf.de:kosit:extension:xrechnung_3.0"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ShipToTradeParty/PostalTradeAddress/CountryID",
+    "detail": "DE → 10"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation/ChargeTotalAmount",
+    "detail": "20000 → 1.001"
+   }
+  ],
+  "fresh": [
+   "cii:BR-DEC-11|fail"
+  ]
+ },
+ {
+  "name": "m00351.cii.xml",
+  "parent": "xrechnung-testsuite/technical-cases/cvd/02.01a-cvd_INVOICE_uncefact.xml#en16931",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/DueDateTypeCode"
+   }
+  ],
+  "fresh": [
+   "cii:BR-CO-03|fail"
+  ]
+ },
+ {
+  "name": "m00352.ubl.xml",
+  "parent": "mutated/m00328.ubl.xml",
+  "mutations": [
+   {
+    "kind": "duplicate",
+    "path": "Invoice/AdditionalDocumentReference"
+   },
+   {
+    "kind": "delete",
+    "path": "MultiplierFactorNumeric"
+   },
+   {
+    "kind": "value",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory/TaxScheme/ID",
+    "detail": "VAT → 71"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-04|fail"
+  ]
+ },
+ {
+  "name": "m00353.ubl.xml",
+  "parent": "mutated/m00343.ubl.xml",
+  "mutations": [
+   {
+    "kind": "number",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxAmount",
+    "detail": "0 → 1"
+   },
+   {
+    "kind": "delete",
+    "path": "TaxCategory"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-E-09|fail"
+  ]
+ },
+ {
+  "name": "m00354.ubl.xml",
+  "parent": "mutated/m00310.ubl.xml",
+  "mutations": [
+   {
+    "kind": "value",
+    "path": "Invoice/TaxTotal/TaxSubtotal/TaxCategory/TaxScheme/ID",
+    "detail": "VAT → USD"
+   },
+   {
+    "kind": "duplicate",
+    "path": "Invoice/InvoicePeriod"
+   }
+  ],
+  "fresh": [
+   "ubl:UBL-SR-49|fail"
+  ]
+ },
+ {
+  "name": "m00355.ubl.xml",
+  "parent": "en16931/test/testfiles/BIS_Billing_30-Forskott_(ej moms).xml#xrechnung-extension",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/AllowanceCharge"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-O-13|fail"
+  ]
+ },
+ {
+  "name": "m00356.ubl.xml",
+  "parent": "mutated/m00346.ubl.xml",
+  "mutations": [
+   {
+    "kind": "graft",
+    "path": "Invoice/AllowanceCharge"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/InvoiceLine/Item/ClassifiedTaxCategory"
+   },
+   {
+    "kind": "graft",
+    "path": "Invoice/AllowanceCharge/AllowanceChargeReason"
+   }
+  ],
+  "fresh": [
+   "ubl:BR-E-03|fail"
+  ]
+ },
+ {
+  "name": "m00357.cii.xml",
+  "parent": "generated/g0012-en16931.cii.xml",
+  "mutations": [
+   {
+    "kind": "delete",
+    "path": "SpecifiedLineTradeAgreement"
+   },
+   {
+    "kind": "graft",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount"
+   },
+   {
+    "kind": "value",
+    "path": "CrossIndustryInvoice/SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/ApplicableTradeTax/CalculatedAmount",
+    "detail": "0.00 → 59"
+   }
+  ],
+  "fresh": [
+   "cii:BR-IC-09|fail"
+  ]
+ }
+]

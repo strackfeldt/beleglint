@@ -1,0 +1,33 @@
+# Changesets: on main, open/update the "Version packages" PR; when it is merged, publish to npm
+# with provenance and deploy the checker. Publishing is OFF until the repository variable
+# NPM_PUBLISH is set to "true" (and the NPM_TOKEN secret exists) — the owner decides.
+name: release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write # npm provenance
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm, registry-url: "https://registry.npmjs.org" }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter beleglint build
+      - run: pnpm --filter @beleglint/rules verify
+      - uses: changesets/action@v1
+        id: changesets
+        with:
+          version: pnpm changeset version
+          publish: ${{ vars.NPM_PUBLISH == 'true' && 'pnpm changeset publish --provenance' || 'echo "publishing disabled (vars.NPM_PUBLISH)"' }}
+          title: "Version packages"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: "true"

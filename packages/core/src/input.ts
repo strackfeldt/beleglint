@@ -1,0 +1,57 @@
+// Turning user input (string / bytes; XML or PDF) into bytes + a parsed document. Pure.
+import { parseXmlDocument, type Document } from "slimdom"
+import { extractInvoiceFromPdf, isPdf } from "./pdf/extract.ts"
+
+export type Input = string | Uint8Array | ArrayBuffer
+
+export interface ParsedInput {
+  readonly source: "xml" | "pdf"
+  readonly attachment?: string
+  readonly bytes: Uint8Array
+  readonly doc: Document
+}
+
+export type ParseResult = { readonly ok: true; readonly value: ParsedInput } | { readonly ok: false; readonly error: string }
+
+/** Decode XML bytes honouring the BOM and the XML declaration's encoding. */
+export const decodeXml = (bytes: Uint8Array): string => {
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(3))
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le", { fatal: true }).decode(bytes.subarray(2))
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be", { fatal: true }).decode(bytes.subarray(2))
+  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 200))
+  const enc = /^<\?xml[^>]*encoding\s*=\s*["']([A-Za-z0-9._-]+)["']/.exec(head)?.[1] ?? "utf-8"
+  return new TextDecoder(enc, { fatal: true }).decode(bytes)
+}
+
+/** Parse user input. PDF extraction is asynchronous (DecompressionStream), hence a Promise. */
+export const parseInputAsync = async (input: Input): Promise<ParseResult> => {
+  const bytes = toBytes(input)
+  if (!isPdf(bytes)) return parseInput(input)
+  const r = await extractInvoiceFromPdf(bytes)
+  if (!r.ok) return r
+  return parseXml(r.value.bytes, "pdf", r.value.name)
+}
+
+const toBytes = (input: Input) => (typeof input === "string" ? new TextEncoder().encode(input) : input instanceof Uint8Array ? input : new Uint8Array(input))
+
+const parseXml = (bytes: Uint8Array, source: "xml" | "pdf", attachment?: string, text?: string): ParseResult => {
+  let t: string
+  try {
+    t = text ?? decodeXml(bytes)
+  } catch (e) {
+    return { ok: false, error: `cannot decode XML: ${(e as Error).message}` }
+  }
+  try {
+    const doc = parseXmlDocument(t)
+    return { ok: true, value: { source, ...(attachment ? { attachment } : {}), bytes, doc } }
+  } catch (e) {
+    return { ok: false, error: `not well-formed XML${attachment ? ` (${attachment})` : ""}: ${(e as Error).message.split("\n")[0]}` }
+  }
+}
+
+/** Parse XML input synchronously (PDFs are rejected; use parseInputAsync). */
+export const parseInput = (input: Input): ParseResult => {
+  const bytes = toBytes(input)
+  if (isPdf(bytes)) return { ok: false, error: "PDF input needs parseInputAsync" }
+  return parseXml(bytes, "xml", undefined, typeof input === "string" ? input : undefined)
+}

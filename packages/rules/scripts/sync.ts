@@ -1,0 +1,468 @@
+// Syncs pinned upstream validation artefacts into packages/rules/data and regenerates manifest.json.
+//
+//   node scripts/sync.ts            download what the policy needs, verify, write data + manifest
+//   node scripts/sync.ts --verify   offline: check every file in data/ against manifest.json
+//   node scripts/sync.ts --check    exit 10 if upstream has releases the manifest does not cover
+//   node scripts/sync.ts --corpus   download only the conformance corpus, at the versions in manifest.json
+//
+// Sources (all GitHub releases, verified against GitHub's SHA-256 asset digests):
+//   itplr-kosit/validator-configuration-xrechnung  → scenarios.xml + XSDs (+ LICENSE, NOTICE)
+//   ConnectingEurope/eInvoicing-EN16931            → preprocessed .sch (UBL, CII) (+ LICENSE.txt)
+//   itplr-kosit/xrechnung-schematron               → XRechnung .sch (+ LICENSE)
+//   itplr-kosit/xrechnung-testsuite                → test corpus (packages/conformance, not published)
+//   + EN 16931 unit tests from the source archive  → test corpus (packages/conformance)
+//
+// Files are written unmodified. Rule sets are derived from KoSIT's scenarios.xml, so what
+// "XRechnung validation" means comes from KoSIT, not from us.
+import { createHash } from "node:crypto"
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { dirname, join, relative } from "node:path"
+import { fileURLToPath } from "node:url"
+import { unzipSync } from "fflate"
+import { parseXmlDocument, type Element } from "slimdom"
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
+const DATA = join(ROOT, "data")
+const CORPUS = join(ROOT, "../conformance/corpus")
+const MANIFEST = join(ROOT, "manifest.json")
+const POLICY = JSON.parse(readFileSync(join(ROOT, "policy.json"), "utf8")) as Policy
+
+interface Policy {
+  /**
+   * How many XRechnung specification versions to ship (newest first). For each, only the newest
+   * KoSIT configuration release is shipped: releases for the same spec version are bugfixes.
+   */
+  readonly xrechnungVersions: number
+  /** Also ship the newest EN 16931 release as standalone rule sets, even if no KoSIT config uses it yet. */
+  readonly latestEn16931: boolean
+  /**
+   * Validity of specification versions (ISO dates), keyed by "xrechnung-<version>" or "en16931".
+   * Selection uses the invoice date to choose the specification version; within one specification
+   * version, the newest release (bugfix) wins. Without an entry, validFrom is the publish date of the
+   * earliest shipped release of that specification version.
+   */
+  readonly specValidity?: Record<string, { validFrom?: string; validUntil?: string }>
+}
+
+const REPOS = {
+  config: "itplr-kosit/validator-configuration-xrechnung",
+  en16931: "ConnectingEurope/eInvoicing-EN16931",
+  xrechnung: "itplr-kosit/xrechnung-schematron",
+  testsuite: "itplr-kosit/xrechnung-testsuite",
+} as const
+
+interface Release {
+  tag_name: string
+  published_at: string
+  prerelease: boolean
+  draft: boolean
+  html_url: string
+  assets: Array<{ name: string; browser_download_url: string; digest: string | null }>
+}
+
+// ---------------------------------------------------------------------------------------------
+// GitHub + downloads
+
+const gh = async <T>(path: string): Promise<T> => {
+  const headers: Record<string, string> = { accept: "application/vnd.github+json", "user-agent": "beleglint-rules-sync" }
+  if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`
+  const res = await fetch(`https://api.github.com/${path}`, { headers })
+  if (!res.ok) throw new Error(`GitHub API ${path}: ${res.status} ${await res.text()}`)
+  return (await res.json()) as T
+}
+
+const releases = async (repo: string) =>
+  (await gh<Release[]>(`repos/${repo}/releases?per_page=30`)).filter((r) => !r.draft && !r.prerelease)
+
+const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex")
+
+const download = async (url: string, expectedDigest: string | null): Promise<{ bytes: Uint8Array; sha256: string; verified: boolean }> => {
+  const res = await fetch(url, { headers: { "user-agent": "beleglint-rules-sync" } })
+  if (!res.ok) throw new Error(`download ${url}: ${res.status}`)
+  const bytes = new Uint8Array(await res.arrayBuffer())
+  const hash = sha256(bytes)
+  if (expectedDigest) {
+    const [algo, want] = expectedDigest.split(":")
+    if (algo !== "sha256" || want !== hash) throw new Error(`checksum mismatch for ${url}: expected ${expectedDigest}, got sha256:${hash}`)
+  }
+  return { bytes, sha256: hash, verified: expectedDigest !== null }
+}
+
+const raw = async (repo: string, tag: string, path: string) =>
+  download(`https://raw.githubusercontent.com/${repo}/${tag}/${path}`, null)
+
+const asset = (r: Release, pattern: RegExp) => {
+  const a = r.assets.find((x) => pattern.test(x.name))
+  if (!a) throw new Error(`${r.html_url}: no asset matching ${pattern}`)
+  return a
+}
+
+// ---------------------------------------------------------------------------------------------
+// Writing files
+
+interface FileEntry {
+  readonly path: string
+  readonly sha256: string
+  readonly bytes: number
+}
+const written: FileEntry[] = []
+
+const write = (relPath: string, bytes: Uint8Array) => {
+  const abs = join(DATA, relPath)
+  mkdirSync(dirname(abs), { recursive: true })
+  writeFileSync(abs, bytes)
+  written.push({ path: relPath, sha256: sha256(bytes), bytes: bytes.length })
+}
+
+const writeCorpus = (relPath: string, bytes: Uint8Array) => {
+  const abs = join(CORPUS, relPath)
+  mkdirSync(dirname(abs), { recursive: true })
+  writeFileSync(abs, bytes)
+}
+
+const text = (b: Uint8Array) => new TextDecoder().decode(b)
+
+/** Formatting-independent fingerprint of a compiled XSL: its sorted test/match/select expressions. */
+const xslFingerprint = (b: Uint8Array) =>
+  sha256(
+    new TextEncoder().encode(
+      [...text(b).matchAll(/\b(?:test|match|select)="([^"]*)"/g)]
+        .map((m) => m[1]!.replace(/\s+/g, " ").trim())
+        .sort()
+        .join("\n"),
+    ),
+  )
+
+// ---------------------------------------------------------------------------------------------
+// Model written to manifest.json (mirrors beleglint's RuleSet schema)
+
+type Syntax = "ubl-invoice" | "ubl-creditnote" | "cii"
+type Level = "error" | "warning" | "information"
+
+interface Source {
+  readonly repo: string
+  readonly tag: string
+  readonly version: string
+  readonly publishedAt: string
+  readonly assets: Array<{ name: string; sha256: string; verified: boolean }>
+  readonly licence: string
+}
+
+interface RuleSetDef {
+  readonly id: string
+  readonly version: string
+  readonly title: string
+  readonly syntax: Syntax
+  readonly match: { readonly xpath: string; readonly namespaces: Record<string, string> }
+  /** Specification version this rule set implements, e.g. "xrechnung-3.0.2" or "en16931". */
+  readonly spec: string
+  readonly validFrom: string
+  readonly validUntil?: string
+  /** Publish date of the rule release; the newest release wins among rule sets of one spec version. */
+  readonly releasedAt: string
+  readonly steps: ReadonlyArray<
+    | { readonly kind: "xsd"; readonly name: string; readonly schema: string; readonly files: ReadonlyArray<string> }
+    | { readonly kind: "schematron"; readonly name: string; readonly file: string; readonly includes: ReadonlyArray<string> }
+  >
+  readonly severityOverrides: Record<string, Level>
+  readonly origin: { readonly kind: "kosit-scenario"; readonly config: string; readonly scenario: string } | { readonly kind: "en16931-standalone" }
+  /** Whether conformance against the KoSIT validator is possible for this exact rule set. */
+  readonly kositComparable: boolean
+}
+
+// ---------------------------------------------------------------------------------------------
+
+const SC = "http://www.xoev.de/de/validator/framework/1/scenarios"
+
+const slug = (s: string) =>
+  s
+    .replace(/^EN16931\s+XRechnung/i, "xrechnung")
+    .replace(/^EN16931/i, "en16931")
+    .toLowerCase()
+    .replace(/[()]/g, " ")
+    .trim()
+    .replace(/\s+/g, "-")
+
+const syntaxOf = (xsd: string | undefined, sch: string[]): Syntax => {
+  if (xsd?.includes("CreditNote")) return "ubl-creditnote"
+  if (xsd?.includes("UBL-Invoice")) return "ubl-invoice"
+  if (xsd?.includes("CrossIndustryInvoice") || sch.some((s) => s.includes("CII"))) return "cii"
+  throw new Error(`cannot determine syntax (xsd ${xsd}, sch ${sch})`)
+}
+
+/** Map a KoSIT XSL resource to the unmodified Schematron source we ship. */
+const schFor = (xslLocation: string, en: string, xr: string): { file: string; includes: string[] } => {
+  const base = xslLocation.split("/").pop()!
+  switch (base) {
+    case "EN16931-UBL-validation.xsl":
+      return { file: `en16931/${en}/ubl/EN16931-UBL-validation-preprocessed.sch`, includes: [] }
+    case "EN16931-CII-validation.xsl":
+      return { file: `en16931/${en}/cii/EN16931-CII-validation-preprocessed.sch`, includes: [] }
+    case "XRechnung-UBL-validation.xsl":
+      return { file: `xrechnung-schematron/${xr}/schematron/ubl/XRechnung-UBL-validation.sch`, includes: [`xrechnung-schematron/${xr}/schematron/common.sch`] }
+    case "XRechnung-CII-validation.xsl":
+      return { file: `xrechnung-schematron/${xr}/schematron/cii/XRechnung-CII-validation.sch`, includes: [`xrechnung-schematron/${xr}/schematron/common.sch`] }
+    default:
+      throw new Error(`unknown Schematron resource in KoSIT scenarios: ${xslLocation} — extend schFor()`)
+  }
+}
+
+const childText = (el: Element, name: string) => el.children.find((c) => c.namespaceURI === SC && c.localName === name)?.textContent?.trim()
+const childrenNamed = (el: Element, name: string) => el.children.filter((c) => c.namespaceURI === SC && c.localName === name)
+
+interface ParsedConfig {
+  readonly version: string
+  readonly release: Release
+  readonly en16931: string
+  readonly xrechnung: string
+  readonly files: Record<string, Uint8Array>
+  readonly zip: { name: string; sha256: string; verified: boolean }
+  /** XRechnung specification version, from the asset name (xrechnung-3.0.2-validator-configuration-…). */
+  readonly spec: string
+}
+
+const parseConfig = async (r: Release): Promise<ParsedConfig> => {
+  const a = asset(r, /validator-configuration.*\.zip$/)
+  const dl = await download(a.browser_download_url, a.digest)
+  const files = unzipSync(dl.bytes)
+  const scenarios = files["scenarios.xml"]
+  if (!scenarios) throw new Error(`${r.tag_name}: scenarios.xml missing`)
+  const s = text(scenarios)
+  const en = /eInvoicing-EN16931\/releases\/download\/validation-(\d+(?:\.\d+)+)\//.exec(s)?.[1]
+  const xr = /xrechnung-[\d.]+-schematron\/(\d+(?:\.\d+)+)\//.exec(s)?.[1] ?? /xrechnung-schematron\/releases\/download\/(?:v|release-)(\d+(?:\.\d+)+)\//.exec(s)?.[1]
+  if (!en || !xr) throw new Error(`${r.tag_name}: could not find EN 16931 (${en}) / XRechnung Schematron (${xr}) versions in scenarios.xml`)
+  const spec = /^xrechnung-(\d+(?:\.\d+)+)-validator-configuration/.exec(a.name)?.[1]
+  if (!spec) throw new Error(`${a.name}: cannot read the XRechnung version from the asset name`)
+  return { version: r.tag_name.replace(/^(v|release-)/, ""), release: r, en16931: en, xrechnung: xr, files, zip: { name: a.name, sha256: dl.sha256, verified: dl.verified }, spec }
+}
+
+const validity = (spec: string, earliestRelease: string) => {
+  const v = POLICY.specValidity?.[spec]
+  return { validFrom: v?.validFrom ?? earliestRelease, ...(v?.validUntil ? { validUntil: v.validUntil } : {}) }
+}
+
+const buildRuleSets = (cfg: ParsedConfig, earliestOfSpec: string, earliestEn: string): RuleSetDef[] => {
+  const doc = parseXmlDocument(text(cfg.files["scenarios.xml"]!))
+  const out: RuleSetDef[] = []
+  for (const sc of childrenNamed(doc.documentElement!, "scenario")) {
+    const name = childText(sc, "name")!
+    const namespaces: Record<string, string> = {}
+    for (const ns of childrenNamed(sc, "namespace")) namespaces[ns.getAttribute("prefix")!] = ns.textContent!.trim()
+    const xsdLoc = childrenNamed(sc, "validateWithXmlSchema").map((v) => v.getElementsByTagNameNS(SC, "location")[0]!.textContent!.trim())
+    const schLoc = childrenNamed(sc, "validateWithSchematron").map((v) => v.getElementsByTagNameNS(SC, "location")[0]!.textContent!.trim())
+    const xsdDir = (loc: string) => loc.split("/").slice(0, 4).join("/") // resources/<syntax>/<ver>/xsd
+    const configDir = `kosit-config/${cfg.version}`
+    const steps: RuleSetDef["steps"][number][] = [
+      ...xsdLoc.map((loc) => ({
+        kind: "xsd" as const,
+        name: "XML Schema",
+        schema: `${configDir}/${loc}`,
+        files: Object.keys(cfg.files)
+          .filter((f) => f.startsWith(xsdDir(loc) + "/") && f.endsWith(".xsd"))
+          .map((f) => `${configDir}/${f}`)
+          .sort(),
+      })),
+      ...schLoc.map((loc, i) => ({
+        kind: "schematron" as const,
+        name: childrenNamed(sc, "validateWithSchematron")[i]!.getElementsByTagNameNS(SC, "name")[0]!.textContent!.trim(),
+        ...schFor(loc, cfg.en16931, cfg.xrechnung),
+      })),
+    ]
+    const severityOverrides: Record<string, Level> = {}
+    for (const cl of sc.getElementsByTagNameNS(SC, "customLevel")) severityOverrides[cl.textContent!.trim()] = cl.getAttribute("level") as Level
+    const id = slug(name)
+    const isXr = id.startsWith("xrechnung")
+    out.push({
+      id,
+      version: isXr ? `${cfg.xrechnung}+kosit.${cfg.version}` : `${cfg.en16931}+kosit.${cfg.version}`,
+      title: name,
+      syntax: syntaxOf(xsdLoc[0], schLoc),
+      match: { xpath: childText(sc, "match")!, namespaces },
+      spec: isXr ? `xrechnung-${cfg.spec}` : "en16931",
+      ...(isXr ? validity(`xrechnung-${cfg.spec}`, earliestOfSpec) : validity("en16931", earliestEn)),
+      releasedAt: cfg.release.published_at.slice(0, 10),
+      steps,
+      severityOverrides,
+      origin: { kind: "kosit-scenario", config: cfg.version, scenario: name },
+      kositComparable: true,
+    })
+  }
+  return out
+}
+
+const enStandalone = (en: string, latestCfg: ParsedConfig, from: RuleSetDef[], releasedAt: string): RuleSetDef[] =>
+  from
+    .filter((rs) => rs.id.startsWith("en16931-"))
+    .map((rs) => ({
+      ...rs,
+      version: en,
+      releasedAt,
+      steps: rs.steps.map((s) => (s.kind === "schematron" ? { ...s, file: s.file.replace(`en16931/${latestCfg.en16931}/`, `en16931/${en}/`) } : s)),
+      origin: { kind: "en16931-standalone" as const },
+      kositComparable: false,
+    }))
+
+// ---------------------------------------------------------------------------------------------
+
+const verify = () => {
+  const manifest = JSON.parse(readFileSync(MANIFEST, "utf8")) as { files: FileEntry[] }
+  let bad = 0
+  for (const f of manifest.files) {
+    const abs = join(DATA, f.path)
+    if (!existsSync(abs)) {
+      console.error(`missing: ${f.path}`)
+      bad++
+      continue
+    }
+    const h = sha256(readFileSync(abs))
+    if (h !== f.sha256) {
+      console.error(`modified: ${f.path}`)
+      bad++
+    }
+  }
+  const listed = new Set(manifest.files.map((f) => f.path))
+  const walk = (d: string): string[] => readdirSync(d).flatMap((x) => (statSync(join(d, x)).isDirectory() ? walk(join(d, x)) : [relative(DATA, join(d, x))]))
+  for (const f of walk(DATA)) if (!listed.has(f)) {
+    console.error(`unlisted: ${f}`)
+    bad++
+  }
+  console.log(bad === 0 ? `ok: ${manifest.files.length} files match manifest.json` : `${bad} problem(s)`)
+  process.exit(bad === 0 ? 0 : 1)
+}
+
+/** Test corpora: the XRechnung test suite instances and the EN 16931 test files / examples. */
+const syncCorpus = async (ts: Release, en: Release): Promise<Source> => {
+  rmSync(CORPUS, { recursive: true, force: true })
+  const a = asset(ts, /testsuite.*\.zip$/)
+  const dl = await download(a.browser_download_url, a.digest)
+  for (const [path, bytes] of Object.entries(unzipSync(dl.bytes))) if (path.startsWith("instances/") && path.endsWith(".xml")) writeCorpus(`xrechnung-testsuite/${path.slice("instances/".length)}`, bytes)
+  // EN 16931 unit tests + test files from the release source archive (GitHub has no digest for those).
+  const src = await download(`https://codeload.github.com/${REPOS.en16931}/zip/refs/tags/${en.tag_name}`, null)
+  for (const [path, bytes] of Object.entries(unzipSync(src.bytes))) {
+    const m = /^[^/]+\/(test\/.+\.xml|(?:ubl|cii)\/examples\/.+\.xml)$/i.exec(path)
+    if (m) writeCorpus(`en16931/${m[1]}`, bytes)
+  }
+  return { repo: REPOS.testsuite, tag: ts.tag_name, version: ts.tag_name.replace(/^(v|release-)/, ""), publishedAt: ts.published_at, assets: [{ name: a.name, sha256: dl.sha256, verified: dl.verified }], licence: "Apache-2.0" }
+}
+
+/** --corpus: download only the test corpora, at the versions pinned in manifest.json (for CI). */
+const corpusOnly = async () => {
+  const manifest = JSON.parse(readFileSync(MANIFEST, "utf8")) as { sources: Source[] }
+  const pinned = (repo: string) => manifest.sources.filter((s) => s.repo === repo).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))[0]
+  const ts = pinned(REPOS.testsuite)
+  const en = pinned(REPOS.en16931)
+  if (!ts || !en) throw new Error("manifest.json lacks test suite / EN 16931 sources")
+  await syncCorpus(await gh<Release>(`repos/${REPOS.testsuite}/releases/tags/${ts.tag}`), await gh<Release>(`repos/${REPOS.en16931}/releases/tags/${en.tag}`))
+  console.log(`corpus: ${ts.repo}@${ts.tag}, ${en.repo}@${en.tag}`)
+}
+
+const main = async () => {
+  if (process.argv.includes("--verify")) return verify()
+  if (process.argv.includes("--corpus")) return corpusOnly()
+
+  const specOf = (r: Release) => /^xrechnung-(\d+(?:\.\d+)+)-validator-configuration/.exec(r.assets.find((a) => /validator-configuration.*\.zip$/.test(a.name))?.name ?? "")?.[1]
+  const cfgReleases: Release[] = []
+  for (const r of await releases(REPOS.config)) {
+    const spec = specOf(r)
+    if (!spec || cfgReleases.some((c) => specOf(c) === spec)) continue
+    if (cfgReleases.length >= POLICY.xrechnungVersions) break
+    cfgReleases.push(r)
+  }
+  const enReleases = await releases(REPOS.en16931)
+  const xrReleases = await releases(REPOS.xrechnung)
+  const tsReleases = await releases(REPOS.testsuite)
+
+  if (process.argv.includes("--check")) {
+    const manifest = existsSync(MANIFEST) ? (JSON.parse(readFileSync(MANIFEST, "utf8")) as { sources: Source[] }) : { sources: [] }
+    const have = new Set(manifest.sources.map((s) => `${s.repo}@${s.tag}`))
+    const latest = [
+      `${REPOS.config}@${cfgReleases[0]!.tag_name}`,
+      `${REPOS.testsuite}@${tsReleases[0]!.tag_name}`,
+      ...(POLICY.latestEn16931 ? [`${REPOS.en16931}@${enReleases[0]!.tag_name}`] : []),
+    ]
+    const missing = latest.filter((l) => !have.has(l))
+    console.log(missing.length ? `new upstream releases: ${missing.join(", ")}` : "up to date")
+    process.exit(missing.length ? 10 : 0)
+  }
+
+  rmSync(DATA, { recursive: true, force: true })
+  const sources: Source[] = []
+  const ruleSets: RuleSetDef[] = []
+  const configs: ParsedConfig[] = []
+  for (const r of cfgReleases) configs.push(await parseConfig(r))
+
+  // KoSIT configurations (newest first).
+  const earliest = (dates: string[]) => dates.sort()[0]!
+  const earliestEn = earliest(configs.map((c) => enReleases.find((r) => r.tag_name === `validation-${c.en16931}`)?.published_at.slice(0, 10) ?? c.release.published_at.slice(0, 10)))
+  for (const cfg of configs) {
+    const dir = `kosit-config/${cfg.version}`
+    for (const [path, bytes] of Object.entries(cfg.files)) if (path === "scenarios.xml" || (path.startsWith("resources/") && path.endsWith(".xsd"))) write(`${dir}/${path}`, bytes)
+    for (const f of ["LICENSE", "NOTICE"]) write(`${dir}/${f}`, (await raw(REPOS.config, cfg.release.tag_name, f)).bytes)
+    sources.push({ repo: REPOS.config, tag: cfg.release.tag_name, version: cfg.version, publishedAt: cfg.release.published_at, assets: [cfg.zip], licence: "Apache-2.0" })
+    const earliestOfSpec = earliest(configs.filter((c) => c.spec === cfg.spec).map((c) => c.release.published_at.slice(0, 10)))
+    ruleSets.push(...buildRuleSets(cfg, earliestOfSpec, earliestEn))
+  }
+
+  // EN 16931 Schematron: versions used by the configs + optionally the newest release.
+  const enVersions = new Set(configs.map((c) => c.en16931))
+  const latestEn = enReleases[0]!.tag_name.replace(/^validation-/, "")
+  if (POLICY.latestEn16931) enVersions.add(latestEn)
+  for (const v of enVersions) {
+    const r = enReleases.find((x) => x.tag_name === `validation-${v}`)
+    if (!r) throw new Error(`EN 16931 release validation-${v} not found`)
+    const assets: Source["assets"] = []
+    for (const syn of ["ubl", "cii"] as const) {
+      const a = asset(r, new RegExp(`^en16931-${syn}-.*\\.zip$`))
+      const dl = await download(a.browser_download_url, a.digest)
+      assets.push({ name: a.name, sha256: dl.sha256, verified: dl.verified })
+      const files = unzipSync(dl.bytes)
+      const pre = Object.keys(files).filter((f) => f.startsWith("schematron/preprocessed/") && f.endsWith(".sch"))
+      if (pre.length !== 1) throw new Error(`${a.name}: expected one preprocessed .sch, found ${pre.length}`)
+      write(`en16931/${v}/${syn}/${pre[0]!.split("/").pop()}`, files[pre[0]!]!)
+    }
+    write(`en16931/${v}/LICENSE.txt`, (await raw(REPOS.en16931, r.tag_name, "LICENSE.txt")).bytes)
+    sources.push({ repo: REPOS.en16931, tag: r.tag_name, version: v, publishedAt: r.published_at, assets, licence: "EUPL-1.2" })
+  }
+  if (POLICY.latestEn16931 && !configs.some((c) => c.en16931 === latestEn)) {
+    const latest = configs[0]!
+    ruleSets.push(...enStandalone(latestEn, latest, ruleSets.filter((rs) => rs.origin.kind === "kosit-scenario" && rs.origin.config === latest.version), enReleases[0]!.published_at.slice(0, 10)))
+  }
+
+  // XRechnung Schematron versions used by the configs.
+  for (const v of new Set(configs.map((c) => c.xrechnung))) {
+    const r = xrReleases.find((x) => x.assets.some((a) => a.name.endsWith(`schematron-${v}.zip`)))
+    if (!r) throw new Error(`XRechnung Schematron ${v} release not found`)
+    const a = asset(r, new RegExp(`schematron-${v.replace(/\./g, "\\.")}\\.zip$`))
+    const dl = await download(a.browser_download_url, a.digest)
+    const files = unzipSync(dl.bytes)
+    for (const [path, bytes] of Object.entries(files)) if (path.startsWith("schematron/") && path.endsWith(".sch")) write(`xrechnung-schematron/${v}/${path}`, bytes)
+    write(`xrechnung-schematron/${v}/LICENSE`, files["LICENSE"]!)
+    // Consistency: the XSL compiled from these sources must equal what the KoSIT config ships.
+    for (const cfg of configs.filter((c) => c.xrechnung === v))
+      for (const syn of ["UBL", "CII"]) {
+        const ours = files[`schematron/${syn.toLowerCase()}/XRechnung-${syn}-validation.xsl`]
+        const theirs = Object.entries(cfg.files).find(([p]) => p.endsWith(`/xsl/XRechnung-${syn}-validation.xsl`))?.[1]
+        if (!ours || !theirs || xslFingerprint(ours) !== xslFingerprint(theirs))
+          throw new Error(`XRechnung ${syn} rules in schematron ${v} differ from those compiled into KoSIT config ${cfg.version}`)
+      }
+    sources.push({ repo: REPOS.xrechnung, tag: r.tag_name, version: v, publishedAt: r.published_at, assets: [{ name: a.name, sha256: dl.sha256, verified: dl.verified }], licence: "Apache-2.0" })
+  }
+
+  // Test corpora for packages/conformance (not part of the npm package).
+  sources.push(await syncCorpus(tsReleases[0]!, enReleases[0]!))
+
+  // Stable ordering for reviewable diffs.
+  ruleSets.sort((a, b) => a.id.localeCompare(b.id) || b.validFrom.localeCompare(a.validFrom) || b.releasedAt.localeCompare(a.releasedAt))
+  written.sort((a, b) => a.path.localeCompare(b.path))
+  const manifest = {
+    $comment: "Generated by packages/rules/scripts/sync.ts — do not edit. Policy: policy.json.",
+    syncedAt: new Date().toISOString(),
+    sources,
+    ruleSets,
+    files: written,
+  }
+  writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + "\n")
+  console.log(`wrote ${written.length} files, ${ruleSets.length} rule sets, ${sources.length} sources`)
+}
+
+await main()

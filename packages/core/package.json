@@ -1,0 +1,57 @@
+{
+  "name": "beleglint",
+  "version": "0.1.0",
+  "description": "EN 16931 e-invoice validator (XRechnung, ZUGFeRD/Factur-X; CII and UBL) for Node, edge and browser. No Java.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./effect": {
+      "source": "./src/effect.ts",
+      "types": "./dist/effect.d.ts",
+      "default": "./dist/effect.js"
+    }
+  },
+  "files": [
+    "dist",
+    "vendor",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "prepare": "node scripts/vendor-fontoxpath.mjs",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepack": "node scripts/vendor-fontoxpath.mjs && tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "effect": "4.2.1",
+    "libxml2-wasm": "^0.7.2",
+    "prsc": "4.0.0",
+    "slimdom": "^4.3.5",
+    "xspattern": "^3.1.0",
+    "@beleglint/rules": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "fontoxpath": "^3.34.0"
+  },
+  "imports": {
+    "#default-rules": {
+      "source": {
+        "node": "./src/default-rules-node.ts",
+        "default": "./src/default-rules-browser.ts"
+      },
+      "node": "./dist/default-rules-node.js",
+      "default": "./dist/default-rules-browser.js"
+    }
+  }
+}

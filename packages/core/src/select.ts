@@ -1,0 +1,105 @@
+// Document inspection and rule-set selection. Pure.
+import type { Document } from "slimdom"
+import type { DocumentInfo, RuleSet, Syntax } from "./model.ts"
+import { evaluateXPathToBoolean, evaluateXPathToString } from "./xpath.ts"
+
+const NS = {
+  ubl: "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2",
+  cn: "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2",
+  cbc: "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+  rsm: "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100",
+  ram: "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100",
+  udt: "urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100",
+} as const
+const resolver = (p: string | null) => (p ? (NS as Record<string, string>)[p] ?? null : null)
+const str = (expr: string, doc: Document) => evaluateXPathToString(expr, doc, null, null, { namespaceResolver: resolver }).trim()
+
+/** ZUGFeRD 2.x / Factur-X profiles by guideline (specification) identifier. */
+export const PROFILES: Readonly<Record<string, string>> = {
+  "urn:factur-x.eu:1p0:minimum": "ZUGFeRD/Factur-X MINIMUM",
+  "urn:factur-x.eu:1p0:basicwl": "ZUGFeRD/Factur-X BASIC WL",
+  "urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:basic": "ZUGFeRD/Factur-X BASIC",
+  "urn:cen.eu:en16931:2017": "EN 16931 (ZUGFeRD/Factur-X EN 16931 / COMFORT)",
+  "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended": "ZUGFeRD/Factur-X EXTENDED",
+  "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0": "XRechnung 3.0 (ZUGFeRD XRECHNUNG)",
+}
+
+export const inspect = (doc: Document): Omit<DocumentInfo, "source" | "attachment"> => {
+  const root = doc.documentElement
+  let syntax: Syntax | undefined
+  if (root?.namespaceURI === NS.ubl && root.localName === "Invoice") syntax = "ubl-invoice"
+  else if (root?.namespaceURI === NS.cn && root.localName === "CreditNote") syntax = "ubl-creditnote"
+  else if (root?.namespaceURI === NS.rsm && root.localName === "CrossIndustryInvoice") syntax = "cii"
+  if (!syntax) return {}
+  const specificationId =
+    syntax === "cii"
+      ? str("/rsm:CrossIndustryInvoice/rsm:ExchangedDocumentContext/ram:GuidelineSpecifiedDocumentContextParameter/ram:ID", doc)
+      : str("/*/cbc:CustomizationID", doc)
+  const rawDate =
+    syntax === "cii" ? str("/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:IssueDateTime/udt:DateTimeString", doc) : str("/*/cbc:IssueDate", doc)
+  const issueDate = /^\d{8}$/.test(rawDate)
+    ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}`
+    : /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+      ? rawDate
+      : undefined
+  const profile = PROFILES[specificationId]
+  return { syntax, ...(specificationId ? { specificationId } : {}), ...(issueDate ? { issueDate } : {}), ...(profile ? { profile } : {}) }
+}
+
+export const ruleSetKey = (rs: Pick<RuleSet, "id" | "version">) => `${rs.id}@${rs.version}`
+
+export type Selection =
+  | { readonly kind: "selected"; readonly ruleSet: RuleSet; readonly reason: string }
+  | { readonly kind: "none"; readonly reason: string }
+
+/**
+ * Among versions of one rule set: the specification version valid on `date`, and within it the
+ * newest KoSIT-verified rule release (KoSIT config / CEN release = bugfixes), else the newest release. Before every shipped spec version:
+ * the earliest spec version's newest release.
+ */
+export const pickVersion = (versions: ReadonlyArray<RuleSet>, date: string): { ruleSet: RuleSet; note: string } | undefined => {
+  if (versions.length === 0) return undefined
+  // Within a spec version, releases checked against KoSIT win over newer unchecked ones
+  // (e.g. EN 16931 1.3.16 as bundled by KoSIT before a standalone 1.3.17); request others explicitly.
+  const newestFirst = (a: RuleSet, b: RuleSet) =>
+    b.validFrom.localeCompare(a.validFrom) || Number(b.kositComparable) - Number(a.kositComparable) || b.releasedAt.localeCompare(a.releasedAt)
+  const sorted = [...versions].sort(newestFirst)
+  const valid = sorted.find((v) => v.validFrom <= date && (v.validUntil === undefined || date < v.validUntil))
+  if (valid) return { ruleSet: valid, note: `(${valid.spec}, valid on ${date}; newest release)` }
+  const started = sorted.find((v) => v.validFrom <= date)
+  if (started) return { ruleSet: started, note: `(${started.spec} ended before ${date}; newest shipped spec version that had started)` }
+  const earliestSpec = sorted.at(-1)!.validFrom
+  const fallback = sorted.find((v) => v.validFrom === earliestSpec)!
+  return { ruleSet: fallback, note: `(${date} is before every shipped spec version; using ${fallback.spec})` }
+}
+
+/** Auto-selection: every rule set whose KoSIT-style match XPath holds; then the version valid on the date. */
+export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, date: string, dateSource: string): Selection => {
+  const matching = new Map<string, RuleSet[]>()
+  const cache = new Map<string, boolean>()
+  for (const rs of ruleSets) {
+    const key = JSON.stringify([rs.match.xpath, rs.match.namespaces])
+    let ok = cache.get(key)
+    if (ok === undefined) {
+      try {
+        ok = evaluateXPathToBoolean(rs.match.xpath, doc, null, null, { namespaceResolver: (p: string | null) => (p ? rs.match.namespaces[p] ?? null : null) })
+      } catch {
+        ok = false
+      }
+      cache.set(key, ok)
+    }
+    if (ok) matching.set(rs.id, [...(matching.get(rs.id) ?? []), rs])
+  }
+  if (matching.size === 0) return { kind: "none", reason: "no rule set matches this document's syntax and specification identifier" }
+  // KoSIT: a document matching several scenarios is ambiguous and gets no scenario (e.g. two
+  // guideline IDs, one for the extension and one for CVD). Mirror that instead of guessing.
+  const kositFamilies = [...matching.entries()].filter(([, v]) => v.some((r) => r.origin.kind === "kosit-scenario")).map(([id]) => id)
+  if (kositFamilies.length > 1) return { kind: "none", reason: `the document matches several rule sets (${kositFamilies.sort().join(", ")}), so the choice is ambiguous; choose one explicitly` }
+  // Several rule-set families can otherwise match only through custom rule sets; prefer KoSIT-derived ones.
+  const families = [...matching.entries()].sort(
+    ([a, av], [b, bv]) => Number(!av.some((r) => r.origin.kind === "kosit-scenario")) - Number(!bv.some((r) => r.origin.kind === "kosit-scenario")) || a.localeCompare(b),
+  )
+  const [id, versions] = families[0]!
+  const picked = pickVersion(versions, date)!
+  return { kind: "selected", ruleSet: picked.ruleSet, reason: `matched ${id}; version ${picked.ruleSet.version} ${picked.note} (${dateSource})` }
+}

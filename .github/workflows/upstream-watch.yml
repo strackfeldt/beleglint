@@ -1,0 +1,68 @@
+# Nightly: new KoSIT / EN 16931 / XRechnung releases → sync → conformance → PR to the owner.
+# Auto-merges only data-only updates with 0 differences and full rule reach (all gates green).
+name: upstream-watch
+on:
+  schedule: [{ cron: "17 3 * * *" }]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Check upstream
+        id: check
+        run: |
+          set +e
+          node packages/rules/scripts/sync.ts --check
+          code=$?
+          if [ $code -eq 10 ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; elif [ $code -ne 0 ]; then exit $code; fi
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - if: steps.check.outputs.changed == 'true'
+        uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Sync
+        if: steps.check.outputs.changed == 'true'
+        run: node packages/rules/scripts/sync.ts
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: Conformance
+        id: conformance
+        if: steps.check.outputs.changed == 'true'
+        working-directory: packages/conformance
+        run: |
+          set +e
+          node --conditions=source src/cli.ts
+          echo "passed=$([ $? -eq 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: Open PR
+        id: pr
+        if: steps.check.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: upstream/rules
+          commit-message: "rules: sync upstream releases"
+          title: "rules: sync upstream releases"
+          body-path: packages/conformance/results/conformance.md
+          add-paths: |
+            packages/rules/data/**
+            packages/rules/manifest.json
+          assignees: ${{ github.repository_owner }}
+          labels: upstream
+      - name: Enable auto-merge (data-only, all gates green)
+        if: steps.pr.outputs.pull-request-number && steps.conformance.outputs.passed == 'true'
+        run: |
+          files=$(gh pr diff "$PR" --name-only)
+          if echo "$files" | grep -qvE '^packages/rules/(data/|manifest\.json$)'; then
+            echo "not data-only; leaving for review"; exit 0
+          fi
+          gh pr merge "$PR" --auto --squash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.pull-request-number }}

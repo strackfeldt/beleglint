@@ -1,0 +1,222 @@
+// Conformance harness: beleglint vs. the KoSIT validator on the whole corpus, with gates.
+//
+//   node --conditions=source src/cli.ts [--no-calibration] [--no-shrink] [--limit N] [--filter substr]
+//
+// Gates (exit code 1 if any fails):
+//   parity       0 differences (scenario, XSD validity, per-step (rule, level) sets, accept/reject)
+//   reach        every assert of every KoSIT-comparable rule set both held and failed at least once
+//                (minus documented exceptions in reach-exceptions.json)
+//   calibration  each deliberately broken engine variant produces at least one difference
+//
+// Writes results/conformance.json, results/conformance.md (PR body) and results/summary.json (app footer).
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { Effect } from "effect"
+import { parseXmlDocument, serializeToWellFormedString, type Element } from "slimdom"
+import type { RunHooks } from "beleglint/effect"
+import { CORPUS_DIR, retargetedVariants, upstreamInvoices, type CorpusItem } from "./corpus.ts"
+import { assertKeys, compiled, describe, kositConfigs, diff, isEmpty, loadManifest, runOurs, type Diff } from "./compare.ts"
+import { KOSIT_VALIDATOR, kositConfigDir, startDaemon, type Daemon, type KositResult } from "./kosit.ts"
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const RESULTS = join(HERE, "../results")
+const args = process.argv.slice(2)
+const flag = (name: string) => args.includes(name)
+const opt = (name: string) => {
+  const i = args.indexOf(name)
+  return i >= 0 ? args[i + 1] : undefined
+}
+
+type Fault = NonNullable<RunHooks["fault"]>
+const FAULTS: Fault[] = ["every-rule-matches", "first-node-only", "float-decimals", "warnings-as-errors"]
+
+const extraCorpus = (dir: string, origin: CorpusItem["origin"]): CorpusItem[] => {
+  const p = join(CORPUS_DIR, "..", dir)
+  if (!existsSync(p)) return []
+  const index = JSON.parse(readFileSync(join(p, "index.json"), "utf8")) as string[]
+  return index.map((f) => ({ name: `${dir}/${f}`, origin, bytes: readFileSync(join(p, f)) }))
+}
+
+const program = Effect.gen(function* () {
+  const manifest = loadManifest()
+  const configs = kositConfigs(manifest)
+  const tagOf = (cfg: string) => manifest.sources.find((s) => s.repo === "itplr-kosit/validator-configuration-xrechnung" && s.version === cfg)!.tag
+
+  const base = upstreamInvoices()
+  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated")]
+  const filter = opt("--filter")
+  if (filter) corpus = corpus.filter((c) => c.name.includes(filter))
+  const limit = opt("--limit")
+  if (limit) corpus = corpus.slice(0, Number(limit))
+  yield* Effect.log(`corpus: ${corpus.length} documents (${base.length} upstream); configs: ${configs.join(", ")}`)
+
+  // One KoSIT daemon per configuration, stopped when the program ends.
+  const daemons = new Map<string, Daemon>()
+  for (const [i, cfg] of configs.entries()) {
+    const dir = yield* Effect.promise(() => kositConfigDir(tagOf(cfg)))
+    const d = yield* Effect.acquireRelease(
+      Effect.promise(() => startDaemon(dir, Number(process.env.KOSIT_BASE_PORT ?? 8100) + i)),
+      (d) => Effect.sync(() => d.stop()),
+    )
+    daemons.set(cfg, d)
+  }
+
+  // Oracle results (cached across calibration runs).
+  const t0 = Date.now()
+  const kosit = new Map<string, KositResult>()
+  const pairs = corpus.flatMap((item) => configs.map((cfg) => ({ item, cfg, key: `${cfg}|${item.name}` })))
+  yield* Effect.forEach(pairs, ({ item, cfg, key }) => Effect.promise(() => daemons.get(cfg)!.validate(item.bytes)).pipe(Effect.map((r) => kosit.set(key, r))), { concurrency: 8, discard: true })
+  yield* Effect.log(`KoSIT: ${pairs.length} validations in ${((Date.now() - t0) / 1000).toFixed(0)} s`)
+
+  // beleglint, with coverage.
+  const coverage = new Map<string, { pass: number; fail: number }>()
+  const t1 = Date.now()
+  const diffs: Array<{ name: string; config: string; origin: string; diff: Diff }> = []
+  for (const { item, cfg, key } of pairs) {
+    const d = diff(kosit.get(key)!, runOurs(item.bytes, cfg, manifest, { coverage }))
+    if (!isEmpty(d)) diffs.push({ name: item.name, config: cfg, origin: item.origin, diff: d })
+  }
+  const oursMs = Date.now() - t1
+  const comparisons = pairs.length
+  const matchRate = (comparisons - diffs.length) / comparisons
+  yield* Effect.log(`parity: ${comparisons - diffs.length}/${comparisons} (${(matchRate * 100).toFixed(2)} %), beleglint ${oursMs} ms total`)
+
+  // Reach: every assert of every comparable rule set held and failed at least once.
+  const exceptions = existsSync(join(HERE, "../reach-exceptions.json"))
+    ? (JSON.parse(readFileSync(join(HERE, "../reach-exceptions.json"), "utf8")) as Record<string, string>)
+    : {}
+  const allAsserts = assertKeys(manifest, configs[0]!)
+  const neverFailed = [...allAsserts].filter((id) => !(coverage.get(id)?.fail ?? 0) && !exceptions[id]).sort()
+  const neverHeld = [...allAsserts].filter((id) => !(coverage.get(id)?.pass ?? 0) && !exceptions[id]).sort()
+  const reached = [...allAsserts].filter((id) => (coverage.get(id)?.fail ?? 0) > 0 && (coverage.get(id)?.pass ?? 0) > 0).length
+  yield* Effect.log(`reach: ${reached}/${allAsserts.size} asserts both held and failed; never failed: ${neverFailed.length}, never held: ${neverHeld.length}`)
+
+  // Calibration: deliberately broken engines must be caught.
+  const calibration: Array<{ fault: string; detectedIn: number }> = []
+  if (!flag("--no-calibration")) {
+    for (const fault of FAULTS) {
+      let detectedIn = 0
+      // Only documents that match KoSIT with the real engine count as detections.
+      const baselineDiffers = new Set(diffs.map((d) => `${d.config}|${d.name}`))
+      for (const { item, cfg, key } of pairs)
+        if (!baselineDiffers.has(key) && !isEmpty(diff(kosit.get(key)!, runOurs(item.bytes, cfg, manifest, { fault })))) detectedIn++
+      calibration.push({ fault, detectedIn })
+      yield* Effect.log(`calibration ${fault}: detected in ${detectedIn} documents`)
+    }
+  }
+
+  // Shrink a few mismatches to minimal failing invoices (greedy element removal, KoSIT as oracle).
+  const shrunk: Array<{ name: string; config: string; xml: string; diff: string }> = []
+  if (!flag("--no-shrink"))
+    for (const m of diffs.slice(0, 5)) {
+      const item = corpus.find((c) => c.name === m.name)!
+      const xml = yield* Effect.promise(() => shrink(item.bytes, m.config, daemons.get(m.config)!, manifest))
+      shrunk.push({ name: m.name, config: m.config, xml, diff: describe(m.diff) })
+    }
+
+  const gates = {
+    parity: diffs.length === 0,
+    reach: neverFailed.length === 0 && neverHeld.length === 0,
+    calibration: calibration.every((c) => c.detectedIn > 0),
+  }
+  const generatedAt = new Date().toISOString()
+  mkdirSync(RESULTS, { recursive: true })
+  const result = {
+    generatedAt,
+    kositValidator: KOSIT_VALIDATOR.tag,
+    configs,
+    corpus: { documents: corpus.length, upstream: base.length, byOrigin: countBy(corpus, (c) => c.origin) },
+    comparisons,
+    matchRate,
+    diffs: diffs.map((d) => ({ ...d, text: describe(d.diff) })),
+    reach: { asserts: allAsserts.size, reached, neverFailed, neverHeld, exceptions: Object.keys(exceptions).length },
+    calibration,
+    gates,
+    shrunk,
+  }
+  writeFileSync(join(RESULTS, "conformance.json"), JSON.stringify(result, null, 2))
+  writeFileSync(join(RESULTS, "conformance.md"), markdown(result))
+  writeFileSync(
+    join(RESULTS, "summary.json"),
+    JSON.stringify({ generatedAt, matchRate, comparisons, documents: corpus.length, kositValidator: KOSIT_VALIDATOR.tag, configs, reach: { asserts: allAsserts.size, reached } }, null, 2),
+  )
+  yield* Effect.log(`gates: ${JSON.stringify(gates)}`)
+  return gates
+})
+
+const countBy = <T>(xs: T[], f: (x: T) => string) => xs.reduce<Record<string, number>>((m, x) => ((m[f(x)] = (m[f(x)] ?? 0) + 1), m), {})
+
+/** Greedy: remove elements (deepest first) while KoSIT and beleglint still disagree. Bounded. */
+const shrink = async (bytes: Uint8Array, cfg: string, daemon: Daemon, manifest: ReturnType<typeof loadManifest>): Promise<string> => {
+  const enc = new TextEncoder()
+  const differs = async (xml: string) => {
+    const b = enc.encode(xml)
+    return !isEmpty(diff(await daemon.validate(b), runOurs(b, cfg, manifest)))
+  }
+  let doc = parseXmlDocument(new TextDecoder().decode(bytes))
+  let calls = 0
+  let changed = true
+  while (changed && calls < 400) {
+    changed = false
+    const elements: Element[] = []
+    const walk = (e: Element) => {
+      for (const c of e.children) walk(c)
+      if (e !== doc.documentElement) elements.push(e)
+    }
+    walk(doc.documentElement!)
+    for (const el of elements) {
+      if (calls >= 400) break
+      const parent = el.parentNode!
+      const next = el.nextSibling
+      parent.removeChild(el)
+      calls++
+      if (await differs(serializeToWellFormedString(doc))) {
+        changed = true
+        break
+      }
+      parent.insertBefore(el, next)
+    }
+    doc = parseXmlDocument(serializeToWellFormedString(doc))
+  }
+  return serializeToWellFormedString(doc)
+}
+
+const markdown = (r: {
+  generatedAt: string
+  configs: string[]
+  corpus: { documents: number; upstream: number }
+  comparisons: number
+  matchRate: number
+  diffs: Array<{ name: string; config: string; text: string }>
+  reach: { asserts: number; reached: number; neverFailed: string[]; neverHeld: string[] }
+  calibration: Array<{ fault: string; detectedIn: number }>
+  gates: Record<string, boolean>
+  shrunk: Array<{ name: string; config: string; xml: string; diff: string }>
+}) => {
+  const ok = (b: boolean) => (b ? "✅" : "❌")
+  return [
+    `## Conformance vs. KoSIT validator`,
+    ``,
+    `| Gate | Result |`,
+    `|---|---|`,
+    `| Parity | ${ok(r.gates.parity!)} ${r.comparisons - r.diffs.length}/${r.comparisons} comparisons match (${(r.matchRate * 100).toFixed(2)} %) |`,
+    `| Reach | ${ok(r.gates.reach!)} ${r.reach.reached}/${r.reach.asserts} asserts held and failed; never failed: ${r.reach.neverFailed.length}, never held: ${r.reach.neverHeld.length} |`,
+    `| Calibration | ${ok(r.gates.calibration!)} ${r.calibration.map((c) => `${c.fault}: ${c.detectedIn}`).join(", ") || "skipped"} |`,
+    ``,
+    `KoSIT configurations: ${r.configs.join(", ")}. Corpus: ${r.corpus.documents} documents (${r.corpus.upstream} upstream, rest retargeted/generated/mutated).`,
+    ``,
+    ...(r.diffs.length
+      ? [`### Differences (first 50)`, ``, ...r.diffs.slice(0, 50).map((d) => `- \`${d.name}\` (config ${d.config}): ${d.text}`), ``]
+      : []),
+    ...(r.shrunk.length
+      ? [`### Minimal failing invoices`, ``, ...r.shrunk.flatMap((s) => [`<details><summary>${s.name} — ${s.diff}</summary>`, ``, "```xml", s.xml, "```", `</details>`, ``])]
+      : []),
+    ...(r.reach.neverFailed.length ? [`<details><summary>Asserts never failed (${r.reach.neverFailed.length})</summary>`, ``, r.reach.neverFailed.join(", "), `</details>`, ``] : []),
+    ...(r.reach.neverHeld.length ? [`<details><summary>Asserts never held (${r.reach.neverHeld.length})</summary>`, ``, r.reach.neverHeld.join(", "), `</details>`, ``] : []),
+    `_Generated ${r.generatedAt}_`,
+  ].join("\n")
+}
+
+const gates = await Effect.runPromise(Effect.scoped(program))
+process.exit(Object.values(gates).every(Boolean) || flag("--report-only") ? 0 : 1)
