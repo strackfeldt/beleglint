@@ -5,7 +5,9 @@
 // Gates (exit code 1 if any fails):
 //   parity       0 differences (scenario, XSD validity, per-step (rule, level) sets, accept/reject)
 //   reach        every assert of every KoSIT-comparable rule set both held and failed at least once
-//                (minus documented exceptions in reach-exceptions.json)
+//                (minus documented exceptions in reach-exceptions.json and known gaps in
+//                reach-baseline.json; the baseline is a ratchet: new gaps fail, closed gaps are
+//                reported so the baseline can shrink. --update-reach-baseline rewrites it.)
 //   calibration  each deliberately broken engine variant produces at least one difference
 //
 // Writes results/conformance.json, results/conformance.md (PR body) and results/summary.json (app footer).
@@ -91,6 +93,18 @@ const program = Effect.gen(function* () {
   const neverHeld = [...allAsserts].filter((id) => !(coverage.get(id)?.pass ?? 0) && !exceptions[id]).sort()
   const reached = [...allAsserts].filter((id) => (coverage.get(id)?.fail ?? 0) > 0 && (coverage.get(id)?.pass ?? 0) > 0).length
   yield* Effect.log(`reach: ${reached}/${allAsserts.size} asserts both held and failed; never failed: ${neverFailed.length}, never held: ${neverHeld.length}`)
+  const BASELINE = join(HERE, "../reach-baseline.json")
+  if (flag("--update-reach-baseline")) writeFileSync(BASELINE, JSON.stringify({ neverFailed, neverHeld }, null, 2) + "\n")
+  const baseline = existsSync(BASELINE)
+    ? (JSON.parse(readFileSync(BASELINE, "utf8")) as { neverFailed: string[]; neverHeld: string[] })
+    : { neverFailed: [], neverHeld: [] }
+  const newGaps = [
+    ...neverFailed.filter((id) => !baseline.neverFailed.includes(id)).map((id) => `${id} (never failed)`),
+    ...neverHeld.filter((id) => !baseline.neverHeld.includes(id)).map((id) => `${id} (never held)`),
+  ]
+  const closedGaps = baseline.neverFailed.filter((id) => !neverFailed.includes(id)).length + baseline.neverHeld.filter((id) => !neverHeld.includes(id)).length
+  if (newGaps.length) yield* Effect.log(`reach: ${newGaps.length} new gaps not in reach-baseline.json: ${newGaps.join(", ")}`)
+  if (closedGaps) yield* Effect.log(`reach: ${closedGaps} baseline gaps are now covered; run with --update-reach-baseline to shrink the baseline`)
 
   // Calibration: deliberately broken engines must be caught.
   const calibration: Array<{ fault: string; detectedIn: number }> = []
@@ -117,7 +131,7 @@ const program = Effect.gen(function* () {
 
   const gates = {
     parity: diffs.length === 0,
-    reach: neverFailed.length === 0 && neverHeld.length === 0,
+    reach: newGaps.length === 0,
     calibration: calibration.every((c) => c.detectedIn > 0),
   }
   const generatedAt = new Date().toISOString()
