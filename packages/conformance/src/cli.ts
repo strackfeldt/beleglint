@@ -46,7 +46,7 @@ const program = Effect.gen(function* () {
   const tagOf = (cfg: string) => manifest.sources.find((s) => s.repo === "itplr-kosit/validator-configuration-xrechnung" && s.version === cfg)!.tag
 
   const base = upstreamInvoices()
-  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated")]
+  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated"), ...extraCorpus("targeted", "targeted")]
   const filter = opt("--filter")
   if (filter) corpus = corpus.filter((c) => c.name.includes(filter))
   const limit = opt("--limit")
