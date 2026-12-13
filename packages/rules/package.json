@@ -1,6 +1,6 @@
 {
   "name": "@beleglint/rules",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Pinned, unmodified upstream EN 16931 / XRechnung validation artefacts plus a generated manifest, for beleglint.",
   "license": "SEE LICENSE IN README.md",
   "type": "module",

@@ -1,6 +1,6 @@
 {
   "name": "beleglint",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "EN 16931 e-invoice validator (XRechnung, ZUGFeRD/Factur-X; CII and UBL) for Node, edge and browser. No Java.",
   "license": "MIT",
   "type": "module",
