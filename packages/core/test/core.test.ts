@@ -1,8 +1,12 @@
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { createRequire } from "node:module"
 import { describe, expect, it } from "vitest"
 import { createValidator, customRuleSet, validate } from "../src/index.ts"
 import { extractInvoiceFromPdf } from "../src/pdf/extract.ts"
 import { evaluateXPath } from "../src/xpath.ts"
+import { compileSchematron } from "../src/schematron/compile.ts"
+import { ERRATA } from "../src/schematron/errata.ts"
 import { makePdf } from "./helpers/pdf.ts"
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url))
@@ -135,5 +139,30 @@ describe("PDF extraction", () => {
     expect(r.document.source).toBe("pdf")
     expect(r.document.attachment).toBe("factur-x.xml")
     expect(r.valid).toBe(true)
+  })
+})
+
+const RULES = join(dirname(createRequire(import.meta.url).resolve("@beleglint/rules/manifest.json")), "data")
+
+describe("Schematron errata", () => {
+  const sch = (test: string) =>
+    `<schema xmlns="http://purl.oclc.org/dsdl/schematron"><pattern><rule context="/a"><assert id="X-1" test="${test}">x</assert></rule></pattern></schema>`
+  const erratum = { file: /./, id: "X-1", upstream: "not(b)", test: "not(c)", reason: "test" }
+
+  it("replaces the upstream test", () => {
+    const s = compileSchematron(sch("not(b)"), { errata: [erratum] })
+    expect(s.patterns[0]!.rules[0]!.asserts[0]!.test).toBe("not(c)")
+  })
+
+  it("fails to compile when upstream changed the test", () => {
+    expect(() => compileSchematron(sch("not(d)"), { errata: [erratum] })).toThrow(/erratum for X-1/)
+  })
+
+  it("lists only errata whose upstream test exists in the pinned rules", () => {
+    for (const e of ERRATA) {
+      const files = readdirSync(RULES, { recursive: true, encoding: "utf8" }).filter((f) => e.file.test("/" + f))
+      expect(files.length).toBeGreaterThan(0)
+      for (const f of files) expect(readFileSync(join(RULES, f), "utf8")).toContain(`id="${e.id}"`)
+    }
   })
 })

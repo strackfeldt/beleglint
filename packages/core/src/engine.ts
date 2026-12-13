@@ -4,6 +4,7 @@ import type { Document } from "slimdom"
 import type { EngineProblem, Finding, Flag, RuleSet, SchematronStep, Severity, StepReport, XsdStep } from "./model.ts"
 import { compileSchematron, type CompiledSchematron } from "./schematron/compile.ts"
 import { runSchematron, type RunHooks } from "./schematron/run.ts"
+import { ERRATA } from "./schematron/errata.ts"
 
 export type CompiledStep =
   | { readonly kind: "xsd"; readonly step: XsdStep; readonly validator: XsdValidator }
@@ -66,6 +67,7 @@ export const compileRuleSet = (ruleSet: RuleSet, files: ReadonlyMap<string, Uint
         return { path, content: decoder.decode(need(path)) }
       },
       ...(step.phase ? { phase: step.phase } : {}),
+      errata: ERRATA.filter((e) => e.file.test(step.file)),
     })
     return { kind: "schematron", step, schema }
   })

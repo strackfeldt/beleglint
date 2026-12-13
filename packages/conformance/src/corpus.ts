@@ -11,7 +11,7 @@ export const CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), "../corp
 export interface CorpusItem {
   /** Stable name, e.g. "xrechnung-testsuite/standard/01.01a-INVOICE_ubl.xml" or "…#xrechnung_3.0". */
   readonly name: string
-  readonly origin: "upstream" | "retargeted" | "generated" | "mutated"
+  readonly origin: "upstream" | "retargeted" | "generated" | "mutated" | "targeted"
   readonly bytes: Uint8Array
 }
 
