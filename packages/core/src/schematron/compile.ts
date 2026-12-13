@@ -13,6 +13,7 @@ import { translateFunctions, type CompiledFunctions } from "./functions.ts"
 import { Scope, type Let, stringLiteral } from "./lets.ts"
 import { patternToSelect } from "./match.ts"
 import { SchematronCompileError } from "./errors.ts"
+import type { Erratum } from "./errata.ts"
 
 export const SCH_NS = "http://purl.oclc.org/dsdl/schematron"
 export const XSL_NS = "http://www.w3.org/1999/XSL/Transform"
@@ -28,7 +29,7 @@ export interface CompiledAssert {
   readonly id: string
   readonly flag: Flag
   readonly kind: "assert" | "report"
-  /** Upstream test expression, unmodified. */
+  /** Test expression: upstream, unmodified, unless an erratum (errata.ts) replaces it. */
   readonly test: string
   /** Test with the lets it needs bound in front (what is evaluated). */
   readonly expr: string
@@ -67,6 +68,8 @@ export interface CompileOptions {
   readonly resolveInclude?: IncludeResolver
   /** Phase to use; default: the schema's defaultPhase, else all patterns. */
   readonly phase?: string
+  /** Assert corrections (see errata.ts); each must match its upstream test exactly. */
+  readonly errata?: ReadonlyArray<Erratum>
 }
 
 const schChildren = (el: Element, localName?: string) =>
@@ -186,7 +189,11 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
       const asserts: CompiledAssert[] = []
       for (const a of r.children) {
         if (a.namespaceURI !== SCH_NS || (a.localName !== "assert" && a.localName !== "report")) continue
-        const test = requireAttr(a, "test")
+        const upstreamTest = requireAttr(a, "test")
+        const erratum = options.errata?.find((e) => e.id === a.getAttribute("id"))
+        if (erratum && erratum.upstream !== upstreamTest)
+          throw new SchematronCompileError(`erratum for ${erratum.id} expects test "${erratum.upstream}", upstream has "${upstreamTest}"`)
+        const test = erratum ? erratum.test : upstreamTest
         const flag = a.getAttribute("flag") ?? "error"
         if (!FLAGS.has(flag)) throw new SchematronCompileError(`unknown flag "${flag}" on ${a.getAttribute("id") ?? test}`)
         const message = readMessage(a)

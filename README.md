@@ -7,7 +7,10 @@ runtimes and the browser. No Java. MIT.
 
 beleglint runs the **official, unmodified** EN 16931 and XRechnung Schematron rules and XML
 Schemas (the same files the KoSIT validator uses) with an XPath 3.1 engine written in JavaScript.
-Every rule update is compared with the official KoSIT validator before it ships.
+Every rule update is compared with the official KoSIT validator before it ships. Where KoSIT's own
+XSLT build of a rule differs from the published Schematron, beleglint follows KoSIT; the rule files
+stay unmodified and the few corrections are listed in
+[`errata.ts`](packages/core/src/schematron/errata.ts).
 
 > beleglint is not the official KoSIT validator and is not affiliated with KoSIT, CEN or FeRD.
 
