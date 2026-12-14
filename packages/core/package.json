@@ -2,6 +2,23 @@
   "name": "beleglint",
   "version": "0.2.0",
   "description": "EN 16931 e-invoice validator (XRechnung, ZUGFeRD/Factur-X; CII and UBL) for Node, edge and browser. No Java.",
+  "keywords": [
+    "e-invoice",
+    "e-invoicing",
+    "e-rechnung",
+    "xrechnung",
+    "zugferd",
+    "factur-x",
+    "en16931",
+    "ubl",
+    "cii",
+    "schematron",
+    "invoice-validation"
+  ],
+  "homepage": "https://github.com/strackfeldt/beleglint#readme",
+  "bugs": {
+    "url": "https://github.com/strackfeldt/beleglint/issues"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
