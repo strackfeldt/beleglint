@@ -13,7 +13,7 @@ import { translateFunctions, type CompiledFunctions } from "./functions.ts"
 import { Scope, type Let, stringLiteral } from "./lets.ts"
 import { patternToSelect } from "./match.ts"
 import { SchematronCompileError } from "./errors.ts"
-import type { Erratum } from "./errata.ts"
+import { orderChargePredicates, type Erratum } from "./errata.ts"
 
 export const SCH_NS = "http://purl.oclc.org/dsdl/schematron"
 export const XSL_NS = "http://www.w3.org/1999/XSL/Transform"
@@ -189,20 +189,22 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
       for (const a of r.children) {
         if (a.namespaceURI !== SCH_NS || (a.localName !== "assert" && a.localName !== "report")) continue
         const upstreamTest = requireAttr(a, "test")
-        const erratum = options.errata?.find((e) => e.id === a.getAttribute("id"))
+        const id = a.getAttribute("id") ?? ""
+        const erratum = options.errata?.find((e) => e.id === id)
         if (erratum && erratum.upstream !== upstreamTest)
           throw new SchematronCompileError(`erratum for ${erratum.id} expects test "${erratum.upstream}", upstream has "${upstreamTest}"`)
         const test = erratum ? erratum.test : upstreamTest
+        const expr = orderChargePredicates(options.path ?? "", id, test)
         const flag = a.getAttribute("flag") ?? "error"
         if (!FLAGS.has(flag)) throw new SchematronCompileError(`unknown flag "${flag}" on ${a.getAttribute("id") ?? test}`)
         const message = readMessage(a)
         const valueExprs = message.flatMap((m) => (m.kind === "value-of" ? [m.expr] : []))
         asserts.push({
-          id: a.getAttribute("id") ?? "",
+          id,
           flag: flag as Flag,
           kind: a.localName,
           test,
-          expr: ruleScope.prefixFor(test) + `(${test})`,
+          expr: ruleScope.prefixFor(expr) + `(${expr})`,
           message,
           messagePrelude: ruleScope.prefixFor(...valueExprs),
         })

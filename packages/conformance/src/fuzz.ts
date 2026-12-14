@@ -93,7 +93,7 @@ const program = Effect.gen(function* () {
       `- replay: \`${result.replay}\``,
       `- difference: ${lastDiff ? describe(lastDiff) : "(not reproduced on re-run — flaky?)"}`,
       ``,
-      `Reproduce: \`node --conditions=source src/fuzz.ts --seed ${SEED}\` in packages/conformance.`,
+      `Reproduce: \`node --conditions=source src/fuzz.ts --seed ${SEED} --iterations ${RUNS}\` in packages/conformance.`,
       ``,
       `<details><summary>Shrunk invoice</summary>`,
       ``,
