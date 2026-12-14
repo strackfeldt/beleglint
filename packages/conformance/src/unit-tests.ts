@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseXmlDocument, serializeToWellFormedString, type Element } from "slimdom"
-import { runSchematron } from "beleglint/effect"
+import { parseInput, runSchematron } from "beleglint/effect"
 import { CORPUS_DIR } from "./corpus.ts"
 import { compiled, loadManifest } from "./compare.ts"
 
@@ -39,7 +39,9 @@ for (const { dir, ruleSet } of suites) {
     for (const test of root.children.filter((c) => c.localName === "test")) {
       const expect = test.children.find((c) => c.localName === "assert")!
       const inv = test.children.find((c) => c.localName !== "assert") as Element
-      const doc = parseXmlDocument(serializeToWellFormedString(inv))
+      const parsed = parseInput(serializeToWellFormedString(inv))
+      if (!parsed.ok) throw new Error(`${dir}/${f}: ${parsed.error}`)
+      const { doc } = parsed.value
       const fired = new Map<string, string>()
       const problems: string[] = []
       for (const s of schematron) {

@@ -1,6 +1,6 @@
 // Pure, synchronous core: compile a rule set from loaded files, run it against one document.
 import { XmlBufferInputProvider, XmlDocument, XmlValidateError, XsdValidator, xmlRegisterInputProvider } from "libxml2-wasm"
-import type { Document } from "slimdom"
+import type { Document } from "./xml.ts"
 import type { EngineProblem, Finding, Flag, RuleSet, SchematronStep, Severity, StepReport, XsdStep } from "./model.ts"
 import { compileSchematron, type CompiledSchematron } from "./schematron/compile.ts"
 import { runSchematron, type RunHooks } from "./schematron/run.ts"

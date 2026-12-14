@@ -2,7 +2,7 @@
 // Usage: node spike/smoke.ts <dir-with-xml> <schematron.sch>...
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join, dirname, resolve } from "node:path"
-import { parseXmlDocument } from "slimdom"
+import { parseXmlDocument } from "../src/xml.ts"
 import { compileSchematron } from "../src/schematron/compile.ts"
 import { runSchematron } from "../src/schematron/run.ts"
 

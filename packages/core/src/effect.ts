@@ -4,7 +4,7 @@ export { RuleFiles } from "./rule-files.ts"
 export * from "./errors.ts"
 export * as Model from "./model.ts"
 export type { Input } from "./input.ts"
-// Pure building blocks (no Effect): compile/run a Schematron or a rule set directly.
+// Low-level functions for parsing documents and compiling or running rules directly.
 export { compileSchematron, SchematronCompileError, type CompiledSchematron } from "./schematron/compile.ts"
 export { runSchematron, type SchematronFinding, type SchematronResult, type RunHooks } from "./schematron/run.ts"
 export { compileRuleSet, runRuleSet, filesOf, type CompiledRuleSet } from "./engine.ts"

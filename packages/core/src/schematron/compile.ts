@@ -8,7 +8,7 @@
 // - schema-level and pattern-level <let>s are global variables evaluated against the document;
 //   rule-level <let>s are evaluated against the context node, in order;
 // - the document node, every element and every attribute are candidate context nodes.
-import { parseXmlDocument, type Element } from "slimdom"
+import { attach, parseXmlDocument, type Element } from "../xml.ts"
 import { translateFunctions, type CompiledFunctions } from "./functions.ts"
 import { Scope, type Let, stringLiteral } from "./lets.ts"
 import { patternToSelect } from "./match.ts"
@@ -89,15 +89,14 @@ const UNSUPPORTED = new Set(["extends", "param"])
  */
 const expandIncludes = (el: Element, path: string, resolve: IncludeResolver | undefined, depth = 0): void => {
   if (depth > 20) throw new SchematronCompileError("include depth > 20 (cycle?)")
-  for (const child of [...el.children]) {
+  for (const child of el.children) {
     if (child.namespaceURI === SCH_NS && child.localName === "include") {
       if (!resolve) throw new SchematronCompileError(`<include href="${child.getAttribute("href")}"> but no include resolver given`)
       const r = resolve(requireAttr(child, "href"), path)
       const included = parseXmlDocument(r.content).documentElement
       if (!included) throw new SchematronCompileError(`included file ${r.path} is empty`)
-      const imported = el.ownerDocument!.importNode(included, true)
-      el.replaceChild(imported, child)
-      expandIncludes(imported, r.path, resolve, depth + 1)
+      attach(el, included, child)
+      expandIncludes(included, r.path, resolve, depth + 1)
     } else {
       expandIncludes(child, path, resolve, depth)
     }

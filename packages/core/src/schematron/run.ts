@@ -1,5 +1,5 @@
 // The hot loop: evaluate a compiled Schematron against one parsed document. Plain, synchronous.
-import type { Attr, Document, Element, Node } from "slimdom"
+import type { Attr, Document, Element, Node } from "../xml.ts"
 import { evaluateXPathToBoolean, evaluateXPathToNodes, evaluateXPathToString } from "../xpath.ts"
 import type { CompiledAssert, CompiledSchematron, Flag, MessagePart } from "./compile.ts"
 
