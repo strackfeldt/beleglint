@@ -3,7 +3,8 @@
 // Usage: node spike/spike.ts <schematron.sch> <unit-test-dir>...
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
-import { parseXmlDocument, serializeToWellFormedString, type Element } from "slimdom"
+import { parseXmlDocument as parseTestSet, serializeToWellFormedString, type Element } from "slimdom"
+import { parseXmlDocument } from "../src/xml.ts"
 import { compileSchematron } from "../src/schematron/compile.ts"
 import { runSchematron } from "../src/schematron/run.ts"
 
@@ -20,7 +21,7 @@ const problems = new Map<string, string>()
 const t0 = performance.now()
 for (const dir of testDirs) {
   for (const f of readdirSync(dir).filter((f: string) => f.endsWith(".xml")).sort()) {
-    const ts = parseXmlDocument(readFileSync(join(dir, f), "utf8"))
+    const ts = parseTestSet(readFileSync(join(dir, f), "utf8"))
     const root = ts.documentElement!
     const scope = new Set(root.children.filter((c) => c.localName === "assert").flatMap((a) => a.children.filter((s) => s.localName === "scope").map((s) => s.textContent!.trim())))
     for (const test of root.children.filter((c) => c.localName === "test")) {

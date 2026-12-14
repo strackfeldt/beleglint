@@ -1,5 +1,6 @@
 // Turning user input (string / bytes; XML or PDF) into bytes + a parsed document. Pure.
-import { parseXmlDocument, type Document } from "slimdom"
+import { Xml } from "effect/encoding"
+import { parseXmlDocument, type Document } from "./xml.ts"
 import { extractInvoiceFromPdf, isPdf } from "./pdf/extract.ts"
 
 export type Input = string | Uint8Array | ArrayBuffer
@@ -45,7 +46,9 @@ const parseXml = (bytes: Uint8Array, source: "xml" | "pdf", attachment?: string,
     const doc = parseXmlDocument(t)
     return { ok: true, value: { source, ...(attachment ? { attachment } : {}), bytes, doc } }
   } catch (e) {
-    return { ok: false, error: `not well-formed XML${attachment ? ` (${attachment})` : ""}: ${(e as Error).message.split("\n")[0]}` }
+    const kind = Xml.isXmlError(e) ? e.kind : undefined
+    const reason = kind === "Unsupported" ? "unsupported XML" : kind === "Limit" ? "XML limit exceeded" : "not well-formed XML"
+    return { ok: false, error: `${reason}${attachment ? ` (${attachment})` : ""}: ${(e as Error).message.split("\n")[0]}` }
   }
 }
 

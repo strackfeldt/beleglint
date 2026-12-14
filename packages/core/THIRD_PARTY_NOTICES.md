@@ -11,7 +11,6 @@ exactly instead of with binary floating point. Licence: `vendor/LICENSE.fontoxpa
 | Package | Licence |
 | --- | --- |
 | effect | MIT |
-| slimdom | MIT |
 | libxml2-wasm (contains libxml2) | MIT |
 | prsc, xspattern (fontoxpath dependencies) | MIT |
 

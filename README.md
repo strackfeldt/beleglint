@@ -51,6 +51,10 @@ set of fired rules with their level, and accept/reject. See the latest numbers i
 
 Known limitations:
 
+- Invoice XML and Schematron files must be namespace-well-formed and at most 1,024 elements
+  deep. The parser rejects `DOCTYPE` declarations because it cannot apply DTD defaults.
+- `parseInput` and `parseInputAsync` from `beleglint/effect` return a document for read-only
+  navigation. Use a separate DOM library if you need to edit or serialize the XML.
 - `xs:integer` values above 2^53 inside rule expressions are not supported (reported as an
   engine problem; the report is then marked incomplete).
 - ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED need the FeRD Schematron, which is not

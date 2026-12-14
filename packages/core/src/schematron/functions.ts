@@ -10,7 +10,7 @@
 // big-integer `mod 97` is wrong). Those have native implementations, pinned to a fingerprint of the
 // upstream definition: if upstream changes the function, compilation fails instead of silently
 // running stale native code.
-import type { Element, Node } from "slimdom"
+import type { Element, Node } from "../xml.ts"
 import { evaluateXPathToBoolean, registerCustomXPathFunction, registerXQueryModule, evaluateXPathToString } from "../xpath.ts"
 import { Scope, letPrefix, stringLiteral, type Let } from "./lets.ts"
 import { SchematronCompileError } from "./errors.ts"

@@ -1,5 +1,5 @@
 // Document inspection and rule-set selection. Pure.
-import type { Document } from "slimdom"
+import type { Document } from "./xml.ts"
 import type { DocumentInfo, RuleSet, Syntax } from "./model.ts"
 import { evaluateXPathToBoolean, evaluateXPathToString } from "./xpath.ts"
 

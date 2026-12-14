@@ -39,7 +39,6 @@
     "effect": "4.2.1",
     "libxml2-wasm": "^0.7.2",
     "prsc": "4.0.0",
-    "slimdom": "^4.3.5",
     "xspattern": "^3.1.0",
     "@beleglint/rules": "workspace:*"
   },
@@ -47,7 +46,8 @@
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
-    "fontoxpath": "^3.34.0"
+    "fontoxpath": "^3.34.0",
+    "slimdom": "^4.3.5"
   },
   "imports": {
     "#default-rules": {
