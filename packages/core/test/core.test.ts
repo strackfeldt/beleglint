@@ -46,6 +46,24 @@ describe("validate()", () => {
     expect(r2.ruleSet?.version).toBe("1.3.17")
   })
 
+  it.each(["Z", "O"])("checks the VAT category before casting the charge indicator in BR-%s-08", async (category) => {
+    // Issue #5. Change the breakdown and remove the first header charge's indicator.
+    const header = "<ram:ApplicableHeaderTradeSettlement>"
+    const [before, settlement] = new TextDecoder().decode(xr).split(header)
+    const invoice = before + header + settlement!
+      .replace("<ram:CategoryCode>AE", `<ram:CategoryCode>${category}`)
+      .replace("<ram:ChargeIndicator><udt:Indicator>true</udt:Indicator></ram:ChargeIndicator>", "")
+    const unrelated = await validate(invoice)
+    expect(unrelated.complete).toBe(true)
+    expect(unrelated.findings.map((f) => f.ruleId)).toContain("CII-SR-463")
+
+    const matching = await validate(invoice.replace(
+      "<ram:CategoryTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>AE",
+      `<ram:CategoryTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>${category}`,
+    ))
+    expect(matching.problems).toContainEqual(expect.objectContaining({ ruleId: `BR-${category}-08`, error: expect.stringContaining("XPTY0004") }))
+  })
+
   it("reports a broken total with its rule id", async () => {
     const broken = new TextDecoder().decode(en).replace(/(<cbc:PayableAmount currencyID="EUR">)[^<]*/, "$19999.99")
     const r = await validate(broken)
