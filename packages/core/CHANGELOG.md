@@ -1,5 +1,12 @@
 # beleglint
 
+## 0.2.1
+
+### Patch Changes
+
+- 15b6502: Match KoSIT when a CII header charge or allowance in another VAT category lacks a charge indicator. BR-Z-08 and BR-O-08 now complete without a spurious processing error.
+- 746ad8e: Add a quick start, sample validation output, browser setup and search keywords to the npm package.
+
 ## 0.2.0
 
 ### Minor Changes
