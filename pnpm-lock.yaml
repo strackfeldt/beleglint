@@ -278,7 +278,7 @@ importers:
         specifier: workspace:*
         version: link:../rules
       libxml2-wasm:
-        specifier: ^0.7.2
+        specifier: 0.7.2
         version: 0.7.2
       prsc:
         specifier: 4.0.0
@@ -293,6 +293,9 @@ importers:
       effect:
         specifier: 4.2.1
         version: 4.2.1
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       fontoxpath:
         specifier: ^3.34.0
         version: 3.34.0

@@ -11,7 +11,7 @@ exactly instead of with binary floating point. Licence: `vendor/LICENSE.fontoxpa
 | Package | Licence | Where |
 | --- | --- | --- |
 | effect | MIT, © 2023 Effectful Technologies Inc | `dist/index.js`, `dist/workerd/index.js` |
-| libxml2-wasm | MIT, © 2023 James Lan | `dist/workerd/` |
+| libxml2-wasm | MIT, © 2023 James Lan | `dist/promise-libxml2.js` (without the WebAssembly), `dist/workerd/` |
 | libxml2 | MIT, © Daniel Veillard | `dist/workerd/libxml2.wasm` |
 
 Their licence texts are at the end of this file.

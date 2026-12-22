@@ -1,5 +1,6 @@
 import { defineConfig, type UserConfig } from "tsdown"
 import { inlineShipped } from "./scripts/inline-shipped.ts"
+import { libxml2Bundled } from "./scripts/libxml2-bundled.ts"
 import { libxml2Workerd } from "./scripts/libxml2-workerd.ts"
 
 // Three builds of the same source:
@@ -37,8 +38,9 @@ export default defineConfig([
   {
     ...shared("promise"),
     entry: ["src/index.ts", "src/create.ts", "src/cli.ts", "src/default-rules-node.ts", "src/default-rules-browser.ts"],
-    deps: { neverBundle: [internal, /^node:/], alwaysBundle: [/^effect(\/|$)/], onlyBundle: ["effect"], onlyImport: [internal, /^node:/, "libxml2-wasm"] },
+    deps: { neverBundle: [internal, /^node:/], alwaysBundle: [/^effect(\/|$)/, "libxml2-wasm"], onlyBundle: ["effect", "libxml2-wasm"], onlyImport: [internal, /^node:/, "libxml2-wasm"] },
     dts: true,
+    plugins: [inlineShipped(), libxml2Bundled()],
   },
   {
     ...shared("effect"),

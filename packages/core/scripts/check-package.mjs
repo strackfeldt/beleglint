@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process"
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { build } from "esbuild"
 
 const core = join(import.meta.dirname, "..")
 const dir = mkdtempSync(join(tmpdir(), "beleglint-package-"))
@@ -67,7 +68,20 @@ console.log(await validate(malformed).catch((e) => e.name))
 `,
   )
   const letters = xml.replace(/(<cbc:PayableAmount[^>]*>)[^<]+/, "$1x")
-  assert.equal(run("node", ["rare.mjs", JSON.stringify([xml.replace("<cbc:ID>", "<cbc:Bogus/><cbc:ID>"), letters, xml.slice(0, -5)])]), "XSD\nfalse\nbeleglint/InputError\n")
+  const rare = JSON.stringify([xml.replace("<cbc:ID>", "<cbc:Bogus/><cbc:ID>"), letters, xml.slice(0, -5)])
+  assert.equal(run("node", ["rare.mjs", rare]), "XSD\nfalse\nbeleglint/InputError\n")
+
+  // The same from a single file, where what is loaded on demand is part of the file.
+  writeFileSync(join(dir, "bundled.mjs"), readFileSync(join(dir, "rare.mjs"), "utf8").replace('import { validate } from "beleglint"', `import { createValidator, rulesFromMemory } from "beleglint"
+import { readFileSync } from "node:fs"
+const read = (path) => readFileSync("node_modules/@beleglint/rules/" + path)
+const manifest = JSON.parse(read("manifest.json"))
+const paths = manifest.ruleSets.flatMap((r) => r.steps.flatMap((s) => (s.kind === "xsd" ? [s.schema, ...s.files] : [s.file, ...s.includes])))
+const { validate } = createValidator({ rules: rulesFromMemory(manifest, Object.fromEntries(paths.map((p) => [p, read("data/" + p)]))) })`))
+  for (const platform of ["browser", "node"]) {
+    await build({ absWorkingDir: dir, entryPoints: ["bundled.mjs"], bundle: true, format: "esm", platform, external: ["node:*"], outfile: "single.mjs", allowOverwrite: true, logLevel: "error" })
+    assert.equal(run("node", ["single.mjs", rare]), "XSD\nfalse\nbeleglint/InputError\n", `bundled for ${platform}`)
+  }
 
   // The command, through the link npm made for it.
   const { version } = JSON.parse(readFileSync(join(core, "package.json"), "utf8"))
