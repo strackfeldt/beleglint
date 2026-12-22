@@ -1,4 +1,5 @@
 import { defineConfig, type UserConfig } from "tsdown"
+import { inlineShipped } from "./scripts/inline-shipped.ts"
 import { libxml2Workerd } from "./scripts/libxml2-workerd.ts"
 
 // Three builds of the same source:
@@ -23,6 +24,7 @@ const shared = (name: string) => ({
     resolve: { mainFields: ["module", "main"] }, // libxml2-wasm has no "exports"
     makeAbsoluteExternalsRelative: false, // keep "./libxml2.wasm" as written
   },
+  plugins: [inlineShipped()],
   clean: false, // the builds run in parallel into one directory; the build script empties it first
   // The builds may split off chunks of the same name, so each uses its own prefix.
   outputOptions: { comments: { legal: true, annotation: true, jsdoc: false }, chunkFileNames: `${name}-[name].js` },
@@ -50,7 +52,7 @@ export default defineConfig([
     outDir: "dist/workerd",
     deps: { neverBundle: [internal, /\.wasm$/], alwaysBundle: [/^effect(\/|$)/, "libxml2-wasm"], onlyBundle: ["effect", "libxml2-wasm"], onlyImport: [internal, /\.wasm$/] },
     dts: false,
-    plugins: [libxml2Workerd()],
+    plugins: [inlineShipped(), libxml2Workerd()],
   },
   {
     ...shared("workerd-effect"),
@@ -58,6 +60,6 @@ export default defineConfig([
     outDir: "dist/workerd",
     deps: { neverBundle: [internal, /\.wasm$/], alwaysBundle: ["libxml2-wasm"], onlyBundle: ["libxml2-wasm"], onlyImport: [internal, /\.wasm$/, "effect"] },
     dts: false,
-    plugins: [libxml2Workerd()],
+    plugins: [inlineShipped(), libxml2Workerd()],
   },
 ])

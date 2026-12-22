@@ -3,6 +3,7 @@ import type { Document } from "./dom.ts"
 import { treeOfDocument } from "./fast/documents.ts"
 import { BAIL, begin, compileXPath, finish, joined, type Expr } from "./fast/xpath.ts"
 import { fontoxpath, Missing } from "./lazy.ts"
+import { isShippedMatch } from "./shipped.ts"
 import { namesOf } from "./schematron/program.ts"
 import type { DocumentInfo, RuleSet, Syntax } from "./types.ts"
 
@@ -112,11 +113,11 @@ export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, d
   const cache = new Map<string, boolean>()
   for (const rs of ruleSets) {
     let key = keys.get(rs.match)
-    if (!key) keys.set(rs.match, (key = JSON.stringify([rs.origin.kind === "custom", rs.match.xpath, rs.match.namespaces])))
+    if (!key) keys.set(rs.match, (key = JSON.stringify([isShippedMatch(rs.match), rs.match.xpath, rs.match.namespaces])))
     let ok = cache.get(key)
     if (ok === undefined) {
       try {
-        ok = evaluate(doc, rs.match.xpath, rs.match.namespaces, (e) => (n) => e.test(n), (x) => x.evaluateXPathToBoolean, rs.origin.kind !== "custom")
+        ok = evaluate(doc, rs.match.xpath, rs.match.namespaces, (e) => (n) => e.test(n), (x) => x.evaluateXPathToBoolean, isShippedMatch(rs.match))
       } catch (e) {
         if (e instanceof Missing) throw e
         ok = false

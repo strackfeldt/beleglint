@@ -4,6 +4,7 @@ import { createCore } from "../src/core.ts"
 import { parseXPath } from "../src/fast/parse.ts"
 import { AstReader, AstWriter } from "../src/image/ast.ts"
 import { namesNeeded } from "../src/image/without.ts"
+import { imageFile, readImage } from "../src/image/image.ts"
 import { createImages } from "../src/image/write.ts"
 import type { Input, Manifest, Report } from "../src/types.ts"
 
@@ -11,7 +12,7 @@ const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, imp
 const rules = new URL("../../rules/", import.meta.url)
 const manifest = JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")) as Manifest
 const read = (path: string) => new Uint8Array(readFileSync(new URL(`data/${path}`, rules)))
-const images = new Map([...createImages(manifest.ruleSets, read)].map(([path, image]) => [path, JSON.stringify(image)]))
+const images = new Map([...createImages(manifest.ruleSets, read)].map(([path, image]) => [path, imageFile(image)]))
 
 const core = (file = read, used: string[] = []) =>
   createCore({
@@ -71,10 +72,23 @@ it("the image of another file is not used, nor what is no image", async () => {
   const expected = withoutTimes(await fromSource.validate(broken))
   expect(expected.valid).toBe(false)
   const other = [...images].find(([path]) => path.includes("cii") && path.endsWith(".sch"))![1]
-  for (const json of [other, "", "null", "{}", "[1"]) {
-    const c = createCore({ rules: { manifest: async () => manifest, file: async (path) => read(path), image: (path) => (path.endsWith(".sch") ? json : images.get(path)) } })
+  for (const bytes of [other, ...["", "null", "{}", "[1", " ".repeat(12)].map((s) => new TextEncoder().encode(s))]) {
+    const c = createCore({ rules: { manifest: async () => manifest, file: async (path) => read(path), image: (path) => (path.endsWith(".sch") ? bytes : images.get(path)) } })
     expect(withoutTimes(await c.validate(broken))).toEqual(expected)
   }
+})
+
+it("a damaged image is not used", () => {
+  const [path, file] = [...images].find(([path]) => path.endsWith("XRechnung-UBL-validation.sch"))!
+  const read = (bytes: Uint8Array) => readImage(bytes, "schematron", path)
+  expect(read(file)).toBeDefined()
+  expect(read(file.subarray(0, -1))).toBeUndefined()
+  for (const at of [0, 5, 11, 12, 500, file.length >> 1, file.length - 1]) expect(read(file.with(at, file[at]! ^ 1)), `byte ${at}`).toBeUndefined()
+  // Still JSON of the right shape, but without rules.
+  const { patterns: _, ...rest } = read(file) as Extract<ReturnType<typeof read>, { kind: "schematron" }>
+  const other = imageFile({ ...rest, patterns: [] })
+  other.set(file.subarray(0, 12))
+  expect(read(other)).toBeUndefined()
 })
 
 describe("syntax trees as text", () => {

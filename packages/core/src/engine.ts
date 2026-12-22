@@ -6,6 +6,7 @@ import { openSchema, openSchematron, type Image } from "./image/image.ts"
 import { libxml2, Missing } from "./lazy.ts"
 import type { XsdValidator } from "./libxml2.ts"
 import type { EngineProblem, Finding, Flag, RuleSet, SchematronStep, Severity, StepReport, XsdStep } from "./types.ts"
+import { isShippedFile } from "./shipped.ts"
 import { compileSchematron, type CompiledSchematron } from "./schematron/compile.ts"
 import { runSchematron, type RunHooks } from "./schematron/run.ts"
 import { ERRATA } from "./schematron/errata.ts"
@@ -16,7 +17,7 @@ export type CompiledStep =
       readonly step: XsdStep
       readonly validator: XsdValidator
       /** Whether a document is certainly valid; if not, `validator` decides. */
-      readonly isValid: FastSchema | undefined
+      readonly isValid?: FastSchema | undefined
     }
   | { readonly kind: "schematron"; readonly step: SchematronStep; readonly schema: CompiledSchematron }
 
@@ -66,7 +67,7 @@ export const compileRuleSet = (
     return f
   }
   const text = (path: string) => decoder.decode(need(path))
-  const custom = ruleSet.origin.kind === "custom"
+  const isShipped = (path: string) => isShippedFile(path, need(path))
   const steps = ruleSet.steps.map((step): CompiledStep => {
     const same = compiled.find((c) => isSameStep(c.step, step))
     if (same?.kind === "schematron" && step.kind === "schematron") return { ...same, step }
@@ -82,7 +83,9 @@ export const compileRuleSet = (
     if (step.kind === "xsd") {
       let validator: XsdValidator | undefined
       const image = images.get(step.schema)
-      const isValid = custom ? undefined : compileSchema(image?.kind === "schema" ? openSchema(image) : schemaFiles(step, text))
+      const shipped = image !== undefined || isShipped(step.schema)
+      // A schema that it refers to and that is not ours counts as unreadable here.
+      const isValid = shipped ? compileSchema(image?.kind === "schema" ? openSchema(image) : schemaFiles(step, (path) => (isShipped(path) ? text(path) : ""))) : undefined
       const compiled: CompiledStep = {
         kind: "xsd",
         step,
@@ -97,20 +100,23 @@ export const compileRuleSet = (
         },
       }
       // Errors in the user's own files are reported right away.
-      if (custom) void compiled.validator
+      if (!shipped) void compiled.validator
       return compiled
     }
-    const compile = () =>
-      compileSchematron(text(step.file), {
+    const compile = () => {
+      let shipped = !step.phase && isShipped(step.file)
+      return compileSchematron(text(step.file), {
         path: step.file,
         resolveInclude: (href, from) => {
           const path = resolvePath(from, href)
+          shipped &&= isShipped(path)
           return { path, content: text(path) }
         },
         ...(step.phase ? { phase: step.phase } : {}),
         errata: ERRATA.filter((e) => e.file.test(step.file)),
-        shipped: !custom,
+        shipped: () => shipped,
       })
+    }
     const image = images.get(step.file)
     return { kind: "schematron", step, schema: image?.kind === "schematron" ? openSchematron(image, text, compile) : compile() }
   })

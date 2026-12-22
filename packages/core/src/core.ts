@@ -1,8 +1,9 @@
 // Load rule files, compile (cached), select, run, report. Plain Promises: index.ts and validator.ts
 // (Effect) are thin layers on top, each with its own error classes.
 import { compileRuleSet, filesOf, isSameStep, runRuleSet, SchemaError, type CompiledRuleSet, type CompiledStep } from "./engine.ts"
+import { checksum } from "./checksum.ts"
 import { schemaLocations } from "./fast/xsd.ts"
-import { checksum, readImage, type Image } from "./image/image.ts"
+import { readImage, type Image } from "./image/image.ts"
 import { parseInputAsync } from "./input.ts"
 import { fontoxpath, libxml2, Missing, withMissing, xmlParser } from "./lazy.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
@@ -26,8 +27,8 @@ export interface CoreOptions {
   readonly rules: {
     readonly manifest: () => Promise<Manifest>
     readonly file: (path: string) => Promise<Uint8Array>
-    /** The image of a rule file (image/image.ts), as JSON. If given, reading files is cheap, and only those needed are read. */
-    readonly image?: (path: string) => string | undefined
+    /** The image of a rule file (image/image.ts). If given, reading files is cheap, and only those needed are read. */
+    readonly image?: (path: string) => Uint8Array | undefined
   }
   readonly customRuleSets?: ReadonlyArray<CustomRuleSet> | undefined
   readonly cacheCapacity?: number | undefined
@@ -40,8 +41,10 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
   const getManifest = () => (manifest ??= rules.manifest())
   const ruleSets = async () => [...(await getManifest()).ruleSets, ...custom.map((c) => c.ruleSet)]
 
+  /** Its files may differ from others of the same path. */
+  const customOf = (rs: RuleSet) => custom.find((c) => ruleSetKey(c.ruleSet) === ruleSetKey(rs))
   const loadFile = async (rs: RuleSet, path: string): Promise<Uint8Array> => {
-    const f = custom.find((c) => ruleSetKey(c.ruleSet) === ruleSetKey(rs))?.files[path]
+    const f = customOf(rs)?.files[path]
     if (f !== undefined) return typeof f === "string" ? new TextEncoder().encode(f) : f
     return rules.file(path)
   }
@@ -84,8 +87,8 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     const loadStep = async (step: RuleSet["steps"][number]) => {
       if (shared.some((s) => isSameStep(s.step, step))) return
       const path = step.kind === "xsd" ? step.schema : step.file
-      const json = rs.origin.kind === "custom" || (step.kind === "schematron" && step.phase) ? undefined : rules.image?.(path)
-      const image = json === undefined ? undefined : readImage(json, step.kind === "xsd" ? "schema" : "schematron", path)
+      const bytes = step.kind === "schematron" && step.phase ? undefined : rules.image?.(path)
+      const image = bytes && readImage(bytes, step.kind === "xsd" ? "schema" : "schematron", path)
       if (image) {
         const current = await Promise.all(Object.entries(image.sources).map(async ([p, sum]) => checksum(await load(p)) === sum))
         if (current.every(Boolean)) {
@@ -121,8 +124,8 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
   const cache = new Map<string, { readonly ruleSet: RuleSet; readonly loading: Promise<CompiledRuleSet> }>()
   /** Most rule sets have steps in common with others. Sharing them saves time and memory. */
   const compiledSteps = async (rs: RuleSet): Promise<ReadonlyArray<CompiledStep>> => {
-    if (rs.origin.kind === "custom") return []
-    const others = [...cache.values()].filter((c) => c.ruleSet.origin.kind !== "custom" && c.ruleSet.steps.some((a) => rs.steps.some((b) => isSameStep(a, b))))
+    if (customOf(rs)) return []
+    const others = [...cache.values()].filter((c) => !customOf(c.ruleSet) && c.ruleSet.steps.some((a) => rs.steps.some((b) => isSameStep(a, b))))
     const loaded = await Promise.all(others.map((c) => c.loading.catch(() => undefined)))
     return loaded.flatMap((c) => c?.steps ?? [])
   }

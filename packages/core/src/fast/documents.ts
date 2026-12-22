@@ -11,14 +11,15 @@ const documents = new WeakMap<Tree, { readonly nodes: ReadonlyArray<Node>; rows?
 /**
  * Parse XML; what is not well-formed throws the full parser's error.
  * @param bytes what `xml` was decoded from
+ * @param utf8 whether they are known to be UTF-8, because that is how they were decoded
  */
-export const parseDocument = (xml: string, bytes?: Uint8Array): Document => {
+export const parseDocument = (xml: string, bytes?: Uint8Array, utf8 = false): Document => {
   const tree = parseTree(xml)
   if (!tree) return xmlParser.get().parseXmlDocument(xml)
   tree.bytes = bytes
   // libxml2 reads UTF-16 by its byte order mark, and has limits of its own for very long input. It
   // rejects a second mark, which is gone from the decoded text.
-  if (!bytes || bytes[0]! >= 0xfe || (bytes[0] === 0xef && bytes[3] === 0xef) || bytes.length > 9_000_000) tree.plain = false
+  if (!bytes || !utf8 || bytes[0]! >= 0xfe || (bytes[0] === 0xef && bytes[3] === 0xef) || bytes.length > 9_000_000) tree.plain = false
   const doc = new Document()
   Object.defineProperty(doc, "childNodes", {
     configurable: true,

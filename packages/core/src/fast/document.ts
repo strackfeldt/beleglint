@@ -37,7 +37,7 @@ export const fillDocument = (doc: Document, s: string) => {
       i = end + 3
     } else if (s.startsWith("<?", lt)) {
       const end = s.indexOf("?>", lt)
-      const [, target, data] = /^(\S+)\s*([^]*)$/.exec(s.slice(lt + 2, end))!
+      const [, target, data] = /^([^ \t\n]+)[ \t\n]*([^]*)$/.exec(s.slice(lt + 2, end))!
       attach(parent, new CharacterData(7, target!, data!))
       i = end + 2
     } else if (s.startsWith("</", lt)) {

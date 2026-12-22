@@ -1259,11 +1259,19 @@ const patterns = new Map<string, RegExp | null>()
 const translatePattern = (pattern: string): RegExp | null => {
   let out = ""
   let inClass = false
+  /** Where the characters of the class begin. */
+  let start = 0
+  /** Whether a range may begin with the last character. */
+  let single = false
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i]!
     if (c > "~" || c < " ") return null
+    // In a class, a hyphen is only clear at its start and end and between two single characters.
+    if (inClass && c === "-" && !(start === i || pattern[i + 1] === "]" || (single && pattern[i + 1] !== "-" && !/^\\[sd]/.test(pattern.slice(i + 1))))) return null
+    single = inClass && c !== "-" && (pattern[i - 1] !== "-" || i - 1 === start)
     if (c === "\\") {
       const e = pattern[++i]
+      if (e === "s" || e === "d") single = false
       if (e === "s") out += inClass ? " \\t\\n\\r" : "[ \\t\\n\\r]"
       else if (e === "d") out += inClass ? "0-9" : "[0-9]"
       else if (e !== undefined && /[-.\\?*+{}()[\]|^$nrt]/.test(e)) out += "\\" + e
@@ -1276,6 +1284,7 @@ const translatePattern = (pattern: string): RegExp | null => {
       inClass = true
       out += c
       if (pattern[i + 1] === "^") out += pattern[++i]
+      start = i + 1
       if (pattern[i + 1] === "]") return null
     } else if (c === ".") out += "[^\\n\\r]"
     else if (c === "{") {

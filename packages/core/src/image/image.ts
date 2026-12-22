@@ -11,6 +11,7 @@ import { readMessage, scoped, type CompiledAssert, type CompiledPattern, type Co
 import { nativeFunction, type CompiledFunctions, type NativeFunction } from "../schematron/functions.ts"
 import { Scope, type Let } from "../schematron/lets.ts"
 import { patternToSelect } from "../schematron/match.ts"
+import { checksum } from "../checksum.ts"
 import { AstReader } from "./ast.ts"
 
 /** Rule files by path, with the `checksum` of each. */
@@ -71,37 +72,24 @@ export interface SchemaImage {
 
 export type Image = SchematronImage | SchemaImage
 
-/** Read the image of a rule file; undefined if it is anything else. */
-export const readImage = (json: string, kind: Image["kind"], file: string): Image | undefined => {
-  try {
-    const image = JSON.parse(json) as Image | null
-    return image?.kind === kind && image.file === file && file in image.sources ? image : undefined
-  } catch {
-    return undefined
-  }
+const HEADER = 12
+const headerOf = (json: Uint8Array) => `${checksum(json)}`.padStart(HEADER - 1) + "\n"
+
+/** An image as a file: the checksum of what follows, then JSON in ASCII. */
+export const imageFile = (image: Image): Uint8Array<ArrayBuffer> => {
+  const json = new TextEncoder().encode(JSON.stringify(image).replace(/[^\0-\x7f]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")))
+  const file = new Uint8Array(HEADER + json.length)
+  file.set(new TextEncoder().encode(headerOf(json)))
+  file.set(json, HEADER)
+  return file
 }
 
-/** Tells whether a file is the one that was compiled. */
-export const checksum = (bytes: Uint8Array): number => {
-  const { buffer, byteOffset } = bytes.byteOffset % 4 === 0 ? bytes : bytes.slice()
-  const words = new Int32Array(buffer, byteOffset, bytes.length >> 2)
-  let h = bytes.length
-  let i = 0
-  // Several words at a time: this runs over half a megabyte before the engine has optimised it.
-  for (; i + 8 <= words.length; i += 8)
-    h =
-      (Math.imul(h ^ (h >>> 15), 0x9e3779b1) +
-        Math.imul(words[i]!, 0x85ebca77) +
-        Math.imul(words[i + 1]!, 0xc2b2ae3d) +
-        Math.imul(words[i + 2]!, 0x27d4eb2f) +
-        Math.imul(words[i + 3]!, 0x165667b1) +
-        Math.imul(words[i + 4]!, 0x9e3779b9) +
-        Math.imul(words[i + 5]!, 0xcc9e2d51) +
-        Math.imul(words[i + 6]!, 0x1b873593) +
-        Math.imul(words[i + 7]!, 0x38495ab5)) |
-      0
-  for (i *= 4; i < bytes.length; i++) h = Math.imul(h ^ (h >>> 15) ^ bytes[i]!, 0x9e3779b1)
-  return h >>> 0
+/** Read the image of a rule file; undefined if it is anything else or damaged. */
+export const readImage = (bytes: Uint8Array, kind: Image["kind"], file: string): Image | undefined => {
+  const text = new TextDecoder("latin1").decode(bytes)
+  if (bytes.length <= HEADER || text.slice(0, HEADER) !== headerOf(bytes.subarray(HEADER))) return undefined
+  const image = JSON.parse(text.slice(HEADER)) as Image
+  return image.kind === kind && image.file === file && file in image.sources ? image : undefined
 }
 
 export const openSchema = (image: SchemaImage): SchemaSource => {
@@ -218,7 +206,7 @@ export const openSchematron = (image: SchematronImage, read: (path: string) => s
     shipped: true,
     title: image.title,
     namespaces: image.namespaces,
-    functions: { ...functions, definitions: new Map(definitions.map(ofKey)), register: () => (source ??= compile()).functions.register() },
+    functions: { ...functions, definitions: new Map(definitions.map(ofKey)), register: () => (source ??= compile()).functions.register?.() },
     patterns: image.patterns.map(([id, rules]): CompiledPattern => ({ id: id ?? undefined, rules: rules.map(ruleOf) })),
   }
 }

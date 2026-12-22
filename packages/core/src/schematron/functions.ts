@@ -26,9 +26,9 @@ export interface CompiledFunctions {
   /** Names of functions that run natively instead of being interpreted. */
   readonly native: ReadonlyArray<string>
   /** By `{namespace}local`; native ones as in NATIVE. */
-  readonly definitions: ReadonlyMap<string, UserFunction | NativeFunction>
+  readonly definitions?: ReadonlyMap<string, UserFunction | NativeFunction>
   /** Make the functions known to fontoxpath (once). */
-  readonly register: () => void
+  readonly register?: () => void
 }
 
 /** FNV-1a 32-bit over whitespace-normalised text. */

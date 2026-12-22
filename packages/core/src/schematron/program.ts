@@ -103,7 +103,7 @@ const compileProgram = (schema: CompiledSchematron) => {
     const expected = (i: number) => rule.asserts[i]!.kind === "assert"
     if (!scope) return { select: undefined, count: rule.asserts.length, expected, relevant: undefined, test: () => undefined, message: () => undefined }
     const { globals, locals, tests } = scope
-    for (const [key, f] of schema.functions.definitions) {
+    for (const [key, f] of schema.functions.definitions ?? []) {
       if (functions.has(key)) continue
       if (!("call" in f)) functions.set(key, f)
       else {

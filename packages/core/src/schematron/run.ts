@@ -97,7 +97,7 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks): Schematro
   const options = { namespaceResolver: (p: string | null) => (p ? schema.namespaces[p] ?? null : null), moduleImports: schema.functions.moduleImports }
   /** Only to be called outside `try` blocks that record problems: it may ask for fontoxpath to be loaded. */
   const engine = () => {
-    schema.functions.register()
+    schema.functions.register?.()
     return fontoxpath.get()
   }
   const program = schema.shipped ? programOf(schema) : interpreted

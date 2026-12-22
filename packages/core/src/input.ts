@@ -16,14 +16,20 @@ export interface ParsedInput {
 
 export type ParseResult = { readonly ok: true; readonly value: ParsedInput } | { readonly ok: false; readonly error: string }
 
+/** The encoding that the BOM or the XML declaration says, and the length of the BOM. */
+const encodingOf = (bytes: Uint8Array): readonly [string, number] => {
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return ["utf-8", 3]
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return ["utf-16le", 2]
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return ["utf-16be", 2]
+  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 200))
+  // Not <?xml-stylesheet …?>, which may have an encoding of its own.
+  return [/^<\?xml\s[^>]*encoding\s*=\s*["']([A-Za-z0-9._-]+)["']/.exec(head)?.[1] ?? "utf-8", 0]
+}
+
 /** Decode XML bytes honouring the BOM and the XML declaration's encoding. */
 export const decodeXml = (bytes: Uint8Array): string => {
-  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(3))
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le", { fatal: true }).decode(bytes.subarray(2))
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be", { fatal: true }).decode(bytes.subarray(2))
-  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 200))
-  const enc = /^<\?xml[^>]*encoding\s*=\s*["']([A-Za-z0-9._-]+)["']/.exec(head)?.[1] ?? "utf-8"
-  return new TextDecoder(enc, { fatal: true }).decode(bytes)
+  const [encoding, start] = encodingOf(bytes)
+  return new TextDecoder(encoding, { fatal: true }).decode(bytes.subarray(start))
 }
 
 /** Parse user input. PDF extraction is asynchronous (DecompressionStream), hence a Promise. */
@@ -45,7 +51,7 @@ const parseXml = (bytes: Uint8Array, source: "xml" | "pdf", attachment?: string,
     return { ok: false, error: `cannot decode XML: ${(e as Error).message}` }
   }
   try {
-    const doc = parseDocument(t, bytes)
+    const doc = parseDocument(t, bytes, text !== undefined || /^utf-?8$/i.test(encodingOf(bytes)[0]))
     return { ok: true, value: { source, ...(attachment ? { attachment } : {}), bytes, doc } }
   } catch (e) {
     if (e instanceof Missing) throw e

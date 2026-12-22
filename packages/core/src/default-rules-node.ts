@@ -11,9 +11,9 @@ export const defaultRuleSource = (): RuleSource => {
 }
 
 /** The images that scripts/images.ts puts next to the built files; there are none for the sources. */
-export const defaultImage = (path: string): string | undefined => {
+export const defaultImage = (path: string): Uint8Array | undefined => {
   try {
-    return readFileSync(new URL(`./images/${imageName(path)}`, import.meta.url), "latin1")
+    return readFileSync(new URL(`./images/${imageName(path)}`, import.meta.url))
   } catch {
     return undefined
   }

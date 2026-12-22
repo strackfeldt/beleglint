@@ -12,7 +12,8 @@ import { programOf } from "../schematron/program.ts"
 import type { RuleSet, SchematronStep, XsdStep } from "../types.ts"
 import { AstWriter } from "./ast.ts"
 import { namesNeeded } from "./without.ts"
-import { checksum, FLAGS, rootTag, type AssertImage, type Image, type LetImage, type ParticleImage, type RuleImage, type SchemaImage, type SchematronImage, type Text } from "./image.ts"
+import { checksum } from "../checksum.ts"
+import { FLAGS, rootTag, type AssertImage, type Image, type LetImage, type ParticleImage, type RuleImage, type SchemaImage, type SchematronImage, type Text } from "./image.ts"
 
 type Read = (path: string) => Uint8Array
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
@@ -47,7 +48,7 @@ const schematronImage = ({ file }: SchematronStep, read: Read): SchematronImage 
       return { path, content: decode(read(path)) }
     },
     errata: ERRATA.filter((e) => e.file.test(file)),
-    shipped: true,
+    shipped: () => true,
   })
   const trees = paths.map((p): Tree => {
     const source = decode(read(p))
@@ -108,7 +109,7 @@ const schematronImage = ({ file }: SchematronStep, read: Read): SchematronImage 
     })
     return [id ?? null, images] as const
   })
-  const definitions = [...schema.functions.definitions].map(([key, f]): SchematronImage["functions"]["definitions"][number] => {
+  const definitions = [...(schema.functions.definitions ?? [])].map(([key, f]): SchematronImage["functions"]["definitions"][number] => {
     if ("call" in f) return [key, Object.keys(NATIVE).find((k) => NATIVE[k] === f)!]
     const body = parseXPath(f.body, true)
     return [key, { ...f, ...(body ? { code: add(body) } : {}) }]

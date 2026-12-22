@@ -92,8 +92,9 @@ export interface CompileOptions {
    * One of the rule files that come with beleglint. Their expressions run as closures (program.ts),
    * whose results are compared with KoSIT's for exactly these files, and fontoxpath is only prepared
    * when it has to evaluate something. All other rules run on fontoxpath, which knows all of XPath.
+   * Asked once all includes are resolved.
    */
-  readonly shipped?: boolean
+  readonly shipped?: () => boolean
 }
 
 const schChildren = (el: Element, localName?: string) =>
@@ -196,7 +197,8 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
     globals,
     source,
   )
-  if (!options.shipped) functions.register()
+  const shipped = options.shipped?.() === true
+  if (!shipped) functions.register?.()
   Object.assign(namespaces, functions.namespaces)
 
   const patterns: CompiledPattern[] = []
@@ -254,7 +256,7 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
   }
 
   return {
-    ...(options.shipped ? { shipped: true } : {}),
+    ...(shipped ? { shipped: true } : {}),
     title: schChildren(schema, "title")[0]?.textContent?.trim() ?? "",
     namespaces,
     functions,
