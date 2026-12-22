@@ -4,6 +4,8 @@
     "report",
     "rule-sets",
     "errors",
+    "---Create invoices---",
+    "create",
     "---Where it runs---",
     "browser",
     "cloudflare-workers",

@@ -13,7 +13,7 @@ export async function GET() {
     .trim()
   const text = `# beleglint
 
-> ${description} Install with \`npm install beleglint\`; call \`await validate(xmlOrPdfBytes)\`.
+> ${description} Install with \`npm install beleglint\`; call \`await validate(xmlOrPdfBytes)\`, or \`createInvoice\` from \`beleglint/create\`.
 
 ## Guides
 

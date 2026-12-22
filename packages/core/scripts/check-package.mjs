@@ -36,6 +36,13 @@ try {
     for (const [, dep] of text.matchAll(/from ["']\.\/([^"']+)\.js["']/g)) visit(`${dep}.d.ts`)
   }
   visit("index.d.ts")
+  visit("create.d.ts")
+
+  // Creating an invoice, as in the README.
+  const create = /```js\n([^`]*createInvoice\([^`]*)```/.exec(readFileSync(join(core, "README.md"), "utf8"))?.[1]
+  assert.ok(create, "no createInvoice example in README.md")
+  writeFileSync(join(dir, "create.mjs"), create)
+  assert.equal(run("node", ["create.mjs"]), "1140.00 216.60 1356.60\n")
 
   // The quick start of the README, on the valid fixture and with the change the README suggests.
   const example = /```js\n(.*?validate\(.*?)```/s.exec(readFileSync(join(core, "README.md"), "utf8"))?.[1]

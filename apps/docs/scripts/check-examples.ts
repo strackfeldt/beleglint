@@ -1,5 +1,6 @@
 // Checks what the site shows against the validator itself: the demo invoices and every rule fix.
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { createValidator } from "beleglint"
@@ -26,4 +27,12 @@ for (const [id, { wrong, right }] of Object.entries(ruleFixes)) {
   assert.ok(found.ids.includes(id), `${id} is not reported, but: ${found.ids.join(", ")}`)
   console.log(`${id}: ok (${found.ids.join(", ")})`)
 }
+
+// The example of the guide on creating invoices prints what its comment says.
+const guide = readFileSync(join(import.meta.dirname, "../content/docs/create.mdx"), "utf8")
+const example = /```js title="create\.mjs"\n([^`]*)```/.exec(guide)?.[1]
+assert.ok(example, "no example in create.mdx")
+const output = execFileSync(process.execPath, ["--conditions=source", "--input-type=module", "-e", example], { cwd: join(import.meta.dirname, ".."), encoding: "utf8" })
+assert.equal(output.trim(), /console\.log\(.*\/\/ (.+)/.exec(example)?.[1])
+console.log("create.mdx: ok")
 await validator.dispose()

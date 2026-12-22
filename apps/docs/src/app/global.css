@@ -1,7 +1,6 @@
 @import "tailwindcss";
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
-@import "@beleglint/checker-ui/styles.css";
 
 /* Paper white and form green-blue, from the teal of the icon. */
 :root {
@@ -40,16 +39,6 @@ html {
 html > body[data-scroll-locked] {
   margin-right: 0px !important;
   --removed-body-scroll-bar-size: 0px !important;
-}
-
-/* The checker takes the colours of this site. */
-.bl-checker.bl-checker {
-  --bg: var(--color-fd-background);
-  --fg: var(--color-fd-foreground);
-  --muted: var(--color-fd-muted-foreground);
-  --line: var(--color-fd-border);
-  --card: var(--color-fd-card);
-  --accent: var(--color-fd-primary);
 }
 
 /* Code blocks placed by our own pages, not by MDX, come without margins. */

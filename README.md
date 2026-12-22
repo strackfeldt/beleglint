@@ -3,10 +3,10 @@
 # beleglint
 
 Validate XRechnung, ZUGFeRD, Factur-X and other EN 16931 e-invoices in TypeScript, with the official
-rules. Runs in Node, browsers and Cloudflare Workers. No Java. MIT.
+rules, and create XRechnung invoices that pass them. Runs in Node, browsers and Cloudflare Workers. No Java. MIT.
 
-**[Try it in your browser](https://beleglint.vercel.app)** · [npm package](packages/core#readme) ·
-[guides](apps/docs/content/docs) · [Cloudflare Workers example](examples/cloudflare-worker)
+**[Try it in your browser](https://beleglint.vercel.app)** · [Documentation](https://beleglint.vercel.app/docs) ·
+[npm package](packages/core#readme) · [Cloudflare Workers example](examples/cloudflare-worker)
 
 ```sh
 npm install beleglint
@@ -20,6 +20,8 @@ report.valid        // true if every step ran and there were no errors
 report.ruleSet      // e.g. { id: "xrechnung-cii", version: "2.6.0+kosit.2026-08-31", reason: "…" }
 report.findings     // [{ ruleId: "BR-CO-16", severity: "error", message, location, step }]
 ```
+
+To create an invoice, use `createInvoice` from [`beleglint/create`](https://beleglint.vercel.app/docs/create).
 
 beleglint runs the **official** EN 16931 and XRechnung Schematron rules and XML Schemas, the same
 files the KoSIT validator uses, with its own engine. Every change is compared with the KoSIT
@@ -36,18 +38,16 @@ follows KoSIT; the files stay unmodified and the few corrections are listed in
 | `packages/core` | `beleglint` | engine, APIs (MIT) |
 | `packages/rules` | `@beleglint/rules` | pinned upstream rule files + manifest (upstream licences) |
 | `packages/conformance` | — | comparison with KoSIT, generators, fuzzing |
-| `packages/checker-ui` | — | the invoice checker, shared by both apps |
-| `apps/checker` | — | standalone web checker (static SPA, validation in a Web Worker) |
-| `apps/docs` | — | documentation and rule reference, with the checker on the home page |
+| `apps/docs` | — | the website: invoice checker, documentation and rule reference |
 | `examples/cloudflare-worker` | — | beleglint in a Worker, tested in CI |
 
 ## Conformance
 
 `packages/conformance` runs beleglint and KoSIT validator 1.6.3 on the XRechnung test suite,
-the EN 16931 examples, every sample retargeted to every KoSIT scenario, generated invoices and
-coverage-guided mutants, and compares per document: chosen scenario, XSD validity, per-step
-set of fired rules with their level, and accept/reject. See the latest numbers in
-`packages/conformance/results/conformance.md` (CI artefact) and the checker's footer.
+the EN 16931 examples, every sample retargeted to every KoSIT scenario, generated invoices,
+coverage-guided mutants and random invoices written by `createInvoice` (which KoSIT must accept).
+It compares per document: chosen scenario, XSD validity, per-step set of fired rules with their
+level, and accept/reject. CI posts the numbers as a comment on every pull request.
 
 Known limitations:
 

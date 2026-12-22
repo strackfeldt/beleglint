@@ -6,7 +6,8 @@ import { join } from "node:path"
 import { unstable_startWorker } from "wrangler"
 
 const fixture = (name) => readFileSync(join(import.meta.dirname, "../../../packages/core/test/fixtures", name), "utf8")
-const worker = await unstable_startWorker({ config: join(import.meta.dirname, "../wrangler.jsonc"), dev: { server: { port: 0 }, watch: false, logLevel: "warn" } })
+const start = (options) => unstable_startWorker({ config: join(import.meta.dirname, "../wrangler.jsonc"), ...options, dev: { server: { port: 0 }, watch: false, logLevel: "warn" } })
+let worker = await start({})
 const check = async (body) => {
   const res = await worker.fetch("http://example.com/", { method: "POST", body })
   const text = await res.text()
@@ -34,6 +35,24 @@ try {
   console.log("ok schema error: XSD")
   assert.equal((await check("not xml")).status, 422)
   console.log("ok unreadable input: 422")
+
+  // One at a time: two of wrangler's servers in one process block each other.
+  await worker.dispose()
+  worker = await start({ entrypoint: join(import.meta.dirname, "create-worker.ts") })
+  const party = { name: "Muster GmbH", address: { postalCode: "10115", city: "Berlin", country: "DE" }, electronicAddress: { scheme: "EM", value: "a@example.com" } }
+  const invoice = {
+    number: "1",
+    issueDate: "2026-12-22",
+    buyerReference: "04011000-12345-34",
+    seller: { ...party, vatId: "DE123456789", contact: { name: "Erika Musterfrau", phone: "+49 30 1234567", email: "rechnung@example.com" } },
+    buyer: party,
+    delivery: { date: "2026-12-18" },
+    payment: { method: "transfer", iban: "DE02120300000000202051" },
+    lines: [{ name: "Beratung", quantity: 12, unit: "HUR", unitPrice: "95.00", vat: { category: "S", rate: 19 } }],
+  }
+  const created = await worker.fetch("http://example.com/", { method: "POST", body: JSON.stringify(invoice) })
+  assert.deepEqual(await created.json(), { due: "1356.60", valid: [true, true] })
+  console.log("ok createInvoice: UBL and CII")
 } catch (error) {
   console.error(error)
   failed = true

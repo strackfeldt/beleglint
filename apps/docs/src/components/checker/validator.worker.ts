@@ -11,6 +11,11 @@ export type Response =
   | { readonly id: number; readonly ok: true; readonly ruleSets: ReadonlyArray<RuleSet>; readonly syncedAt: string }
   | { readonly id: number; readonly ok: false; readonly error: string }
 
+/** Sent once, when requests can be received. */
+export interface Ready {
+  readonly ready: true
+}
+
 const validator = createValidator({ rules: rulesFromUrl(new URL("/rules/", self.location.origin).href) })
 
 const describeError = (e: unknown): string => {
@@ -36,4 +41,6 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
   }
 }
 
-const post = (r: Response) => (self as unknown as Worker).postMessage(r)
+const post = (r: Response | Ready) => (self as unknown as Worker).postMessage(r)
+// Bundlers may load this code after the worker has started; messages sent before now are lost.
+post({ ready: true })

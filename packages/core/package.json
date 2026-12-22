@@ -1,7 +1,7 @@
 {
   "name": "beleglint",
   "version": "0.2.1",
-  "description": "Validate XRechnung, ZUGFeRD, Factur-X and other EN 16931 e-invoices with the official rules, in Node, browsers and Cloudflare Workers. No Java.",
+  "description": "Validate XRechnung, ZUGFeRD, Factur-X and other EN 16931 e-invoices with the official rules, and create XRechnung invoices. For Node, browsers and Cloudflare Workers. No Java.",
   "keywords": [
     "e-invoice",
     "e-invoicing",
@@ -13,9 +13,10 @@
     "ubl",
     "cii",
     "schematron",
-    "invoice-validation"
+    "invoice-validation",
+    "invoice-generator"
   ],
-  "homepage": "https://github.com/strackfeldt/beleglint#readme",
+  "homepage": "https://beleglint.vercel.app",
   "bugs": {
     "url": "https://github.com/strackfeldt/beleglint/issues"
   },
@@ -33,6 +34,12 @@
       "types": "./dist/index.d.ts",
       "workerd": "./dist/workerd/index.js",
       "default": "./dist/index.js"
+    },
+    "./create": {
+      "source": "./src/create.ts",
+      "types": "./dist/create.d.ts",
+      "workerd": "./dist/workerd/create.js",
+      "default": "./dist/create.js"
     },
     "./effect": {
       "source": "./src/effect.ts",

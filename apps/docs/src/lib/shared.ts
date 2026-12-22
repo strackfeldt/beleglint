@@ -3,7 +3,7 @@ import { createGetUrl } from "fumadocs-core/source"
 export const appName = "beleglint"
 export const docsRoute = "/docs"
 export const docsImageRoute = "/og/docs"
-export const description = "Validate EN 16931, XRechnung, ZUGFeRD and Factur-X invoices in TypeScript, with the official rules and without Java."
+export const description = "Validate EN 16931, XRechnung, ZUGFeRD and Factur-X invoices in TypeScript, with the official rules and without Java, and create XRechnung invoices."
 
 export const gitConfig = { user: "strackfeldt", repo: "beleglint", branch: "main" }
 export const repoUrl = `https://github.com/${gitConfig.user}/${gitConfig.repo}`
