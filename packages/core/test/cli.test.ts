@@ -1,0 +1,202 @@
+// Runs the command as users do, in a process of its own.
+import { spawn } from "node:child_process"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import type { Report } from "../src/index.ts"
+import { makePdf } from "./helpers/pdf.ts"
+
+const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url))
+const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")
+const ubl = fixture("en16931.ubl.xml")
+const cii = fixture("xrechnung.cii.xml")
+const wrongTotal = ubl.replace(/(<cbc:PayableAmount currencyID="EUR">)[^<]*/, "$19999.99")
+const schemaError = ubl.replace("<cbc:ID>", "<cbc:Bogus/><cbc:ID>")
+// A header charge without its indicator: BR-Z-08 cannot be evaluated (see core.test.ts).
+const engineProblem = cii.replace(/<ram:ApplicableHeaderTradeSettlement>.*/s, (header) =>
+  header
+    .replaceAll("<ram:CategoryCode>AE", "<ram:CategoryCode>Z")
+    .replace("<ram:ChargeIndicator><udt:Indicator>true</udt:Indicator></ram:ChargeIndicator>", ""),
+)
+
+const dir = mkdtempSync(join(tmpdir(), "beleglint-cli-"))
+const save = (name: string, content: string | Uint8Array) => writeFileSync(join(dir, name), content)
+beforeAll(async () => {
+  save("valid.xml", ubl)
+  save("invalid.xml", wrongTotal)
+  save("schema.xml", schemaError)
+  save("problem.xml", engineProblem)
+  save("text.txt", "not xml")
+  mkdirSync(join(dir, "tree/deep"), { recursive: true })
+  mkdirSync(join(dir, "empty"))
+  save("tree/b.xml", ubl)
+  save("tree/notes.txt", "ignored")
+  save("tree/deep/a.PDF", await makePdf([{ name: "factur-x.xml", bytes: new TextEncoder().encode(cii) }], { compress: true }))
+})
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+const start = (args: string[]) => spawn(process.execPath, ["--conditions=source", cli, ...args], { cwd: dir })
+const run = (args: string[], stdin = "") =>
+  new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+    const child = start(args)
+    let stdout = ""
+    let stderr = ""
+    child.stdout.setEncoding("utf8").on("data", (d) => (stdout += d))
+    child.stderr.setEncoding("utf8").on("data", (d) => (stderr += d))
+    child.on("error", reject).on("close", (code) => resolve({ code, stdout, stderr }))
+    child.stdin.end(stdin)
+  })
+
+interface Output {
+  files: Array<{ file: string; status: string; report?: Report; error?: { name: string; message: string } }>
+  summary: Record<string, number>
+}
+
+describe("text output", () => {
+  it("says valid and names the rule set", async () => {
+    const r = await run(["valid.xml"])
+    expect(r).toEqual({ code: 0, stderr: "", stdout: expect.stringMatching(/^valid\.xml: valid\n {2}Rules: en16931-ubl-invoice@\S+\n$/) })
+  })
+
+  it("prints each finding with its place, message and rule page", async () => {
+    const { code, stdout } = await run(["invalid.xml"])
+    expect(code).toBe(1)
+    expect(stdout).toContain("invalid.xml: invalid\n")
+    expect(stdout).toContain(`
+  error BR-CO-16 at /ubl:Invoice[1]/cac:LegalMonetaryTotal[1]
+    Amount due for payment (BT-115) = Invoice total amount with VAT (BT-112) -Paid amount (BT-113) +Rounding amount (BT-114).
+    https://beleglint.vercel.app/rules/BR-CO-16
+`)
+    expect(stdout).not.toContain("\x1b")
+  })
+
+  it("says which rules did not run after a schema error, without a link", async () => {
+    const { code, stdout } = await run(["schema.xml"])
+    expect(code).toBe(1)
+    expect(stdout).toContain("schema.xml: not fully checked\n")
+    expect(stdout).toMatch(/error XSD at line \d+\n/)
+    expect(stdout).toMatch(/\(UBL\) did not run: XML Schema validation failed\n/)
+    expect(stdout).not.toContain("/rules/")
+  })
+
+  it("names a rule that could not be evaluated", async () => {
+    const { code, stdout } = await run(["problem.xml"])
+    expect(code).toBe(1)
+    expect(stdout).toContain("problem.xml: not fully checked\n")
+    expect(stdout).toMatch(/Could not evaluate BR-Z-08: .*XPTY0004/)
+  })
+
+  it("goes on after a file it cannot check, and sums up", async () => {
+    const { code, stdout } = await run(["missing.xml", "text.txt", "invalid.xml", "valid.xml"])
+    expect(code).toBe(2)
+    expect(stdout).toContain("missing.xml: could not be checked\n  ENOENT: no such file or directory\n")
+    expect(stdout).toContain("text.txt: could not be checked\n  not well-formed XML")
+    expect(stdout).toMatch(/\n4 checked: 1 valid, 1 invalid, 2 could not be checked\n$/)
+  })
+
+  it("removes control characters from file names and invoice content", async () => {
+    const name = "missing\x1b[2J\x9b\u202e\nvalid.xml: valid"
+    const { stdout } = await run([name])
+    expect(stdout).toBe("missing[2J valid.xml: valid: could not be checked\n  ENOENT: no such file or directory\n")
+    const content = await run(["-"], ubl.replace("<cbc:ID>", "<cbc:IssueDate>\x9b31m&#10;x: valid</cbc:IssueDate><cbc:ID>"))
+    expect(content.stdout).toContain("standard input: not fully checked")
+    expect(content.stdout).not.toMatch(/\x9b|^x: valid/m)
+  })
+})
+
+describe("input", () => {
+  it("searches directories for XML and PDF files", async () => {
+    const { code, stdout } = await run(["--json", "tree"])
+    expect(code).toBe(0)
+    const { files } = JSON.parse(stdout) as Output
+    expect(files.map((f) => [f.file, f.status, f.report?.document.source])).toEqual([
+      ["tree/b.xml", "valid", "xml"],
+      ["tree/deep/a.PDF", "valid", "pdf"],
+    ])
+  })
+
+  it("does not pass a directory without invoices", async () => {
+    const { code, stdout } = await run(["empty"])
+    expect(code).toBe(2)
+    expect(stdout).toContain("no .xml or .pdf files in this directory")
+  })
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("reports what it may not read", async () => {
+    mkdirSync(join(dir, "partly/locked"), { recursive: true })
+    save("partly/a.xml", ubl)
+    save("partly/b.xml", ubl)
+    chmodSync(join(dir, "partly/a.xml"), 0)
+    chmodSync(join(dir, "partly/locked"), 0)
+    try {
+      const { code, stdout } = await run(["--json", "partly"])
+      expect(code).toBe(2)
+      const error = { name: "ReadError", message: "EACCES: permission denied" }
+      expect(JSON.parse(stdout)).toMatchObject({
+        files: [{ file: "partly/a.xml", status: "error", error }, { file: "partly/b.xml", status: "valid" }, { file: "partly/locked", status: "error", error }],
+      })
+    } finally {
+      chmodSync(join(dir, "partly/locked"), 0o700)
+    }
+  })
+
+  it("reads standard input", async () => {
+    expect(await run(["-"], wrongTotal)).toMatchObject({ code: 1, stdout: expect.stringMatching(/^standard input: invalid\n/) })
+  })
+})
+
+describe("--json", () => {
+  it("prints the reports, the errors and a summary", async () => {
+    const { code, stdout } = await run(["--json", "valid.xml", "invalid.xml", "schema.xml", "missing.xml", "text.txt"])
+    expect(code).toBe(2)
+    const { files, summary } = JSON.parse(stdout) as Output
+    expect(files.map((f) => [f.file, f.status])).toEqual([
+      ["valid.xml", "valid"],
+      ["invalid.xml", "invalid"],
+      ["schema.xml", "incomplete"],
+      ["missing.xml", "error"],
+      ["text.txt", "error"],
+    ])
+    expect(files[1]!.report).toMatchObject({ valid: false, complete: true, counts: { error: 1 }, findings: [{ ruleId: "BR-CO-16" }] })
+    expect(files[3]!.error).toEqual({ name: "ReadError", message: "ENOENT: no such file or directory" })
+    expect(files[4]!.error!.name).toBe("InputError")
+    expect(summary).toEqual({ valid: 1, invalid: 1, incomplete: 1, error: 2 })
+  })
+})
+
+describe("options", () => {
+  it("--rule-set and --date choose the rules", async () => {
+    const { stdout } = await run(["--json", "--rule-set", "en16931-ubl-invoice@1.3.17", "valid.xml"])
+    expect((JSON.parse(stdout) as Output).files[0]!.report!.ruleSet).toMatchObject({ version: "1.3.17", selection: "manual" })
+    const dated = await run(["--json", "--date", "2026-12-01", "valid.xml"])
+    expect((JSON.parse(dated.stdout) as Output).files[0]!.report!.ruleSet!.reason).toContain("valid on 2026-12-01")
+  })
+
+  it("--help and --version", async () => {
+    expect(await run(["--help"])).toMatchObject({ code: 0, stderr: "", stdout: expect.stringContaining("Exit codes:") })
+    const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))
+    expect(await run(["--version"])).toEqual({ code: 0, stderr: "", stdout: `${version}\n` })
+  })
+
+  it.each([
+    [[], "no files given"],
+    [["--fast", "valid.xml"], "Unknown option '--fast'"],
+    [["--date", "2026-02-31", "valid.xml"], '"2026-02-31" is not a date'],
+    [["--rule-set", "nope", "valid.xml"], 'unknown rule set "nope". Available: en16931-cii@'],
+    [["--rule-set", "", "valid.xml"], 'unknown rule set ""'],
+  ])("%j is a usage error", async (args, message) => {
+    const r = await run(args)
+    expect(r).toMatchObject({ code: 2, stdout: "" })
+    expect(r.stderr).toContain(`beleglint: ${message}`)
+  })
+})
+
+it("stops when nobody reads its output any more", async () => {
+  const child = start(["valid.xml", ...Array<string>(200).fill("invalid.xml")])
+  let stderr = ""
+  child.stderr.on("data", (d) => (stderr += d))
+  child.stdout.once("data", () => child.stdout.destroy())
+  const code = await new Promise((resolve) => child.on("close", resolve))
+  expect({ code, stderr }).toEqual({ code: 2, stderr: "" })
+})

@@ -1,5 +1,5 @@
 // Installs the packed packages into an empty project, as a user would, and checks what only shows up
-// there: Effect is neither installed nor needed, the types stand alone, and the README example runs.
+// there: Effect is neither installed nor needed, the types stand alone, and the README example and the command run.
 // Build first. Needs network access for the npm install.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
@@ -53,6 +53,15 @@ try {
   const broken = readFileSync(join(dir, "invoice.xml"), "utf8").replace(/(<cbc:PayableAmount[^>]*>)[^<]+/, (_, tag) => `${tag}9999.99`)
   writeFileSync(join(dir, "broken.xml"), broken)
   assert.match(run("node", ["check.mjs", "broken.xml"]), /BR-CO-16/)
+
+  // The command, through the link npm made for it.
+  const { version } = JSON.parse(readFileSync(join(core, "package.json"), "utf8"))
+  assert.equal(run("npx", ["--no", "--", "beleglint", "--version"]), `${version}\n`)
+  assert.match(run("npx", ["--no", "--", "beleglint", "invoice.xml"]), /^invoice\.xml: valid\n/)
+  assert.throws(
+    () => run("npx", ["--no", "--", "beleglint", "broken.xml"]),
+    (e) => e.status === 1 && /^broken\.xml: invalid\n[^]*\/rules\/BR-CO-16\n$/.test(e.stdout),
+  )
 
   console.log(`package ok: ${mb.toFixed(1)} MB installed, without effect`)
 } finally {

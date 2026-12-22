@@ -35,6 +35,9 @@
   },
   "type": "module",
   "sideEffects": false,
+  "bin": {
+    "beleglint": "./dist/cli.js"
+  },
   "exports": {
     ".": {
       "source": "./src/index.ts",

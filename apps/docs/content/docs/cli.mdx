@@ -1,0 +1,107 @@
+---
+title: Command line
+description: Check invoices with npx beleglint, on your machine or in CI.
+---
+
+```sh
+npx beleglint broken.xml
+```
+
+This is the output for the [broken sample invoice](/samples/broken.xml):
+
+```text
+broken.xml: invalid
+  Rules: xrechnung-ubl-invoice@2.6.0+kosit.2026-08-31
+
+  error BR-CO-16 at /ubl:Invoice[1]/cac:LegalMonetaryTotal[1]
+    Amount due for payment (BT-115) = Invoice total amount with VAT (BT-112) -Paid amount (BT-113) +Rounding amount (BT-114).
+    https://beleglint.vercel.app/rules/BR-CO-16
+
+  warning BR-CL-23 at /ubl:Invoice[1]/cac:InvoiceLine[1]/cbc:InvoicedQuantity[1]
+    Unit code MUST be coded according to the UN/ECE Recommendation 20 with Rec 21 extension
+    https://beleglint.vercel.app/rules/BR-CL-23
+
+  error BR-DE-15 at /ubl:Invoice[1]
+    Das Element "Buyer reference" (BT-10) muss übermittelt werden.
+    https://beleglint.vercel.app/rules/BR-DE-15
+```
+
+The messages are the official texts, some of them in German. Each rule links to its page in the [rule reference](/rules). Invoices are checked on your machine and not sent anywhere.
+
+## Files
+
+Pass any number of XML and PDF files or directories. Directories are searched for `.xml` and `.pdf` files, including subdirectories; symbolic links to directories are not followed. Use `-` to read one invoice from standard input.
+
+```sh
+npx beleglint invoice.xml zugferd.pdf outbox/
+cat invoice.xml | npx beleglint -
+```
+
+A file that cannot be checked does not stop the others.
+
+## Options
+
+| Option | Effect |
+| --- | --- |
+| `--json` | Print the full reports as [JSON](#json) |
+| `--rule-set <id[@version]>` | Use this [rule set](/docs/rule-sets) for all files instead of choosing by invoice |
+| `--date <YYYY-MM-DD>` | Use the rules in force on this day instead of the invoice's issue date |
+| `-h`, `--help` | Show the help |
+| `-v`, `--version` | Show the version |
+
+Colours appear only in a terminal, and not if `NO_COLOR` is set.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | All invoices are valid. There may be warnings. |
+| `1` | At least one invoice is invalid or [not fully checked](/docs/report#the-three-outcomes) |
+| `2` | Wrong usage, or a file could not be read or checked at all: not found, not an invoice, a profile without rules, a directory without invoices |
+
+If both 1 and 2 apply, the code is 2.
+
+## JSON
+
+`--json` prints one object, also for a single file:
+
+```ts
+interface Output {
+  files: Array<
+    | { file: string; status: "valid" | "invalid" | "incomplete"; report: Report }
+    | { file: string; status: "error"; error: { name: string; message: string } }
+  >
+  summary: { valid: number; invalid: number; incomplete: number; error: number }
+}
+```
+
+- `file` is the path as given or found, or `-` for standard input.
+- `status` is `incomplete` if the invoice was not fully checked. That is not a pass.
+- `report` is what `validate` returns; see [Read the report](/docs/report).
+- `error.name` is one of the [error classes](/docs/errors), such as `InputError`, or `ReadError` if the file could not be read.
+
+New fields may be added; existing ones change only with a breaking release. Usage errors go to standard error and leave the output empty.
+
+```sh
+npx beleglint --json invoices/ | jq -r '.files[] | select(.status != "valid") | .file'
+```
+
+## GitHub Actions
+
+Check every invoice in a directory on each push:
+
+```yaml title=".github/workflows/invoices.yml"
+name: invoices
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npx --yes beleglint invoices/
+```
+
+This uses the newest version, so a rule update can change the result. To decide yourself when to update, install beleglint as a development dependency and run `npm ci` before `npx beleglint invoices/`.

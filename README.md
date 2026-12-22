@@ -11,6 +11,8 @@ E-Rechnungen prüfen und erstellen, ohne Java: [Kurzfassung auf Deutsch](package
 **[Try it in your browser](https://beleglint.vercel.app)** · [Documentation](https://beleglint.vercel.app/docs) ·
 [npm package](packages/core#readme) · [How it compares](packages/core/README.md#how-it-compares) · [Cloudflare Workers example](examples/cloudflare-worker)
 
+Check a file from the command line with `npx beleglint invoice.xml` ([options](https://beleglint.vercel.app/docs/cli)), or use it in code:
+
 ```sh
 npm install beleglint
 ```
