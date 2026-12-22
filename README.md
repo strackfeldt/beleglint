@@ -38,18 +38,16 @@ follows KoSIT; the files stay unmodified and the few corrections are listed in
 | `packages/core` | `beleglint` | engine, APIs (MIT) |
 | `packages/rules` | `@beleglint/rules` | pinned upstream rule files + manifest (upstream licences) |
 | `packages/conformance` | — | comparison with KoSIT, generators, fuzzing |
-| `packages/checker-ui` | — | the invoice checker, shared by both apps |
-| `apps/checker` | — | standalone web checker (static SPA, validation in a Web Worker) |
-| `apps/docs` | — | documentation and rule reference, with the checker on the home page |
+| `apps/docs` | — | the website: invoice checker, documentation and rule reference |
 | `examples/cloudflare-worker` | — | beleglint in a Worker, tested in CI |
 
 ## Conformance
 
 `packages/conformance` runs beleglint and KoSIT validator 1.6.3 on the XRechnung test suite,
 the EN 16931 examples, every sample retargeted to every KoSIT scenario, generated invoices,
-coverage-guided mutants and random invoices written by `createInvoice` (which KoSIT must accept), and compares per document: chosen scenario, XSD validity, per-step
-set of fired rules with their level, and accept/reject. See the latest numbers in
-`packages/conformance/results/conformance.md` (CI artefact) and the checker's footer.
+coverage-guided mutants and random invoices written by `createInvoice` (which KoSIT must accept).
+It compares per document: chosen scenario, XSD validity, per-step set of fired rules with their
+level, and accept/reject. CI posts the numbers as a comment on every pull request.
 
 Known limitations:
 

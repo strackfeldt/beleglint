@@ -1,5 +1,5 @@
 # The published package as users get it: installed without Effect, in Cloudflare Workers, and in the
-# two sites that bundle it for the browser.
+# documentation site, which bundles it for the browser.
 name: package
 on:
   pull_request:
@@ -25,4 +25,3 @@ jobs:
       - run: pnpm --filter @beleglint/example-cloudflare-worker test
       - run: pnpm --filter @beleglint/docs test
       - run: pnpm --filter @beleglint/docs build
-      - run: pnpm --filter @beleglint/checker build

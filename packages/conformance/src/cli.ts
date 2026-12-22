@@ -11,7 +11,7 @@
 //   created      KoSIT accepts every invoice written by createInvoice
 //   calibration  each deliberately broken engine variant produces at least one difference
 //
-// Writes results/conformance.json, results/conformance.md (PR body) and results/summary.json (app footer).
+// Writes results/conformance.json and results/conformance.md (PR comment).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -159,10 +159,6 @@ const program = Effect.gen(function* () {
   }
   writeFileSync(join(RESULTS, "conformance.json"), JSON.stringify(result, null, 2))
   writeFileSync(join(RESULTS, "conformance.md"), markdown(result))
-  writeFileSync(
-    join(RESULTS, "summary.json"),
-    JSON.stringify({ generatedAt, matchRate, comparisons, documents: corpus.length, kositValidator: KOSIT_VALIDATOR.tag, configs, reach: { asserts: allAsserts.size, reached } }, null, 2),
-  )
   yield* Effect.log(`gates: ${JSON.stringify(gates)}`)
   return gates
 })

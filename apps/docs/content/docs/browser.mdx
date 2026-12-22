@@ -34,15 +34,20 @@ self.onmessage = async ({ data }: MessageEvent<ArrayBuffer>) => {
     self.postMessage({ error: error instanceof Error ? error.message : String(error) })
   }
 }
+
+self.postMessage({ ready: true }) // from now on, messages arrive
 ```
 
 ```ts title="page.ts"
 const worker = new Worker(new URL("./validator.worker.ts", import.meta.url), { type: "module" })
+const ready = Promise.withResolvers<void>()
 
-worker.onmessage = ({ data }) => console.log(data.report ?? data.error)
+worker.onmessage = ({ data }) => (data.ready ? ready.resolve() : console.log(data.report ?? data.error))
+
+await ready.promise // some bundlers load the worker's code late, and earlier messages are lost
 worker.postMessage(await file.arrayBuffer()) // a File from an <input> or a drop
 ```
 
-This works as written in Vite and in Next.js. The [checker on the home page](/) is built this way; its [source](https://github.com/strackfeldt/beleglint/tree/main/packages/checker-ui) shows a complete version with progress and errors.
+This works as written in Vite and in Next.js. The [checker on the home page](/) is built this way; its [source](https://github.com/strackfeldt/beleglint/tree/main/apps/docs/src/components/checker) shows a complete version with progress and errors.
 
 If your site has a content security policy, it must allow WebAssembly: `script-src 'self' 'wasm-unsafe-eval'`.
