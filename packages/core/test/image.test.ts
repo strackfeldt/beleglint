@@ -78,6 +78,19 @@ it("the image of another file is not used, nor what is no image", async () => {
   }
 })
 
+it("the image of a file is not used for another phase of it, nor for another list of files", async () => {
+  const base = manifest.ruleSets.find((r) => r.id === "en16931-ubl-invoice")!
+  const [xsd, sch] = [base.steps.find((s) => s.kind === "xsd")!, base.steps.find((s) => s.kind === "schematron")!]
+  const withSteps = (steps: typeof base.steps, image: boolean) =>
+    createCore({
+      rules: { manifest: async () => manifest, file: async (path) => (path.endsWith("UBL-CommonExtensionComponents-2.1.xsd") ? new TextEncoder().encode("<broken") : read(path)), ...(image ? { image: (path: string) => images.get(path) } : {}) },
+      customRuleSets: [{ ruleSet: { ...base, id: "mix", steps }, files: {} }],
+    }).validate(ubl, { ruleSet: "mix" })
+  await expect(withSteps([sch, { ...sch, phase: "missing" }], true)).rejects.toThrow(/phase "missing" not found/)
+  // The fast check has no use for that file, but libxml2 cannot compile the schema without it.
+  for (const image of [true, false]) await expect(withSteps([xsd], image)).rejects.toThrow(/CommonExtensionComponents/)
+})
+
 it("a damaged image is not used", () => {
   const [path, file] = [...images].find(([path]) => path.endsWith("XRechnung-UBL-validation.sch"))!
   const read = (bytes: Uint8Array) => readImage(bytes, "schematron", path)

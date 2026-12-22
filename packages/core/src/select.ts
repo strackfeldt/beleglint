@@ -1,6 +1,7 @@
 // Document inspection and rule-set selection. Pure.
 import type { Document } from "./dom.ts"
 import { treeOfDocument } from "./fast/documents.ts"
+import { matchKey } from "./checksum.ts"
 import { BAIL, begin, compileXPath, finish, joined, type Expr } from "./fast/xpath.ts"
 import { fontoxpath, Missing } from "./lazy.ts"
 import { isShippedMatch } from "./shipped.ts"
@@ -113,7 +114,7 @@ export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, d
   const cache = new Map<string, boolean>()
   for (const rs of ruleSets) {
     let key = keys.get(rs.match)
-    if (!key) keys.set(rs.match, (key = JSON.stringify([isShippedMatch(rs.match), rs.match.xpath, rs.match.namespaces])))
+    if (!key) keys.set(rs.match, (key = matchKey(rs.match)))
     let ok = cache.get(key)
     if (ok === undefined) {
       try {

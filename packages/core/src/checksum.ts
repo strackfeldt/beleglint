@@ -1,3 +1,5 @@
+import type { RuleSet } from "./types.ts"
+
 /** Tells whether a file is still the same. */
 export const checksum = (bytes: Uint8Array): number => {
   const { buffer, byteOffset } = bytes.byteOffset % 4 === 0 ? bytes : new Uint8Array(bytes)
@@ -23,3 +25,9 @@ export const checksum = (bytes: Uint8Array): number => {
 
 /** Of a file and its path. */
 export const checksumAt = (path: string, bytes: Uint8Array): number => (Math.imul(checksum(new TextEncoder().encode(path)), 0x9e3779b1) ^ checksum(bytes)) >>> 0
+
+export const matchKey = (match: RuleSet["match"]): string => JSON.stringify([match.xpath, match.namespaces])
+
+/** Equal for steps that are the same apart from their names. */
+export const stepKey = (step: RuleSet["steps"][number]): string =>
+  JSON.stringify(step.kind === "xsd" ? [step.kind, step.schema, step.files] : [step.kind, step.file, step.includes, step.phase])

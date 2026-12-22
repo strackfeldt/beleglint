@@ -174,12 +174,50 @@ describe("custom rule sets", () => {
       }
     })
 
+    it("checks the schema that an official one leads to", async () => {
+      const xsd = official.steps.find((s) => s.kind === "xsd")!
+      const at = (name: string) => xsd.files.find((f) => f.endsWith(name))!
+      const text = (p: string) => readFileSync(new URL(`data/${p}`, rules), "utf8")
+      const types = at("UBL-UnqualifiedDataTypes-2.1.xsd")
+      const importing = at("UBL-QualifiedDataTypes-2.1.xsd")
+      const other = types.replace(/[^/]*$/, "other.xsd")
+      const files = {
+        [other]: text(types).replace(/<xsd:extension base="ccts-cct:IdentifierType"\s*\/>/, '<xsd:extension base="ccts-cct:IdentifierType"><xsd:attribute name="extra" use="required"/></xsd:extension>'),
+        [importing]: text(importing).replace("UBL-UnqualifiedDataTypes-2.1.xsd", "other.xsd"),
+      }
+      const mix = { ...official, id: "mix", steps: [{ ...xsd, files: [...xsd.files, other] }] }
+      const r = await createValidator({ customRuleSets: [{ ruleSet: mix, files }] }).validate(en, { ruleSet: "mix" })
+      expect(r.findings[0]?.message).toContain("'extra' is required")
+    })
+
+    it("keeps the phase of a step whose file is used without one, too", async () => {
+      const step = official.steps.find((s) => s.kind === "schematron")!
+      for (const steps of [[step, { ...step, phase: "missing" }], [{ ...step, phase: "missing" }, step]])
+        await expect(createValidator({ customRuleSets: [{ ruleSet: { ...official, id: "mix", steps }, files: {} }] }).validate(en, { ruleSet: "mix" })).rejects.toThrow(/phase "missing" not found/)
+    })
+
     it("does not take other files for official ones because the manifest says so", async () => {
       const paths = official.steps.flatMap((s) => (s.kind === "xsd" ? [s.schema, ...s.files] : [s.file, ...s.includes]))
       const files = Object.fromEntries(paths.map((p) => [p, new Uint8Array(readFileSync(new URL(`data/${p}`, rules)))]))
       expect(await outcome(createValidator({ rules: rulesFromMemory(manifest, files) }), key)).toEqual([true, 0])
       expect(await outcome(createValidator({ rules: rulesFromMemory(manifest, { ...files, [file]: own("matches('0', '[0-\\d]')") }) }), key)).toEqual([false, 0])
     })
+  })
+
+  it("reads a file again that could not be read", async () => {
+    const rules = new URL("../../rules/", import.meta.url)
+    let down = true
+    const file = async (p: string) => {
+      if (down && p.endsWith("UBL-Waybill-2.1.xsd")) throw new Error("down")
+      return new Uint8Array(readFileSync(new URL(`data/${p}`, rules)))
+    }
+    const v = createValidator({ rules: { manifest: async () => JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")) as Manifest, file } })
+    // Only libxml2 needs that file, and only it reads other encodings.
+    const ascii = new TextDecoder().decode(en).replace(/^<\?xml.*?\?>/, '<?xml version="1.0" encoding="US-ASCII"?>').replace(/[^\0-\x7f]/g, "?")
+    await v.validate(en)
+    await expect(v.validate(Buffer.from(ascii))).rejects.toThrow("down")
+    down = false
+    expect((await v.validate(Buffer.from(ascii))).valid).toBe(true)
   })
 
   it("runs on request and renders messages", async () => {

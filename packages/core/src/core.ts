@@ -7,6 +7,7 @@ import { readImage, type Image } from "./image/image.ts"
 import { parseInputAsync } from "./input.ts"
 import { fontoxpath, libxml2, Missing, withMissing, xmlParser } from "./lazy.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
+import { isShippedStep } from "./shipped.ts"
 import { inspect, pickVersion, ruleSetKey, selectRuleSet } from "./select.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, Severity, ValidateOptions } from "./types.ts"
 
@@ -64,8 +65,8 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
           loaded.set(path, bytes)
           return bytes
         })
-        // Reported to whoever waits for the file, which may be nobody.
-        p.catch(() => {})
+        // Reported to whoever waits for the file, which may be nobody. The next one tries again.
+        p.catch(() => loading.delete(path))
         loading.set(path, p)
       }
       return p
@@ -83,16 +84,16 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       const source = decoder.decode(await load(path))
       await Promise.all(schemaLocations(path, source).map(loadSchema))
     }
-    const images = new Map<string, Image>()
+    const images = new Map<RuleSet["steps"][number], Image>()
     const loadStep = async (step: RuleSet["steps"][number]) => {
       if (shared.some((s) => isSameStep(s.step, step))) return
       const path = step.kind === "xsd" ? step.schema : step.file
-      const bytes = step.kind === "schematron" && step.phase ? undefined : rules.image?.(path)
+      const bytes = isShippedStep(step) ? rules.image?.(path) : undefined
       const image = bytes && readImage(bytes, step.kind === "xsd" ? "schema" : "schematron", path)
       if (image) {
         const current = await Promise.all(Object.entries(image.sources).map(async ([p, sum]) => checksum(await load(p)) === sum))
         if (current.every(Boolean)) {
-          images.set(path, image)
+          images.set(step, image)
           return
         }
       }

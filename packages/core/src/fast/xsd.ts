@@ -135,6 +135,13 @@ const resolvePath = (from: string, href: string) => {
 /** Files a schema document refers to. */
 export const schemaLocations = (path: string, source: string): string[] => [...source.matchAll(/\sschemaLocation\s*=\s*["']([^"']+)["']/g)].map((m) => resolvePath(path, m[1]!))
 
+/** The files of a step that its schema refers to, directly or not, starting with the schema. */
+export const reachableFiles = (step: XsdStep, read: (path: string) => string): string[] => {
+  const found = [step.schema]
+  for (const path of found) for (const p of schemaLocations(path, read(path))) if (step.files.includes(p) && !found.includes(p)) found.push(p)
+  return found
+}
+
 const attribute = (t: Tree, row: number, name: string): string | undefined => {
   for (let a = row + 1; a <= row + t.attrs[row]!; a++) if (t.lexical[t.qname[a]!] === name) return t.value(a)
   return undefined

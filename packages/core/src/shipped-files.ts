@@ -1,15 +1,16 @@
 // The rule files of this repository. The build replaces this module with its result
 // (scripts/inline-shipped.ts), so only the tests and tools that run from source read the files.
 import { readFileSync } from "node:fs"
-import { checksumAt } from "./checksum.ts"
+import { checksumAt, matchKey, stepKey } from "./checksum.ts"
 import type { Manifest } from "./types.ts"
 
 const rules = new URL("../../rules/", import.meta.url)
 const { ruleSets } = JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")) as Manifest
 const paths = new Set(ruleSets.flatMap((r) => r.steps.flatMap((s) => (s.kind === "xsd" ? [s.schema, ...s.files] : [s.file, ...s.includes]))))
 
-/** `checksumAt` of every file, and of every `match` as in shipped.ts. */
+/** `checksumAt` of every file, and of every step and `match` as in shipped.ts. */
 export const SHIPPED: ReadonlySet<number> = new Set([
   ...[...paths].map((p) => checksumAt(p, readFileSync(new URL(`data/${p}`, rules)))),
-  ...ruleSets.map((r) => checksumAt("match", new TextEncoder().encode(JSON.stringify([r.match.xpath, r.match.namespaces])))),
+  ...ruleSets.map((r) => checksumAt("match", new TextEncoder().encode(matchKey(r.match)))),
+  ...ruleSets.flatMap((r) => r.steps.map((s) => checksumAt("step", new TextEncoder().encode(stepKey(s))))),
 ])

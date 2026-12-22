@@ -3,7 +3,7 @@ import { deepStrictEqual } from "node:assert"
 import { fragment } from "../fast/document.ts"
 import { parseXPath, type Ast } from "../fast/parse.ts"
 import { parseTree, type Tree } from "../fast/tree.ts"
-import { schemaFiles, type CheckInfo, type ParticleInfo, type TypeInfo } from "../fast/xsd.ts"
+import { reachableFiles, schemaFiles, type CheckInfo, type ParticleInfo, type TypeInfo } from "../fast/xsd.ts"
 import { compileSchematron, readMessage, SCH_NS, scopeOf } from "../schematron/compile.ts"
 import { ERRATA } from "../schematron/errata.ts"
 import { NATIVE } from "../schematron/functions.ts"
@@ -138,10 +138,9 @@ const schematronImage = ({ file }: SchematronStep, read: Read): SchematronImage 
 }
 
 const schemaImage = (step: XsdStep, read: Read): SchemaImage => {
-  const sources: Record<string, number> = {}
+  const sources = Object.fromEntries(reachableFiles(step, (p) => decode(read(p))).map((p) => [p, checksum(read(p))]))
   const namespaces = new Set<string>()
   const files = schemaFiles(step, (path) => {
-    sources[path] = checksum(read(path))
     const text = decode(read(path))
     for (const m of text.matchAll(/\s(?:targetNamespace|namespace)="([^"]+)"/g)) namespaces.add(m[1]!)
     return text

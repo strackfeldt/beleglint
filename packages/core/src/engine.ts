@@ -1,12 +1,13 @@
 // Pure, synchronous core: compile a rule set from loaded files, run it against one document.
 import type { Document } from "./dom.ts"
 import { treeOfDocument } from "./fast/documents.ts"
-import { compileSchema, schemaFiles, type FastSchema } from "./fast/xsd.ts"
+import { compileSchema, reachableFiles, schemaFiles, type FastSchema } from "./fast/xsd.ts"
 import { openSchema, openSchematron, type Image } from "./image/image.ts"
 import { libxml2, Missing } from "./lazy.ts"
 import type { XsdValidator } from "./libxml2.ts"
 import type { EngineProblem, Finding, Flag, RuleSet, SchematronStep, Severity, StepReport, XsdStep } from "./types.ts"
-import { isShippedFile } from "./shipped.ts"
+import { stepKey } from "./checksum.ts"
+import { isShippedFile, isShippedStep } from "./shipped.ts"
 import { compileSchematron, type CompiledSchematron } from "./schematron/compile.ts"
 import { runSchematron, type RunHooks } from "./schematron/run.ts"
 import { ERRATA } from "./schematron/errata.ts"
@@ -48,17 +49,16 @@ const resolvePath = (from: string, href: string) => {
 }
 
 /** Whether two steps are the same apart from their names. */
-export const isSameStep = (a: RuleSet["steps"][number], b: RuleSet["steps"][number]): boolean =>
-  a.kind === "xsd" ? b.kind === "xsd" && a.schema === b.schema : b.kind === "schematron" && a.file === b.file && a.phase === b.phase
+export const isSameStep = (a: RuleSet["steps"][number], b: RuleSet["steps"][number]): boolean => stepKey(a) === stepKey(b)
 
 /**
- * @param images compiled forms of some of the files, by path
+ * @param images compiled forms of some of the steps, made from the same files
  * @param compiled steps of other rule sets, made from the same files
  */
 export const compileRuleSet = (
   ruleSet: RuleSet,
   files: Pick<ReadonlyMap<string, Uint8Array>, "get">,
-  images: ReadonlyMap<string, Image> = new Map(),
+  images: ReadonlyMap<RuleSet["steps"][number], Image> = new Map(),
   compiled: ReadonlyArray<CompiledStep> = [],
 ): CompiledRuleSet => {
   const need = (path: string) => {
@@ -82,10 +82,10 @@ export const compileRuleSet = (
       }
     if (step.kind === "xsd") {
       let validator: XsdValidator | undefined
-      const image = images.get(step.schema)
-      const shipped = image !== undefined || isShipped(step.schema)
-      // A schema that it refers to and that is not ours counts as unreadable here.
-      const isValid = shipped ? compileSchema(image?.kind === "schema" ? openSchema(image) : schemaFiles(step, (path) => (isShipped(path) ? text(path) : ""))) : undefined
+      const image = images.get(step)
+      // libxml2 reads all files that the schema leads to, also those that the fast check has no use for.
+      const shipped = image !== undefined || (isShippedStep(step) && reachableFiles(step, text).every(isShipped))
+      const isValid = shipped ? compileSchema(image?.kind === "schema" ? openSchema(image) : schemaFiles(step, text)) : undefined
       const compiled: CompiledStep = {
         kind: "xsd",
         step,
@@ -104,7 +104,7 @@ export const compileRuleSet = (
       return compiled
     }
     const compile = () => {
-      let shipped = !step.phase && isShipped(step.file)
+      let shipped = isShippedStep(step) && isShipped(step.file)
       return compileSchematron(text(step.file), {
         path: step.file,
         resolveInclude: (href, from) => {
@@ -117,7 +117,7 @@ export const compileRuleSet = (
         shipped: () => shipped,
       })
     }
-    const image = images.get(step.file)
+    const image = images.get(step)
     return { kind: "schematron", step, schema: image?.kind === "schematron" ? openSchematron(image, text, compile) : compile() }
   })
   return { ruleSet, steps }
