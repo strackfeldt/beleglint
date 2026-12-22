@@ -10,6 +10,7 @@
     "test": "node --conditions=source scripts/check-examples.ts"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "beleglint": "workspace:*",
     "cn": "^0.5.2",
     "fumadocs-core": "17.0.3",
