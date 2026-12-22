@@ -1,22 +1,23 @@
 // Promise API. For the Effect-native API, import "beleglint/effect".
+//
+// This entry is published with the used parts of Effect bundled in, so nothing exported here may
+// mention Effect in its types (scripts/check-package.mjs checks the published files).
 import { Effect, Layer, ManagedRuntime } from "effect"
-// @ts-ignore -- resolved through package.json "imports" (node vs. browser)
-import { defaultRuleFiles } from "#default-rules"
-import type { ValidationError } from "./errors.ts"
-import type { Input } from "./input.ts"
-import type { Manifest, Report, RuleSet, Syntax } from "./model.ts"
+import { defaultRuleSource } from "#default-rules"
+import type * as Internal from "./errors.ts"
 import { RuleFiles } from "./rule-files.ts"
-import { Validator, type CustomRuleSet, type ValidateOptions } from "./validator.ts"
+import type { RuleSource } from "./rule-source.ts"
+import type { CustomRuleSet, Input, Manifest, Report, RuleSet, Syntax, ValidateOptions } from "./types.ts"
+import { Validator } from "./validator.ts"
 
-export type { Report, Finding, Severity, StepReport, DocumentInfo, EngineProblem, RuleSet, Manifest, Syntax } from "./model.ts"
-export type { ValidateOptions, CustomRuleSet } from "./validator.ts"
-export type { Input } from "./input.ts"
-export { InputError, NoMatchingRuleSet, RuleSetNotFound, RuleFileError, RuleSetCompileError, type ValidationError } from "./errors.ts"
-export { fromUrl as rulesFromUrl, fromMemory as rulesFromMemory } from "./rule-files.ts"
+export type { Report, Finding, Severity, StepReport, DocumentInfo, EngineProblem, RuleSet, Manifest, Syntax } from "./types.ts"
+export type { ValidateOptions, CustomRuleSet, Input } from "./types.ts"
+export { InputError, NoMatchingRuleSet, RuleSetNotFound, RuleFileError, RuleSetCompileError, type ValidationError } from "./public-errors.ts"
+export { fromUrl as rulesFromUrl, fromMemory as rulesFromMemory, type RuleSource } from "./rule-source.ts"
 
 export interface ValidatorOptions {
   /** Where rule files come from. Default: the installed @beleglint/rules package (Node only). */
-  readonly rules?: RuleFiles.Interface
+  readonly rules?: RuleSource
   readonly customRuleSets?: ReadonlyArray<CustomRuleSet>
   readonly cacheCapacity?: number
 }
@@ -32,14 +33,13 @@ export interface BeleglintValidator {
 
 /** Create a validator. Compiled rule sets are cached per validator; reuse it. */
 export const createValidator = (options: ValidatorOptions = {}): BeleglintValidator => {
-  const rules = options.rules ?? (defaultRuleFiles() as RuleFiles.Interface)
   const runtime = ManagedRuntime.make(
     Validator.layer({
       ...(options.customRuleSets ? { customRuleSets: options.customRuleSets } : {}),
       ...(options.cacheCapacity ? { cacheCapacity: options.cacheCapacity } : {}),
-    }).pipe(Layer.provide(RuleFiles.layer(rules))),
+    }).pipe(Layer.provide(RuleFiles.layer(RuleFiles.fromSource(options.rules ?? defaultRuleSource())))),
   )
-  const run = <A>(f: (v: Validator.Interface) => Effect.Effect<A, ValidationError>) =>
+  const run = <A>(f: (v: Validator.Interface) => Effect.Effect<A, Internal.ValidationError>) =>
     runtime.runPromise(Effect.flatMap(Validator.Service, f))
   return {
     validate: (input, opts) => run((v) => v.validate(input, opts)),

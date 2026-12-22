@@ -1,0 +1,53 @@
+// Installs the packed packages into an empty project, as a user would, and checks what only shows up
+// there: Effect is neither installed nor needed, the types stand alone, and the README example runs.
+// Build first. Needs network access for the npm install.
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const core = join(import.meta.dirname, "..")
+const dir = mkdtempSync(join(tmpdir(), "beleglint-package-"))
+const run = (cmd, args, cwd = dir) => execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] })
+const sizeOf = (path) => (statSync(path).isDirectory() ? readdirSync(path).reduce((n, f) => n + sizeOf(join(path, f)), 0) : statSync(path).size)
+
+try {
+  const tarballs = [core, join(core, "../rules")].map((pkg) => {
+    const before = new Set(readdirSync(dir))
+    run("pnpm", ["pack", "--pack-destination", dir], pkg)
+    return "./" + readdirSync(dir).find((f) => f.endsWith(".tgz") && !before.has(f))
+  })
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true }))
+  run("npm", ["install", "--no-audit", "--no-fund", ...tarballs])
+
+  assert.ok(!existsSync(join(dir, "node_modules/effect")), "effect is installed")
+  const mb = sizeOf(join(dir, "node_modules")) / 1e6
+  assert.ok(mb < 12, `node_modules is ${mb.toFixed(1)} MB`)
+
+  // Every declaration file the main entry reaches must do without Effect.
+  const dist = join(dir, "node_modules/beleglint/dist")
+  const seen = new Set()
+  const visit = (file) => {
+    if (seen.has(file)) return
+    seen.add(file)
+    const text = readFileSync(join(dist, file), "utf8")
+    assert.doesNotMatch(text, /from ["']effect|import\(["']effect/, `${file} refers to effect`)
+    for (const [, dep] of text.matchAll(/from ["']\.\/([^"']+)\.js["']/g)) visit(`${dep}.d.ts`)
+  }
+  visit("index.d.ts")
+
+  // The quick start of the README, on the valid fixture and with the change the README suggests.
+  const example = /```js\n(.*?validate\(.*?)```/s.exec(readFileSync(join(core, "README.md"), "utf8"))?.[1]
+  assert.ok(example, "no example in README.md")
+  writeFileSync(join(dir, "check.mjs"), example)
+  copyFileSync(join(core, "test/fixtures/en16931.ubl.xml"), join(dir, "invoice.xml"))
+  assert.match(run("node", ["check.mjs", "invoice.xml"]), /^Valid/)
+  const broken = readFileSync(join(dir, "invoice.xml"), "utf8").replace(/(<cbc:PayableAmount[^>]*>)[^<]+/, (_, tag) => `${tag}9999.99`)
+  writeFileSync(join(dir, "broken.xml"), broken)
+  assert.match(run("node", ["check.mjs", "broken.xml"]), /BR-CO-16/)
+
+  console.log(`package ok: ${mb.toFixed(1)} MB installed, without effect`)
+} finally {
+  rmSync(dir, { recursive: true, force: true })
+}

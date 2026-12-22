@@ -1,0 +1,46 @@
+---
+title: Read the report
+description: What valid, complete, findings, steps and problems mean, and which one to act on.
+---
+
+`validate` resolves to a report, also for an invalid invoice. It [rejects](/docs/errors) only if there was nothing to check.
+
+## The three outcomes
+
+| `complete` | `valid` | Meaning |
+| --- | --- | --- |
+| `true` | `true` | Accept. Warnings may still be in `findings`. |
+| `true` | `false` | Reject. At least one finding has severity `error`. |
+| `false` | `false` | Not fully checked. A step was skipped or a rule could not be evaluated. |
+
+The usual reason for an incomplete report is an XML Schema error: the business rules then do not run, as in the KoSIT validator. Fix the schema errors and check again, or pass `{ schematronAfterXsdErrors: true }` to see the rule findings as well.
+
+## Findings
+
+```ts
+for (const finding of report.findings) {
+  finding.ruleId    // "BR-CO-16", or "XSD" for a schema error
+  finding.severity  // "error" | "warning" | "information"
+  finding.message   // the official text; German for some XRechnung rules
+  finding.location  // XPath of the element (business rules)
+  finding.line      // line number (schema errors)
+  finding.step      // the step that found it
+}
+```
+
+Only `error` makes an invoice invalid. The severity is the final one: the KoSIT configuration raises or lowers some rules, and `declared` keeps the level from the rule file.
+
+`location` is the element the rule looks at, which is not always the one to change. A missing element has no position, so [BR-DE-15](/rules/BR-DE-15) (no buyer reference) points to the invoice itself. Look up the rule ID in the [rule reference](/rules).
+
+## Everything else
+
+| Field | Content |
+| --- | --- |
+| `counts` | Number of findings per severity |
+| `ruleSet` | ID, version and title of the rules used, and the `reason` they were [selected](/docs/rule-sets) |
+| `document` | Syntax, specification identifier, issue date, ZUGFeRD profile, name of the XML in a PDF |
+| `steps` | Each step with `passed`, `failed` or `skipped`, and why |
+| `problems` | Rules the engine could not evaluate. Please [report them](https://github.com/strackfeldt/beleglint/issues). |
+| `durationMs` | Time taken |
+
+The report is plain data: you can store it or send it as JSON.

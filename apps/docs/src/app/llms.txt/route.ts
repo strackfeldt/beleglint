@@ -1,0 +1,28 @@
+import { docsLlms } from "@/lib/source"
+import { businessRules } from "@/lib/rules"
+import { description } from "@/lib/shared"
+
+export const revalidate = false
+
+export async function GET() {
+  // Sidebar separators become headings; the link to the rule reference is described below instead.
+  const docs = (await (await docsLlms.serve("/llms.txt"))!.text())
+    .replace(/^# .*\n+/, "")
+    .replace(/^- \*\*(.+)\*\*$/gm, "## $1\n")
+    .replace(/^- \[Rule reference\].*\n?/m, "")
+    .trim()
+  const text = `# beleglint
+
+> ${description} Install with \`npm install beleglint\`; call \`await validate(xmlOrPdfBytes)\`.
+
+## Guides
+
+${docs}
+
+## Rule reference
+
+- [All business rules](/rules.md): the ${businessRules.length} EN 16931 and XRechnung rules with their messages
+- One rule: \`/rules/<RULE-ID>.md\`, e.g. [BR-CO-16](/rules/BR-CO-16.md). Use the \`ruleId\` of a finding.
+`
+  return new Response(text, { headers: { "Content-Type": "text/markdown; charset=utf-8" } })
+}

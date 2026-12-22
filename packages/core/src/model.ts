@@ -1,12 +1,12 @@
-// Rule-set and manifest contracts (decoded at the boundary), and the report types (output).
+// Schemas for the rule-set and manifest contracts (decoded at the boundary). Their TypeScript types
+// are declared in types.ts; the assertions at the end keep both in sync.
 import { Schema } from "effect"
+import type * as T from "./types.ts"
 
 export const Syntax = Schema.Literals(["ubl-invoice", "ubl-creditnote", "cii"])
-export type Syntax = typeof Syntax.Type
 
 /** KoSIT report levels. Schematron `fatal` maps to `error`. */
 export const Severity = Schema.Literals(["error", "warning", "information"])
-export type Severity = typeof Severity.Type
 
 export const XsdStep = Schema.Struct({
   kind: Schema.Literal("xsd"),
@@ -16,7 +16,6 @@ export const XsdStep = Schema.Struct({
   /** Every schema file the entry schema may import/include. */
   files: Schema.Array(Schema.String),
 })
-export interface XsdStep extends Schema.Schema.Type<typeof XsdStep> {}
 
 export const SchematronStep = Schema.Struct({
   kind: Schema.Literal("schematron"),
@@ -26,10 +25,8 @@ export const SchematronStep = Schema.Struct({
   includes: Schema.Array(Schema.String),
   phase: Schema.optionalKey(Schema.String),
 })
-export interface SchematronStep extends Schema.Schema.Type<typeof SchematronStep> {}
 
 export const Step = Schema.Union([XsdStep, SchematronStep])
-export type Step = typeof Step.Type
 
 export const RuleSet = Schema.Struct({
   id: Schema.String,
@@ -55,7 +52,6 @@ export const RuleSet = Schema.Struct({
   ]),
   kositComparable: Schema.Boolean,
 })
-export interface RuleSet extends Schema.Schema.Type<typeof RuleSet> {}
 
 export const Source = Schema.Struct({
   repo: Schema.String,
@@ -64,7 +60,6 @@ export const Source = Schema.Struct({
   publishedAt: Schema.String,
   licence: Schema.String,
 })
-export interface Source extends Schema.Schema.Type<typeof Source> {}
 
 export const Manifest = Schema.Struct({
   syncedAt: Schema.String,
@@ -72,70 +67,17 @@ export const Manifest = Schema.Struct({
   ruleSets: Schema.Array(RuleSet),
   files: Schema.Array(Schema.Struct({ path: Schema.String, sha256: Schema.String, bytes: Schema.Number })),
 })
-export interface Manifest extends Schema.Schema.Type<typeof Manifest> {}
 
-// ---------------------------------------------------------------------------------------------
-// Report (output only)
+export type Syntax = T.Syntax
+export type Severity = T.Severity
+export type XsdStep = T.XsdStep
+export type SchematronStep = T.SchematronStep
+export type Step = T.Step
+export type RuleSet = T.RuleSet
+export type Source = T.Source
+export type Manifest = T.Manifest
+export type { DocumentInfo, EngineProblem, Finding, Flag, Report, StepReport } from "./types.ts"
 
-export type Flag = "fatal" | "error" | "warning" | "information"
-
-export interface Finding {
-  readonly ruleId: string
-  /** Final severity (after the rule set's severity overrides). */
-  readonly severity: Severity
-  /** Severity as declared by the rule (Schematron flag; XSD errors are "error"). */
-  readonly declared: Flag
-  readonly message: string
-  /** XPath of the offending node (Schematron), if known. */
-  readonly location?: string
-  /** Line number (XSD), if known. */
-  readonly line?: number
-  readonly step: string
-}
-
-export interface StepReport {
-  readonly name: string
-  readonly kind: "xsd" | "schematron"
-  readonly file: string
-  readonly status: "passed" | "failed" | "skipped"
-  readonly reason?: string
-  readonly durationMs: number
-}
-
-export interface EngineProblem {
-  readonly step: string
-  readonly ruleId: string | undefined
-  readonly expr: string
-  readonly error: string
-}
-
-export interface DocumentInfo {
-  readonly source: "xml" | "pdf"
-  /** Name of the embedded file when extracted from a PDF. */
-  readonly attachment?: string
-  readonly syntax?: Syntax
-  readonly specificationId?: string
-  readonly issueDate?: string
-  /** ZUGFeRD / Factur-X profile, if recognised from the specification identifier. */
-  readonly profile?: string
-}
-
-export interface Report {
-  /** True iff no finding has severity "error" (KoSIT: accept). */
-  readonly valid: boolean
-  /** False if any step was skipped or any rule could not be evaluated. A complete=false report is not a pass. */
-  readonly complete: boolean
-  readonly ruleSet?: {
-    readonly id: string
-    readonly version: string
-    readonly title: string
-    readonly selection: "auto" | "manual"
-    readonly reason: string
-  }
-  readonly document: DocumentInfo
-  readonly findings: ReadonlyArray<Finding>
-  readonly counts: Readonly<Record<Severity, number>>
-  readonly steps: ReadonlyArray<StepReport>
-  readonly problems: ReadonlyArray<EngineProblem>
-  readonly durationMs: number
-}
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
+true satisfies Same<typeof Manifest.Type, T.Manifest>
+true satisfies Same<typeof RuleSet.Type, T.RuleSet>

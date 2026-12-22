@@ -1,0 +1,28 @@
+# The published package as users get it: installed without Effect, in Cloudflare Workers, and in the
+# two sites that bundle it for the browser.
+name: package
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter beleglint build
+      - run: pnpm --filter beleglint test:package
+      - run: pnpm --filter @beleglint/example-cloudflare-worker test
+      - run: pnpm --filter @beleglint/docs test
+      - run: pnpm --filter @beleglint/docs build
+      - run: pnpm --filter @beleglint/checker build

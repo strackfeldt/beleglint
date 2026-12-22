@@ -1,0 +1,28 @@
+{
+  "name": "@beleglint/checker-ui",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/checker.tsx",
+    "./styles.css": "./src/checker.css"
+  },
+  "bin": {
+    "beleglint-copy-rules": "./scripts/copy-rules.mjs"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@beleglint/rules": "workspace:*",
+    "beleglint": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "react": "19.3.1",
+    "typescript": "^7.1.2"
+  }
+}

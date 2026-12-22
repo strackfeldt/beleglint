@@ -24,6 +24,8 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: pnpm install --frozen-lockfile
+      # The Worker example is type-checked against the published types, which need a build.
+      - run: pnpm --filter beleglint build
       - run: pnpm typecheck
       - run: pnpm --filter beleglint test
       - name: Verify rule files against manifest

@@ -3,24 +3,11 @@ import { Cache, Clock, Context, Duration, Effect, Exit, Layer } from "effect"
 import { compileRuleSet, filesOf, runRuleSet, type CompiledRuleSet } from "./engine.ts"
 import { InputError, NoMatchingRuleSet, RuleFileError, RuleSetCompileError, RuleSetNotFound, type ValidationError } from "./errors.ts"
 import { parseInputAsync, type Input } from "./input.ts"
-import type { Manifest, Report, RuleSet, Severity } from "./model.ts"
+import type { CustomRuleSet, Manifest, Report, RuleSet, Severity, ValidateOptions } from "./types.ts"
 import { RuleFiles } from "./rule-files.ts"
 import { inspect, pickVersion, ruleSetKey, selectRuleSet } from "./select.ts"
 
-export interface ValidateOptions {
-  /** Rule set to use: "id" (version picked by date) or "id@version". Default: auto-select. */
-  readonly ruleSet?: string
-  /** Date used to pick the rule-set version (YYYY-MM-DD). Default: the invoice's issue date, else today. */
-  readonly date?: string
-  /** Run Schematron even if XML Schema validation failed (KoSIT does not). */
-  readonly schematronAfterXsdErrors?: boolean
-}
-
-/** A user-supplied rule set: its definition plus the files it references. */
-export interface CustomRuleSet {
-  readonly ruleSet: RuleSet
-  readonly files: Readonly<Record<string, string | Uint8Array>>
-}
+export type { CustomRuleSet, ValidateOptions } from "./types.ts"
 
 export interface Interface {
   readonly validate: (input: Input, options?: ValidateOptions) => Effect.Effect<Report, ValidationError>

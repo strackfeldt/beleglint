@@ -1,0 +1,35 @@
+{
+  "name": "@beleglint/docs",
+  "private": true,
+  "scripts": {
+    "generate": "node --conditions=source scripts/generate-rules.ts && beleglint-copy-rules",
+    "dev": "pnpm run generate && next dev",
+    "build": "pnpm run generate && next build",
+    "start": "next start",
+    "typecheck": "pnpm run generate && next typegen && tsc --noEmit",
+    "test": "node --conditions=source scripts/check-examples.ts"
+  },
+  "dependencies": {
+    "@beleglint/checker-ui": "workspace:*",
+    "cn": "^0.5.2",
+    "fumadocs-core": "17.0.3",
+    "fumadocs-mdx": "16.1.6",
+    "fumadocs-ui": "17.0.3",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@beleglint/rules": "workspace:*",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/mdx": "^2.0.14",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "beleglint": "workspace:*",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2"
+  },
+  "type": "module"
+}

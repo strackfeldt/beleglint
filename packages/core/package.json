@@ -1,7 +1,7 @@
 {
   "name": "beleglint",
   "version": "0.2.1",
-  "description": "EN 16931 e-invoice validator (XRechnung, ZUGFeRD/Factur-X; CII and UBL) for Node, edge and browser. No Java.",
+  "description": "Validate XRechnung, ZUGFeRD, Factur-X and other EN 16931 e-invoices with the official rules, in Node, browsers and Cloudflare Workers. No Java.",
   "keywords": [
     "e-invoice",
     "e-invoicing",
@@ -31,13 +31,16 @@
     ".": {
       "source": "./src/index.ts",
       "types": "./dist/index.d.ts",
+      "workerd": "./dist/workerd/index.js",
       "default": "./dist/index.js"
     },
     "./effect": {
       "source": "./src/effect.ts",
       "types": "./dist/effect.d.ts",
+      "workerd": "./dist/workerd/effect.js",
       "default": "./dist/effect.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -47,31 +50,44 @@
   ],
   "scripts": {
     "prepare": "node scripts/vendor-fontoxpath.mjs",
-    "build": "node scripts/vendor-fontoxpath.mjs && tsc -p tsconfig.build.json",
+    "build": "node scripts/vendor-fontoxpath.mjs && node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsdown",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "prepack": "pnpm run build"
+    "prepack": "pnpm run build",
+    "test:package": "node scripts/check-package.mjs"
   },
   "dependencies": {
-    "effect": "4.2.1",
+    "@beleglint/rules": "workspace:*",
     "libxml2-wasm": "^0.7.2",
     "prsc": "4.0.0",
-    "xspattern": "^3.1.0",
-    "@beleglint/rules": "workspace:*"
+    "xspattern": "^3.1.0"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.1"
+  },
+  "peerDependenciesMeta": {
+    "effect": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.2",
+    "effect": "4.2.1",
     "fontoxpath": "^3.34.0",
-    "slimdom": "^4.3.5"
+    "slimdom": "^4.3.5",
+    "tsdown": "0.23.11",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "imports": {
+    "#fontoxpath": "./vendor/fontoxpath.js",
     "#default-rules": {
       "source": {
         "node": "./src/default-rules-node.ts",
         "default": "./src/default-rules-browser.ts"
       },
+      "types": "./dist/default-rules-node.d.ts",
+      "workerd": "./dist/default-rules-browser.js",
       "node": "./dist/default-rules-node.js",
       "default": "./dist/default-rules-browser.js"
     }

@@ -1,0 +1,34 @@
+---
+title: Effect API
+description: Use beleglint as an Effect service, with typed errors and layers.
+---
+
+`beleglint/effect` offers the same validator as an [Effect](https://effect.website) service. It uses your own copy of `effect`, version 4.2.1 or later:
+
+```sh
+npm install beleglint effect
+```
+
+```ts
+import { Effect, Layer } from "effect"
+import { RuleFiles, Validator } from "beleglint/effect"
+
+const BeleglintLive = Validator.layer().pipe(
+  Layer.provide(RuleFiles.layer(RuleFiles.fromPackage())),
+)
+
+const check = (bytes: Uint8Array) =>
+  Effect.gen(function* () {
+    const validator = yield* Validator.Service
+    return yield* validator.validate(bytes)
+  }).pipe(
+    Effect.catchTag("beleglint/InputError", (error) => Effect.succeed({ rejected: error.message })),
+    Effect.provide(BeleglintLive),
+  )
+```
+
+Provide the layer once, at the edge of your program, so compiled rules are kept. `RuleFiles` has one function per source: `fromPackage()` for Node, `fromUrl(url)`, `fromMemory(manifest, files)` and `fromSource(source)`.
+
+The entry also exports the parts the validator is made of, such as `compileSchematron`, `runSchematron`, `selectRuleSet` and `extractInvoiceFromPdf`. They may change between minor versions.
+
+The main entry, `beleglint`, does not need `effect` to be installed.

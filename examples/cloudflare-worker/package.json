@@ -1,0 +1,21 @@
+{
+  "name": "@beleglint/example-cloudflare-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "rules": "node scripts/copy-rules.mjs",
+    "dev": "pnpm run rules && wrangler dev",
+    "deploy": "pnpm run rules && wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm run rules && node scripts/test.mjs"
+  },
+  "dependencies": {
+    "@beleglint/rules": "workspace:*",
+    "beleglint": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^7.1.2",
+    "wrangler": "4.173.1"
+  }
+}

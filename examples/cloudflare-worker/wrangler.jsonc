@@ -1,0 +1,8 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "beleglint-example",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-01",
+  // The rule files, copied from @beleglint/rules by scripts/copy-rules.mjs.
+  "assets": { "directory": "./public", "binding": "ASSETS" }
+}

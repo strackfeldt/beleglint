@@ -1,0 +1,61 @@
+---
+title: Quick start
+description: Install beleglint and validate your first e-invoice.
+---
+
+beleglint checks an e-invoice against the official EN 16931 and XRechnung rules and tells you which rule failed, where, and how severe it is. It needs no Java and sends nothing over the network.
+
+## Install
+
+```package-install
+npm install beleglint
+```
+
+Node 20 or later. The rule files come with it, as the package `@beleglint/rules`.
+
+## Validate a file
+
+Download the [broken sample invoice](/samples/broken.xml), or use your own XML or ZUGFeRD PDF, and save this as `check.mjs`:
+
+```js title="check.mjs"
+import { readFile } from "node:fs/promises"
+import { validate } from "beleglint"
+
+const report = await validate(await readFile(process.argv[2]))
+
+console.log(report.valid ? "Valid" : report.complete ? "Invalid" : "Not fully checked")
+for (const { severity, ruleId, location, message } of report.findings) {
+  console.log(severity, ruleId, location ?? "", message)
+}
+```
+
+```sh
+node check.mjs broken.xml
+```
+
+The sample has three mistakes: an amount due that does not match the totals ([BR-CO-16](/rules/BR-CO-16)), a unit that is not a code ([BR-CL-23](/rules/BR-CL-23)) and no buyer reference ([BR-DE-15](/rules/BR-DE-15)).
+
+## Input
+
+`validate` takes the XML as a string, or the bytes of an XML or PDF file as a `Uint8Array` or `ArrayBuffer`. A Node `Buffer` works, too. Prefer bytes for files: beleglint then reads the encoding from the XML declaration.
+
+| Input | Checked |
+| --- | --- |
+| UBL invoice or credit note | XML Schema, EN 16931 and XRechnung rules |
+| UN/CEFACT Cross Industry Invoice (CII) | XML Schema, EN 16931 and XRechnung rules |
+| ZUGFeRD or Factur-X PDF | The embedded XML, for the EN 16931 and XRECHNUNG profiles |
+
+## Validate many files
+
+`validate` shares one validator for the whole process. The first invoice of a kind loads and compiles its rules; later ones reuse them. To choose where rules come from, or to add your own, create a validator once and keep it:
+
+```js
+import { createValidator } from "beleglint"
+
+const validator = createValidator()
+await validator.warmUp("xrechnung-ubl-invoice") // optional: compile before the first request
+
+const report = await validator.validate(bytes)
+```
+
+Next: [read the report](/docs/report).

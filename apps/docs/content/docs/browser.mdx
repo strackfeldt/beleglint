@@ -1,0 +1,48 @@
+---
+title: Browser
+description: Validate invoices in the browser, so files never leave the device.
+---
+
+In a browser, beleglint loads the rule files over HTTP. Serve them from your own site and pass their URL.
+
+## 1. Serve the rule files
+
+Copy them from the package into your public folder as part of your build:
+
+```sh
+mkdir -p public/rules
+cp -r node_modules/@beleglint/rules/manifest.json node_modules/@beleglint/rules/data public/rules/
+```
+
+beleglint fetches only the files a document needs, once.
+
+## 2. Validate in a Web Worker
+
+Validation takes long enough to block the page, so run it in a worker:
+
+```ts title="validator.worker.ts"
+import { createValidator, rulesFromUrl } from "beleglint"
+
+const validator = createValidator({
+  rules: rulesFromUrl(new URL("/rules/", self.location.origin)),
+})
+
+self.onmessage = async ({ data }: MessageEvent<ArrayBuffer>) => {
+  try {
+    self.postMessage({ report: await validator.validate(data) })
+  } catch (error) {
+    self.postMessage({ error: error instanceof Error ? error.message : String(error) })
+  }
+}
+```
+
+```ts title="page.ts"
+const worker = new Worker(new URL("./validator.worker.ts", import.meta.url), { type: "module" })
+
+worker.onmessage = ({ data }) => console.log(data.report ?? data.error)
+worker.postMessage(await file.arrayBuffer()) // a File from an <input> or a drop
+```
+
+This works as written in Vite and in Next.js. The [checker on the home page](/) is built this way; its [source](https://github.com/strackfeldt/beleglint/tree/main/packages/checker-ui) shows a complete version with progress and errors.
+
+If your site has a content security policy, it must allow WebAssembly: `script-src 'self' 'wasm-unsafe-eval'`.

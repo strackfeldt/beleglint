@@ -1,6 +1,7 @@
 // Publish the public packages that are not on npm yet. pnpm packs (rewrites workspace:*
 // versions), npm publishes (npm ≥ 11.5.1 does the trusted-publishing OIDC exchange and adds
-// provenance; no token needed). Prints "New tag: name@version" lines for changesets/action.
+// provenance; no token needed). For each one it creates the git tag and prints "New tag:
+// name@version", which tells changesets/action to push that tag and create the GitHub release.
 import { execFileSync } from "node:child_process"
 import { readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
@@ -26,5 +27,6 @@ for (const dir of PACKAGES) {
   } finally {
     rmSync(join(dir, tgz.split("/").pop()), { force: true })
   }
+  run("git", ["tag", `${name}@${version}`])
   console.log(`New tag: ${name}@${version}`)
 }
