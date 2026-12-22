@@ -11,3 +11,8 @@ export { compileRuleSet, runRuleSet, filesOf, type CompiledRuleSet } from "./eng
 export { inspect, selectRuleSet, pickVersion, ruleSetKey, PROFILES } from "./select.ts"
 export { parseInput, parseInputAsync, decodeXml } from "./input.ts"
 export { extractInvoiceFromPdf, listAttachments, isPdf, type Attachment } from "./pdf/extract.ts"
+// Creating invoices. The types are those of beleglint/create.
+export { createInvoice } from "./create/effect.ts"
+export { calculateTotals } from "./create/build.ts"
+export { formatPath, InvoiceInputError, InvoiceRejectedError } from "./create/errors.ts"
+export type { CreatedInvoice, InvoiceInput, InvoiceIssue, InvoiceTotals } from "./create/types.ts"

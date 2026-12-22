@@ -17,7 +17,7 @@ const coverage = [
   ["XRechnung 3.0 in UBL and CII, including the extension", "ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED"],
   ["EN 16931 invoices and credit notes", "Whether a PDF is valid PDF/A-3"],
   ["ZUGFeRD and Factur-X PDFs with the EN 16931 or XRECHNUNG profile", "Whether the PDF shows the same amounts as its XML"],
-  ["Your own Schematron rules", "Creating invoices"],
+  ["Your own Schematron rules", undefined],
 ] as const
 
 export default function HomePage() {
@@ -50,6 +50,12 @@ export default function HomePage() {
             </Link>
             .
           </p>
+          <p className="mt-4 text-fd-muted-foreground">
+            beleglint also writes XRechnung invoices from a plain object and checks them before you get them.{" "}
+            <Link href="/docs/create" className="font-medium text-fd-primary underline underline-offset-4">
+              Create an invoice
+            </Link>
+          </p>
         </section>
       </div>
 
@@ -62,7 +68,7 @@ export default function HomePage() {
             <div key={title}>
               <h3 className="border-b-2 border-fd-foreground pb-2 font-semibold">{title}</h3>
               <ul>
-                {coverage.map((row) => (
+                {coverage.map((row) => row[column] && (
                   <li key={row[column]} className="border-b py-2.5">
                     {row[column]}
                   </li>

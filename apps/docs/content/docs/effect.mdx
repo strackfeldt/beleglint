@@ -29,6 +29,14 @@ const check = (bytes: Uint8Array) =>
 
 Provide the layer once, at the edge of your program, so compiled rules are kept. `RuleFiles` has one function per source: `fromPackage()` for Node, `fromUrl(url)`, `fromMemory(manifest, files)` and `fromSource(source)`.
 
-The entry also exports the parts the validator is made of, such as `compileSchematron`, `runSchematron`, `selectRuleSet` and `extractInvoiceFromPdf`. They may change between minor versions.
+`createInvoice` from this entry returns an Effect, too. It needs the `Validator` service and fails with an `InvoiceInputError` or `InvoiceRejectedError`:
+
+```ts
+import { createInvoice } from "beleglint/effect"
+
+const created = createInvoice(input, { syntax: "ubl" }).pipe(Effect.provide(BeleglintLive))
+```
+
+See [Create an invoice](/docs/create) for the input. The entry also exports the parts the validator is made of, such as `compileSchematron`, `runSchematron`, `selectRuleSet` and `extractInvoiceFromPdf`. They may change between minor versions.
 
 The main entry, `beleglint`, does not need `effect` to be installed.

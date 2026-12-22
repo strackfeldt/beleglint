@@ -8,6 +8,7 @@
 //                (minus documented exceptions in reach-exceptions.json and known gaps in
 //                reach-baseline.json; the baseline is a ratchet: new gaps fail, closed gaps are
 //                reported so the baseline can shrink. --update-reach-baseline rewrites it.)
+//   created      KoSIT accepts every invoice written by createInvoice
 //   calibration  each deliberately broken engine variant produces at least one difference
 //
 // Writes results/conformance.json, results/conformance.md (PR body) and results/summary.json (app footer).
@@ -17,7 +18,7 @@ import { fileURLToPath } from "node:url"
 import { Effect } from "effect"
 import { parseXmlDocument, serializeToWellFormedString, type Element } from "slimdom"
 import type { RunHooks } from "beleglint/effect"
-import { CORPUS_DIR, retargetedVariants, upstreamInvoices, type CorpusItem } from "./corpus.ts"
+import { CORPUS_DIR, createdInvoices, retargetedVariants, upstreamInvoices, type CorpusItem } from "./corpus.ts"
 import { assertKeys, compiled, describe, kositConfigs, diff, isEmpty, loadManifest, runOurs, type Diff } from "./compare.ts"
 import { KOSIT_VALIDATOR, kositConfigDir, startDaemon, type Daemon, type KositResult } from "./kosit.ts"
 
@@ -46,7 +47,7 @@ const program = Effect.gen(function* () {
   const tagOf = (cfg: string) => manifest.sources.find((s) => s.repo === "itplr-kosit/validator-configuration-xrechnung" && s.version === cfg)!.tag
 
   const base = upstreamInvoices()
-  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated"), ...extraCorpus("targeted", "targeted")]
+  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated"), ...extraCorpus("targeted", "targeted"), ...(yield* Effect.promise(() => createdInvoices(75)))]
   const filter = opt("--filter")
   if (filter) corpus = corpus.filter((c) => c.name.includes(filter))
   const limit = opt("--limit")
@@ -83,6 +84,11 @@ const program = Effect.gen(function* () {
   const comparisons = pairs.length
   const matchRate = (comparisons - diffs.length) / comparisons
   yield* Effect.log(`parity: ${comparisons - diffs.length}/${comparisons} (${(matchRate * 100).toFixed(2)} %), beleglint ${oursMs} ms total`)
+
+  // Parity only says that both agree. Invoices from createInvoice must also be accepted.
+  const created = pairs.filter(({ item }) => item.origin === "created")
+  const createdRejected = created.filter(({ key }) => !kosit.get(key)!.accept).map(({ key }) => key)
+  yield* Effect.log(`created: KoSIT accepts ${created.length - createdRejected.length}/${created.length}${createdRejected.length ? `; rejected: ${createdRejected.slice(0, 20).join(", ")}` : ""}`)
 
   // Reach: every assert of every comparable rule set held and failed at least once.
   const exceptions = existsSync(join(HERE, "../reach-exceptions.json"))
@@ -131,6 +137,7 @@ const program = Effect.gen(function* () {
 
   const gates = {
     parity: diffs.length === 0,
+    created: createdRejected.length === 0,
     reach: newGaps.length === 0,
     calibration: calibration.every((c) => c.detectedIn > 0),
   }
@@ -145,6 +152,7 @@ const program = Effect.gen(function* () {
     matchRate,
     diffs: diffs.map((d) => ({ ...d, text: describe(d.diff) })),
     reach: { asserts: allAsserts.size, reached, neverFailed, neverHeld, exceptions: Object.keys(exceptions).length },
+    created: { documents: created.length, rejected: createdRejected },
     calibration,
     gates,
     shrunk,
@@ -204,6 +212,7 @@ const markdown = (r: {
   matchRate: number
   diffs: Array<{ name: string; config: string; text: string }>
   reach: { asserts: number; reached: number; neverFailed: string[]; neverHeld: string[] }
+  created: { documents: number; rejected: string[] }
   calibration: Array<{ fault: string; detectedIn: number }>
   gates: Record<string, boolean>
   shrunk: Array<{ name: string; config: string; xml: string; diff: string }>
@@ -215,10 +224,11 @@ const markdown = (r: {
     `| Gate | Result |`,
     `|---|---|`,
     `| Parity | ${ok(r.gates.parity!)} ${r.comparisons - r.diffs.length}/${r.comparisons} comparisons match (${(r.matchRate * 100).toFixed(2)} %) |`,
+    `| Created | ${ok(r.gates.created!)} KoSIT accepts ${r.created.documents - r.created.rejected.length}/${r.created.documents} invoices written by createInvoice${r.created.rejected.length ? `; rejected: ${r.created.rejected.slice(0, 20).join(", ")}` : ""} |`,
     `| Reach | ${ok(r.gates.reach!)} ${r.reach.reached}/${r.reach.asserts} asserts held and failed; never failed: ${r.reach.neverFailed.length}, never held: ${r.reach.neverHeld.length} |`,
     `| Calibration | ${ok(r.gates.calibration!)} ${r.calibration.map((c) => `${c.fault}: ${c.detectedIn}`).join(", ") || "skipped"} |`,
     ``,
-    `KoSIT configurations: ${r.configs.join(", ")}. Corpus: ${r.corpus.documents} documents (${r.corpus.upstream} upstream, rest retargeted/generated/mutated).`,
+    `KoSIT configurations: ${r.configs.join(", ")}. Corpus: ${r.corpus.documents} documents (${r.corpus.upstream} upstream, rest retargeted/generated/mutated/created).`,
     ``,
     ...(r.diffs.length
       ? [`### Differences (first 50)`, ``, ...r.diffs.slice(0, 50).map((d) => `- \`${d.name}\` (config ${d.config}): ${d.text}`), ``]

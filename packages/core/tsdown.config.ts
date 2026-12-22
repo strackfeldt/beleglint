@@ -5,6 +5,7 @@ import { libxml2Workerd } from "./scripts/libxml2-workerd.ts"
 //
 //   dist/index.js          Promise API with the used parts of Effect bundled in, so `npm install
 //                          beleglint` does not download all of Effect (~88 MB).
+//   dist/create.js         Writes invoices. Loads index.js only to validate.
 //   dist/effect.js         Effect API. Imports the caller's own `effect` (optional peer dependency):
 //                          services, layers and errors must come from the caller's copy.
 //   dist/workerd/*         Both entries for Cloudflare Workers, which only runs WebAssembly that is
@@ -30,7 +31,7 @@ export default defineConfig([
   {
     ...shared,
     name: "promise",
-    entry: ["src/index.ts", "src/default-rules-node.ts", "src/default-rules-browser.ts"],
+    entry: ["src/index.ts", "src/create.ts", "src/default-rules-node.ts", "src/default-rules-browser.ts"],
     deps: { neverBundle: [internal, /^node:/], alwaysBundle: [/^effect(\/|$)/], onlyBundle: ["effect"], onlyImport: [internal, /^node:/, "libxml2-wasm"] },
     dts: true,
   },
@@ -44,7 +45,7 @@ export default defineConfig([
   {
     ...shared,
     name: "workerd",
-    entry: ["src/index.ts"],
+    entry: ["src/index.ts", "src/create.ts"],
     outDir: "dist/workerd",
     deps: { neverBundle: [internal, /\.wasm$/], alwaysBundle: [/^effect(\/|$)/, "libxml2-wasm"], onlyBundle: ["effect", "libxml2-wasm"], onlyImport: [internal, /\.wasm$/] },
     dts: false,

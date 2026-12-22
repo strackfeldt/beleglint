@@ -23,6 +23,8 @@ Put this in the `AGENTS.md` or `CLAUDE.md` of a project that uses beleglint:
 - Accept an invoice only if `report.valid` is true. `report.complete === false` means it was not
   fully checked, usually because of XML Schema errors: fix those first.
 - An invalid invoice does not throw. `InputError` and `NoMatchingRuleSet` mean the file is unusable.
+- To write an invoice, use `createInvoice(input, { syntax: "ubl" })` from `beleglint/create`; do not
+  build the XML yourself. Pass decimals as strings. Its errors have `issues` with the input `path`.
 - For a finding, read `/rules/<ruleId>.md` on the beleglint docs site before changing the invoice.
 - Fix the code that creates the invoice, not the validation: never filter findings or change
   the specification identifier to make an invoice pass.

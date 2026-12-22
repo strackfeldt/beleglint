@@ -1,0 +1,149 @@
+---
+title: Create an invoice
+description: Write XRechnung invoices as UBL or CII from a plain object, with exact totals and errors that name the input field.
+---
+
+`createInvoice` from `beleglint/create` writes an XRechnung 3.0 invoice and checks it with the official rules before you get it.
+
+```js title="create.mjs"
+import { createInvoice } from "beleglint/create"
+
+const { xml, totals } = await createInvoice(
+  {
+    number: "RE-2026-0042",
+    issueDate: "2026-12-22",
+    dueDate: "2027-01-05",
+    buyerReference: "04011000-12345-34", // for German authorities the Leitweg-ID
+    seller: {
+      name: "Muster GmbH",
+      vatId: "DE123456789",
+      address: { line1: "Hauptstraße 1", postalCode: "10115", city: "Berlin", country: "DE" },
+      electronicAddress: { scheme: "EM", value: "rechnung@example.com" },
+      contact: { name: "Erika Musterfrau", phone: "+49 30 1234567", email: "rechnung@example.com" },
+    },
+    buyer: {
+      name: "Beispiel AG",
+      address: { postalCode: "20095", city: "Hamburg", country: "DE" },
+      electronicAddress: { scheme: "EM", value: "einkauf@example.com" },
+    },
+    delivery: { date: "2026-12-18" },
+    payment: { method: "transfer", iban: "DE02120300000000202051" },
+    lines: [{ name: "Beratung", quantity: 12, unit: "HUR", unitPrice: "95.00", vat: { category: "S", rate: 19 } }],
+  },
+  { syntax: "ubl" }, // or "cii"
+)
+
+console.log(totals.net, totals.vat, totals.due) // 1140.00 216.60 1356.60
+```
+
+Choose the syntax your recipient asks for. If they accept both, either is fine; the content is the same.
+
+## What you get
+
+| Field | Content |
+| --- | --- |
+| `xml` | The invoice, ready to send |
+| `totals` | Line amounts, VAT breakdown and document totals, as strings with two decimals |
+| `issues` | Warnings and information from the rules; errors throw instead |
+| `report` | The full [report](/docs/report) of the validation |
+
+## Amounts
+
+- **Write decimals as strings**, such as `"95.00"`. Numbers are read as they print, so `19` and `0.1` are fine. An amount with more than two decimals, such as `0.1 + 0.2`, is an error: how to round it is your decision.
+- **Prices are net** and may have any number of decimals; they are never rounded. The price can apply to several units with `priceBaseQuantity`.
+- **Totals are calculated, not entered.** Each line is rounded to cents, and VAT is rounded once for each rate, half away from zero, as EN 16931 prescribes. Adding up VAT for each line can give a different result.
+- **To correct an invoice,** use a negative `quantity`, not a negative price. In a credit note (`typeCode: "381"`) amounts stay positive.
+
+If another system has already calculated the totals, pass them as `expectedTotals`. Any difference, even one cent, is an error, so the XML never disagrees with your books:
+
+```js
+expectedTotals: { net: "1140.00", vat: "216.60", due: "1356.60" }
+```
+
+To show totals before the invoice is complete enough to send, for example in a form, call `calculateTotals(input)`. It takes the same input, returns only the totals, and loads no rules.
+
+## VAT
+
+beleglint does not choose the VAT category; that is a tax decision.
+
+| Category | Use | Also needed |
+| --- | --- | --- |
+| `S` | Standard or reduced rate | `rate`; seller VAT ID or tax number |
+| `Z` | Zero rated | Seller VAT ID or tax number |
+| `E` | Exempt | `exemptionReason`; seller VAT ID or tax number |
+| `AE` | Reverse charge | Seller VAT ID or tax number; buyer VAT ID or registration ID |
+| `K` | Intra-community supply | VAT IDs of both; delivery address; delivery date or period |
+| `G` | Export outside the EU | Seller VAT ID |
+| `O` | Not subject to VAT | No VAT IDs, and no other category in the invoice |
+
+For `AE`, `K`, `G` and `O` the exemption code and a German reason are filled in, for example "Steuerschuldnerschaft des Leistungsempfängers". Set `exemptionReason` to use your own text. A small business (§ 19 UStG) uses `E` with its reason.
+
+A tax number alone does not identify the seller ([BR-CO-26](/rules/BR-CO-26)). Without a VAT ID, add `registrationId` or `identifiers`.
+
+## Discounts and charges
+
+`allowances` and `charges` exist on lines and on the invoice, where they also need a `vat`. Give an amount, or a percentage and what it applies to:
+
+```js
+allowances: [
+  { reason: "Treuerabatt", amount: "10.00", vat: { category: "S", rate: 19 } },
+  { reason: "Rabatt", percent: 5, baseAmount: "1140.00", vat: { category: "S", rate: 19 } },
+]
+```
+
+Early payment discounts (Skonto) are payment terms and do not change the totals. XRechnung has a fixed form for them, [BR-DE-18](/rules/BR-DE-18):
+
+```js
+paymentTerms: "#SKONTO#TAGE=7#PROZENT=2.00#\n"
+```
+
+## Credit notes and corrections
+
+Set `typeCode` to `"381"` for a credit note or `"384"` for a corrected invoice, and name the original:
+
+```js
+typeCode: "381",
+precedingInvoices: [{ number: "RE-2026-0042", issueDate: "2026-12-22" }]
+```
+
+CII has room for one preceding invoice, UBL for several.
+
+## Errors
+
+| Error | Meaning |
+| --- | --- |
+| `InvoiceInputError` | A field is missing, wrong or unknown, or `expectedTotals` differs. No XML was written. |
+| `InvoiceRejectedError` | An official rule rejects the invoice. `xml` and `report` are on the error. |
+
+Both have `issues`, each with the `path` of the input field, so you can show the problem next to it in a form:
+
+```js
+import { createInvoice, formatPath, InvoiceInputError, InvoiceRejectedError } from "beleglint/create"
+
+try {
+  await createInvoice(input, { syntax: "ubl" })
+} catch (error) {
+  if (!(error instanceof InvoiceInputError || error instanceof InvoiceRejectedError)) throw error
+  for (const { path, ruleId, message } of error.issues) console.log(formatPath(path), ruleId, message)
+  // lines[0].unit BR-23 Missing unit code (BT-130), e.g. "C62" for pieces or "HUR" for hours.
+}
+```
+
+If `exact` is `false`, `path` is only the nearest field known. An unknown field is an error, because its content would be missing from the invoice.
+
+## Browsers and Workers
+
+Checking needs the rule files. Create a validator as described for [browsers](/docs/browser) or [Cloudflare Workers](/docs/cloudflare-workers) and pass it:
+
+```js
+await createInvoice(input, { syntax: "ubl", validator })
+```
+
+With `validate: false` only the input checks run, and no rules are loaded. Use this only if you validate the XML elsewhere.
+
+## Not supported
+
+- ZUGFeRD and Factur-X PDFs, and their other profiles
+- Peppol BIS Billing
+- Gross prices, card payments, a payee or tax representative, a second tax currency
+- VAT categories `L`, `M` and `B`
