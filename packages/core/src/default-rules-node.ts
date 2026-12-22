@@ -1,4 +1,10 @@
-import type { Interface } from "./rule-files.ts"
-import { fromRulesPackage } from "./rule-files-node.ts"
+// Node, Bun, Deno: read the installed @beleglint/rules package.
+import { readFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { fromReader, type RuleSource } from "./rule-source.ts"
 
-export const defaultRuleFiles = (): Interface => fromRulesPackage()
+export const defaultRuleSource = (): RuleSource => {
+  const dir = dirname(fileURLToPath(import.meta.resolve("@beleglint/rules/manifest.json")))
+  return fromReader(async (path) => new Uint8Array(await readFile(join(dir, path))))
+}

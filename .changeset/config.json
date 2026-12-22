@@ -5,5 +5,5 @@
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": ["@beleglint/conformance", "@beleglint/checker"]
+  "ignore": ["@beleglint/conformance", "@beleglint/checker", "@beleglint/checker-ui", "@beleglint/docs", "@beleglint/example-cloudflare-worker"]
 }

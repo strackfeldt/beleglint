@@ -1,8 +1,10 @@
-// Where rule data comes from: the @beleglint/rules package on disk (Node), a URL (browser, lazy
-// per file), or memory (tests, custom rule sets).
+// The Effect service that loads rule data, on top of a plain RuleSource.
 import { Context, Effect, Layer, Schema } from "effect"
+import { defaultRuleSource } from "#default-rules"
 import { RuleFileError } from "./errors.ts"
 import { Manifest } from "./model.ts"
+import * as Source from "./rule-source.ts"
+import type { RuleSource } from "./rule-source.ts"
 
 export interface Interface {
   /** The manifest describing the available rule sets. */
@@ -13,47 +15,29 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("beleglint/RuleFiles") {}
 
-export const decodeManifest = (raw: unknown, where: string) =>
-  Schema.decodeUnknownEffect(Manifest)(raw).pipe(
-    Effect.mapError((e) => new RuleFileError({ message: `invalid manifest: ${e.message}`, path: where })),
-  )
+const fail = (path: string) => (e: unknown) => new RuleFileError({ message: e instanceof Error ? e.message : String(e), path })
+
+/** Adapt a Promise-based source; the manifest is checked against its schema. */
+export const fromSource = (source: RuleSource): Interface => ({
+  manifest: Effect.tryPromise({ try: () => source.manifest(), catch: fail("manifest.json") }).pipe(
+    Effect.flatMap((raw) =>
+      Schema.decodeUnknownEffect(Manifest)(raw).pipe(
+        Effect.mapError((e) => new RuleFileError({ message: `invalid manifest: ${e.message}`, path: "manifest.json" })),
+      ),
+    ),
+  ),
+  file: (path) => Effect.tryPromise({ try: (signal) => source.file(path, signal), catch: fail(path) }),
+})
 
 /** Rule files served over HTTP(S): `${baseUrl}/manifest.json` and `${baseUrl}/data/<path>`. */
-export const fromUrl = (baseUrl: string | URL): Interface => {
-  const base = new URL(String(baseUrl).replace(/\/?$/, "/"))
-  const get = (rel: string) =>
-    Effect.tryPromise({
-      try: async (signal) => {
-        const res = await fetch(new URL(rel, base), { signal })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        return new Uint8Array(await res.arrayBuffer())
-      },
-      catch: (e) => new RuleFileError({ message: `could not load ${rel}: ${String(e)}`, path: rel }),
-    })
-  return {
-    manifest: get("manifest.json").pipe(
-      Effect.flatMap((b) =>
-        Effect.try({
-          try: () => JSON.parse(new TextDecoder().decode(b)) as unknown,
-          catch: () => new RuleFileError({ message: "manifest.json is not JSON", path: "manifest.json" }),
-        }),
-      ),
-      Effect.flatMap((raw) => decodeManifest(raw, "manifest.json")),
-    ),
-    file: (path) => get(`data/${path}`),
-  }
-}
+export const fromUrl = (baseUrl: string | URL, options?: Source.FromUrlOptions): Interface => fromSource(Source.fromUrl(baseUrl, options))
 
 /** Rule files kept in memory: `files` maps data paths to content. */
-export const fromMemory = (manifest: Manifest, files: Readonly<Record<string, string | Uint8Array>>): Interface => ({
-  manifest: Effect.succeed(manifest),
-  file: (path) => {
-    const f = files[path]
-    return f === undefined
-      ? Effect.fail(new RuleFileError({ message: `no such rule file: ${path}`, path }))
-      : Effect.succeed(typeof f === "string" ? new TextEncoder().encode(f) : f)
-  },
-})
+export const fromMemory = (manifest: Manifest, files: Readonly<Record<string, string | Uint8Array>>): Interface =>
+  fromSource(Source.fromMemory(manifest, files))
+
+/** The installed @beleglint/rules package (Node.js only). */
+export const fromPackage = (): Interface => fromSource(defaultRuleSource())
 
 export const layer = (impl: Interface) => Layer.succeed(Service, impl)
 

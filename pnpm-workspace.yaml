@@ -1,3 +1,8 @@
 packages:
   - packages/*
   - apps/*
+  - examples/*
+# These only check that their prebuilt binary matches the platform; the binaries come as packages.
+allowBuilds:
+  esbuild: false
+  workerd: false

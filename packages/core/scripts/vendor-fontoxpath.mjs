@@ -79,6 +79,12 @@ const patches = [
     `b=a.reduce((e,f)=>e+f.value,0)/a.length;`,
     `b=a.every(e=>v(e.type,4))?__blDec.divOp(a.reduce((e,f)=>__blDec.addOp(e,f.value),0),a.length):a.reduce((e,f)=>e+f.value,0)/a.length;`,
   ],
+  [
+    // Bundlers for the browser (Turbopack) reduce the test to `window`, which a Web Worker lacks.
+    "global object without window",
+    `call(typeof window === 'undefined' ? undefined : window`,
+    `call(globalThis`,
+  ],
 ]
 for (const [what, target, replacement] of patches) {
   const count = src.split(target).length - 1

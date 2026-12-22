@@ -1,9 +1,10 @@
 // Turning user input (string / bytes; XML or PDF) into bytes + a parsed document. Pure.
 import { Xml } from "effect/encoding"
 import { parseXmlDocument, type Document } from "./xml.ts"
+import type { Input } from "./types.ts"
 import { extractInvoiceFromPdf, isPdf } from "./pdf/extract.ts"
 
-export type Input = string | Uint8Array | ArrayBuffer
+export type { Input } from "./types.ts"
 
 export interface ParsedInput {
   readonly source: "xml" | "pdf"

@@ -1,0 +1,62 @@
+import { defineConfig, type UserConfig } from "tsdown"
+import { libxml2Workerd } from "./scripts/libxml2-workerd.ts"
+
+// Three builds of the same source:
+//
+//   dist/index.js          Promise API with the used parts of Effect bundled in, so `npm install
+//                          beleglint` does not download all of Effect (~88 MB).
+//   dist/effect.js         Effect API. Imports the caller's own `effect` (optional peer dependency):
+//                          services, layers and errors must come from the caller's copy.
+//   dist/workerd/*         Both entries for Cloudflare Workers, which only runs WebAssembly that is
+//                          shipped as a .wasm file.
+const shared = {
+  format: "esm",
+  target: "es2022",
+  platform: "neutral",
+  hash: false,
+  fixedExtension: false,
+  inputOptions: {
+    resolve: { mainFields: ["module", "main"] }, // libxml2-wasm has no "exports"
+    makeAbsoluteExternalsRelative: false, // keep "./libxml2.wasm" as written
+  },
+  clean: false, // the builds run in parallel into one directory; the build script empties it first
+  outputOptions: { comments: { legal: true, annotation: true, jsdoc: false } },
+} satisfies UserConfig
+
+/** Resolved through package.json "imports" at run time, not at build time. */
+const internal = /^#/
+
+export default defineConfig([
+  {
+    ...shared,
+    name: "promise",
+    entry: ["src/index.ts", "src/default-rules-node.ts", "src/default-rules-browser.ts"],
+    deps: { neverBundle: [internal, /^node:/], alwaysBundle: [/^effect(\/|$)/], onlyBundle: ["effect"], onlyImport: [internal, /^node:/, "libxml2-wasm"] },
+    dts: true,
+  },
+  {
+    ...shared,
+    name: "effect",
+    entry: ["src/effect.ts"],
+    deps: { neverBundle: [internal], onlyBundle: [], onlyImport: [internal, "libxml2-wasm", "effect"] },
+    dts: true,
+  },
+  {
+    ...shared,
+    name: "workerd",
+    entry: ["src/index.ts"],
+    outDir: "dist/workerd",
+    deps: { neverBundle: [internal, /\.wasm$/], alwaysBundle: [/^effect(\/|$)/, "libxml2-wasm"], onlyBundle: ["effect", "libxml2-wasm"], onlyImport: [internal, /\.wasm$/] },
+    dts: false,
+    plugins: [libxml2Workerd()],
+  },
+  {
+    ...shared,
+    name: "workerd-effect",
+    entry: ["src/effect.ts"],
+    outDir: "dist/workerd",
+    deps: { neverBundle: [internal, /\.wasm$/], alwaysBundle: ["libxml2-wasm"], onlyBundle: ["libxml2-wasm"], onlyImport: [internal, /\.wasm$/, "effect"] },
+    dts: false,
+    plugins: [libxml2Workerd()],
+  },
+])
