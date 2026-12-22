@@ -6,7 +6,7 @@ Validate **XRechnung, ZUGFeRD, Factur-X** and other EN 16931 e-invoices in TypeS
 - **Same result as KoSIT.** Every change is compared with the official [KoSIT validator](https://github.com/itplr-kosit/validator) on more than 1,000 invoices: chosen rules, findings, severity, accept or reject. One difference fails the build.
 - **Node, browsers and Cloudflare Workers.** Types included, 6.8 MB installed.
 
-[Try it in your browser](https://beleglint.vercel.app) · [Changelog](https://github.com/strackfeldt/beleglint/blob/main/packages/core/CHANGELOG.md) · [Issues](https://github.com/strackfeldt/beleglint/issues)
+**[Documentation](https://beleglint.vercel.app/docs)** · [Try it in your browser](https://beleglint.vercel.app) · [Rule reference](https://beleglint.vercel.app/rules) · [Changelog](https://github.com/strackfeldt/beleglint/blob/main/packages/core/CHANGELOG.md) · [Issues](https://github.com/strackfeldt/beleglint/issues)
 
 ## Quick start
 
@@ -93,7 +93,7 @@ console.log(totals.net, totals.vat, totals.due) // 1140.00 216.60 1356.60
 
 If something is missing or wrong, it throws and names the input field, for example `lines[0].unit: Missing unit code (BT-130) […] [BR-23]`. Amounts are calculated exactly, never with floating point. Pass the totals of your own system as `expectedTotals` to have any difference rejected, even one cent.
 
-It writes XML, not ZUGFeRD PDFs. [Guide with all fields](https://github.com/strackfeldt/beleglint/blob/main/apps/docs/content/docs/create.mdx)
+It writes XML, not ZUGFeRD PDFs. [Guide with all fields](https://beleglint.vercel.app/docs/create)
 
 ## Browsers
 

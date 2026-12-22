@@ -5,8 +5,8 @@
 Validate XRechnung, ZUGFeRD, Factur-X and other EN 16931 e-invoices in TypeScript, with the official
 rules, and create XRechnung invoices that pass them. Runs in Node, browsers and Cloudflare Workers. No Java. MIT.
 
-**[Try it in your browser](https://beleglint.vercel.app)** · [npm package](packages/core#readme) ·
-[guides](apps/docs/content/docs) · [Cloudflare Workers example](examples/cloudflare-worker)
+**[Try it in your browser](https://beleglint.vercel.app)** · [Documentation](https://beleglint.vercel.app/docs) ·
+[npm package](packages/core#readme) · [Cloudflare Workers example](examples/cloudflare-worker)
 
 ```sh
 npm install beleglint
@@ -21,7 +21,7 @@ report.ruleSet      // e.g. { id: "xrechnung-cii", version: "2.6.0+kosit.2026-08
 report.findings     // [{ ruleId: "BR-CO-16", severity: "error", message, location, step }]
 ```
 
-To create an invoice, use `createInvoice` from [`beleglint/create`](apps/docs/content/docs/create.mdx).
+To create an invoice, use `createInvoice` from [`beleglint/create`](https://beleglint.vercel.app/docs/create).
 
 beleglint runs the **official** EN 16931 and XRechnung Schematron rules and XML Schemas, the same
 files the KoSIT validator uses, with its own engine. Every change is compared with the KoSIT
