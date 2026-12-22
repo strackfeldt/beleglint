@@ -56,8 +56,6 @@ level, and accept/reject. CI posts the numbers as a comment on every pull reques
 
 Known limitations:
 
-- Large invoices are slow: version 0.3.0 needs about 7 seconds for 1,000 lines in UBL and 40 seconds
-  in CII.
 - Invoice XML and Schematron files must be namespace-well-formed and at most 1,024 elements
   deep. The parser rejects `DOCTYPE` declarations because it cannot apply DTD defaults.
 - `parseInput` and `parseInputAsync` from `beleglint/effect` return a document for read-only

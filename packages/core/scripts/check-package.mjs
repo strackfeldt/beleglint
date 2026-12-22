@@ -54,6 +54,21 @@ try {
   writeFileSync(join(dir, "broken.xml"), broken)
   assert.match(run("node", ["check.mjs", "broken.xml"]), /BR-CO-16/)
 
+  // What is only loaded when it is needed: libxml2, fontoxpath and the full XML parser.
+  assert.ok(readdirSync(join(dist, "images")).length > 0, "no images of the rule files")
+  const xml = readFileSync(join(dir, "invoice.xml"), "utf8")
+  writeFileSync(
+    join(dir, "rare.mjs"),
+    `import { validate } from "beleglint"
+const [bogus, letters, malformed] = JSON.parse(process.argv[2])
+console.log((await validate(bogus)).findings[0].ruleId)
+console.log((await validate(letters)).complete)
+console.log(await validate(malformed).catch((e) => e.name))
+`,
+  )
+  const letters = xml.replace(/(<cbc:PayableAmount[^>]*>)[^<]+/, "$1x")
+  assert.equal(run("node", ["rare.mjs", JSON.stringify([xml.replace("<cbc:ID>", "<cbc:Bogus/><cbc:ID>"), letters, xml.slice(0, -5)])]), "XSD\nfalse\nbeleglint/InputError\n")
+
   // The command, through the link npm made for it.
   const { version } = JSON.parse(readFileSync(join(core, "package.json"), "utf8"))
   assert.equal(run("npx", ["--no", "--", "beleglint", "--version"]), `${version}\n`)

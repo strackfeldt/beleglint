@@ -1,4 +1,5 @@
 // Effect-native API: provide `Validator.layer()` with a `RuleFiles` layer and use `Validator.Service`.
+import "./eager.ts"
 export { Validator } from "./validator.ts"
 export { RuleFiles } from "./rule-files.ts"
 export * from "./errors.ts"

@@ -4,14 +4,16 @@ import { libxml2Workerd } from "./scripts/libxml2-workerd.ts"
 // Three builds of the same source:
 //
 //   dist/index.js          Promise API with the used parts of Effect bundled in, so `npm install
-//                          beleglint` does not download all of Effect (~88 MB).
+//                          beleglint` does not download all of Effect (~88 MB). Rarely needed parts
+//                          are chunks of their own, loaded on demand (src/lazy.ts).
 //   dist/create.js         Writes invoices. Loads index.js only to validate.
 //   dist/cli.js            The `beleglint` command. Loads index.js only to validate.
 //   dist/effect.js         Effect API. Imports the caller's own `effect` (optional peer dependency):
 //                          services, layers and errors must come from the caller's copy.
 //   dist/workerd/*         Both entries for Cloudflare Workers, which only runs WebAssembly that is
 //                          shipped as a .wasm file.
-const shared = {
+const shared = (name: string) => ({
+  name,
   format: "esm",
   target: "es2022",
   platform: "neutral",
@@ -22,30 +24,28 @@ const shared = {
     makeAbsoluteExternalsRelative: false, // keep "./libxml2.wasm" as written
   },
   clean: false, // the builds run in parallel into one directory; the build script empties it first
-  outputOptions: { comments: { legal: true, annotation: true, jsdoc: false } },
-} satisfies UserConfig
+  // The builds may split off chunks of the same name, so each uses its own prefix.
+  outputOptions: { comments: { legal: true, annotation: true, jsdoc: false }, chunkFileNames: `${name}-[name].js` },
+}) satisfies UserConfig
 
 /** Resolved through package.json "imports" at run time, not at build time. */
 const internal = /^#/
 
 export default defineConfig([
   {
-    ...shared,
-    name: "promise",
+    ...shared("promise"),
     entry: ["src/index.ts", "src/create.ts", "src/cli.ts", "src/default-rules-node.ts", "src/default-rules-browser.ts"],
     deps: { neverBundle: [internal, /^node:/], alwaysBundle: [/^effect(\/|$)/], onlyBundle: ["effect"], onlyImport: [internal, /^node:/, "libxml2-wasm"] },
     dts: true,
   },
   {
-    ...shared,
-    name: "effect",
+    ...shared("effect"),
     entry: ["src/effect.ts"],
     deps: { neverBundle: [internal], onlyBundle: [], onlyImport: [internal, "libxml2-wasm", "effect"] },
     dts: true,
   },
   {
-    ...shared,
-    name: "workerd",
+    ...shared("workerd"),
     entry: ["src/index.ts", "src/create.ts"],
     outDir: "dist/workerd",
     deps: { neverBundle: [internal, /\.wasm$/], alwaysBundle: [/^effect(\/|$)/, "libxml2-wasm"], onlyBundle: ["effect", "libxml2-wasm"], onlyImport: [internal, /\.wasm$/] },
@@ -53,8 +53,7 @@ export default defineConfig([
     plugins: [libxml2Workerd()],
   },
   {
-    ...shared,
-    name: "workerd-effect",
+    ...shared("workerd-effect"),
     entry: ["src/effect.ts"],
     outDir: "dist/workerd",
     deps: { neverBundle: [internal, /\.wasm$/], alwaysBundle: ["libxml2-wasm"], onlyBundle: ["libxml2-wasm"], onlyImport: [internal, /\.wasm$/, "effect"] },

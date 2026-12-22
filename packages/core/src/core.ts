@@ -1,0 +1,213 @@
+// Load rule files, compile (cached), select, run, report. Plain Promises: index.ts and validator.ts
+// (Effect) are thin layers on top, each with its own error classes.
+import { compileRuleSet, filesOf, isSameStep, runRuleSet, SchemaError, type CompiledRuleSet, type CompiledStep } from "./engine.ts"
+import { schemaLocations } from "./fast/xsd.ts"
+import { checksum, type Image } from "./image/image.ts"
+import { parseInputAsync } from "./input.ts"
+import { fontoxpath, libxml2, Missing, withMissing, xmlParser } from "./lazy.ts"
+import { SchematronCompileError } from "./schematron/errors.ts"
+import { inspect, pickVersion, ruleSetKey, selectRuleSet } from "./select.ts"
+import type { CustomRuleSet, Input, Manifest, Report, RuleSet, Severity, ValidateOptions } from "./types.ts"
+
+/** An expected failure, to be thrown as the error class of that name. */
+export class Failure extends Error {
+  readonly error: FailureKind
+  readonly fields: Readonly<Record<string, string>>
+  constructor(error: FailureKind, message: string, fields: Readonly<Record<string, string>> = {}) {
+    super(message)
+    this.error = error
+    this.fields = fields
+  }
+}
+export type FailureKind = "InputError" | "NoMatchingRuleSet" | "RuleSetNotFound" | "RuleFileError" | "RuleSetCompileError"
+
+export interface CoreOptions {
+  /** Where rules come from. Rejections are passed on to the caller. */
+  readonly rules: {
+    readonly manifest: () => Promise<Manifest>
+    readonly file: (path: string) => Promise<Uint8Array>
+    /** The image of a rule file (image/image.ts), as JSON. If given, reading files is cheap, and only those needed are read. */
+    readonly image?: (path: string) => string | undefined
+  }
+  readonly customRuleSets?: ReadonlyArray<CustomRuleSet> | undefined
+  readonly cacheCapacity?: number | undefined
+}
+
+const decoder = new TextDecoder()
+
+export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity = 8 }: CoreOptions) => {
+  let manifest: Promise<Manifest> | undefined
+  const getManifest = () => (manifest ??= rules.manifest())
+  const ruleSets = async () => [...(await getManifest()).ruleSets, ...custom.map((c) => c.ruleSet)]
+
+  const loadFile = async (rs: RuleSet, path: string): Promise<Uint8Array> => {
+    const f = custom.find((c) => ruleSetKey(c.ruleSet) === ruleSetKey(rs))?.files[path]
+    if (f !== undefined) return typeof f === "string" ? new TextEncoder().encode(f) : f
+    return rules.file(path)
+  }
+
+  /**
+   * Waits for the Schematron files and the schemas the invoice schema refers to. The other schema
+   * files are only for libxml2, which few documents need.
+   */
+  const loadRuleSet = async (rs: RuleSet): Promise<CompiledRuleSet> => {
+    const shared = await compiledSteps(rs)
+    const loading = new Map<string, Promise<Uint8Array>>()
+    const loaded = new Map<string, Uint8Array>()
+    const load = (path: string) => {
+      let p = loading.get(path)
+      if (!p) {
+        p = loadFile(rs, path).then((bytes) => {
+          loaded.set(path, bytes)
+          return bytes
+        })
+        // Reported to whoever waits for the file, which may be nobody.
+        p.catch(() => {})
+        loading.set(path, p)
+      }
+      return p
+    }
+    const all = filesOf(rs)
+    let complete = false
+    const loadAll = async () => {
+      await Promise.all(all.map(load))
+      complete = true
+    }
+    const visited = new Set<string>()
+    const loadSchema = async (path: string): Promise<void> => {
+      if (visited.has(path) || !all.includes(path)) return
+      visited.add(path)
+      const source = decoder.decode(await load(path))
+      await Promise.all(schemaLocations(path, source).map(loadSchema))
+    }
+    const images = new Map<string, Image>()
+    const loadStep = async (step: RuleSet["steps"][number]) => {
+      if (shared.some((s) => isSameStep(s.step, step))) return
+      const path = step.kind === "xsd" ? step.schema : step.file
+      const json = rs.origin.kind === "custom" || (step.kind === "schematron" && step.phase) ? undefined : rules.image?.(path)
+      if (json !== undefined) {
+        const image = JSON.parse(json) as Image
+        const current = await Promise.all(Object.entries(image.sources).map(async ([p, sum]) => checksum(await load(p)) === sum))
+        if (current.every(Boolean)) {
+          images.set(path, image)
+          return
+        }
+      }
+      await (step.kind === "xsd" ? loadSchema(path) : Promise.all([path, ...step.includes].map(load)))
+    }
+    if (!rules.image) void loadAll().catch(() => {})
+    await Promise.all(rs.steps.map(loadStep))
+    const files = {
+      get: (path: string) => {
+        const f = loaded.get(path)
+        if (f === undefined && !complete) throw new Missing(loadAll)
+        return f
+      },
+    }
+    return using(rs, () => compileRuleSet(rs, files, images, shared), () => true)
+  }
+
+  /** Run code that compiles parts of a rule set, reporting errors in the rules as such. */
+  const using = <A>(rs: RuleSet, f: () => A, isCompileError = (e: unknown): boolean => e instanceof SchematronCompileError || e instanceof SchemaError): Promise<A> =>
+    withMissing(() => {
+      try {
+        return f()
+      } catch (e) {
+        if (e instanceof Missing || !isCompileError(e)) throw e
+        throw new Failure("RuleSetCompileError", e instanceof Error ? e.message : String(e), { ruleSet: ruleSetKey(rs) })
+      }
+    })
+
+  const cache = new Map<string, { readonly ruleSet: RuleSet; readonly loading: Promise<CompiledRuleSet> }>()
+  /** Most rule sets have steps in common with others. Sharing them saves time and memory. */
+  const compiledSteps = async (rs: RuleSet): Promise<ReadonlyArray<CompiledStep>> => {
+    if (rs.origin.kind === "custom") return []
+    const others = [...cache.values()].filter((c) => c.ruleSet.origin.kind !== "custom" && c.ruleSet.steps.some((a) => rs.steps.some((b) => isSameStep(a, b))))
+    const loaded = await Promise.all(others.map((c) => c.loading.catch(() => undefined)))
+    return loaded.flatMap((c) => c?.steps ?? [])
+  }
+  const compiled = (rs: RuleSet): Promise<CompiledRuleSet> => {
+    const key = ruleSetKey(rs)
+    const found = cache.get(key)
+    const entry = found ?? { ruleSet: rs, loading: loadRuleSet(rs) }
+    if (!found) entry.loading.catch(() => cache.get(key) === entry && cache.delete(key))
+    // The most recently used one is last.
+    cache.delete(key)
+    cache.set(key, entry)
+    if (cache.size > cacheCapacity) cache.delete(cache.keys().next().value!)
+    return entry.loading
+  }
+
+  const resolveRequested = (requested: string, all: ReadonlyArray<RuleSet>, date: string) => {
+    const exact = all.find((r) => ruleSetKey(r) === requested)
+    if (exact) return { ruleSet: exact, reason: `requested ${requested}` }
+    const picked = pickVersion(all.filter((r) => r.id === requested), date)
+    if (picked) return { ruleSet: picked.ruleSet, reason: `requested ${requested}; version ${picked.ruleSet.version} ${picked.note}` }
+    throw new Failure("RuleSetNotFound", `unknown rule set "${requested}"`, { requested })
+  }
+
+  const validate = async (input: Input, opts: ValidateOptions = {}, now: () => number = Date.now): Promise<Report> => {
+    const started = now()
+    const parsed = await withMissing(() => parseInputAsync(input))
+    if (!parsed.ok) throw new Failure("InputError", parsed.error)
+    const { doc, bytes, source, attachment } = parsed.value
+    const info = await withMissing(() => inspect(doc))
+    const document = { source, ...(attachment ? { attachment } : {}), ...info }
+
+    const today = new Date(started).toISOString().slice(0, 10)
+    const date = opts.date ?? info.issueDate ?? today
+    const dateSource = opts.date ? "date given by caller" : info.issueDate ? "invoice issue date" : "today; no issue date found"
+    const all = await ruleSets()
+
+    let chosen: { ruleSet: RuleSet; reason: string; selection: "auto" | "manual" }
+    if (opts.ruleSet) {
+      chosen = { ...resolveRequested(opts.ruleSet, all, date), selection: "manual" }
+    } else {
+      const sel = await withMissing(() => selectRuleSet(all, doc, date, dateSource))
+      if (sel.kind === "none") {
+        const hint = info.profile
+          ? ` Detected profile: ${info.profile}; no shipped rule set covers it.`
+          : info.specificationId
+            ? ` Specification identifier: ${info.specificationId}.`
+            : info.syntax
+              ? ""
+              : " The root element is not a UBL Invoice/CreditNote or a CII CrossIndustryInvoice."
+        throw new Failure("NoMatchingRuleSet", sel.reason + "." + hint, {
+          ...(info.specificationId ? { specificationId: info.specificationId } : {}),
+          ...(info.profile ? { profile: info.profile } : {}),
+        })
+      }
+      chosen = { ruleSet: sel.ruleSet, reason: sel.reason, selection: "auto" }
+    }
+
+    const c = await compiled(chosen.ruleSet)
+    const run = await using(chosen.ruleSet, () => runRuleSet(c, bytes, doc, opts.schematronAfterXsdErrors ? { schematronAfterXsdErrors: true } : {}))
+    const counts: Record<Severity, number> = { error: 0, warning: 0, information: 0 }
+    for (const f of run.findings) counts[f.severity]++
+    return {
+      valid: counts.error === 0 && run.problems.length === 0 && run.steps.every((s) => s.status !== "skipped"),
+      complete: run.problems.length === 0 && run.steps.every((s) => s.status !== "skipped"),
+      ruleSet: { id: chosen.ruleSet.id, version: chosen.ruleSet.version, title: chosen.ruleSet.title, selection: chosen.selection, reason: chosen.reason },
+      document,
+      findings: run.findings,
+      counts,
+      steps: run.steps,
+      problems: run.problems,
+      durationMs: now() - started,
+    }
+  }
+
+  /** Load everything a validation with this rule set could need. */
+  const warmUp = async (requested: string, now: () => number = Date.now): Promise<void> => {
+    const { ruleSet } = resolveRequested(requested, await ruleSets(), new Date(now()).toISOString().slice(0, 10))
+    const c = await compiled(ruleSet)
+    await using(ruleSet, () => {
+      xmlParser.get()
+      fontoxpath.get()
+      libxml2.get()
+      for (const s of c.steps) if (s.kind === "xsd") void s.validator
+    })
+  }
+
+  return { validate, ruleSets, manifest: getManifest, warmUp }
+}

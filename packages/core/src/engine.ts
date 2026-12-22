@@ -1,14 +1,29 @@
 // Pure, synchronous core: compile a rule set from loaded files, run it against one document.
-import { XmlBufferInputProvider, XmlDocument, XmlValidateError, XsdValidator, xmlRegisterInputProvider } from "libxml2-wasm"
-import type { Document } from "./xml.ts"
-import type { EngineProblem, Finding, Flag, RuleSet, SchematronStep, Severity, StepReport, XsdStep } from "./model.ts"
+import type { Document } from "./dom.ts"
+import { treeOfDocument } from "./fast/documents.ts"
+import { compileSchema, schemaFiles, type FastSchema } from "./fast/xsd.ts"
+import { openSchema, openSchematron, type Image } from "./image/image.ts"
+import { libxml2, Missing } from "./lazy.ts"
+import type { XsdValidator } from "./libxml2.ts"
+import type { EngineProblem, Finding, Flag, RuleSet, SchematronStep, Severity, StepReport, XsdStep } from "./types.ts"
 import { compileSchematron, type CompiledSchematron } from "./schematron/compile.ts"
 import { runSchematron, type RunHooks } from "./schematron/run.ts"
 import { ERRATA } from "./schematron/errata.ts"
 
 export type CompiledStep =
-  | { readonly kind: "xsd"; readonly step: XsdStep; readonly validator: XsdValidator }
+  | {
+      readonly kind: "xsd"
+      readonly step: XsdStep
+      readonly validator: XsdValidator
+      /** Whether a document is certainly valid; if not, `validator` decides. */
+      readonly isValid: FastSchema | undefined
+    }
   | { readonly kind: "schematron"; readonly step: SchematronStep; readonly schema: CompiledSchematron }
+
+/** The XML Schema files of a rule set are broken. */
+export class SchemaError extends Error {
+  override readonly name = "SchemaError"
+}
 
 export interface CompiledRuleSet {
   readonly ruleSet: RuleSet
@@ -16,18 +31,6 @@ export interface CompiledRuleSet {
 }
 
 const decoder = new TextDecoder()
-
-// libxml2 resolves xs:import/xs:include through one global input provider; schema files are
-// registered under a virtual root so relative schemaLocations resolve within the rule data.
-const XSD_ROOT = "/beleglint-rules/"
-let provider: XmlBufferInputProvider | undefined
-const registerSchemaFile = (path: string, bytes: Uint8Array) => {
-  if (!provider) {
-    provider = new XmlBufferInputProvider({})
-    xmlRegisterInputProvider(provider)
-  }
-  provider.addBuffer(XSD_ROOT + path, bytes)
-}
 
 /** All files a rule set needs, so loading can happen up front (asynchronously) and compilation stays sync. */
 export const filesOf = (ruleSet: RuleSet): string[] => [
@@ -43,33 +46,73 @@ const resolvePath = (from: string, href: string) => {
   return parts.join("/")
 }
 
-export const compileRuleSet = (ruleSet: RuleSet, files: ReadonlyMap<string, Uint8Array>): CompiledRuleSet => {
+/** Whether two steps are the same apart from their names. */
+export const isSameStep = (a: RuleSet["steps"][number], b: RuleSet["steps"][number]): boolean =>
+  a.kind === "xsd" ? b.kind === "xsd" && a.schema === b.schema : b.kind === "schematron" && a.file === b.file && a.phase === b.phase
+
+/**
+ * @param images compiled forms of some of the files, by path
+ * @param compiled steps of other rule sets, made from the same files
+ */
+export const compileRuleSet = (
+  ruleSet: RuleSet,
+  files: Pick<ReadonlyMap<string, Uint8Array>, "get">,
+  images: ReadonlyMap<string, Image> = new Map(),
+  compiled: ReadonlyArray<CompiledStep> = [],
+): CompiledRuleSet => {
   const need = (path: string) => {
     const f = files.get(path)
     if (!f) throw new Error(`rule file not loaded: ${path}`)
     return f
   }
+  const text = (path: string) => decoder.decode(need(path))
+  const custom = ruleSet.origin.kind === "custom"
   const steps = ruleSet.steps.map((step): CompiledStep => {
-    if (step.kind === "xsd") {
-      for (const f of step.files) registerSchemaFile(f, need(f))
-      registerSchemaFile(step.schema, need(step.schema))
-      const xsdDoc = XmlDocument.fromBuffer(need(step.schema), { url: XSD_ROOT + step.schema })
-      try {
-        return { kind: "xsd", step, validator: XsdValidator.fromDoc(xsdDoc) }
-      } finally {
-        xsdDoc.dispose()
+    const same = compiled.find((c) => isSameStep(c.step, step))
+    if (same?.kind === "schematron" && step.kind === "schematron") return { ...same, step }
+    if (same?.kind === "xsd" && step.kind === "xsd")
+      return {
+        kind: "xsd",
+        step,
+        isValid: same.isValid,
+        get validator() {
+          return same.validator
+        },
       }
+    if (step.kind === "xsd") {
+      let validator: XsdValidator | undefined
+      const image = images.get(step.schema)
+      const isValid = custom ? undefined : compileSchema(image?.kind === "schema" ? openSchema(image) : schemaFiles(step, text))
+      const compiled: CompiledStep = {
+        kind: "xsd",
+        step,
+        isValid,
+        get validator() {
+          try {
+            return (validator ??= libxml2.get().compileSchema(step, need))
+          } catch (e) {
+            if (e instanceof Missing || !(e instanceof Error)) throw e
+            throw new SchemaError(e.message, { cause: e })
+          }
+        },
+      }
+      // Errors in the user's own files are reported right away.
+      if (custom) void compiled.validator
+      return compiled
     }
-    const schema = compileSchematron(decoder.decode(need(step.file)), {
-      path: step.file,
-      resolveInclude: (href, from) => {
-        const path = resolvePath(from, href)
-        return { path, content: decoder.decode(need(path)) }
-      },
-      ...(step.phase ? { phase: step.phase } : {}),
-      errata: ERRATA.filter((e) => e.file.test(step.file)),
-    })
-    return { kind: "schematron", step, schema }
+    const compile = () =>
+      compileSchematron(text(step.file), {
+        path: step.file,
+        resolveInclude: (href, from) => {
+          const path = resolvePath(from, href)
+          return { path, content: text(path) }
+        },
+        ...(step.phase ? { phase: step.phase } : {}),
+        errata: ERRATA.filter((e) => e.file.test(step.file)),
+        deferFunctions: !custom,
+      })
+    const image = images.get(step.file)
+    return { kind: "schematron", step, schema: image?.kind === "schematron" ? openSchematron(image, text, compile) : compile() }
   })
   return { ruleSet, steps }
 }
@@ -101,16 +144,8 @@ export const runRuleSet = (compiled: CompiledRuleSet, bytes: Uint8Array, doc: Do
   for (const c of compiled.steps) {
     const t0 = performance.now()
     if (c.kind === "xsd") {
-      const xdoc = XmlDocument.fromBuffer(bytes)
-      let errors: Array<{ message: string; line?: number }> = []
-      try {
-        c.validator.validate(xdoc)
-      } catch (e) {
-        if (!(e instanceof XmlValidateError)) throw e
-        errors = e.details.map((d) => ({ message: d.message.trim(), ...(d.line ? { line: d.line } : {}) }))
-      } finally {
-        xdoc.dispose()
-      }
+      const tree = treeOfDocument(doc)
+      const errors = tree.bytes === bytes && c.isValid?.(tree) ? [] : libxml2.get().schemaErrors(c.validator, bytes)
       for (const err of errors)
         findings.push({ ruleId: "XSD", severity: severityOf(ruleSet, "XSD", "error"), declared: "error", message: err.message, ...(err.line ? { line: err.line } : {}), step: c.step.name })
       xsdFailed ||= errors.length > 0

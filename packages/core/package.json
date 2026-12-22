@@ -34,7 +34,11 @@
     "directory": "packages/core"
   },
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/eager.ts",
+    "./dist/effect.js",
+    "./dist/workerd/effect.js"
+  ],
   "bin": {
     "beleglint": "./dist/cli.js"
   },
@@ -67,7 +71,7 @@
   ],
   "scripts": {
     "prepare": "node scripts/vendor-fontoxpath.mjs",
-    "build": "node scripts/vendor-fontoxpath.mjs && node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsdown",
+    "build": "node scripts/vendor-fontoxpath.mjs && node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsdown && node --conditions=source scripts/images.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "prepack": "pnpm run build",
