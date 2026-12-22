@@ -6,7 +6,7 @@ export function baseOptions(): BaseLayoutProps {
     nav: {
       title: (
         <>
-          <img src="/icon.svg" width={24} height={24} alt="" />
+          <img src="/icon.svg" width={28} height={28} alt="" />
           {appName}
         </>
       ),
