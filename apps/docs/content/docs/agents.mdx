@@ -1,0 +1,36 @@
+---
+title: For coding agents
+description: Markdown versions of every page, and the facts an agent needs to use beleglint correctly.
+---
+
+Every page here is available as Markdown. Add `.md` to its URL, or request it with `Accept: text/markdown`.
+
+| URL | Content |
+| --- | --- |
+| [`/llms.txt`](/llms.txt) | Index of all pages |
+| [`/llms-full.txt`](/llms-full.txt) | All guides in one file |
+| [`/rules.md`](/rules.md) | All business rules with their messages |
+| [`/rules/BR-CO-16.md`](/rules/BR-CO-16.md) | One rule: message, severity, XPath and, for common rules, a fix |
+
+## Instructions to copy
+
+Put this in the `AGENTS.md` or `CLAUDE.md` of a project that uses beleglint:
+
+```md
+## E-invoice validation (beleglint)
+
+- `import { validate } from "beleglint"`; `await validate(bytes)` takes XML or a ZUGFeRD PDF.
+- Accept an invoice only if `report.valid` is true. `report.complete === false` means it was not
+  fully checked, usually because of XML Schema errors: fix those first.
+- An invalid invoice does not throw. `InputError` and `NoMatchingRuleSet` mean the file is unusable.
+- For a finding, read `/rules/<ruleId>.md` on the beleglint docs site before changing the invoice.
+- Fix the code that creates the invoice, not the validation: never filter findings or change
+  the specification identifier to make an invoice pass.
+```
+
+## Fixing an invoice step by step
+
+1. Validate. If the report is incomplete, fix the `XSD` findings and validate again.
+2. For each error, read the page of its rule. `location` is the element the rule looks at, not always the one to change.
+3. Fix totals from the bottom up: lines, VAT per rate, then document totals. One wrong line often causes several `BR-CO-*` errors.
+4. Validate again until `valid` is true, then read the warnings.

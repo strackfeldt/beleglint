@@ -1,0 +1,30 @@
+---
+title: Handle errors
+description: The errors validate rejects with, and what to do about each.
+---
+
+An invalid invoice is a result, not an error. `validate` rejects only if it could not check the document:
+
+| Error | Cause | What to do |
+| --- | --- | --- |
+| `InputError` | Not well-formed XML, or a PDF without an embedded invoice | Reject the file |
+| `NoMatchingRuleSet` | Unknown specification identifier, or a ZUGFeRD profile beleglint has no rules for | Reject the file, or choose a [rule set](/docs/rule-sets) |
+| `RuleSetNotFound` | The `ruleSet` you passed does not exist | Fix the ID or version |
+| `RuleFileError` | A rule file could not be loaded | Check the URL in `error.path`; try again |
+| `RuleSetCompileError` | A rule set could not be compiled | Check your [custom rules](/docs/custom-rules) |
+
+```ts
+import { InputError, NoMatchingRuleSet, validate } from "beleglint"
+
+try {
+  const report = await validate(bytes)
+} catch (error) {
+  if (error instanceof InputError || error instanceof NoMatchingRuleSet) {
+    // The file is the problem: tell its sender.
+    return { status: 422, message: error.message }
+  }
+  throw error // The setup is the problem.
+}
+```
+
+If `instanceof` does not work, for example across a worker boundary, compare `error._tag`: `"beleglint/InputError"` and so on.

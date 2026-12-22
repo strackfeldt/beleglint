@@ -1,0 +1,46 @@
+---
+title: Rule sets and versions
+description: How beleglint picks the rules for an invoice, and how to pin them.
+---
+
+A rule set is a schema plus business rules for one specification, syntax and version, such as `xrechnung-cii@2.6.0+kosit.2026-08-31`.
+
+## Automatic selection
+
+beleglint reads two things from the invoice:
+
+1. **The specification identifier** (BT-24: `CustomizationID` in UBL, the guideline ID in CII) decides the rule set.
+2. **The issue date** decides its version, because rules change over time. Without one, today's date counts.
+
+`report.ruleSet.reason` says what was chosen and why.
+
+## Choose yourself
+
+```ts
+await validate(xml, { ruleSet: "xrechnung-ubl-invoice" })     // this rule set, version by date
+await validate(xml, { ruleSet: "en16931-cii@1.3.17" })        // exactly this version
+await validate(xml, { date: "2026-12-01" })                   // rules in force on that day
+```
+
+Pin a version if you need the same result later, for example in tests. Otherwise leave the choice to beleglint and keep the package up to date.
+
+## Available rule sets
+
+| ID | For |
+| --- | --- |
+| `en16931-ubl-invoice`, `en16931-ubl-creditnote`, `en16931-cii` | EN 16931 without national rules, and ZUGFeRD / Factur-X profile EN 16931 |
+| `xrechnung-ubl-invoice`, `xrechnung-ubl-creditnote`, `xrechnung-cii` | XRechnung 3.0 |
+| `xrechnung-extension-ubl-invoice`, `xrechnung-extension-cii` | XRechnung 3.0 extension |
+| `xrechnung-cvd-ubl-invoice`, `xrechnung-cvd-ubl-creditnote`, `xrechnung-cvd-cii` | XRechnung for the clean vehicles directive |
+
+List them with their versions:
+
+```ts
+import { createValidator } from "beleglint"
+
+for (const { id, version, title } of await createValidator().ruleSets()) console.log(`${id}@${version}`, title)
+```
+
+## Updates
+
+The rules are in the npm package `@beleglint/rules`. When KoSIT or CEN publish a release, it is imported, compared with the KoSIT validator and released. Update both packages to get it: `npm update beleglint @beleglint/rules`.

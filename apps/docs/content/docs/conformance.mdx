@@ -1,0 +1,32 @@
+---
+title: Conformance and limits
+description: How beleglint is compared with the official KoSIT validator, and what it does not check.
+---
+
+beleglint is not the official validator. The [KoSIT validator](https://github.com/itplr-kosit/validator) is, and beleglint is built to give the same result.
+
+## Same rules
+
+The rule files are the ones KoSIT uses, copied unchanged from the releases of [EN 16931](https://github.com/ConnectingEurope/eInvoicing-EN16931), [XRechnung](https://github.com/itplr-kosit/xrechnung-schematron) and the [KoSIT configuration](https://github.com/itplr-kosit/validator-configuration-xrechnung). beleglint has its own engine to run them.
+
+In a few places the KoSIT build of a rule differs from the published file. beleglint then follows KoSIT; each case is listed in [`errata.ts`](https://github.com/strackfeldt/beleglint/blob/main/packages/core/src/schematron/errata.ts) with the reason.
+
+## Compared on every change
+
+Every pull request runs beleglint and the KoSIT validator on more than 1,000 documents: the XRechnung test suite, the EN 16931 examples, and generated and mutated invoices. For each document, these must agree:
+
+- the rule set chosen
+- whether the XML Schema accepts it
+- the set of rules that fired, with their severity
+- accept or reject
+
+One difference fails the build. A weekly run repeats this with new random invoices.
+
+## What it does not check
+
+- **PDF/A-3.** From a PDF, only the embedded XML is validated. Use [veraPDF](https://verapdf.org) for the file itself.
+- **Visible content.** beleglint does not compare the PDF pages with the XML.
+- **ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED.** Their rules are not included yet; such files are rejected with [`NoMatchingRuleSet`](/docs/errors).
+- **The facts.** A valid invoice can still have the wrong price, tax rate or recipient.
+
+Technical limits: at most 1,024 nested elements, no `DOCTYPE`, and no integers above 2<sup>53</sup> in rule expressions (the report is then marked incomplete).

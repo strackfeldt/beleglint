@@ -1,0 +1,51 @@
+---
+title: Cloudflare Workers
+description: Run beleglint in a Worker, with the rule files as static assets.
+---
+
+beleglint has a build for Workers that needs no configuration. The rule files are too large for the script, so upload them as static assets.
+
+## 1. Copy the rule files
+
+```sh
+mkdir -p public/rules
+cp -r node_modules/@beleglint/rules/manifest.json node_modules/@beleglint/rules/data public/rules/
+```
+
+## 2. Bind them
+
+```jsonc title="wrangler.jsonc"
+{
+  "name": "invoice-check",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-01",
+  "assets": { "directory": "./public", "binding": "ASSETS" }
+}
+```
+
+## 3. Validate
+
+```ts title="src/index.ts"
+import { createValidator, rulesFromUrl, type BeleglintValidator } from "beleglint"
+
+// Reused across requests, so rule sets are compiled only once per isolate.
+let validator: BeleglintValidator | undefined
+
+export default {
+  async fetch(request, env) {
+    validator ??= createValidator({
+      // The host name is a placeholder: the binding serves the files in ./public.
+      rules: rulesFromUrl("https://assets.local/rules/", { fetch: (url) => env.ASSETS.fetch(url) }),
+    })
+    return Response.json(await validator.validate(await request.arrayBuffer()))
+  },
+} satisfies ExportedHandler<{ ASSETS: Fetcher }>
+```
+
+The repository has the [complete example](https://github.com/strackfeldt/beleglint/tree/main/examples/cloudflare-worker) with error handling and a test.
+
+The first invoice of a kind also compiles its rules, which takes more CPU time than later ones. The free plan's CPU limit may be too low for it.
+
+## Other edge runtimes
+
+Only Cloudflare Workers is tested. A runtime that forbids compiling WebAssembly at run time needs a build of its own; [open an issue](https://github.com/strackfeldt/beleglint/issues) if you need one.

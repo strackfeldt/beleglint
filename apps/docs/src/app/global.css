@@ -1,0 +1,69 @@
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+@import "@beleglint/checker-ui/styles.css";
+
+/* Paper white and form green-blue, from the teal of the icon. */
+:root {
+  color-scheme: light; /* the CSS compiler needs it here for the light-dark() colours of the checker */
+  --color-fd-background: #ffffff;
+  --color-fd-foreground: #14211f;
+  --color-fd-muted: #f1f6f5;
+  --color-fd-muted-foreground: #51625f;
+  --color-fd-card: #f6faf9;
+  --color-fd-border: #d5e0de;
+  --color-fd-primary: #0f766e;
+  --color-fd-primary-foreground: #ffffff;
+  --color-fd-secondary: #e9f1ef;
+  --color-fd-accent: #e3eeec;
+  --color-fd-ring: #0d9488;
+}
+.dark {
+  color-scheme: dark;
+  --color-fd-background: #101917;
+  --color-fd-foreground: #e4ecea;
+  --color-fd-muted: #1a2522;
+  --color-fd-muted-foreground: #9db0ac;
+  --color-fd-card: #15201d;
+  --color-fd-border: #2a3835;
+  --color-fd-primary: #5fcfc2;
+  --color-fd-primary-foreground: #0b1513;
+  --color-fd-secondary: #1d2926;
+  --color-fd-accent: #22302d;
+  --color-fd-ring: #2dd4bf;
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+html > body[data-scroll-locked] {
+  margin-right: 0px !important;
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+/* The checker takes the colours of this site. */
+.bl-checker.bl-checker {
+  --bg: var(--color-fd-background);
+  --fg: var(--color-fd-foreground);
+  --muted: var(--color-fd-muted-foreground);
+  --line: var(--color-fd-border);
+  --card: var(--color-fd-card);
+  --accent: var(--color-fd-primary);
+}
+
+/* Code blocks placed by our own pages, not by MDX, come without margins. */
+figure.shiki {
+  margin-block: 0.75rem;
+}
+
+/* XPath expressions are one long line. */
+.wrap-code code,
+.wrap-code code .line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wrap-code pre {
+  min-width: 0;
+  width: 100%;
+}

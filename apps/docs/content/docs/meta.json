@@ -1,0 +1,17 @@
+{
+  "pages": [
+    "index",
+    "report",
+    "rule-sets",
+    "errors",
+    "---Where it runs---",
+    "browser",
+    "cloudflare-workers",
+    "effect",
+    "---More---",
+    "custom-rules",
+    "conformance",
+    "agents",
+    "[Rule reference](/rules)"
+  ]
+}
