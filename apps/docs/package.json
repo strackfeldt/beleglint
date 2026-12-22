@@ -6,7 +6,7 @@
     "dev": "pnpm run generate && next dev",
     "build": "pnpm run generate && next build",
     "start": "next start",
-    "typecheck": "next typegen && tsc --noEmit",
+    "typecheck": "pnpm run generate && next typegen && tsc --noEmit",
     "test": "node --conditions=source scripts/check-examples.ts"
   },
   "dependencies": {
