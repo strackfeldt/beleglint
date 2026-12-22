@@ -1,0 +1,19 @@
+{
+  "name": "@beleglint/perf",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "perf": "node src/cli.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@attestwire/en16931": "1.23.2",
+    "@sweberdev/summand": "2.0.1",
+    "beleglint": "workspace:*",
+    "xrechnung-validator": "0.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.1.2"
+  }
+}
