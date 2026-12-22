@@ -58,6 +58,8 @@ export interface CompiledSchematron {
   readonly namespaces: Readonly<Record<string, string>>
   readonly functions: CompiledFunctions
   readonly patterns: ReadonlyArray<CompiledPattern>
+  /** See CompileOptions. */
+  readonly shipped?: boolean
 }
 
 export { SchematronCompileError }
@@ -86,8 +88,12 @@ export interface CompileOptions {
   readonly phase?: string
   /** Assert corrections (see errata.ts); each must match its upstream test exactly. */
   readonly errata?: ReadonlyArray<Erratum>
-  /** Register the schema's functions with fontoxpath only when it has to evaluate something. */
-  readonly deferFunctions?: boolean
+  /**
+   * One of the rule files that come with beleglint. Their expressions run as closures (program.ts),
+   * whose results are compared with KoSIT's for exactly these files, and fontoxpath is only prepared
+   * when it has to evaluate something. All other rules run on fontoxpath, which knows all of XPath.
+   */
+  readonly shipped?: boolean
 }
 
 const schChildren = (el: Element, localName?: string) =>
@@ -190,7 +196,7 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
     globals,
     source,
   )
-  if (!options.deferFunctions) functions.register()
+  if (!options.shipped) functions.register()
   Object.assign(namespaces, functions.namespaces)
 
   const patterns: CompiledPattern[] = []
@@ -248,6 +254,7 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
   }
 
   return {
+    ...(options.shipped ? { shipped: true } : {}),
     title: schChildren(schema, "title")[0]?.textContent?.trim() ?? "",
     namespaces,
     functions,

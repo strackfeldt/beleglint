@@ -16,8 +16,9 @@ export const parseDocument = (xml: string, bytes?: Uint8Array): Document => {
   const tree = parseTree(xml)
   if (!tree) return xmlParser.get().parseXmlDocument(xml)
   tree.bytes = bytes
-  // libxml2 reads UTF-16 by its byte order mark, and has limits of its own for very long input.
-  if (!bytes || bytes[0]! >= 0xfe || bytes.length > 9_000_000) tree.plain = false
+  // libxml2 reads UTF-16 by its byte order mark, and has limits of its own for very long input. It
+  // rejects a second mark, which is gone from the decoded text.
+  if (!bytes || bytes[0]! >= 0xfe || (bytes[0] === 0xef && bytes[3] === 0xef) || bytes.length > 9_000_000) tree.plain = false
   const doc = new Document()
   Object.defineProperty(doc, "childNodes", {
     configurable: true,

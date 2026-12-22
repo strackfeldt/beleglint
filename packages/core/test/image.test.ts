@@ -66,6 +66,17 @@ describe("images of the rule files", () => {
   })
 })
 
+it("the image of another file is not used, nor what is no image", async () => {
+  const broken = ubl.replace(/<cbc:PayableAmount([^>]*)>[^<]*/, "<cbc:PayableAmount$1>1")
+  const expected = withoutTimes(await fromSource.validate(broken))
+  expect(expected.valid).toBe(false)
+  const other = [...images].find(([path]) => path.includes("cii") && path.endsWith(".sch"))![1]
+  for (const json of [other, "", "null", "{}", "[1"]) {
+    const c = createCore({ rules: { manifest: async () => manifest, file: async (path) => read(path), image: (path) => (path.endsWith(".sch") ? json : images.get(path)) } })
+    expect(withoutTimes(await c.validate(broken))).toEqual(expected)
+  }
+})
+
 describe("syntax trees as text", () => {
   it.each([
     "a:b/@c",

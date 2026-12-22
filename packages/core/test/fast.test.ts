@@ -4,6 +4,7 @@ import { compileRuleSet, filesOf, type CompiledRuleSet } from "../src/engine.ts"
 import { parseDocument, treeOfDocument } from "../src/fast/documents.ts"
 import { parseTree, treeOf, type Tree } from "../src/fast/tree.ts"
 import { BAIL, begin, compileXPath, enterRule, finish } from "../src/fast/xpath.ts"
+import { decodeXml } from "../src/input.ts"
 import { schemaErrors } from "../src/libxml2.ts"
 import { programOf, namesOf } from "../src/schematron/program.ts"
 import type { Manifest } from "../src/types.ts"
@@ -29,6 +30,8 @@ describe("parseTree", () => {
     '<a b="1&amp;2"> x <c>1</c><!-- - --><c><![CDATA[<2>]]></c>&#x20;&lt;y </a>',
     '<?xml version="1.0" encoding="UTF-8"?>\r\n<p:a xmlns:p="urn:1" p:b="x\ty"><b xmlns="urn:2"><p:c xmlns:p="urn:3"/></b><b/></p:a>\n<!-- end -->',
     "<a><?pi some?>1<b>2</b>3</a>",
+    '<a __proto__="1" constructor="2"/>',
+    '<p:a xmlns:p="urn:1" xmlns="urn:2"><b xmlns:p="urn:3"><p:c/><c xmlns="urn:4"/></b><p:c/></p:a>',
     fixture("en16931.ubl.xml"),
     fixture("xrechnung.cii.xml"),
   ])("reads the same document as the full parser: %#", (xml) => {
@@ -37,7 +40,7 @@ describe("parseTree", () => {
     expect(rows(tree!)).toEqual(rows(treeOf(parseXmlDocument(xml))))
   })
 
-  it.each(["", "<a>", "<a></b>", "<a/><b/>", "<a b='1' b='2'/>", "<a b=1/>", "<p:a/>", "<a>&nope;</a>", "<a>]]></a>", "<a><!-- -- --></a>", "<a>\u0001</a>", "<a b='<'/>", "<!DOCTYPE a><a/>", '<a xmlns:x="u" xmlns:y="u" x:b="1" y:b="2"/>'])(
+  it.each(["", "<a>", "<a></b>", "<a/><b/>", "<a b='1' b='2'/>", "<a b=1/>", "<p:a/>", "<a>&nope;</a>", "<a>]]></a>", "<a><!-- -- --></a>", "<a>\u0001</a>", "<a b='<'/>", "<!DOCTYPE a><a/>", '<a xmlns:x="u" xmlns:y="u" x:b="1" y:b="2"/>', `<a ${Array.from({ length: 40 }, (_, i) => `b${i % 39}="1"`).join(" ")}/>`])(
     "leaves %j to the full parser",
     (xml) => {
       expect(parseTree(xml)).toBeUndefined()
@@ -99,10 +102,13 @@ describe("compiled XPath", () => {
 })
 
 describe("what fast XPath leaves to fontoxpath", () => {
+  it.each(["/r[(1, 2)]", "/r[('', '')]", "('', '') and 1"])("%s, when it is compiled", (expr) => {
+    expect(compileXPath(expr, namesOf({}), () => undefined)).toBeUndefined()
+  })
   // The sum of nothing is an integer, which matters for what is added to it.
-  it.each(["sum(//missing) + 0.1", "matches('٣', '^\\d$')", "matches('😀', '^.$')"])("%s", (expr) => {
+  it.each(["count(/r/v/text())", "empty(/r/w/text())", "matches('a{', 'a{')", "matches('a}', 'a}')", "matches('a]', 'a]')", "matches('a', 'a{,2}')", "string-length((/r/w, /r/w))", "sum(//missing) + 0.1", "matches('٣', '^\\d$')", "matches('😀', '^.$')"])("%s", (expr) => {
     const e = compileXPath(expr, namesOf({}), () => undefined)!
-    begin(treeOfDocument(parseDocument("<r/>")))
+    begin(treeOfDocument(parseDocument("<r><v>1<!-- -->2</v><w><![CDATA[]]></w></r>")))
     try {
       expect(() => e.one(0)).toThrow(BAIL as never)
     } finally {
@@ -115,6 +121,7 @@ describe("shipped rule sets", () => {
   it.each(ruleSets.map((r) => [`${r.id}@${r.version}`, r] as const))("%s runs without fontoxpath", (_, ruleSet) => {
     for (const step of compile(ruleSet.id).steps) {
       if (step.kind !== "schematron") continue
+      expect(step.schema.shipped).toBe(true)
       const program = programOf(step.schema)
       for (const rule of step.schema.patterns.flatMap((p) => p.rules)) {
         const { select, test, message } = program(rule)
@@ -156,5 +163,44 @@ describe("compiled XML Schemas", () => {
         if (fast && errors) expect.fail(`accepted ${other} for ${element}`)
       }
     expect(rejected).toBeGreaterThan(50)
+  })
+
+  it("accept nothing that libxml2 cannot read", () => {
+    const xml = fixture("en16931.ubl.xml").replace(/^<\?xml.*?\?>\s*/, "")
+    const step = xsdOf("en16931-ubl-invoice")
+    const name = "n".repeat(60_000)
+    const uris = ["urn:%", "urn:bad%ZZ", "urn:a#b#c", "urn:", "x", "http://", "http://a:b/", "http://a b", "http://[a", "//a", "a:b", "mailto:%"]
+    const declare = (uri: string) => xml.replace("<cbc:ID", `<cbc:ID xmlns:q="${uri}"`)
+    const inputs = [
+      ...["\ufeff\ufeff", "\n<?xml version='1.0'?>", "<?xml version='1.1'?>", "<?xml version='1.0' encoding=''?>", "<?xml encoding='UTF-8'?>", "<?XML a?>"].map((s) => s + xml),
+      ...["<?xml?>", `<?${name} ?>`, "<a/>", "x", "]]>", "\u0000", "<!-- -- -->"].map((s) => xml + s),
+      ...["&#0;", "&#xD800;", "\ufffe", "&", "&x;", "]]>", "<", `<?${name}?>`, "<!--a--->"].map((s) => xml.replace(/<cbc:ID>/, `$&${s}`)),
+      ...uris.map(declare),
+    ]
+    let errors = 0
+    for (const input of inputs) {
+      const bytes = new TextEncoder().encode(input)
+      let fast = false
+      try {
+        fast = step.isValid!(treeOfDocument(parseDocument(decodeXml(bytes), bytes)))
+      } catch {
+        errors++
+        continue
+      }
+      let readable = true
+      try {
+        readable = schemaErrors(step.validator, bytes).length === 0
+      } catch {
+        readable = false
+      }
+      if (!readable) errors++
+      if (fast && !readable) expect.fail(`accepted ${JSON.stringify(input.slice(0, 60))} … ${JSON.stringify(input.slice(-60))}`)
+    }
+    expect(errors).toBeGreaterThan(20)
+    // The namespaces that invoices use do not need libxml2.
+    for (const uri of ["urn:oasis:names:x:Invoice-2", "http://www.w3.org/2000/09/xmldsig#", "http://uri.etsi.org/01903/v1.3.2#"]) {
+      const bytes = new TextEncoder().encode(declare(uri))
+      expect(step.isValid!(treeOfDocument(parseDocument(declare(uri), bytes)))).toBe(true)
+    }
   })
 })

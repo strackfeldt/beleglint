@@ -72,6 +72,13 @@ async function* expand(path: string): AsyncGenerator<string | Result> {
   }
 }
 
+/** Reading a named pipe could wait forever. Whoever names one on the command line means it. */
+const isSpecial = (path: string) =>
+  stat(path).then(
+    (s) => !s.isFile() && !s.isDirectory(),
+    () => false, // reported when it is read
+  )
+
 async function* search(dir: string): AsyncGenerator<string | Result> {
   let entries
   try {
@@ -82,7 +89,7 @@ async function* search(dir: string): AsyncGenerator<string | Result> {
   for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const path = join(dir, entry.name)
     if (entry.isDirectory()) yield* search(path)
-    else if (/\.(xml|pdf)$/i.test(entry.name)) yield path
+    else if (/\.(xml|pdf)$/i.test(entry.name)) yield (await isSpecial(path)) ? { file: path, status: "error", error: { name: "ReadError", message: "not a regular file" } } : path
   }
 }
 

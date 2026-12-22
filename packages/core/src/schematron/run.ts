@@ -1,8 +1,8 @@
 // The hot loop: evaluate a compiled Schematron against one parsed document. Plain, synchronous.
 //
-// Expressions run as closures over the document's table (fast/xpath.ts). Those it cannot compile, or
-// that meet something it leaves alone, are evaluated by fontoxpath on the document's nodes instead,
-// so results and error messages are always fontoxpath's.
+// The expressions of shipped rule files run as closures over the document's table (fast/xpath.ts).
+// Those it cannot compile, or that meet something it leaves alone, and those of all other rules are
+// evaluated by fontoxpath on the document's nodes, so error messages are always fontoxpath's.
 import type { Document, Node } from "../dom.ts"
 import { useFloats } from "../fast/decimal.ts"
 import { nodeAt, rowOf, treeOfDocument } from "../fast/documents.ts"
@@ -69,9 +69,12 @@ export const runSchematron = (schema: CompiledSchematron, doc: Document, hooks: 
   }
 }
 
+/** What a rule applies to: a row of the table, or a text, comment or processing instruction, which have none. */
+type Context = number | Node
+
 /** Run compiled code; undefined if fontoxpath has to do it. */
-const attempt = <A>(fast: ((row: number) => A) | undefined, row: number): A | undefined => {
-  if (!fast) return undefined
+const attempt = <A>(fast: ((row: number) => A) | undefined, row: Context): A | undefined => {
+  if (!fast || typeof row !== "number") return undefined
   try {
     return fast(row)
   } catch (e) {
@@ -80,6 +83,16 @@ const attempt = <A>(fast: ((row: number) => A) | undefined, row: number): A | un
   }
 }
 
+/** Leaves everything to fontoxpath. */
+const interpreted = (rule: CompiledRule): RuleProgram => ({
+  select: undefined,
+  count: rule.asserts.length,
+  expected: (i) => rule.asserts[i]!.kind === "assert",
+  relevant: undefined,
+  test: () => undefined,
+  message: () => undefined,
+})
+
 const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks): SchematronResult => {
   const options = { namespaceResolver: (p: string | null) => (p ? schema.namespaces[p] ?? null : null), moduleImports: schema.functions.moduleImports }
   /** Only to be called outside `try` blocks that record problems: it may ask for fontoxpath to be loaded. */
@@ -87,10 +100,12 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks): Schematro
     schema.functions.register()
     return fontoxpath.get()
   }
-  const program = programOf(schema)
+  const program = schema.shipped ? programOf(schema) : interpreted
   const findings: Array<SchematronFinding & { row: number }> = []
   const problems: SchematronProblem[] = []
   const claimed = new Int32Array(tree.size)
+  const claimedNodes = new Map<Node, number>()
+  const nodeOf = (context: Context) => (typeof context === "number" ? nodeAt(tree, context) : context)
   let patternNumber = 0
   let prefixes: ReadonlyMap<string, string> | undefined
 
@@ -98,9 +113,15 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks): Schematro
     patternNumber++
     for (const rule of pattern.rules) {
       const compiled = program(rule)
-      let rows = attempt(compiled.select, 0) ?? select(rule)
+      let rows: ReadonlyArray<Context> = attempt(compiled.select, 0) ?? select(rule)
       if (hooks.fault === "first-node-only") rows = rows.slice(0, 1)
       for (const row of rows) {
+        if (typeof row !== "number") {
+          if (claimedNodes.get(row) === patternNumber && hooks.fault !== "every-rule-matches") continue
+          claimedNodes.set(row, patternNumber)
+          fire(rule, compiled, row)
+          continue
+        }
         if (claimed[row] === patternNumber && hooks.fault !== "every-rule-matches") continue
         claimed[row] = patternNumber
         enterRule(row)
@@ -111,18 +132,18 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks): Schematro
   findings.sort((x, y) => x.row - y.row)
   return { findings: findings.map(({ row: _, ...f }) => f), problems }
 
-  function select(rule: CompiledRule): ReadonlyArray<number> {
+  function select(rule: CompiledRule): ReadonlyArray<Context> {
     const { evaluateXPathToNodes } = engine()
     try {
-      return (evaluateXPathToNodes(rule.select, nodeAt(tree, 0), null, null, options) as Node[]).flatMap((n) => rowOf(tree, n) ?? [])
+      return (evaluateXPathToNodes(rule.select, nodeAt(tree, 0), null, null, options) as Node[]).map((n) => rowOf(tree, n) ?? n)
     } catch (e) {
       problems.push({ expr: rule.context, id: undefined, error: message(e) })
       return []
     }
   }
 
-  function fire(rule: CompiledRule, compiled: RuleProgram, row: number) {
-    const relevant = hooks.coverage ? undefined : compiled.relevant?.(tree)
+  function fire(rule: CompiledRule, compiled: RuleProgram, row: Context) {
+    const relevant = hooks.coverage || typeof row !== "number" ? undefined : compiled.relevant?.(tree)
     const count = relevant?.length ?? compiled.count
     for (let k = 0; k < count; k++) {
       const i = relevant ? relevant[k]! : k
@@ -143,34 +164,34 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks): Schematro
         flag: hooks.fault === "warnings-as-errors" ? "error" : a.flag,
         kind: a.kind === "assert" ? "failed-assert" : "successful-report",
         message: renderMessage(compiled, i, a, row),
-        location: locationOf(tree, row, (prefixes ??= prefixesOf(schema.namespaces))),
+        location: typeof row === "number" ? locationOf(tree, row, (prefixes ??= prefixesOf(schema.namespaces))) : "/",
         test: a.test,
-        row,
+        row: typeof row === "number" ? row : 0,
       })
     }
   }
 
   /** The result of an assert's test; undefined if it raised an error. */
-  function test(compiled: RuleProgram, i: number, rule: CompiledRule, row: number): boolean | undefined {
+  function test(compiled: RuleProgram, i: number, rule: CompiledRule, row: Context): boolean | undefined {
     const result = attempt(compiled.test(i), row)
     if (result !== undefined) return result
     const { evaluateXPathToBoolean } = engine()
     const a = rule.asserts[i]!
     try {
-      return evaluateXPathToBoolean(a.expr, nodeAt(tree, row), null, null, options)
+      return evaluateXPathToBoolean(a.expr, nodeOf(row), null, null, options)
     } catch (e) {
       problems.push({ expr: a.test, id: a.id, error: message(e) })
       return undefined
     }
   }
 
-  function renderMessage(compiled: RuleProgram, i: number, a: CompiledAssert, row: number): string {
+  function renderMessage(compiled: RuleProgram, i: number, a: CompiledAssert, row: Context): string {
     const evaluate = (part: number, expr: () => string, onError: string) => {
       const result = attempt(compiled.message(i, part), row)
       if (result !== undefined) return result
       const { evaluateXPathToString } = engine()
       try {
-        return evaluateXPathToString(expr(), nodeAt(tree, row), null, null, options)
+        return evaluateXPathToString(expr(), nodeOf(row), null, null, options)
       } catch {
         return onError
       }
@@ -181,7 +202,7 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks): Schematro
           case "text":
             return part.text
           case "name": {
-            const own = tree.lexical[tree.qname[row]!]!
+            const own = typeof row === "number" ? tree.lexical[tree.qname[row]!]! : ""
             return part.path ? evaluate(k, () => `name(${part.path})`, own) : own
           }
           case "value-of":

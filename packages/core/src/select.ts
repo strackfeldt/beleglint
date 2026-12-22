@@ -23,10 +23,10 @@ const compile = (xpath: string, namespaces: Readonly<Record<string, string>>): E
   return cache.get(xpath)
 }
 
-/** Evaluate an expression at the document node; like the rules, with fontoxpath where necessary. */
-const evaluate = <A>(doc: Document, xpath: string, namespaces: Readonly<Record<string, string>>, fast: (e: Expr) => ((n: number) => A) | undefined, slow: (engine: ReturnType<typeof fontoxpath.get>) => EvaluateXPath<A>): A => {
+/** Evaluate an expression at the document node; like the rules, with fontoxpath where necessary, and always if it is not a shipped one. */
+const evaluate = <A>(doc: Document, xpath: string, namespaces: Readonly<Record<string, string>>, fast: (e: Expr) => ((n: number) => A) | undefined, slow: (engine: ReturnType<typeof fontoxpath.get>) => EvaluateXPath<A>, shipped = true): A => {
   const tree = treeOfDocument(doc)
-  const e = compile(xpath, namespaces)
+  const e = shipped ? compile(xpath, namespaces) : undefined
   const run = e && fast(e)
   if (run) {
     begin(tree)
@@ -112,11 +112,11 @@ export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, d
   const cache = new Map<string, boolean>()
   for (const rs of ruleSets) {
     let key = keys.get(rs.match)
-    if (!key) keys.set(rs.match, (key = JSON.stringify([rs.match.xpath, rs.match.namespaces])))
+    if (!key) keys.set(rs.match, (key = JSON.stringify([rs.origin.kind === "custom", rs.match.xpath, rs.match.namespaces])))
     let ok = cache.get(key)
     if (ok === undefined) {
       try {
-        ok = evaluate(doc, rs.match.xpath, rs.match.namespaces, (e) => (n) => e.test(n), (x) => x.evaluateXPathToBoolean)
+        ok = evaluate(doc, rs.match.xpath, rs.match.namespaces, (e) => (n) => e.test(n), (x) => x.evaluateXPathToBoolean, rs.origin.kind !== "custom")
       } catch (e) {
         if (e instanceof Missing) throw e
         ok = false

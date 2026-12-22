@@ -278,6 +278,11 @@ class NodeList extends Nodes {
   override all(n: number) {
     return this.get(n)
   }
+  // The same node twice is two items.
+  override one(n: number) {
+    const items = this.get(n)
+    return items.length > 1 ? bail() : (items[0] as number | undefined)
+  }
 }
 
 /** Document order without duplicates. */
@@ -800,7 +805,8 @@ const axisWalk = (env: Env, step: AxisStep, descendants: boolean): { walk: Walk;
     case "attribute":
       return { walk: attributeWalk(id, match), shape: id === undefined ? PEERS : ONE }
     case "self":
-      return { walk: (n, f) => accepts(n) && f(n), shape: ONE }
+      // To fontoxpath, `self::*` is true for an attribute.
+      return { walk: (n, f) => (id === undefined && n > 0 && tree.isAttribute(n) ? bail() : accepts(n) && f(n)), shape: ONE }
     case "parent":
       return { walk: (n, f) => n > 0 && accepts(PARENT[n]!) && f(PARENT[n]!), shape: ONE }
     case "ancestor":
@@ -886,6 +892,7 @@ const filterWalk = (env: Env, base: Walk, asts: ReadonlyArray<Ast>, reverse: boo
   for (const ast of asts) {
     const focus = focusOn("node")
     const p = compile(ast, { ...env, focus })
+    if (p.constant && !p.single) unsupported()
     const from = walk
     const safeSoFar = all.safe
     if (isPositional(p)) {
@@ -1009,8 +1016,10 @@ const path = (steps: ReadonlyArray<Step>, env: Env): Expr => {
       if (step.test.kind === "text") {
         if (step.axis !== "child" || step.predicates.length > 0 || i !== steps.length - 1) unsupported()
         const from = walk
-        const texts: Walk = (n, f) => (FLAGS[n]! & (TEXT | TEXTS)) !== 0 && f(n)
-        return nodes(from ? (n, f) => from(n, (row) => texts(row, f)) : texts, false, shape.unique && shape.ordered, all, "text")
+        // The table knows one text node of an element. How many there are otherwise, and whether an
+        // empty CDATA section is one, has to be known before anyone counts them.
+        const texts: Walk = (n, f) => ((FLAGS[n]! & TEXTS) !== 0 ? bail() : (FLAGS[n]! & TEXT) !== 0 && f(n))
+        return nodes(from ? (n, f) => from(n, (row) => texts(row, f)) : texts, false, shape.unique && shape.ordered, { ...all, safe: false }, "text")
       }
       const axis = axisWalk(env, step, false)
       const filtered = filterWalk(env, axis.walk, step.predicates, axis.reverse ?? false)
@@ -1156,6 +1165,7 @@ const filter = (e: Expr, predicates: ReadonlyArray<Ast>, env: Env): Expr => {
     if (e.type === "text") unsupported()
     const focus = focusOn(e.type)
     const p = compile(ast, { ...env, focus })
+    if (p.constant && !p.single) unsupported()
     const source = e
     const i = info(e, { safe: p.safe && (p.single || !isNumber(p.type)), depends: p.depends & ~ANY_FOCUS })
     const numeric = isNumber(p.type)
@@ -1218,7 +1228,7 @@ const cast = (type: string, e: Expr): Expr => {
 }
 
 /** The effective boolean value is a dynamic error for several atomic values. */
-const testInfo = (e: Expr): Info => (e.type === "date" ? unsupported() : { safe: e.safe && (e.single || e.type === "node" || e.type === "text"), depends: e.depends })
+const testInfo = (e: Expr): Info => (e.type === "date" || (e.constant && !e.single) ? unsupported() : { safe: e.safe && (e.single || e.type === "node" || e.type === "text"), depends: e.depends })
 
 const exists = (e: Expr): Expr => {
   if (e.type === "node" || e.type === "text") return bool((n) => e.test(n), e)
@@ -1243,7 +1253,8 @@ const normalizeSpace = (s: string): string => {
 }
 
 // XML Schema regular expressions to JavaScript, for the constructs both share. They differ in what
-// a digit is beyond Latin letters, and JavaScript takes characters beyond the BMP for two.
+// a digit is beyond Latin letters, and JavaScript takes characters beyond the BMP for two. JavaScript
+// also takes braces and brackets that mean nothing for themselves, which is an error in XPath.
 const patterns = new Map<string, RegExp | null>()
 const translatePattern = (pattern: string): RegExp | null => {
   let out = ""
@@ -1267,8 +1278,14 @@ const translatePattern = (pattern: string): RegExp | null => {
       if (pattern[i + 1] === "^") out += pattern[++i]
       if (pattern[i + 1] === "]") return null
     } else if (c === ".") out += "[^\\n\\r]"
+    else if (c === "{") {
+      const quantifier = /^\{\d+(?:,\d*)?\}(?!\?)/.exec(pattern.slice(i, i + 24))?.[0]
+      if (!quantifier) return null
+      out += quantifier
+      i += quantifier.length - 1
+    } else if (c === "}" || c === "]") return null
     else if (c === "(" && pattern[i + 1] === "?") return null
-    else if (/[?*+}]/.test(c) && pattern[i + 1] === "?") return null
+    else if (/[?*+]/.test(c) && pattern[i + 1] === "?") return null
     else out += c
   }
   try {
@@ -1803,7 +1820,7 @@ export const compileXPath = (source: string | Ast, names: Names, variable: (name
   try {
     return compile(ast, topLevel(names, variable))
   } catch (e) {
-    if (e === UNSUPPORTED) return undefined
+    if (e === UNSUPPORTED || e === BAIL) return undefined
     throw e
   }
 }

@@ -46,7 +46,7 @@ export const fillDocument = (doc: Document, s: string) => {
     } else {
       TAG.lastIndex = lt + 1
       const name = TAG.exec(s)![0]
-      const attributes: Record<string, string> = {}
+      const attributes: Record<string, string> = Object.create(null) // "__proto__" is a name like any other
       i = ATTRIBUTE.lastIndex = TAG.lastIndex
       for (let m = ATTRIBUTE.exec(s); m; m = ATTRIBUTE.exec(s)) {
         attributes[m[1]!] = attributeValue(m[2] ?? m[3]!)

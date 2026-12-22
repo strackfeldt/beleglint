@@ -47,7 +47,7 @@ const schematronImage = ({ file }: SchematronStep, read: Read): SchematronImage 
       return { path, content: decode(read(path)) }
     },
     errata: ERRATA.filter((e) => e.file.test(file)),
-    deferFunctions: true,
+    shipped: true,
   })
   const trees = paths.map((p): Tree => {
     const source = decode(read(p))
@@ -121,6 +121,7 @@ const schematronImage = ({ file }: SchematronStep, read: Read): SchematronImage 
   const { namespaces, moduleImports, native } = schema.functions
   return {
     kind: "schematron",
+    file,
     sources: Object.fromEntries(paths.map((p) => [p, checksum(read(p))])),
     title: schema.title,
     namespaces: schema.namespaces,
@@ -186,7 +187,7 @@ const schemaImage = (step: XsdStep, read: Read): SchemaImage => {
       return key === undefined ? [] : [[`{${target}}${local}`, typeIndex(key)]]
     }),
   )
-  return { kind: "schema", sources, namespaces: [...namespaces].filter((n) => files.knows(n)), roots, uses: uses.items, checks: checks.items, attributes: attributes.items, types }
+  return { kind: "schema", file: step.schema, sources, namespaces: [...namespaces].filter((n) => files.knows(n)), roots, uses: uses.items, checks: checks.items, attributes: attributes.items, types }
 }
 
 /** Images for all files that these rule sets start from, by path. */

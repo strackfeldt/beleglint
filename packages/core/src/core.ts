@@ -2,7 +2,7 @@
 // (Effect) are thin layers on top, each with its own error classes.
 import { compileRuleSet, filesOf, isSameStep, runRuleSet, SchemaError, type CompiledRuleSet, type CompiledStep } from "./engine.ts"
 import { schemaLocations } from "./fast/xsd.ts"
-import { checksum, type Image } from "./image/image.ts"
+import { checksum, readImage, type Image } from "./image/image.ts"
 import { parseInputAsync } from "./input.ts"
 import { fontoxpath, libxml2, Missing, withMissing, xmlParser } from "./lazy.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
@@ -85,8 +85,8 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       if (shared.some((s) => isSameStep(s.step, step))) return
       const path = step.kind === "xsd" ? step.schema : step.file
       const json = rs.origin.kind === "custom" || (step.kind === "schematron" && step.phase) ? undefined : rules.image?.(path)
-      if (json !== undefined) {
-        const image = JSON.parse(json) as Image
+      const image = json === undefined ? undefined : readImage(json, step.kind === "xsd" ? "schema" : "schematron", path)
+      if (image) {
         const current = await Promise.all(Object.entries(image.sources).map(async ([p, sum]) => checksum(await load(p)) === sum))
         if (current.every(Boolean)) {
           images.set(path, image)

@@ -33,6 +33,8 @@ export type RuleImage = readonly [Text, number, ReadonlyArray<LetImage>, Readonl
 
 export interface SchematronImage {
   readonly kind: "schematron"
+  /** The rule file it is an image of. */
+  readonly file: string
   readonly sources: Sources
   readonly title: string
   readonly namespaces: CompiledSchematron["namespaces"]
@@ -54,6 +56,7 @@ export type ParticleImage = readonly [string, number, number] | readonly [0 | 1,
 
 export interface SchemaImage {
   readonly kind: "schema"
+  readonly file: string
   readonly sources: Sources
   readonly namespaces: ReadonlyArray<string>
   /** `{namespace}local` → index of the type. */
@@ -67,6 +70,16 @@ export interface SchemaImage {
 }
 
 export type Image = SchematronImage | SchemaImage
+
+/** Read the image of a rule file; undefined if it is anything else. */
+export const readImage = (json: string, kind: Image["kind"], file: string): Image | undefined => {
+  try {
+    const image = JSON.parse(json) as Image | null
+    return image?.kind === kind && image.file === file && file in image.sources ? image : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /** Tells whether a file is the one that was compiled. */
 export const checksum = (bytes: Uint8Array): number => {
@@ -202,6 +215,7 @@ export const openSchematron = (image: SchematronImage, read: (path: string) => s
     return [key, code === undefined ? definition : { ...definition, ast: (): Ast => reader.read(code) }]
   }
   return {
+    shipped: true,
     title: image.title,
     namespaces: image.namespaces,
     functions: { ...functions, definitions: new Map(definitions.map(ofKey)), register: () => (source ??= compile()).functions.register() },

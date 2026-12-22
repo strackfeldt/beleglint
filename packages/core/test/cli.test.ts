@@ -1,5 +1,5 @@
 // Runs the command as users do, in a process of its own.
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -139,6 +139,15 @@ describe("input", () => {
     } finally {
       chmodSync(join(dir, "partly/locked"), 0o700)
     }
+  })
+
+  it.skipIf(process.platform === "win32")("does not wait for a named pipe in a directory", async () => {
+    mkdirSync(join(dir, "pipes"))
+    execFileSync("mkfifo", [join(dir, "pipes/a.xml")])
+    save("pipes/b.xml", ubl)
+    const { code, stdout } = await run(["--json", "pipes"])
+    expect(code).toBe(2)
+    expect(JSON.parse(stdout)).toMatchObject({ files: [{ file: "pipes/a.xml", status: "error", error: { name: "ReadError", message: "not a regular file" } }, { file: "pipes/b.xml", status: "valid" }] })
   })
 
   it("reads standard input", async () => {

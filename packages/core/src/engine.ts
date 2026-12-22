@@ -109,7 +109,7 @@ export const compileRuleSet = (
         },
         ...(step.phase ? { phase: step.phase } : {}),
         errata: ERRATA.filter((e) => e.file.test(step.file)),
-        deferFunctions: !custom,
+        shipped: !custom,
       })
     const image = images.get(step.file)
     return { kind: "schematron", step, schema: image?.kind === "schematron" ? openSchematron(image, text, compile) : compile() }

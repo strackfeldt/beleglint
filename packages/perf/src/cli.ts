@@ -60,7 +60,9 @@ const run = async (validator: Validator, what: string, ...files: string[]): Prom
   }).catch((e) => {
     throw e.killed ? new Error(`${validator} took more than three minutes: ${what} ${files.map((f) => basename(f)).join(" ")}`) : e
   })
-  return stdout.trim().split(" ").map(Number)
+  const ms = stdout.trim().split(/\s+/).map(Number)
+  if (ms.length !== (what === "growth" ? 2 : 1) || !ms.every((n) => Number.isFinite(n) && n > 0)) throw new Error(`${validator} ${what}: expected milliseconds, got ${JSON.stringify(stdout.slice(0, 200))}`)
+  return ms
 }
 const file = async (syntax: "ubl" | "cii", lines: number) => {
   const path = join(dir, `${syntax}-${lines}.xml`)

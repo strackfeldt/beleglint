@@ -118,6 +118,26 @@ describe("custom rule sets", () => {
     expect(ids.filter((i) => i === "ATTR-02").length).toBeGreaterThan(1)
   })
 
+  // Expressions here are the user's, so they get all of XPath, not the part that the shipped rules use.
+  it.each([
+    ["/*/cbc:Note/text()", "false()", 2],
+    ["comment()", "false()", 1],
+    ["processing-instruction()", "false()", 1],
+    ["/*/cbc:Note", "count(text()) = 2", 0],
+    ["/*/cbc:Note", "count(text()) = 1", 1],
+    ["cbc:Note/@languageID", "self::*", 0],
+    ["/*[('a', 'b')]", "true()", "FORG0006"],
+    ["/*", "matches('a{', 'a{')", "FORX0002"],
+  ])("runs %s with %s like fontoxpath", async (context, test, expected) => {
+    const xml = new TextDecoder().decode(en).replace(/<cbc:DocumentCurrencyCode/, '<cbc:Note languageID="de">12<!--c--><?p i?>34</cbc:Note>$&')
+    const own = `<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2">
+      <ns prefix="cbc" uri="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"/>
+      <pattern><rule context="${context.replace("/*/cbc:Note", "/*/cbc:Note[@languageID]").replace(/^(comment|proc)/, "cbc:Note/$1")}"><assert id="OWN" test="${test}">no</assert></rule></pattern></schema>`
+    const r = await createValidator({ customRuleSets: [customRuleSet({ id: "own", syntax: "ubl-invoice", schematron: { "own.sch": own } })] }).validate(xml, { ruleSet: "own" })
+    if (typeof expected === "string") expect([r.complete, r.problems[0]?.error]).toEqual([false, expect.stringContaining(expected)])
+    else expect([r.complete, r.findings.length]).toEqual([true, expected])
+  })
+
   it("runs on request and renders messages", async () => {
     const r = await v.validate(en, { ruleSet: "acme" })
     expect(r.ruleSet?.id).toBe("acme")

@@ -87,7 +87,7 @@ export class Tree {
   readonly source: string
   /** Set when the table was made from the full parser's document: its node per row. */
   readonly nodes: Node[] | undefined
-  /** The source is UTF-8 and small enough for libxml2's limits, so both parsers read the same document. */
+  /** libxml2 certainly reads the same document: it is UTF-8, and has nothing that libxml2 may object to. */
   plain = false
   /** The input the document was read from. */
   bytes: Uint8Array | undefined
@@ -277,6 +277,9 @@ const textBetween = (s: string, from: number, to: number): string => {
 /** Beyond this, libxml2's limits could matter. */
 const MAX_LENGTH = 8_000_000
 const MAX_DEPTH = 200
+const MAX_NAME = 1000
+/** URIs that are certainly valid; libxml2 checks those of namespaces, and rejects relative ones. */
+const PLAIN_URI = /^(?:urn:[A-Za-z0-9-]+:[A-Za-z0-9:/._~-]+|https?:\/\/[A-Za-z0-9][A-Za-z0-9.-]*(?:\/[A-Za-z0-9/._~-]*)?)(?:#[A-Za-z0-9._~-]*)?$/
 const XSI = "http://www.w3.org/2001/XMLSchema-instance"
 const XML = "http://www.w3.org/XML/1998/namespace"
 
@@ -312,13 +315,25 @@ interface Resolved {
 /** Namespace declarations in scope, with the names already resolved under them. */
 interface Scope {
   readonly bindings: ReadonlyMap<string, string>
+  /** Copying its bindings instead would be quadratic for many declarations on many elements. */
+  readonly outer: Scope | undefined
   readonly elements: Map<string, Resolved>
   readonly attributes: Map<string, Resolved>
 }
-const scopeOf = (bindings: ReadonlyMap<string, string>): Scope => ({ bindings, elements: new Map(), attributes: new Map() })
+const scopeOf = (bindings: ReadonlyMap<string, string>, outer?: Scope): Scope => ({ bindings, outer, elements: new Map(), attributes: new Map() })
+
+const namespaceOf = (scope: Scope | undefined, prefix: string): string | undefined => {
+  for (; scope; scope = scope.outer) {
+    const uri = scope.bindings.get(prefix)
+    if (uri !== undefined) return uri
+  }
+  return undefined
+}
 
 export const parseTree = (xml: string): Tree | undefined => {
-  let s = xml.charCodeAt(0) === 0xfeff ? xml.slice(1) : xml
+  // Decoding bytes removes the mark, so this is a string that begins with one: libxml2 has to look.
+  const marked = xml.charCodeAt(0) === 0xfeff
+  let s = marked ? xml.slice(1) : xml
   if (s.length > MAX_LENGTH || INVALID.test(s) || (SURROGATE.test(s) && LONE_SURROGATE.test(s))) return undefined
   if (s.indexOf("\r") >= 0) s = s.replace(/\r\n?/g, "\n")
   const length = s.length
@@ -332,7 +347,7 @@ export const parseTree = (xml: string): Tree | undefined => {
     i = m[0].length
   }
   const t = new Tree(s, Math.max(64, length >> 4))
-  t.plain = encoding === undefined || /^utf-8$/i.test(encoding)
+  t.plain = !marked && (encoding === undefined || /^utf-8$/i.test(encoding))
   // "]]>" may only end a CDATA section; look closer only if it occurs at all.
   let cdataEnd = s.indexOf("]]>")
   // The next one from the current position on; searching again for every value would be quadratic.
@@ -343,12 +358,13 @@ export const parseTree = (xml: string): Tree | undefined => {
   const resolve = (scope: Scope, raw: string, attribute: boolean): Resolved | undefined => {
     const colon = raw.indexOf(":")
     const prefix = colon < 0 ? "" : raw.slice(0, colon)
-    let namespace: string | null | undefined = attribute && colon < 0 ? null : prefix === "xml" ? XML : scope.bindings.get(prefix)
+    let namespace: string | null | undefined = attribute && colon < 0 ? null : prefix === "xml" ? XML : namespaceOf(scope, prefix)
     if (namespace === undefined) {
       if (prefix) return undefined
       namespace = null
     }
     if (prefix === "xmlns") return undefined
+    if (raw.length > MAX_NAME) t.plain = false
     if (attribute && namespace === XSI) t.xsi = true
     const r = { id: t.id(namespace, raw.slice(colon + 1), attribute), qname: t.lexical.length, raw }
     t.lexical.push(raw)
@@ -445,6 +461,7 @@ export const parseTree = (xml: string): Tree | undefined => {
     if (c === 63) {
       const e = ncname(s, i + 2)
       if (e < 0 || s.slice(i + 2, e).toLowerCase() === "xml") return undefined
+      if (e - i > MAX_NAME) t.plain = false
       const end = s.indexOf("?>", e)
       if (end < 0 || (end !== e && !(s.charCodeAt(e) === 32 || s.charCodeAt(e) === 10 || s.charCodeAt(e) === 9))) return undefined
       if (depth > 0) t.flags[current]! |= ENCODED
@@ -496,9 +513,9 @@ export const parseTree = (xml: string): Tree | undefined => {
       if (attribute.startsWith("xmlns") && (attribute.length === 5 || attribute.charCodeAt(5) === 58)) {
         const uri = s.slice(from, k)
         const prefix = attribute.slice(6)
-        // A URI of plain characters; everything else is rare, or an error. libxml2 does not like relative ones.
+        // Everything else is rare, or an error.
         if (!/^[A-Za-z0-9:/.#_~?=%@!$,;*()'+-]+$/.test(uri)) return undefined
-        if (!/^[A-Za-z][A-Za-z0-9+.-]*:/.test(uri)) t.plain = false
+        if (prefix.length > MAX_NAME || !PLAIN_URI.test(uri)) t.plain = false
         if (prefix === "xml" || prefix === "xmlns" || uri === XML || uri === "http://www.w3.org/2000/xmlns/") return undefined
         declarations ??= new Map()
         if (declarations.has(prefix)) return undefined
@@ -511,11 +528,7 @@ export const parseTree = (xml: string): Tree | undefined => {
       k++
     }
     scopes[depth] = scope
-    if (declarations) {
-      const bindings = new Map(scope.bindings)
-      for (const [p, u] of declarations) bindings.set(p, u)
-      scope = scopeOf(bindings)
-    }
+    if (declarations) scope = scopeOf(declarations, scope)
     const name = scope.elements.get(raw) ?? resolve(scope, raw, false)
     if (!name) return undefined
     while (size + raws.length + 1 > t.name.length) t.grow()
@@ -524,10 +537,15 @@ export const parseTree = (xml: string): Tree | undefined => {
     t.qname[row] = name.qname
     t.parent[row] = current
     t.attrs[row] = raws.length
+    // Comparing each with all others is quickest for the few that elements usually have.
+    const seen = raws.length > 16 ? new Set<number>() : undefined
     for (let a = 0; a < raws.length; a++) {
       const r = scope.attributes.get(raws[a]!) ?? resolve(scope, raws[a]!, true)
       if (!r) return undefined
-      for (let b = row + 1; b < size; b++) if (t.name[b] === r.id) return undefined
+      if (seen) {
+        if (seen.has(r.id)) return undefined
+        seen.add(r.id)
+      } else for (let b = row + 1; b < size; b++) if (t.name[b] === r.id) return undefined
       const from = starts[a]!
       const to = stops[a]!
       if (amp >= 0 && amp < from) amp = s.indexOf("&", from)
