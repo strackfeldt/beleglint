@@ -16,16 +16,6 @@
   color: var(--color-fd-foreground);
   line-height: 1.5;
 
-  /* Fold marks, where DIN 5008 puts them on a letter. */
-  &::before {
-    content: "";
-    position: absolute;
-    inset-block: 33.3%;
-    inset-inline-start: 0;
-    width: 12px;
-    border-block: 1px solid var(--muted);
-    opacity: 0.6;
-  }
   &[data-dragging] {
     outline: 3px solid var(--accent);
     outline-offset: 3px;
