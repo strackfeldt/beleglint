@@ -1,12 +1,12 @@
 # beleglint
 
-Validate **XRechnung, ZUGFeRD, Factur-X** and other EN 16931 e-invoices in TypeScript, with the official rules, and create XRechnung invoices that pass them. No Java, no upload.
+Validate **XRechnung, ZUGFeRD, Factur-X** and other EN 16931 e-invoices in TypeScript, with the same result as the official KoSIT validator, and create XRechnung invoices that pass it. No Java, no upload.
 
-- **Official rules.** It runs the published EN 16931 and XRechnung rule files, not a rewrite of them.
-- **Same result as KoSIT.** Every change is compared with the official [KoSIT validator](https://github.com/itplr-kosit/validator) on more than 1,000 invoices: chosen rules, findings, severity, accept or reject. One difference fails the build.
+- **1,293 of 1,293 test invoices match KoSIT.** beleglint and the [KoSIT validator](https://github.com/itplr-kosit/validator) choose the same rules, report the same findings with the same severity, and accept or reject the same invoices. Every change is compared again, and one difference fails the build. [How it works](https://beleglint.vercel.app/docs/conformance)
+- **Official rules.** It runs the published EN 16931 and XRechnung Schematron files and XML Schemas, not a rewrite of them.
 - **Node, browsers and Cloudflare Workers.** Types included, 6.8 MB installed.
 
-**[Documentation](https://beleglint.vercel.app/docs)** · [Try it in your browser](https://beleglint.vercel.app) · [Rule reference](https://beleglint.vercel.app/rules) · [Changelog](https://github.com/strackfeldt/beleglint/blob/main/packages/core/CHANGELOG.md) · [Issues](https://github.com/strackfeldt/beleglint/issues)
+**[Documentation](https://beleglint.vercel.app/docs)** · [Try it in your browser](https://beleglint.vercel.app) · [Rule reference](https://beleglint.vercel.app/rules) · [Changelog](https://github.com/strackfeldt/beleglint/blob/main/packages/core/CHANGELOG.md) · [Issues](https://github.com/strackfeldt/beleglint/issues) · [Deutsch](#auf-deutsch)
 
 ## Quick start
 
@@ -43,6 +43,28 @@ error BR-CO-16 /ubl:Invoice[1]/cac:LegalMonetaryTotal[1] [BR-CO-16]-Amount due f
 | EN 16931 invoices and credit notes | Whether a PDF is valid PDF/A-3 (use [veraPDF](https://verapdf.org)) |
 | The XML in ZUGFeRD / Factur-X PDFs, profiles EN 16931 and XRECHNUNG | Whether the PDF pages show the same amounts as the XML |
 | Your own Schematron rules, with `customRuleSet` | |
+
+**Large invoices are slow.** Most invoices take less than 0.1 seconds, but version 0.3.0 needs about 7 seconds for 1,000 lines in UBL and 40 seconds in CII. `createInvoice` checks its result and takes as long.
+
+## How it compares
+
+Four npm packages that check XRechnung without Java, compared with KoSIT validator 1.6.3 on 22 December 2026:
+
+| | beleglint 0.3.0 | [@attestwire/en16931](https://www.npmjs.com/package/@attestwire/en16931) 1.23.2 | [@sweberdev/summand](https://www.npmjs.com/package/@sweberdev/summand) 2.0.1 | [xrechnung-validator](https://www.npmjs.com/package/xrechnung-validator) 0.1.1 |
+| --- | --- | --- | --- | --- |
+| Accepts or rejects like KoSIT | 1,099 of 1,099 | 1,093 | 1,090 | 1,048 ¹ |
+| Reports the same rules as KoSIT ² | 1,050 of 1,050 | 745 | 822 | 1,048 |
+| Runs the official Schematron rules | yes | own implementation | yes, without the Peppol rules in XRechnung | yes |
+| Time for an official sample (median) | 49 ms | 1 ms | 4 ms | 49 ms |
+| Time for 1,000 lines, UBL / CII | 7.4 s / 40 s | 0.06 s / 0.07 s | 0.3 s / 0.2 s | 3 s / 21 s |
+| Reads ZUGFeRD PDFs | yes | yes | yes | no |
+| Runs in browsers | yes | yes | yes | no |
+| Command line | no | yes | yes | yes |
+
+The 1,099 invoices are 114 official samples and 985 variants made to test beleglint, which favours beleglint. On the official samples, all four accept and reject like KoSIT.
+
+¹ On 49 others it throws an error. KoSIT's own rule engine stops with an error on these, too, and rejects them.<br>
+² On the 1,050 invoices where KoSIT's rules ran without an error. Extra checks that a package adds under its own IDs are not counted as differences.
 
 ## Read the report
 
@@ -129,6 +151,12 @@ See the [complete example](https://github.com/strackfeldt/beleglint/tree/main/ex
 ## Effect
 
 `beleglint/effect` offers the validator as an [Effect](https://effect.website) service with typed errors. It uses your copy of `effect`, an optional peer dependency (4.2.1 or later). The main entry does not need it.
+
+## Auf Deutsch
+
+beleglint prüft E-Rechnungen (XRechnung, ZUGFeRD, Factur-X und andere nach EN 16931) in TypeScript, ohne Java und ohne Upload. Es führt die offiziellen Schematron-Regeln aus und kommt bei allen 1.293 Testrechnungen zum selben Ergebnis wie der KoSIT-Validator. Mit `beleglint/create` erstellst du XRechnungen als UBL oder CII, die vor der Ausgabe geprüft werden.
+
+Eine Rechnung ohne Programmieren prüfen: [beleglint.vercel.app](https://beleglint.vercel.app). Die Datei bleibt in deinem Browser. Was eine Fehlermeldung wie BR-DE-15 bedeutet, steht in der [Regelübersicht](https://beleglint.vercel.app/rules) (auf Englisch, XRechnung-Regeln mit deutschem Originaltext).
 
 ## Licence
 

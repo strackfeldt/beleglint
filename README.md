@@ -2,11 +2,14 @@
 
 # beleglint
 
-Validate XRechnung, ZUGFeRD, Factur-X and other EN 16931 e-invoices in TypeScript, with the official
-rules, and create XRechnung invoices that pass them. Runs in Node, browsers and Cloudflare Workers. No Java. MIT.
+Validate XRechnung, ZUGFeRD, Factur-X and other EN 16931 e-invoices in TypeScript, and create XRechnung
+invoices. beleglint gives the same result as the official KoSIT validator on all 1,293 test invoices.
+Runs in Node, browsers and Cloudflare Workers. No Java. MIT.
+
+E-Rechnungen prüfen und erstellen, ohne Java: [Kurzfassung auf Deutsch](packages/core/README.md#auf-deutsch)
 
 **[Try it in your browser](https://beleglint.vercel.app)** · [Documentation](https://beleglint.vercel.app/docs) ·
-[npm package](packages/core#readme) · [Cloudflare Workers example](examples/cloudflare-worker)
+[npm package](packages/core#readme) · [How it compares](packages/core/README.md#how-it-compares) · [Cloudflare Workers example](examples/cloudflare-worker)
 
 ```sh
 npm install beleglint
@@ -51,6 +54,8 @@ level, and accept/reject. CI posts the numbers as a comment on every pull reques
 
 Known limitations:
 
+- Large invoices are slow: version 0.3.0 needs about 7 seconds for 1,000 lines in UBL and 40 seconds
+  in CII.
 - Invoice XML and Schematron files must be namespace-well-formed and at most 1,024 elements
   deep. The parser rejects `DOCTYPE` declarations because it cannot apply DTD defaults.
 - `parseInput` and `parseInputAsync` from `beleglint/effect` return a document for read-only

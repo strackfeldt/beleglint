@@ -3,14 +3,14 @@ import { notFound, permanentRedirect } from "next/navigation"
 import { ServerCodeBlock } from "fumadocs-ui/components/codeblock.rsc"
 import { DocsBody, DocsPage, DocsTitle, MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page"
 import { ruleFixes } from "@/lib/rule-fixes"
-import { businessRules, dedent, findRuleId, getRule, implementationTitle, shortRuleSets } from "@/lib/rules"
+import { businessRules, dedent, findRuleId, getRule, implementationTitle, ruleStandard, ruleTitle, shortRuleSets } from "@/lib/rules"
 
 // Business rules are built ahead; the syntax rules render on their first visit.
 export const generateStaticParams = () => businessRules.map(({ id }) => ({ id }))
 
 export async function generateMetadata({ params }: PageProps<"/rules/[id]">): Promise<Metadata> {
   const rule = getRule((await params).id)
-  return rule ? { title: rule.id, description: rule.messages[0] } : {}
+  return rule ? { title: `${ruleTitle(rule)} (${ruleStandard(rule)})`, description: rule.messages[0] } : {}
 }
 
 export default async function RulePage({ params }: PageProps<"/rules/[id]">) {
@@ -30,7 +30,7 @@ export default async function RulePage({ params }: PageProps<"/rules/[id]">) {
 
   return (
     <DocsPage toc={toc}>
-      <DocsTitle>{rule.id}</DocsTitle>
+      <DocsTitle>{ruleTitle(rule)}</DocsTitle>
       {rule.messages.map((m) => (
         <p key={m} className="text-lg text-fd-muted-foreground">
           {m}

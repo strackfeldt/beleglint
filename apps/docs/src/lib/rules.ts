@@ -1,6 +1,7 @@
 import type { Rule, RuleData } from "../../scripts/generate-rules"
 import data from "@/generated/rules.json"
 import { ruleFixes } from "./rule-fixes"
+import { ruleTitles } from "./rule-titles"
 
 export type { Rule } from "../../scripts/generate-rules"
 export const { rules, syncedAt } = data as RuleData
@@ -12,6 +13,11 @@ export const findRuleId = (id: string) => rules.find((r) => r.id.toLowerCase() =
 
 /** Rules that say which optional elements of a syntax not to use: 1,347 of them, rarely looked up. */
 export const isSyntaxRule = (r: Rule) => /^(CII|UBL)-/.test(r.id)
+
+/** ID and problem, e.g. "BR-CO-16: amount due for payment wrong". */
+export const ruleTitle = (r: Rule) => `${r.id}: ${ruleTitles[r.id] ?? r.messages[0]!.replace(/\.$/, "")}`
+/** The standard that defines the rule. XRechnung takes over some Peppol rules. */
+export const ruleStandard = (r: Rule) => (/^(BR-(DE|DEX|TMP)|PEPPOL)-/.test(r.id) ? "XRechnung" : "EN 16931")
 
 // The first match wins.
 const groups: Array<readonly [title: string, pattern: RegExp]> = [
@@ -72,7 +78,7 @@ export const ruleMarkdown = (rule: Rule) => {
   const fix = ruleFixes[rule.id]
   const code = (lang: string, text: string) => `\`\`\`${lang}\n${text}\n\`\`\``
   return [
-    `# ${rule.id}`,
+    `# ${ruleTitle(rule)}`,
     ...rule.messages,
     ...(fix ? ["## How to fix it", fix.why, "Wrong:", code("xml", dedent(fix.wrong)), "Right:", code("xml", dedent(fix.right))] : []),
     "## Severity",
