@@ -1,9 +1,11 @@
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared"
+import { localize, type Locale } from "./i18n"
 import { appName, repoUrl } from "./shared"
 
-export function baseOptions(): BaseLayoutProps {
+export function baseOptions(locale: Locale): BaseLayoutProps {
   return {
     nav: {
+      url: localize(locale, "/"),
       title: (
         <>
           <img src="/icon.svg" width={28} height={28} alt="" />
@@ -12,8 +14,8 @@ export function baseOptions(): BaseLayoutProps {
       ),
     },
     links: [
-      { text: "Docs", url: "/docs", active: "nested-url" },
-      { text: "Rules", url: "/rules", active: "nested-url" },
+      { text: { en: "Docs", de: "Doku" }[locale], url: localize(locale, "/docs"), active: "nested-url" },
+      { text: { en: "Rules", de: "Regeln" }[locale], url: localize(locale, "/rules"), active: "nested-url" },
       {
         type: "icon",
         text: "npm",

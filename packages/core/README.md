@@ -6,7 +6,7 @@ Validate **XRechnung, ZUGFeRD, Factur-X** and other EN 16931 e-invoices in TypeS
 - **Official rules.** It runs the published EN 16931 and XRechnung Schematron files and XML Schemas, not a rewrite of them.
 - **Node, browsers and Cloudflare Workers.** Types included, 7.9 MB installed.
 
-**[Documentation](https://beleglint.vercel.app/docs)** · [Try it in your browser](https://beleglint.vercel.app) · [Rule reference](https://beleglint.vercel.app/rules) · [Changelog](https://github.com/strackfeldt/beleglint/blob/main/packages/core/CHANGELOG.md) · [Issues](https://github.com/strackfeldt/beleglint/issues) · [Deutsch](#auf-deutsch)
+**[Documentation](https://beleglint.vercel.app/docs)** · [Try it in your browser](https://beleglint.vercel.app) · [Rule reference](https://beleglint.vercel.app/rules) · [Changelog](https://github.com/strackfeldt/beleglint/blob/main/packages/core/CHANGELOG.md) · [Issues](https://github.com/strackfeldt/beleglint/issues) · [Deutsch](https://beleglint.vercel.app/de/docs)
 
 ## Command line
 
@@ -166,12 +166,6 @@ See the [complete example](https://github.com/strackfeldt/beleglint/tree/main/ex
 ## Effect
 
 `beleglint/effect` offers the validator as an [Effect](https://effect.website) service with typed errors. It uses your copy of `effect`, an optional peer dependency (4.2.1 or later). The main entry does not need it.
-
-## Auf Deutsch
-
-beleglint prüft E-Rechnungen (XRechnung, ZUGFeRD, Factur-X und andere nach EN 16931) in TypeScript, ohne Java und ohne Upload. Es führt die offiziellen Schematron-Regeln aus und kommt bei allen 1.293 Testrechnungen zum selben Ergebnis wie der KoSIT-Validator. Mit `beleglint/create` erstellst du XRechnungen als UBL oder CII, die vor der Ausgabe geprüft werden.
-
-Eine Rechnung ohne Programmieren prüfen: [beleglint.vercel.app](https://beleglint.vercel.app). Die Datei bleibt in deinem Browser. Was eine Fehlermeldung wie BR-DE-15 bedeutet, steht in der [Regelübersicht](https://beleglint.vercel.app/rules) (auf Englisch, XRechnung-Regeln mit deutschem Originaltext).
 
 ## Licence
 

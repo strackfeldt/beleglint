@@ -1,0 +1,46 @@
+---
+title: Regelsätze und Versionen
+description: Wie beleglint die Regeln für eine Rechnung wählt und wie du sie festlegst.
+---
+
+Ein Regelsatz ist ein Schema plus Geschäftsregeln für eine Spezifikation, Syntax und Version, zum Beispiel `xrechnung-cii@2.6.0+kosit.2026-08-31`.
+
+## Automatische Auswahl
+
+beleglint liest zwei Angaben aus der Rechnung:
+
+1. **Die Spezifikationskennung** (BT-24: `CustomizationID` in UBL, die Guideline-ID in CII) bestimmt den Regelsatz.
+2. **Das Rechnungsdatum** bestimmt die Version, denn die Regeln ändern sich mit der Zeit. Fehlt es, gilt das heutige Datum.
+
+In `report.ruleSet.reason` steht, was gewählt wurde und warum.
+
+## Selbst wählen
+
+```ts
+await validate(xml, { ruleSet: "xrechnung-ubl-invoice" })     // dieser Regelsatz, Version nach Datum
+await validate(xml, { ruleSet: "en16931-cii@1.3.17" })        // genau diese Version
+await validate(xml, { date: "2026-12-01" })                   // die an diesem Tag gültigen Regeln
+```
+
+Lege eine Version fest, wenn du später dasselbe Ergebnis brauchst, zum Beispiel in Tests. Sonst überlass die Wahl beleglint und halte das Paket aktuell.
+
+## Verfügbare Regelsätze
+
+| ID | Für |
+| --- | --- |
+| `en16931-ubl-invoice`, `en16931-ubl-creditnote`, `en16931-cii` | EN 16931 ohne nationale Regeln und ZUGFeRD / Factur-X mit dem Profil EN 16931 |
+| `xrechnung-ubl-invoice`, `xrechnung-ubl-creditnote`, `xrechnung-cii` | XRechnung 3.0 |
+| `xrechnung-extension-ubl-invoice`, `xrechnung-extension-cii` | Extension von XRechnung 3.0 |
+| `xrechnung-cvd-ubl-invoice`, `xrechnung-cvd-ubl-creditnote`, `xrechnung-cvd-cii` | XRechnung für die Beschaffung sauberer Fahrzeuge (Clean Vehicles Directive) |
+
+So listest du sie mit ihren Versionen auf:
+
+```ts
+import { createValidator } from "beleglint"
+
+for (const { id, version, title } of await createValidator().ruleSets()) console.log(`${id}@${version}`, title)
+```
+
+## Aktualisierungen
+
+Die Regeln stecken im npm-Paket `@beleglint/rules`. Wenn KoSIT oder CEN eine neue Version veröffentlichen, wird sie übernommen, mit dem KoSIT-Validator verglichen und veröffentlicht. Aktualisiere beide Pakete, um sie zu bekommen: `npm update beleglint @beleglint/rules`.

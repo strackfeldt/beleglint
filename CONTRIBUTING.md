@@ -1,0 +1,44 @@
+# Contributing
+
+## Packages
+
+| Path | npm | What |
+| --- | --- | --- |
+| `packages/core` | `beleglint` | engine, APIs (MIT) |
+| `packages/rules` | `@beleglint/rules` | pinned upstream rule files + manifest (upstream licences) |
+| `packages/conformance` | — | comparison with KoSIT, generators, fuzzing |
+| `packages/perf` | — | performance tests, also against other validators |
+| `apps/docs` | — | the website in English and German: invoice checker, documentation and rule reference |
+| `examples/cloudflare-worker` | — | beleglint in a Worker, tested in CI |
+
+## Set up
+
+```sh
+pnpm install
+pnpm --filter beleglint test
+pnpm --filter beleglint build                            # needed by the apps and the example
+pnpm --filter beleglint test:package                     # install the packed package like a user
+pnpm --filter @beleglint/docs dev                        # documentation on localhost:3000
+node packages/rules/scripts/sync.ts --corpus             # test corpus
+pnpm --filter @beleglint/perf perf                       # needs a build
+cd packages/conformance && node --conditions=source src/cli.ts   # needs Java 21 for KoSIT
+```
+
+## Conformance
+
+`packages/conformance` runs beleglint and KoSIT validator 1.6.3 on the XRechnung test suite,
+the EN 16931 examples, every sample retargeted to every KoSIT scenario, generated invoices,
+coverage-guided mutants and random invoices written by `createInvoice` (which KoSIT must accept).
+It compares per document: chosen scenario, XSD validity, per-step set of fired rules with their
+level, and accept/reject. CI posts the numbers as a comment on every pull request.
+
+The rule files stay unmodified. Where KoSIT's build of a rule differs from the published file, beleglint
+follows KoSIT; the few corrections are listed in [`errata.ts`](packages/core/src/schematron/errata.ts).
+
+## Languages
+
+The website is in English and German. Every guide in `apps/docs/content/docs` has a German version beside
+it (`create.mdx`, `create.de.mdx`), and every rule title in `apps/docs/src/lib/rule-titles.ts` has one in
+`rule-titles.de.ts`. Change both; `pnpm --filter @beleglint/docs test` fails if one is missing.
+
+The README of the npm package is `packages/core/README.md`: npm shows only that one.

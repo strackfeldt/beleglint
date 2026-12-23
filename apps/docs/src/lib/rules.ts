@@ -1,7 +1,9 @@
 import type { Rule, RuleData } from "../../scripts/generate-rules"
 import data from "@/generated/rules.json"
+import { localize, type Locale, type Localized } from "./i18n"
 import { ruleFixes } from "./rule-fixes"
-import { ruleTitles } from "./rule-titles"
+import { ruleTitles as en } from "./rule-titles"
+import { ruleTitles as de } from "./rule-titles.de"
 
 export type { Rule } from "../../scripts/generate-rules"
 export const { rules, syncedAt } = data as RuleData
@@ -14,47 +16,97 @@ export const findRuleId = (id: string) => rules.find((r) => r.id.toLowerCase() =
 /** Rules that say which optional elements of a syntax not to use: 1,347 of them, rarely looked up. */
 export const isSyntaxRule = (r: Rule) => /^(CII|UBL)-/.test(r.id)
 
+const ruleTitles: Localized<Record<string, string>> = { en, de }
+
 /** ID and problem, e.g. "BR-CO-16: amount due for payment wrong". */
-export const ruleTitle = (r: Rule) => `${r.id}: ${ruleTitles[r.id] ?? r.messages[0]!.replace(/\.$/, "")}`
+export const ruleTitle = (r: Rule, locale: Locale) => `${r.id}: ${ruleTitles[locale][r.id] ?? r.messages[0]!.replace(/\.$/, "")}`
+/** The language of an official message: German for most XRechnung rules, otherwise English. */
+export const messageLocale = (message: string): Locale => (/\b(muss|müssen|muessen|dürfen|soll|sollen|sollte|darf|benutzt|maximale|wählen)\b/.test(message) ? "de" : "en")
+/** One sentence in the language of the page: the official message if there is one, else the title. */
+export const ruleSummary = (r: Rule, locale: Locale) => {
+  const title = ruleTitles[locale][r.id]
+  return r.messages.find((m) => messageLocale(m) === locale) ?? (title ? title[0]!.toUpperCase() + title.slice(1) : r.messages[0]!)
+}
 /** The standard that defines the rule. XRechnung takes over some Peppol rules. */
 export const ruleStandard = (r: Rule) => (/^(BR-(DE|DEX|TMP)|PEPPOL)-/.test(r.id) ? "XRechnung" : "EN 16931")
 
 // The first match wins.
-const groups: Array<readonly [title: string, pattern: RegExp]> = [
-  ["XRechnung: clean vehicles directive", /^BR-(DE-|TMP-)CVD/],
-  ["XRechnung: extension", /^BR-DEX-/],
-  ["XRechnung", /^BR-(DE|TMP)-/],
-  ["Peppol rules used by XRechnung", /^PEPPOL-/],
-  ["Totals and conditions", /^BR-CO-/],
-  ["Decimal places", /^BR-DEC-/],
-  ["Code lists", /^BR-CL-/],
-  ["VAT: standard rate", /^BR-S-/],
-  ["VAT: zero rate", /^BR-Z-/],
-  ["VAT: exempt", /^BR-E-/],
-  ["VAT: reverse charge", /^BR-AE-/],
-  ["VAT: intra-community supply", /^BR-IC-/],
-  ["VAT: export outside the EU", /^BR-G-/],
-  ["VAT: not subject to VAT", /^BR-O-/],
-  ["VAT: Canary Islands, Ceuta and Melilla", /^BR-(IG|IP|AF|AG)-/],
-  ["VAT: split payment", /^BR-B-/],
-  ["Required information", /^BR-\d/],
-  ["CII syntax", /^CII-/],
-  ["UBL syntax", /^UBL-/],
+const groups: Array<readonly [title: Localized, pattern: RegExp]> = [
+  [{ en: "XRechnung: clean vehicles directive", de: "XRechnung: saubere Fahrzeuge (CVD)" }, /^BR-(DE-|TMP-)CVD/],
+  [{ en: "XRechnung: extension", de: "XRechnung: Extension" }, /^BR-DEX-/],
+  [{ en: "XRechnung", de: "XRechnung" }, /^BR-(DE|TMP)-/],
+  [{ en: "Peppol rules used by XRechnung", de: "Peppol-Regeln in XRechnung" }, /^PEPPOL-/],
+  [{ en: "Totals and conditions", de: "Summen und Bedingungen" }, /^BR-CO-/],
+  [{ en: "Decimal places", de: "Nachkommastellen" }, /^BR-DEC-/],
+  [{ en: "Code lists", de: "Codelisten" }, /^BR-CL-/],
+  [{ en: "VAT: standard rate", de: "Umsatzsteuer: Regelsteuersatz" }, /^BR-S-/],
+  [{ en: "VAT: zero rate", de: "Umsatzsteuer: Nullsatz" }, /^BR-Z-/],
+  [{ en: "VAT: exempt", de: "Umsatzsteuer: steuerbefreit" }, /^BR-E-/],
+  [{ en: "VAT: reverse charge", de: "Umsatzsteuer: Reverse Charge" }, /^BR-AE-/],
+  [{ en: "VAT: intra-community supply", de: "Umsatzsteuer: innergemeinschaftliche Lieferung" }, /^BR-IC-/],
+  [{ en: "VAT: export outside the EU", de: "Umsatzsteuer: Ausfuhr aus der EU" }, /^BR-G-/],
+  [{ en: "VAT: not subject to VAT", de: "Umsatzsteuer: nicht steuerbar" }, /^BR-O-/],
+  [{ en: "VAT: Canary Islands, Ceuta and Melilla", de: "Umsatzsteuer: Kanaren, Ceuta und Melilla" }, /^BR-(IG|IP|AF|AG)-/],
+  [{ en: "VAT: split payment", de: "Umsatzsteuer: Split Payment" }, /^BR-B-/],
+  [{ en: "Required information", de: "Pflichtangaben" }, /^BR-\d/],
+  [{ en: "CII syntax", de: "CII-Syntax" }, /^CII-/],
+  [{ en: "UBL syntax", de: "UBL-Syntax" }, /^UBL-/],
 ]
-const groupOf = (r: Rule) => groups.find(([, p]) => p.test(r.id))?.[0] ?? "Other"
+const other: Localized = { en: "Other", de: "Sonstige" }
 
 const order = ["Required information", "Totals and conditions", "XRechnung"]
-export const ruleGroups = (list: ReadonlyArray<Rule>) => {
-  const map = new Map<string, Rule[]>()
-  for (const r of list) map.set(groupOf(r), [...(map.get(groupOf(r)) ?? []), r])
-  const rank = (t: string) => (order.includes(t) ? order.indexOf(t) : order.length)
-  return [...map].map(([title, rules]) => ({ title, rules })).sort((a, b) => rank(a.title) - rank(b.title) || a.title.localeCompare(b.title))
+export const ruleGroups = (list: ReadonlyArray<Rule>, locale: Locale) => {
+  const map = new Map<Localized, Rule[]>()
+  for (const r of list) {
+    const title = groups.find(([, p]) => p.test(r.id))?.[0] ?? other
+    map.set(title, [...(map.get(title) ?? []), r])
+  }
+  const rank = (t: Localized) => (order.includes(t.en) ? order.indexOf(t.en) : order.length)
+  return [...map]
+    .sort(([a], [b]) => rank(a) - rank(b) || a[locale].localeCompare(b[locale], locale))
+    .map(([title, rules]) => ({ id: title.en.toLowerCase().replace(/[^a-z]+/g, "-"), title: title[locale], rules }))
 }
 
 export const businessRules = rules.filter((r) => !isSyntaxRule(r))
 
-const syntaxNames = { "ubl-invoice": "UBL invoice", "ubl-creditnote": "UBL credit note", cii: "CII" } as const
-export const implementationTitle = (i: Rule["implementations"][number]) => i.syntaxes.map((s) => syntaxNames[s]).join(" and ")
+/** The texts that the rule pages and their Markdown versions share. */
+export const rulesText = {
+  en: {
+    breadcrumb: "Rules",
+    reference: "Rule reference",
+    fix: "How to fix it",
+    wrong: "Wrong",
+    right: "Right",
+    severity: "Severity",
+    severities: { error: "error", warning: "warning", information: "information" },
+    implementation: "Implementation",
+    syntaxes: { "ubl-invoice": "UBL invoice", "ubl-creditnote": "UBL credit note", cii: "CII" },
+    and: " and ",
+    ruleSets: "Rule sets",
+    context: "Checked on",
+    assert: "Must be true",
+    report: "Must not be true",
+  },
+  de: {
+    breadcrumb: "Regeln",
+    reference: "Regelübersicht",
+    fix: "So behebst du den Fehler",
+    wrong: "Falsch",
+    right: "Richtig",
+    severity: "Schweregrad",
+    severities: { error: "Fehler", warning: "Warnung", information: "Hinweis" },
+    implementation: "Umsetzung",
+    syntaxes: { "ubl-invoice": "UBL-Rechnung", "ubl-creditnote": "UBL-Gutschrift", cii: "CII" },
+    and: " und ",
+    ruleSets: "Regelsätze",
+    context: "Geprüft an",
+    assert: "Muss wahr sein",
+    report: "Darf nicht wahr sein",
+  },
+}
+
+export const implementationTitle = (i: Rule["implementations"][number], locale: Locale) =>
+  i.syntaxes.map((s) => rulesText[locale].syntaxes[s]).join(rulesText[locale].and)
 
 /**
  * Rule sets for display: the ID alone if all its versions agree, else ID and version. `groups` are
@@ -74,30 +126,38 @@ export const dedent = (text: string) => {
 }
 
 /** A rule as Markdown, for agents: everything the HTML page shows. */
-export const ruleMarkdown = (rule: Rule) => {
+export const ruleMarkdown = (rule: Rule, locale: Locale) => {
+  const t = rulesText[locale]
   const fix = ruleFixes[rule.id]
   const code = (lang: string, text: string) => `\`\`\`${lang}\n${text}\n\`\`\``
   return [
-    `# ${ruleTitle(rule)}`,
+    `# ${ruleTitle(rule, locale)}`,
     ...rule.messages,
-    ...(fix ? ["## How to fix it", fix.why, "Wrong:", code("xml", dedent(fix.wrong)), "Right:", code("xml", dedent(fix.right))] : []),
-    "## Severity",
-    rule.severities.map((s) => `- ${s.severity}: ${shortRuleSets(s.ruleSets, rule.severities.map((x) => x.ruleSets)).join(", ")}`).join("\n"),
-    "## Implementation",
+    ...(fix ? [`## ${t.fix}`, fix.why[locale], `${t.wrong}:`, code("xml", dedent(fix.wrong)), `${t.right}:`, code("xml", dedent(fix.right))] : []),
+    `## ${t.severity}`,
+    rule.severities.map((s) => `- ${t.severities[s.severity]}: ${shortRuleSets(s.ruleSets, rule.severities.map((x) => x.ruleSets)).join(", ")}`).join("\n"),
+    `## ${t.implementation}`,
     ...rule.implementations.flatMap((i) => [
-      `### ${implementationTitle(i)}`,
-      `Rule sets: ${shortRuleSets(i.ruleSets, rule.implementations.map((x) => x.ruleSets)).join(", ")}`,
-      `Checked on:`,
+      `### ${implementationTitle(i, locale)}`,
+      `${t.ruleSets}: ${shortRuleSets(i.ruleSets, rule.implementations.map((x) => x.ruleSets)).join(", ")}`,
+      `${t.context}:`,
       code("xpath", i.context),
-      i.kind === "assert" ? "Must be true:" : "Must not be true:",
+      `${t[i.kind]}:`,
       code("xpath", i.test),
     ]),
   ].join("\n\n") + "\n"
 }
 
-export const rulesIndexMarkdown = () =>
+const indexIntro: Localized<(business: number, syntax: number, synced: string) => string> = {
+  en: (business, syntax, synced) =>
+    `The ${business} business rules beleglint runs, from the official EN 16931 and XRechnung rule files (last sync ${synced}). Add \`.md\` to a rule's URL for its Markdown version. The ${syntax} CII-* and UBL-* syntax rules are not listed here but have pages of their own, e.g. /rules/UBL-CR-001.md.`,
+  de: (business, syntax, synced) =>
+    `Die ${business} Geschäftsregeln, die beleglint ausführt, aus den offiziellen Regeldateien zu EN 16931 und XRechnung (Stand ${synced}). Mit \`.md\` am Ende der URL gibt es jede Regel als Markdown. Die ${syntax} Syntaxregeln CII-* und UBL-* fehlen in dieser Liste, haben aber eigene Seiten, z. B. /de/rules/UBL-CR-001.md.`,
+}
+
+export const rulesIndexMarkdown = (locale: Locale) =>
   [
-    "# Rule reference",
-    `The ${businessRules.length} business rules beleglint runs, from the official EN 16931 and XRechnung rule files (last sync ${syncedAt.slice(0, 10)}). Add \`.md\` to a rule's URL for its Markdown version. The ${rules.length - businessRules.length} CII-* and UBL-* syntax rules are not listed here but have pages of their own, e.g. /rules/UBL-CR-001.md.`,
-    ...ruleGroups(businessRules).flatMap((g) => [`## ${g.title}`, g.rules.map((r) => `- [${r.id}](/rules/${r.id}.md): ${r.messages[0]}`).join("\n")]),
+    `# ${rulesText[locale].reference}`,
+    indexIntro[locale](businessRules.length, rules.length - businessRules.length, syncedAt.slice(0, 10)),
+    ...ruleGroups(businessRules, locale).flatMap((g) => [`## ${g.title}`, g.rules.map((r) => `- [${r.id}](${localize(locale, `/rules/${r.id}`)}.md): ${ruleSummary(r, locale)}`).join("\n")]),
   ].join("\n\n") + "\n"

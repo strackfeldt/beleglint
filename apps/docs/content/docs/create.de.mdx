@@ -1,0 +1,149 @@
+---
+title: Rechnung erstellen
+description: XRechnungen als UBL oder CII aus einem einfachen Objekt erstellen, mit exakten Summen und Fehlern, die das Eingabefeld nennen.
+---
+
+`createInvoice` aus `beleglint/create` schreibt eine Rechnung nach XRechnung 3.0 und prüft sie mit den offiziellen Regeln, bevor du sie bekommst.
+
+```js title="create.mjs"
+import { createInvoice } from "beleglint/create"
+
+const { xml, totals } = await createInvoice(
+  {
+    number: "RE-2026-0042",
+    issueDate: "2026-12-22",
+    dueDate: "2027-01-05",
+    buyerReference: "04011000-12345-34", // bei deutschen Behörden die Leitweg-ID
+    seller: {
+      name: "Muster GmbH",
+      vatId: "DE123456789",
+      address: { line1: "Hauptstraße 1", postalCode: "10115", city: "Berlin", country: "DE" },
+      electronicAddress: { scheme: "EM", value: "rechnung@example.com" },
+      contact: { name: "Erika Musterfrau", phone: "+49 30 1234567", email: "rechnung@example.com" },
+    },
+    buyer: {
+      name: "Beispiel AG",
+      address: { postalCode: "20095", city: "Hamburg", country: "DE" },
+      electronicAddress: { scheme: "EM", value: "einkauf@example.com" },
+    },
+    delivery: { date: "2026-12-18" },
+    payment: { method: "transfer", iban: "DE02120300000000202051" },
+    lines: [{ name: "Beratung", quantity: 12, unit: "HUR", unitPrice: "95.00", vat: { category: "S", rate: 19 } }],
+  },
+  { syntax: "ubl" }, // oder "cii"
+)
+
+console.log(totals.net, totals.vat, totals.due) // 1140.00 216.60 1356.60
+```
+
+Nimm die Syntax, die der Empfänger verlangt. Akzeptiert er beide, ist es egal; der Inhalt ist derselbe.
+
+## Was du bekommst
+
+| Feld | Inhalt |
+| --- | --- |
+| `xml` | Die Rechnung, fertig zum Versand |
+| `totals` | Positionsbeträge, Umsatzsteueraufschlüsselung und Gesamtbeträge, als Strings mit zwei Nachkommastellen |
+| `issues` | Warnungen und Hinweise der Regeln; Fehler werden stattdessen geworfen |
+| `report` | Der vollständige [Prüfbericht](/de/docs/report) |
+
+## Beträge
+
+- **Schreib Dezimalzahlen als Strings**, zum Beispiel `"95.00"`. Zahlen werden so gelesen, wie JavaScript sie ausgibt, `19` und `0.1` sind also in Ordnung. Ein Betrag mit mehr als zwei Nachkommastellen, etwa `0.1 + 0.2`, ist ein Fehler: Wie gerundet wird, entscheidest du.
+- **Preise sind netto** und dürfen beliebig viele Nachkommastellen haben; sie werden nie gerundet. Mit `priceBaseQuantity` kann der Preis für mehrere Einheiten gelten.
+- **Summen werden berechnet, nicht eingegeben.** Jede Position wird auf Cent gerundet, die Umsatzsteuer einmal je Steuersatz, kaufmännisch, wie EN 16931 es vorschreibt. Wer die Steuer je Position addiert, kann auf ein anderes Ergebnis kommen.
+- **Zum Korrigieren einer Rechnung** verwende eine negative Menge (`quantity`), keinen negativen Preis. In einer Gutschrift (`typeCode: "381"`) bleiben die Beträge positiv.
+
+Hat ein anderes System die Summen schon berechnet, übergib sie als `expectedTotals`. Jede Abweichung, auch ein Cent, ist ein Fehler. So widerspricht das XML nie deiner Buchhaltung:
+
+```js
+expectedTotals: { net: "1140.00", vat: "216.60", due: "1356.60" }
+```
+
+Willst du Summen anzeigen, bevor die Rechnung vollständig ist, zum Beispiel in einem Formular, ruf `calculateTotals(input)` auf. Es nimmt dieselbe Eingabe, liefert nur die Summen und lädt keine Regeln.
+
+## Umsatzsteuer
+
+beleglint wählt die Steuerkategorie nicht für dich; das ist eine steuerliche Entscheidung.
+
+| Kategorie | Verwendung | Außerdem nötig |
+| --- | --- | --- |
+| `S` | Regelsteuersatz oder ermäßigter Satz | `rate`; USt-IdNr. oder Steuernummer des Verkäufers |
+| `Z` | Nullsatz | USt-IdNr. oder Steuernummer des Verkäufers |
+| `E` | Steuerbefreit | `exemptionReason`; USt-IdNr. oder Steuernummer des Verkäufers |
+| `AE` | Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge) | USt-IdNr. oder Steuernummer des Verkäufers; USt-IdNr. oder Registrierungsnummer des Käufers |
+| `K` | Innergemeinschaftliche Lieferung | USt-IdNr. von beiden; Lieferanschrift; Lieferdatum oder Abrechnungszeitraum |
+| `G` | Ausfuhr aus der EU | USt-IdNr. des Verkäufers |
+| `O` | Nicht steuerbar | Keine USt-IdNr. und keine andere Kategorie in der Rechnung |
+
+Bei `AE`, `K`, `G` und `O` werden der Befreiungscode und ein deutscher Grund eingetragen, zum Beispiel „Steuerschuldnerschaft des Leistungsempfängers“. Mit `exemptionReason` verwendest du deinen eigenen Text. Kleinunternehmer (§ 19 UStG) nehmen `E` und geben den Grund an.
+
+Eine Steuernummer allein identifiziert den Verkäufer nicht ([BR-CO-26](/de/rules/BR-CO-26)). Ohne USt-IdNr. ergänze `registrationId` oder `identifiers`.
+
+## Nachlässe und Zuschläge
+
+`allowances` (Nachlässe) und `charges` (Zuschläge) gibt es an Positionen und an der Rechnung; dort brauchen sie zusätzlich `vat`. Gib einen Betrag an, oder einen Prozentsatz und worauf er sich bezieht:
+
+```js
+allowances: [
+  { reason: "Treuerabatt", amount: "10.00", vat: { category: "S", rate: 19 } },
+  { reason: "Rabatt", percent: 5, baseAmount: "1140.00", vat: { category: "S", rate: 19 } },
+]
+```
+
+Skonto gehört zu den Zahlungsbedingungen und ändert die Summen nicht. XRechnung schreibt dafür ein festes Format vor, [BR-DE-18](/de/rules/BR-DE-18):
+
+```js
+paymentTerms: "#SKONTO#TAGE=7#PROZENT=2.00#\n"
+```
+
+## Gutschriften und Korrekturen
+
+Setze `typeCode` auf `"381"` für eine Gutschrift oder auf `"384"` für eine korrigierte Rechnung und nenne das Original:
+
+```js
+typeCode: "381",
+precedingInvoices: [{ number: "RE-2026-0042", issueDate: "2026-12-22" }]
+```
+
+CII hat Platz für eine vorausgegangene Rechnung, UBL für mehrere.
+
+## Fehler
+
+| Fehler | Bedeutung |
+| --- | --- |
+| `InvoiceInputError` | Ein Feld fehlt, ist falsch oder unbekannt, oder `expectedTotals` weicht ab. Es wurde kein XML geschrieben. |
+| `InvoiceRejectedError` | Eine offizielle Regel lehnt die Rechnung ab. `xml` und `report` stehen am Fehler. |
+
+Beide haben `issues`, jeweils mit dem Pfad (`path`) des Eingabefelds. So kannst du das Problem in einem Formular direkt daneben anzeigen:
+
+```js
+import { createInvoice, formatPath, InvoiceInputError, InvoiceRejectedError } from "beleglint/create"
+
+try {
+  await createInvoice(input, { syntax: "ubl" })
+} catch (error) {
+  if (!(error instanceof InvoiceInputError || error instanceof InvoiceRejectedError)) throw error
+  for (const { path, ruleId, message } of error.issues) console.log(formatPath(path), ruleId, message)
+  // lines[0].unit BR-23 Missing unit code (BT-130), e.g. "C62" for pieces or "HUR" for hours.
+}
+```
+
+Die Meldungen sind auf Englisch; für eigene Texte richte dich nach `path` und `ruleId`. Ist `exact` gleich `false`, nennt `path` nur das nächstgelegene bekannte Feld. Ein unbekanntes Feld ist ein Fehler, weil sein Inhalt sonst in der Rechnung fehlen würde.
+
+## Browser und Workers
+
+Für die Prüfung braucht es die Regeldateien. Erstelle einen Validator wie für [Browser](/de/docs/browser) oder [Cloudflare Workers](/de/docs/cloudflare-workers) beschrieben und übergib ihn:
+
+```js
+await createInvoice(input, { syntax: "ubl", validator })
+```
+
+Mit `validate: false` wird nur die Eingabe geprüft, und es werden keine Regeln geladen. Nutze das nur, wenn du das XML an anderer Stelle prüfst.
+
+## Nicht unterstützt
+
+- ZUGFeRD- und Factur-X-PDFs und deren andere Profile
+- Peppol BIS Billing
+- Bruttopreise, Kartenzahlung, abweichender Zahlungsempfänger, Steuervertreter, zweite Steuerwährung
+- Die Steuerkategorien `L`, `M` und `B`

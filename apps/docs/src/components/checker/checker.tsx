@@ -4,7 +4,9 @@
 // scripts/copy-rules.mjs puts under /rules/.
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react"
 import type { Finding, Report, RuleSet } from "beleglint"
+import { localize, type Locale } from "@/lib/i18n"
 import { Specimen } from "./specimen"
+import { text, type CheckerText } from "./text"
 import { useValidator } from "./use-validator"
 import "./checker.css"
 
@@ -18,7 +20,8 @@ interface Options {
 }
 type Result = { readonly report: Report } | { readonly error: string }
 
-export function Checker() {
+export function Checker({ locale }: { locale: Locale }) {
+  const t = text[locale]
   const call = useValidator()
   const [ruleSets, setRuleSets] = useState<ReadonlyArray<RuleSet>>([])
   const [options, setOptions] = useState<Options>({ ruleSet: "", date: "" })
@@ -37,14 +40,14 @@ export function Checker() {
     setResult(undefined)
     const r = await call({ kind: "validate", bytes: next.bytes, options: { ...(ruleSet ? { ruleSet } : {}), ...(date ? { date } : {}) } })
     if (run !== latest.current) return // another file was chosen in the meantime
-    setResult(r.ok && "report" in r ? { report: r.report } : { error: r.ok ? "Unexpected answer" : r.error })
+    setResult(r.ok && "report" in r ? { report: r.report } : { error: t.error(r.ok ? { kind: "other", message: "Unexpected answer" } : r.error) })
   }
   const open = async (file: File) => check({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }, options)
   const openSample = async (name: string) => {
     const response = await fetch(`/samples/${name}`)
     if (response.ok) return check({ name, bytes: new Uint8Array(await response.arrayBuffer()) }, options)
     setInvoice({ name, bytes: new Uint8Array() })
-    setResult({ error: `Could not load the sample (HTTP ${response.status}).` })
+    setResult({ error: t.sampleFailed(response.status) })
   }
   const reset = () => {
     latest.current++ // ignore a check that is still running
@@ -88,20 +91,20 @@ export function Checker() {
       {!invoice ? (
         <div className="start">
           <div className="drop">
-            <p className="title">Drop your invoice here</p>
-            {picker("Choose a file", "button primary")}
-            <p className="muted">XML (UBL or CII), or a ZUGFeRD or Factur-X PDF. It is checked in this browser tab and never uploaded.</p>
+            <p className="title">{t.drop}</p>
+            {picker(t.choose, "button primary")}
+            <p className="muted">{t.privacy}</p>
           </div>
           <div className="sample">
-            <Specimen />
+            <Specimen label={t.specimen} />
             <p>
-              No invoice at hand? This one has three mistakes.
+              {t.sample}
               <span className="actions">
                 <button type="button" className="button" onClick={() => void openSample("broken.xml")}>
-                  Check this invoice
+                  {t.checkSample}
                 </button>
                 <button type="button" className="link" onClick={() => void openSample("valid.xml")}>
-                  Check the corrected one
+                  {t.checkCorrected}
                 </button>
               </span>
             </p>
@@ -113,31 +116,31 @@ export function Checker() {
             <span className="name">{invoice.name}</span>
             <span className="actions">
               <button type="button" className="link" onClick={reset}>
-                Start over
+                {t.reset}
               </button>
-              {picker("Check another file", "button")}
+              {picker(t.another, "button")}
             </span>
           </div>
           <div aria-live="polite">
             {!result && (
               <div className="verdict busy">
-                <p className="title">Checking…</p>
-                <p>The first check loads the rules and takes a little longer.</p>
+                <p className="title">{t.busy}</p>
+                <p>{t.busyText}</p>
               </div>
             )}
             {result && "error" in result && (
               <div className="verdict invalid">
-                <p className="title">Could not be checked</p>
+                <p className="title">{t.failed}</p>
                 <p>{result.error}</p>
               </div>
             )}
-            {result && "report" in result && <Findings report={result.report} />}
+            {result && "report" in result && <Findings report={result.report} locale={locale} />}
           </div>
           {result && (
             <details className="how" open={"error" in result}>
-              <summary>How it was checked</summary>
-              {"report" in result && <Facts report={result.report} />}
-              <RuleChoice ruleSets={ruleSets} options={options} onChange={change} />
+              <summary>{t.how}</summary>
+              {"report" in result && <Facts report={result.report} t={t} />}
+              <RuleChoice t={t} ruleSets={ruleSets} options={options} onChange={change} />
             </details>
           )}
         </>
@@ -148,27 +151,26 @@ export function Checker() {
 
 // ---------------------------------------------------------------------------------------------
 
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`
 const ORDER = { error: 0, warning: 1, information: 2 } as const
-const LABEL = { error: "Error", warning: "Warning", information: "Note" } as const
 
 /** Rules with a page in the rule reference; XML Schema errors have none. */
-const ruleUrl = (id: string) => (/^(BR|PEPPOL|CII|UBL)-/.test(id) ? `/rules/${id}` : undefined)
+const ruleUrl = (id: string, locale: Locale) => (/^(BR|PEPPOL|CII|UBL)-/.test(id) ? localize(locale, `/rules/${id}`) : undefined)
 /** Most messages repeat the rule ID, as "[BR-01]-An Invoice shall …". */
 const textOf = (f: Finding) => f.message.replace(/^\[[^\]]+\]\s*-?\s*/, "")
 
-function Findings({ report }: { report: Report }) {
+function Findings({ report, locale }: { report: Report; locale: Locale }) {
+  const t = text[locale]
   const findings = report.findings.toSorted((a, b) => ORDER[a.severity] - ORDER[b.severity])
   const { error, warning, information } = report.counts
-  const counts = [error && count(error, "error"), warning && count(warning, "warning"), information && count(information, "note")].filter(Boolean).join(", ")
+  const counts = [error && t.errors(error), warning && t.warnings(warning), information && t.notes(information)].filter(Boolean).join(", ")
   const verdict = !report.complete ? "incomplete" : report.valid ? "valid" : "invalid"
   return (
     <>
       <div className={`verdict ${verdict}`}>
-        <p className="title">{{ valid: "Valid", invalid: "Invalid", incomplete: "Not fully checked" }[verdict]}</p>
+        <p className="title">{t.verdicts[verdict]}</p>
         <p>
-          {counts || "No errors, no warnings"}
-          {verdict === "incomplete" && ". Some rules did not run, so there may be more to fix."}
+          {counts || t.noFindings}
+          {verdict === "incomplete" && `. ${t.incomplete}`}
         </p>
       </div>
 
@@ -176,7 +178,7 @@ function Findings({ report }: { report: Report }) {
         <ul className="problems">
           {report.problems.map((p, i) => (
             <li key={i}>
-              {p.ruleId && <code>{p.ruleId}</code>} could not be evaluated: {p.error}
+              {p.ruleId && <code>{p.ruleId}</code>} {t.problem} {p.error}
             </li>
           ))}
         </ul>
@@ -185,15 +187,15 @@ function Findings({ report }: { report: Report }) {
       {findings.length > 0 && (
         <ol className="findings">
           {findings.map((f, i) => {
-            const url = ruleUrl(f.ruleId)
+            const url = ruleUrl(f.ruleId, locale)
             return (
               <li key={i}>
-                <span className={`severity ${f.severity}`}>{LABEL[f.severity]}</span>
+                <span className={`severity ${f.severity}`}>{t.severities[f.severity]}</span>
                 {url ? <a href={url}>{f.ruleId}</a> : <span>{f.ruleId}</span>}
                 <div>
                   <p>{textOf(f)}</p>
                   {f.location && <code>{f.location}</code>}
-                  {f.line && <span className="muted">Line {f.line}</span>}
+                  {f.line && <span className="muted">{t.line(f.line)}</span>}
                 </div>
               </li>
             )
@@ -204,15 +206,13 @@ function Findings({ report }: { report: Report }) {
   )
 }
 
-const STATUS = { passed: "Passed", failed: "Failed", skipped: "Skipped" } as const
-
-function Facts({ report }: { report: Report }) {
+function Facts({ report, t }: { report: Report; t: CheckerText }) {
   const { ruleSet, document, steps } = report
   return (
     <dl>
       {ruleSet && (
         <>
-          <dt>Rule set</dt>
+          <dt>{t.ruleSet}</dt>
           <dd>
             {ruleSet.title}
             <code>
@@ -223,47 +223,47 @@ function Facts({ report }: { report: Report }) {
       )}
       {document.attachment && (
         <>
-          <dt>Embedded file</dt>
+          <dt>{t.embeddedFile}</dt>
           <dd>{document.attachment}</dd>
         </>
       )}
       {document.specificationId && (
         <>
-          <dt>Specification</dt>
+          <dt>{t.specification}</dt>
           <dd>
             {document.profile}
             <code>{document.specificationId}</code>
           </dd>
         </>
       )}
-      <dt>Steps</dt>
+      <dt>{t.steps}</dt>
       <dd>
         <ul>
           {steps.map((s) => (
             <li key={s.name}>
-              {s.name}: <span className={s.status}>{STATUS[s.status]}</span>
-              {s.reason && <span className="muted"> ({s.reason})</span>}
+              {s.name}: <span className={s.status}>{t.statuses[s.status]}</span>
+              {s.reason && <span className="muted"> ({t.reason(s.reason)})</span>}
             </li>
           ))}
         </ul>
       </dd>
-      <dt>Time</dt>
+      <dt>{t.time}</dt>
       <dd>{Math.round(report.durationMs)} ms</dd>
     </dl>
   )
 }
 
-function RuleChoice({ ruleSets, options, onChange }: { ruleSets: ReadonlyArray<RuleSet>; options: Options; onChange: (options: Options) => void }) {
+function RuleChoice({ t, ruleSets, options, onChange }: { t: CheckerText; ruleSets: ReadonlyArray<RuleSet>; options: Options; onChange: (options: Options) => void }) {
   const families = useMemo(() => Object.entries(Object.groupBy(ruleSets, (r) => r.id)).sort(([a], [b]) => a.localeCompare(b)), [ruleSets])
   return (
     <div className="options">
       <label>
-        Check with
+        {t.checkWith}
         <select value={options.ruleSet} onChange={(e) => onChange({ ...options, ruleSet: e.target.value })}>
-          <option value="">The rules the invoice names</option>
+          <option value="">{t.auto}</option>
           {families.map(([id, versions = []]) => (
             <optgroup key={id} label={versions[0]?.title}>
-              <option value={id}>{id}, version by date</option>
+              <option value={id}>{id}, {t.byDate}</option>
               {versions.map((v) => (
                 <option key={v.version} value={`${id}@${v.version}`}>
                   {id}@{v.version}
@@ -274,7 +274,7 @@ function RuleChoice({ ruleSets, options, onChange }: { ruleSets: ReadonlyArray<R
         </select>
       </label>
       <label>
-        Rules valid on (default: issue date)
+        {t.date}
         <input type="date" value={options.date} onChange={(e) => onChange({ ...options, date: e.target.value })} />
       </label>
     </div>

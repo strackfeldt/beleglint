@@ -1,0 +1,30 @@
+---
+title: Fehler behandeln
+description: Welche Fehler validate wirft und was du jeweils tun kannst.
+---
+
+Eine ungültige Rechnung ist ein Ergebnis, kein Fehler. `validate` schlägt nur fehl, wenn es das Dokument nicht prüfen konnte:
+
+| Fehler | Ursache | Was tun? |
+| --- | --- | --- |
+| `InputError` | Kein wohlgeformtes XML oder ein PDF ohne eingebettete Rechnung | Datei ablehnen |
+| `NoMatchingRuleSet` | Unbekannte Spezifikationskennung oder ein ZUGFeRD-Profil, für das beleglint keine Regeln hat | Datei ablehnen oder einen [Regelsatz](/de/docs/rule-sets) wählen |
+| `RuleSetNotFound` | Den übergebenen `ruleSet` gibt es nicht | ID oder Version korrigieren |
+| `RuleFileError` | Eine Regeldatei konnte nicht geladen werden | URL in `error.path` prüfen, noch einmal versuchen |
+| `RuleSetCompileError` | Ein Regelsatz konnte nicht kompiliert werden | [Eigene Regeln](/de/docs/custom-rules) prüfen |
+
+```ts
+import { InputError, NoMatchingRuleSet, validate } from "beleglint"
+
+try {
+  const report = await validate(bytes)
+} catch (error) {
+  if (error instanceof InputError || error instanceof NoMatchingRuleSet) {
+    // Es liegt an der Datei: Sag es dem Absender.
+    return { status: 422, message: error.message }
+  }
+  throw error // Es liegt an der Einrichtung.
+}
+```
+
+Falls `instanceof` nicht funktioniert, zum Beispiel über eine Worker-Grenze hinweg, vergleiche `error._tag`: `"beleglint/InputError"` und so weiter.

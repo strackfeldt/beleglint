@@ -37,6 +37,6 @@ import { createInvoice } from "beleglint/effect"
 const created = createInvoice(input, { syntax: "ubl" }).pipe(Effect.provide(BeleglintLive))
 ```
 
-See [Create an invoice](/docs/create) for the input. The entry also exports the parts the validator is made of, such as `compileSchematron`, `runSchematron`, `selectRuleSet` and `extractInvoiceFromPdf`. They may change between minor versions.
+See [Create an invoice](/docs/create) for the input. The entry also exports the parts the validator is made of, such as `compileSchematron`, `runSchematron`, `selectRuleSet` and `extractInvoiceFromPdf`. They may change between minor versions. The document that `parseInput` and `parseInputAsync` return is read-only; to edit or serialize the XML, use a separate DOM library.
 
 The main entry, `beleglint`, does not need `effect` to be installed.

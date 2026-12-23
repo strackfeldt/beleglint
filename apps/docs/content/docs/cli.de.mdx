@@ -1,0 +1,107 @@
+---
+title: Kommandozeile
+description: Rechnungen mit npx beleglint prüfen, auf deinem Rechner oder in der CI.
+---
+
+```sh
+npx beleglint broken.xml
+```
+
+Das ist die Ausgabe für die [fehlerhafte Beispielrechnung](/samples/broken.xml):
+
+```text
+broken.xml: invalid
+  Rules: xrechnung-ubl-invoice@2.6.0+kosit.2026-08-31
+
+  error BR-CO-16 at /ubl:Invoice[1]/cac:LegalMonetaryTotal[1]
+    Amount due for payment (BT-115) = Invoice total amount with VAT (BT-112) -Paid amount (BT-113) +Rounding amount (BT-114).
+    https://beleglint.vercel.app/rules/BR-CO-16
+
+  warning BR-CL-23 at /ubl:Invoice[1]/cac:InvoiceLine[1]/cbc:InvoicedQuantity[1]
+    Unit code MUST be coded according to the UN/ECE Recommendation 20 with Rec 21 extension
+    https://beleglint.vercel.app/rules/BR-CL-23
+
+  error BR-DE-15 at /ubl:Invoice[1]
+    Das Element "Buyer reference" (BT-10) muss übermittelt werden.
+    https://beleglint.vercel.app/rules/BR-DE-15
+```
+
+Die Ausgabe ist auf Englisch. Die Meldungen sind die offiziellen Texte: bei EN 16931 englisch, bei XRechnung meist deutsch. Jede Regel verlinkt auf ihre Seite in der Regelübersicht, die es auch [auf Deutsch](/de/rules) gibt. Geprüft wird auf deinem Rechner, die Rechnungen werden nirgendwohin gesendet.
+
+## Dateien
+
+Übergib beliebig viele XML- und PDF-Dateien oder Verzeichnisse. In Verzeichnissen sucht beleglint nach `.xml`- und `.pdf`-Dateien, auch in Unterverzeichnissen; symbolischen Links auf Verzeichnisse folgt es nicht. Mit `-` liest es eine Rechnung von der Standardeingabe.
+
+```sh
+npx beleglint invoice.xml zugferd.pdf outbox/
+cat invoice.xml | npx beleglint -
+```
+
+Eine Datei, die sich nicht prüfen lässt, hält die anderen nicht auf.
+
+## Optionen
+
+| Option | Wirkung |
+| --- | --- |
+| `--json` | Vollständige Prüfberichte als [JSON](#json) ausgeben |
+| `--rule-set <id[@version]>` | Diesen [Regelsatz](/de/docs/rule-sets) für alle Dateien verwenden, statt ihn je Rechnung zu wählen |
+| `--date <YYYY-MM-DD>` | Die an diesem Tag gültigen Regeln verwenden statt der am Rechnungsdatum gültigen |
+| `-h`, `--help` | Hilfe anzeigen |
+| `-v`, `--version` | Version anzeigen |
+
+Farben erscheinen nur im Terminal, und nicht, wenn `NO_COLOR` gesetzt ist.
+
+## Exit-Codes
+
+| Code | Bedeutung |
+| --- | --- |
+| `0` | Alle Rechnungen sind gültig. Warnungen sind möglich. |
+| `1` | Mindestens eine Rechnung ist ungültig oder [nicht vollständig geprüft](/de/docs/report#die-drei-ergebnisse) |
+| `2` | Falscher Aufruf, oder eine Datei konnte nicht gelesen oder gar nicht geprüft werden: nicht gefunden, keine Rechnung, ein Profil ohne Regeln, ein Verzeichnis ohne Rechnungen |
+
+Wenn 1 und 2 zutreffen, ist der Code 2.
+
+## JSON
+
+`--json` gibt ein Objekt aus, auch bei einer einzelnen Datei:
+
+```ts
+interface Output {
+  files: Array<
+    | { file: string; status: "valid" | "invalid" | "incomplete"; report: Report }
+    | { file: string; status: "error"; error: { name: string; message: string } }
+  >
+  summary: { valid: number; invalid: number; incomplete: number; error: number }
+}
+```
+
+- `file` ist der Pfad, wie er angegeben oder gefunden wurde, oder `-` für die Standardeingabe.
+- `status` ist `incomplete`, wenn die Rechnung nicht vollständig geprüft wurde. Das heißt nicht bestanden.
+- `report` ist das, was `validate` zurückgibt; siehe [Prüfbericht lesen](/de/docs/report).
+- `error.name` ist eine der [Fehlerklassen](/de/docs/errors), zum Beispiel `InputError`, oder `ReadError`, wenn die Datei nicht gelesen werden konnte.
+
+Neue Felder können dazukommen; bestehende ändern sich nur mit einem Breaking Release. Fehler beim Aufruf gehen an die Standardfehlerausgabe, die Ausgabe bleibt dann leer.
+
+```sh
+npx beleglint --json invoices/ | jq -r '.files[] | select(.status != "valid") | .file'
+```
+
+## GitHub Actions
+
+So prüfst du bei jedem Push alle Rechnungen in einem Verzeichnis:
+
+```yaml title=".github/workflows/invoices.yml"
+name: invoices
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npx --yes beleglint invoices/
+```
+
+Das verwendet die neueste Version, eine Regeländerung kann also das Ergebnis ändern. Wenn du selbst entscheiden willst, wann du aktualisierst, installiere beleglint als Entwicklungsabhängigkeit und führe vor `npx beleglint invoices/` erst `npm ci` aus.

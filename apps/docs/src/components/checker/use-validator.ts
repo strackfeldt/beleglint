@@ -14,7 +14,7 @@ const start = () => {
     pending.delete(data.id)
   }
   // The script could not be loaded or has crashed, so nobody would answer.
-  const failure = { ok: false, error: "The checker could not start. Reload the page and try again." } as const
+  const failure = { ok: false, error: { kind: "start" } } as const
   worker.onerror = () => {
     failed = true
     for (const [id, answer] of pending) answer({ id, ...failure })

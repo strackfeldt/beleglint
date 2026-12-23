@@ -1,0 +1,32 @@
+---
+title: Konformität und Grenzen
+description: Wie beleglint mit dem offiziellen KoSIT-Validator verglichen wird und was es nicht prüft.
+---
+
+beleglint ist nicht der offizielle Validator. Das ist der [KoSIT-Validator](https://github.com/itplr-kosit/validator), und beleglint ist dafür gebaut, zum selben Ergebnis zu kommen.
+
+## Dieselben Regeln
+
+Die Regeldateien sind die, die auch KoSIT verwendet, unverändert übernommen aus den Veröffentlichungen zu [EN 16931](https://github.com/ConnectingEurope/eInvoicing-EN16931), [XRechnung](https://github.com/itplr-kosit/xrechnung-schematron) und der [KoSIT-Konfiguration](https://github.com/itplr-kosit/validator-configuration-xrechnung). Zum Ausführen hat beleglint eine eigene Engine.
+
+An wenigen Stellen weicht KoSITs Build einer Regel von der veröffentlichten Datei ab. beleglint richtet sich dann nach KoSIT; jeder Fall steht mit Begründung in [`errata.ts`](https://github.com/strackfeldt/beleglint/blob/main/packages/core/src/schematron/errata.ts).
+
+## Bei jeder Änderung verglichen
+
+Bei jedem Pull Request laufen beleglint und der KoSIT-Validator über mehr als 1.000 Dokumente: die XRechnung-Testsuite, die Beispiele zu EN 16931 sowie generierte und veränderte Rechnungen. Bei jedem Dokument muss übereinstimmen:
+
+- der gewählte Regelsatz
+- ob das XML-Schema es akzeptiert
+- welche Regeln angeschlagen haben, mit ihrem Schweregrad
+- Annahme oder Ablehnung
+
+Eine einzige Abweichung lässt den Build fehlschlagen. Ein wöchentlicher Lauf wiederholt das mit neuen Zufallsrechnungen.
+
+## Was nicht geprüft wird
+
+- **PDF/A-3.** Bei einem PDF wird nur das eingebettete XML geprüft. Für die Datei selbst nimm [veraPDF](https://verapdf.org).
+- **Sichtbarer Inhalt.** beleglint vergleicht die PDF-Seiten nicht mit dem XML.
+- **Die ZUGFeRD-Profile MINIMUM, BASIC WL, BASIC und EXTENDED.** Ihre Regeln sind noch nicht enthalten; solche Dateien werden mit [`NoMatchingRuleSet`](/de/docs/errors) abgelehnt.
+- **Die Fakten.** Auch eine gültige Rechnung kann den falschen Preis, Steuersatz oder Empfänger haben.
+
+Technische Grenzen: höchstens 1.024 verschachtelte Elemente, kein `DOCTYPE` und keine Ganzzahlen über 2<sup>53</sup> in Regelausdrücken (der Prüfbericht gilt dann als unvollständig).

@@ -1,0 +1,20 @@
+{
+  "pages": [
+    "index",
+    "cli",
+    "report",
+    "rule-sets",
+    "errors",
+    "---Rechnungen erstellen---",
+    "create",
+    "---Umgebungen---",
+    "browser",
+    "cloudflare-workers",
+    "effect",
+    "---Mehr---",
+    "custom-rules",
+    "conformance",
+    "agents",
+    "[Regelübersicht](/de/rules)"
+  ]
+}
