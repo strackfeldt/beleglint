@@ -1,5 +1,11 @@
 # beleglint
 
+## 0.4.1
+
+### Patch Changes
+
+- 17286b4: The README is in English only and links to the new German documentation at https://beleglint.vercel.app/de/docs.
+
 ## 0.4.0
 
 ### Minor Changes
