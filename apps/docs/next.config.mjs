@@ -5,12 +5,15 @@ const config = {
   reactStrictMode: true,
   async rewrites() {
     return [
-      { source: "/docs.md", destination: "/llms.mdx/docs.md" },
-      { source: "/docs/:path*.md", destination: "/llms.mdx/docs/:path*.md" },
-      { source: "/docs/:path*.txt", destination: "/llms.mdx/docs/:path*.txt" },
-      { source: "/rules.md", destination: "/md/rules" },
-      { source: "/rules/:id.md", destination: "/md/rules/:id" },
-    ]
+      ["", "en"],
+      ["/de", "de"],
+    ].flatMap(([prefix, locale]) => [
+      { source: `${prefix}/docs.md`, destination: `/llms.mdx${prefix}/docs.md` },
+      { source: `${prefix}/docs/:path*.md`, destination: `/llms.mdx${prefix}/docs/:path*.md` },
+      { source: `${prefix}/docs/:path*.txt`, destination: `/llms.mdx${prefix}/docs/:path*.txt` },
+      { source: `${prefix}/rules.md`, destination: `/md/${locale}/rules` },
+      { source: `${prefix}/rules/:id.md`, destination: `/md/${locale}/rules/:id` },
+    ])
   },
 }
 

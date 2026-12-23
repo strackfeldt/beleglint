@@ -5,15 +5,16 @@ import { description } from "@/lib/shared"
 export const revalidate = false
 
 export async function GET() {
+  // In English only, like llms-full.txt; the German pages have Markdown versions, too.
   // Sidebar separators become headings; the link to the rule reference is described below instead.
-  const docs = (await (await docsLlms.serve("/llms.txt"))!.text())
+  const docs = (await (await docsLlms.serve("/llms.txt", "en"))!.text())
     .replace(/^# .*\n+/, "")
     .replace(/^- \*\*(.+)\*\*$/gm, "## $1\n")
     .replace(/^- \[Rule reference\].*\n?/m, "")
     .trim()
   const text = `# beleglint
 
-> ${description} Install with \`npm install beleglint\`; call \`await validate(xmlOrPdfBytes)\`, or \`createInvoice\` from \`beleglint/create\`.
+> ${description.en} Install with \`npm install beleglint\`; call \`await validate(xmlOrPdfBytes)\`, or \`createInvoice\` from \`beleglint/create\`.
 
 ## Guides
 
@@ -21,7 +22,7 @@ ${docs}
 
 ## Rule reference
 
-- [All business rules](/rules.md): the ${businessRules.length} EN 16931 and XRechnung rules with their messages
+- [All business rules](/rules.md): the ${businessRules.length} EN 16931 and XRechnung rules, with one line on each
 - One rule: \`/rules/<RULE-ID>.md\`, e.g. [BR-CO-16](/rules/BR-CO-16.md). Use the \`ruleId\` of a finding.
 `
   return new Response(text, { headers: { "Content-Type": "text/markdown; charset=utf-8" } })

@@ -1,7 +1,7 @@
 /** public/samples/broken.xml as a person would see it. The amount due has two digits swapped. */
-export function Specimen() {
+export function Specimen({ label }: { label: string }) {
   return (
-    <figure className="specimen" lang="de" aria-label="Sample invoice: total 1,297.00 euros, amount due 1,279.00 euros">
+    <figure className="specimen" lang="de" aria-label={label}>
       <div className="head">
         <span>
           <b>Musterbüro GmbH</b>

@@ -1,0 +1,51 @@
+---
+title: Cloudflare Workers
+description: beleglint in einem Worker ausführen, mit den Regeldateien als statischen Assets.
+---
+
+Für Workers hat beleglint einen eigenen Build, der keine Konfiguration braucht. Die Regeldateien sind zu groß für das Skript, lade sie deshalb als statische Assets hoch.
+
+## 1. Regeldateien kopieren
+
+```sh
+mkdir -p public/rules
+cp -r node_modules/@beleglint/rules/manifest.json node_modules/@beleglint/rules/data public/rules/
+```
+
+## 2. Als Assets einbinden
+
+```jsonc title="wrangler.jsonc"
+{
+  "name": "invoice-check",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-01",
+  "assets": { "directory": "./public", "binding": "ASSETS" }
+}
+```
+
+## 3. Prüfen
+
+```ts title="src/index.ts"
+import { createValidator, rulesFromUrl, type BeleglintValidator } from "beleglint"
+
+// Bleibt zwischen Anfragen erhalten, damit Regelsätze nur einmal je Isolate kompiliert werden.
+let validator: BeleglintValidator | undefined
+
+export default {
+  async fetch(request, env) {
+    validator ??= createValidator({
+      // Der Hostname ist ein Platzhalter: Das Binding liefert die Dateien aus ./public.
+      rules: rulesFromUrl("https://assets.local/rules/", { fetch: (url) => env.ASSETS.fetch(url) }),
+    })
+    return Response.json(await validator.validate(await request.arrayBuffer()))
+  },
+} satisfies ExportedHandler<{ ASSETS: Fetcher }>
+```
+
+Im Repository liegt das [vollständige Beispiel](https://github.com/strackfeldt/beleglint/tree/main/examples/cloudflare-worker) mit Fehlerbehandlung und Test.
+
+Bei der ersten Rechnung einer Art werden auch ihre Regeln kompiliert. Das braucht mehr CPU-Zeit als spätere Prüfungen, und das CPU-Limit des kostenlosen Tarifs kann dafür zu niedrig sein.
+
+## Andere Edge-Umgebungen
+
+Getestet ist nur Cloudflare Workers. Eine Umgebung, die das Kompilieren von WebAssembly zur Laufzeit verbietet, braucht einen eigenen Build; [öffne ein Issue](https://github.com/strackfeldt/beleglint/issues), wenn du einen brauchst.

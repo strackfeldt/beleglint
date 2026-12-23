@@ -1,0 +1,59 @@
+---
+title: Schnellstart
+description: beleglint installieren und die erste E-Rechnung prüfen.
+---
+
+beleglint prüft eine E-Rechnung mit den offiziellen Regeln zu EN 16931 und XRechnung und sagt dir, welche Regel verletzt ist, wo und wie schwer das wiegt. Es braucht kein Java und sendet nichts über das Netz.
+
+## Installieren
+
+```package-install
+npm install beleglint
+```
+
+Node ab Version 20.6. Die Regeldateien kommen als Paket `@beleglint/rules` mit.
+
+## Eine Datei prüfen
+
+Lade die [fehlerhafte Beispielrechnung](/samples/broken.xml) herunter oder nimm dein eigenes XML oder ZUGFeRD-PDF, und speichere das hier als `check.mjs`:
+
+```js title="check.mjs"
+import { readFile } from "node:fs/promises"
+import { validate } from "beleglint"
+
+const report = await validate(await readFile(process.argv[2]))
+
+console.log(report.valid ? "Valid" : report.complete ? "Invalid" : "Not fully checked")
+for (const { severity, ruleId, location, message } of report.findings) {
+  console.log(severity, ruleId, location ?? "", message)
+}
+```
+
+```sh
+node check.mjs broken.xml
+```
+
+Das Beispiel hat drei Fehler: einen fälligen Betrag, der nicht zu den Summen passt ([BR-CO-16](/de/rules/BR-CO-16)), eine Einheit, die kein Code ist ([BR-CL-23](/de/rules/BR-CL-23)), und keine Käuferreferenz ([BR-DE-15](/de/rules/BR-DE-15)).
+
+## Eingabe
+
+`validate` nimmt das XML als String oder die Bytes einer XML- oder PDF-Datei als `Uint8Array` oder `ArrayBuffer`. Ein `Buffer` aus Node geht auch. Übergib bei Dateien am besten Bytes: Dann liest beleglint die Kodierung aus der XML-Deklaration.
+
+| Eingabe | Geprüft |
+| --- | --- |
+| UBL-Rechnung oder -Gutschrift | XML-Schema, Regeln zu EN 16931 und XRechnung |
+| UN/CEFACT Cross Industry Invoice (CII) | XML-Schema, Regeln zu EN 16931 und XRechnung |
+| ZUGFeRD- oder Factur-X-PDF | Das eingebettete XML, bei den Profilen EN 16931 und XRECHNUNG |
+
+## Viele Dateien prüfen
+
+`validate` teilt sich einen Validator im ganzen Prozess. Die erste Rechnung einer Art lädt und kompiliert ihre Regeln, spätere verwenden sie wieder. Wenn du bestimmen willst, woher die Regeln kommen, oder eigene ergänzt, erstelle einmal einen Validator und behalte ihn:
+
+```js
+import { createValidator } from "beleglint"
+
+const validator = createValidator()
+await validator.warmUp("xrechnung-ubl-invoice") // optional: vor der ersten Anfrage kompilieren
+
+const report = await validator.validate(bytes)
+```

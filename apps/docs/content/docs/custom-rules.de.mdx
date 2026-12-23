@@ -1,0 +1,45 @@
+---
+title: Eigene Regeln
+description: Eigene Schematron-Regeln ergänzen, zum Beispiel die Anforderungen eines Kunden.
+---
+
+Schreib die Regeln als Schematron mit dem Query Binding `xslt2` und übergib sie an `customRuleSet`:
+
+```js title="order-number.mjs"
+import { readFile } from "node:fs/promises"
+import { createValidator, customRuleSet } from "beleglint"
+
+const acme = customRuleSet({
+  id: "acme",
+  syntax: "ubl-invoice",
+  schematron: {
+    "acme.sch": `
+      <schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2">
+        <ns prefix="ubl" uri="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"/>
+        <ns prefix="cac" uri="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"/>
+        <ns prefix="cbc" uri="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"/>
+        <pattern>
+          <rule context="/ubl:Invoice">
+            <assert id="ACME-01" flag="fatal" test="cac:OrderReference/cbc:ID">
+              Rechnungen an ACME brauchen eine Bestellnummer.
+            </assert>
+          </rule>
+        </pattern>
+      </schema>`,
+  },
+})
+
+const validator = createValidator({ customRuleSets: [acme] })
+const invoice = await readFile(process.argv[2])
+
+const official = await validator.validate(invoice)
+const custom = await validator.validate(invoice, { ruleSet: "acme" })
+console.log(official.valid && custom.valid, custom.findings)
+```
+
+Ein eigener Regelsatz läuft anstelle der offiziellen Regeln, nicht zusätzlich. Prüfe deshalb zweimal, wie oben.
+
+- `flag="fatal"` und `flag="error"` machen die Rechnung ungültig, `warning` und `information` nicht.
+- `severityOverrides` ändert den Schweregrad je Regel-ID.
+- `match` wählt den Regelsatz automatisch, über einen XPath-Ausdruck auf dem Dokument. Ohne `match` wählst du ihn über die ID.
+- Bei `<include>` nimm die eingebundenen Dateien unter dem Namen aus `href` in `schematron` auf.

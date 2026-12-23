@@ -1,0 +1,46 @@
+---
+title: Prüfbericht lesen
+description: Was valid, complete, findings, steps und problems bedeuten und wonach du dich richtest.
+---
+
+`validate` liefert einen Prüfbericht, auch bei einer ungültigen Rechnung. Einen [Fehler](/de/docs/errors) gibt es nur, wenn sich nichts prüfen ließ.
+
+## Die drei Ergebnisse
+
+| `complete` | `valid` | Bedeutung |
+| --- | --- | --- |
+| `true` | `true` | Annehmen. In `findings` können noch Warnungen stehen. |
+| `true` | `false` | Ablehnen. Mindestens ein Befund hat den Schweregrad `error`. |
+| `false` | `false` | Nicht vollständig geprüft. Ein Schritt wurde übersprungen, oder eine Regel ließ sich nicht auswerten. |
+
+Meist ist ein Prüfbericht unvollständig, weil das XML gegen das XML-Schema verstößt: Dann laufen die Geschäftsregeln nicht, wie beim KoSIT-Validator. Behebe die Schemafehler und prüfe noch einmal, oder übergib `{ schematronAfterXsdErrors: true }`, um auch die Befunde der Regeln zu sehen.
+
+## Befunde
+
+```ts
+for (const finding of report.findings) {
+  finding.ruleId    // "BR-CO-16", oder "XSD" bei einem Schemafehler
+  finding.severity  // "error" | "warning" | "information"
+  finding.message   // der offizielle Text; bei XRechnung-Regeln teils deutsch, sonst englisch
+  finding.location  // XPath des Elements (Geschäftsregeln)
+  finding.line      // Zeilennummer (Schemafehler)
+  finding.step      // der Schritt, der den Befund geliefert hat
+}
+```
+
+Nur `error` macht eine Rechnung ungültig. Der Schweregrad ist der endgültige: Die KoSIT-Konfiguration stuft manche Regeln hoch oder herunter, und `declared` behält den Wert aus der Regeldatei.
+
+`location` ist das Element, das die Regel betrachtet. Das ist nicht immer das Element, das du ändern musst. Ein fehlendes Element hat keine Position, deshalb zeigt [BR-DE-15](/de/rules/BR-DE-15) (keine Käuferreferenz) auf die Rechnung selbst. Schlag die Regel-ID in der [Regelübersicht](/de/rules) nach.
+
+## Alles Weitere
+
+| Feld | Inhalt |
+| --- | --- |
+| `counts` | Anzahl der Befunde je Schweregrad |
+| `ruleSet` | ID, Version und Titel der verwendeten Regeln und in `reason`, warum sie [gewählt](/de/docs/rule-sets) wurden |
+| `document` | Syntax, Spezifikationskennung, Rechnungsdatum, ZUGFeRD-Profil, Name des XML in einem PDF |
+| `steps` | Jeder Schritt mit `passed`, `failed` oder `skipped` und dem Grund |
+| `problems` | Regeln, die sich nicht auswerten ließen. Bitte [melde sie](https://github.com/strackfeldt/beleglint/issues). |
+| `durationMs` | Dauer |
+
+Der Prüfbericht besteht aus einfachen Daten: Du kannst ihn speichern oder als JSON verschicken.

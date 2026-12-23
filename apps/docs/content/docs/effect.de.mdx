@@ -1,0 +1,42 @@
+---
+title: Effect-API
+description: beleglint als Effect-Service verwenden, mit typisierten Fehlern und Layern.
+---
+
+`beleglint/effect` bietet denselben Validator als [Effect](https://effect.website)-Service. Es verwendet deine eigene Installation von `effect`, ab Version 4.2.1:
+
+```sh
+npm install beleglint effect
+```
+
+```ts
+import { Effect, Layer } from "effect"
+import { RuleFiles, Validator } from "beleglint/effect"
+
+const BeleglintLive = Validator.layer().pipe(
+  Layer.provide(RuleFiles.layer(RuleFiles.fromPackage())),
+)
+
+const check = (bytes: Uint8Array) =>
+  Effect.gen(function* () {
+    const validator = yield* Validator.Service
+    return yield* validator.validate(bytes)
+  }).pipe(
+    Effect.catchTag("beleglint/InputError", (error) => Effect.succeed({ rejected: error.message })),
+    Effect.provide(BeleglintLive),
+  )
+```
+
+Stell den Layer einmal bereit, am Rand deines Programms, damit kompilierte Regeln erhalten bleiben. `RuleFiles` hat eine Funktion je Quelle: `fromPackage()` für Node, `fromUrl(url)`, `fromMemory(manifest, files)` und `fromSource(source)`.
+
+Auch `createInvoice` aus diesem Einstiegspunkt gibt einen Effect zurück. Es braucht den Service `Validator` und schlägt mit `InvoiceInputError` oder `InvoiceRejectedError` fehl:
+
+```ts
+import { createInvoice } from "beleglint/effect"
+
+const created = createInvoice(input, { syntax: "ubl" }).pipe(Effect.provide(BeleglintLive))
+```
+
+Die Eingabe beschreibt [Rechnung erstellen](/de/docs/create). Der Einstiegspunkt exportiert auch die Teile, aus denen der Validator besteht, etwa `compileSchematron`, `runSchematron`, `selectRuleSet` und `extractInvoiceFromPdf`. Sie können sich zwischen Minor-Versionen ändern. Das Dokument, das `parseInput` und `parseInputAsync` zurückgeben, lässt sich nur lesen; zum Bearbeiten oder Serialisieren des XML nimm eine eigene DOM-Bibliothek.
+
+Für den Haupteinstiegspunkt `beleglint` muss `effect` nicht installiert sein.

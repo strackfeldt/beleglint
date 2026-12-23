@@ -1,0 +1,53 @@
+---
+title: Browser
+description: Rechnungen im Browser prüfen, sodass die Dateien das Gerät nie verlassen.
+---
+
+Im Browser lädt beleglint die Regeldateien über HTTP. Stell sie auf deiner eigenen Seite bereit und übergib ihre URL.
+
+## 1. Regeldateien bereitstellen
+
+Kopiere sie beim Build aus dem Paket in dein öffentliches Verzeichnis:
+
+```sh
+mkdir -p public/rules
+cp -r node_modules/@beleglint/rules/manifest.json node_modules/@beleglint/rules/data public/rules/
+```
+
+beleglint lädt nur die Dateien, die ein Dokument braucht, und jede nur einmal.
+
+## 2. In einem Web Worker prüfen
+
+Die Prüfung dauert lange genug, um die Seite zu blockieren. Lass sie deshalb in einem Worker laufen:
+
+```ts title="validator.worker.ts"
+import { createValidator, rulesFromUrl } from "beleglint"
+
+const validator = createValidator({
+  rules: rulesFromUrl(new URL("/rules/", self.location.origin)),
+})
+
+self.onmessage = async ({ data }: MessageEvent<ArrayBuffer>) => {
+  try {
+    self.postMessage({ report: await validator.validate(data) })
+  } catch (error) {
+    self.postMessage({ error: error instanceof Error ? error.message : String(error) })
+  }
+}
+
+self.postMessage({ ready: true }) // ab jetzt kommen Nachrichten an
+```
+
+```ts title="page.ts"
+const worker = new Worker(new URL("./validator.worker.ts", import.meta.url), { type: "module" })
+const ready = Promise.withResolvers<void>()
+
+worker.onmessage = ({ data }) => (data.ready ? ready.resolve() : console.log(data.report ?? data.error))
+
+await ready.promise // manche Bundler laden den Code des Workers spät, frühere Nachrichten gehen verloren
+worker.postMessage(await file.arrayBuffer()) // eine Datei aus einem <input> oder per Drag-and-drop
+```
+
+Das funktioniert so in Vite und in Next.js. Die [Prüfung auf der Startseite](/de) ist genauso gebaut; ihr [Quellcode](https://github.com/strackfeldt/beleglint/tree/main/apps/docs/src/components/checker) zeigt eine vollständige Version mit Fortschritt und Fehlern.
+
+Hat deine Seite eine Content Security Policy, muss sie WebAssembly erlauben: `script-src 'self' 'wasm-unsafe-eval'`.
