@@ -2,9 +2,13 @@
 // upstream expression, so typed values (xs:decimal, nodes, sequences) are never round-tripped
 // through JavaScript.
 
+import type { Ast } from "../fast/parse.ts"
+
 export interface Let {
   readonly name: string
   readonly value: string
+  /** `value`, if it is already parsed. */
+  readonly ast?: () => Ast
 }
 
 const VAR_REF = /\$((?:[A-Za-z_][\w.-]*:)?[A-Za-z_][\w.-]*)/g

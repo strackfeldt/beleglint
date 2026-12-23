@@ -1,6 +1,7 @@
 // Turning user input (string / bytes; XML or PDF) into bytes + a parsed document. Pure.
-import { Xml } from "effect/encoding"
-import { parseXmlDocument, type Document } from "./xml.ts"
+import type { Document } from "./dom.ts"
+import { parseDocument } from "./fast/documents.ts"
+import { Missing, xmlParser } from "./lazy.ts"
 import type { Input } from "./types.ts"
 import { extractInvoiceFromPdf, isPdf } from "./pdf/extract.ts"
 
@@ -15,20 +16,26 @@ export interface ParsedInput {
 
 export type ParseResult = { readonly ok: true; readonly value: ParsedInput } | { readonly ok: false; readonly error: string }
 
+/** The encoding that the BOM or the XML declaration says, and the length of the BOM. */
+const encodingOf = (bytes: Uint8Array): readonly [string, number] => {
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return ["utf-8", 3]
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return ["utf-16le", 2]
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return ["utf-16be", 2]
+  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 200))
+  // Not <?xml-stylesheet …?>, which may have an encoding of its own.
+  return [/^<\?xml\s[^>]*encoding\s*=\s*["']([A-Za-z0-9._-]+)["']/.exec(head)?.[1] ?? "utf-8", 0]
+}
+
 /** Decode XML bytes honouring the BOM and the XML declaration's encoding. */
 export const decodeXml = (bytes: Uint8Array): string => {
-  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(3))
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le", { fatal: true }).decode(bytes.subarray(2))
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be", { fatal: true }).decode(bytes.subarray(2))
-  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 200))
-  const enc = /^<\?xml[^>]*encoding\s*=\s*["']([A-Za-z0-9._-]+)["']/.exec(head)?.[1] ?? "utf-8"
-  return new TextDecoder(enc, { fatal: true }).decode(bytes)
+  const [encoding, start] = encodingOf(bytes)
+  return new TextDecoder(encoding, { fatal: true }).decode(bytes.subarray(start))
 }
 
 /** Parse user input. PDF extraction is asynchronous (DecompressionStream), hence a Promise. */
 export const parseInputAsync = async (input: Input): Promise<ParseResult> => {
   const bytes = toBytes(input)
-  if (!isPdf(bytes)) return parseInput(input)
+  if (!isPdf(bytes)) return parseXml(bytes, "xml", undefined, typeof input === "string" ? input : undefined)
   const r = await extractInvoiceFromPdf(bytes)
   if (!r.ok) return r
   return parseXml(r.value.bytes, "pdf", r.value.name)
@@ -44,10 +51,11 @@ const parseXml = (bytes: Uint8Array, source: "xml" | "pdf", attachment?: string,
     return { ok: false, error: `cannot decode XML: ${(e as Error).message}` }
   }
   try {
-    const doc = parseXmlDocument(t)
+    const doc = parseDocument(t, bytes, text !== undefined || /^utf-?8$/i.test(encodingOf(bytes)[0]))
     return { ok: true, value: { source, ...(attachment ? { attachment } : {}), bytes, doc } }
   } catch (e) {
-    const kind = Xml.isXmlError(e) ? e.kind : undefined
+    if (e instanceof Missing) throw e
+    const kind = xmlParser.get().errorKind(e)
     const reason = kind === "Unsupported" ? "unsupported XML" : kind === "Limit" ? "XML limit exceeded" : "not well-formed XML"
     return { ok: false, error: `${reason}${attachment ? ` (${attachment})` : ""}: ${(e as Error).message.split("\n")[0]}` }
   }

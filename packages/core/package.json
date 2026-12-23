@@ -34,7 +34,14 @@
     "directory": "packages/core"
   },
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/eager.ts",
+    "./dist/effect.js",
+    "./dist/workerd/effect.js"
+  ],
+  "bin": {
+    "beleglint": "./dist/cli.js"
+  },
   "exports": {
     ".": {
       "source": "./src/index.ts",
@@ -64,7 +71,7 @@
   ],
   "scripts": {
     "prepare": "node scripts/vendor-fontoxpath.mjs",
-    "build": "node scripts/vendor-fontoxpath.mjs && node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsdown",
+    "build": "node scripts/vendor-fontoxpath.mjs && node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsdown && node --conditions=source scripts/images.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "prepack": "pnpm run build",
@@ -72,7 +79,7 @@
   },
   "dependencies": {
     "@beleglint/rules": "workspace:*",
-    "libxml2-wasm": "^0.7.2",
+    "libxml2-wasm": "0.7.2",
     "prsc": "4.0.0",
     "xspattern": "^3.1.0"
   },
@@ -87,6 +94,7 @@
   "devDependencies": {
     "@types/node": "^26.6.11",
     "effect": "4.2.1",
+    "esbuild": "0.28.2",
     "fontoxpath": "^3.34.0",
     "slimdom": "^4.3.5",
     "tsdown": "0.23.11",

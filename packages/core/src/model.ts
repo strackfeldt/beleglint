@@ -68,6 +68,15 @@ export const Manifest = Schema.Struct({
   files: Schema.Array(Schema.Struct({ path: Schema.String, sha256: Schema.String, bytes: Schema.Number })),
 })
 
+/** Check the shape of a manifest; throws an error saying what is wrong with it. */
+export const decodeManifest = (raw: unknown): T.Manifest => {
+  try {
+    return Schema.decodeUnknownSync(Manifest)(raw)
+  } catch (e) {
+    throw new Error(`invalid manifest: ${(e as Error).message}`)
+  }
+}
+
 export type Syntax = T.Syntax
 export type Severity = T.Severity
 export type XsdStep = T.XsdStep

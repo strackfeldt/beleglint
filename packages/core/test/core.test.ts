@@ -2,11 +2,12 @@ import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { createRequire } from "node:module"
 import { describe, expect, it } from "vitest"
-import { createValidator, customRuleSet, validate } from "../src/index.ts"
+import { createValidator, customRuleSet, rulesFromMemory, validate } from "../src/index.ts"
 import { extractInvoiceFromPdf } from "../src/pdf/extract.ts"
 import { evaluateXPath } from "../src/xpath.ts"
 import { compileSchematron } from "../src/schematron/compile.ts"
 import { ERRATA } from "../src/schematron/errata.ts"
+import type { Manifest } from "../src/types.ts"
 import { makePdf } from "./helpers/pdf.ts"
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url))
@@ -89,6 +90,13 @@ describe("validate()", () => {
     await expect(validate(two)).rejects.toThrow(/ambiguous/)
   })
 
+  it("reads the encoding from the XML declaration only", async () => {
+    const xml = new TextDecoder().decode(en).replace(/^<\?xml.*?\?>/, '<?xml-stylesheet href="a.xsl" encoding="windows-1252"?>').replace(/(<cbc:Note>|<cbc:Name>)/, "$1ü")
+    expect(xml).toContain("ü")
+    expect((await validate(Buffer.from(xml, "utf8"))).valid).toBe(true)
+    await expect(validate(Buffer.from(xml, "latin1"))).rejects.toThrow(/decode/)
+  })
+
   it("fails on non-XML input", async () => {
     await expect(validate("not xml")).rejects.toThrow()
   })
@@ -116,6 +124,100 @@ describe("custom rule sets", () => {
     expect(r.findings.find((f) => f.ruleId === "ATTR-01")?.message).toBe("attr EUR")
     // every other currencyID attribute falls through to the second rule
     expect(ids.filter((i) => i === "ATTR-02").length).toBeGreaterThan(1)
+  })
+
+  // Expressions here are the user's, so they get all of XPath, not the part that the shipped rules use.
+  it.each([
+    ["/*/cbc:Note/text()", "false()", 2],
+    ["comment()", "false()", 1],
+    ["processing-instruction()", "false()", 1],
+    ["/*/cbc:Note", "count(text()) = 2", 0],
+    ["/*/cbc:Note", "count(text()) = 1", 1],
+    ["cbc:Note/@languageID", "self::*", 0],
+    ["/*[('a', 'b')]", "true()", "FORG0006"],
+    ["/*", "matches('a{', 'a{')", "FORX0002"],
+    ["//processing-instruction()", "string-length(.) = 1", 1],
+    ["//processing-instruction()", "string-length(.) = 3", 0],
+  ])("runs %s with %s like fontoxpath", async (context, test, expected) => {
+    const xml = new TextDecoder().decode(en).replace(/<cbc:DocumentCurrencyCode/, '<cbc:Note languageID="de">12<!--c--><?p \u00a0i\t?>34</cbc:Note>$&')
+    const own = `<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2">
+      <ns prefix="cbc" uri="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"/>
+      <pattern><rule context="${context.replace("/*/cbc:Note", "/*/cbc:Note[@languageID]").replace(/^(comment|proc)/, "cbc:Note/$1")}"><assert id="OWN" test="${test}">no</assert></rule></pattern></schema>`
+    const r = await createValidator({ customRuleSets: [customRuleSet({ id: "own", syntax: "ubl-invoice", schematron: { "own.sch": own } })] }).validate(xml, { ruleSet: "own" })
+    if (typeof expected === "string") expect([r.complete, r.problems[0]?.error]).toEqual([false, expect.stringContaining(expected)])
+    else expect([r.complete, r.findings.length]).toEqual([true, expected])
+  })
+
+  describe("made from an official one", () => {
+    const own = (test: string, id = "OWN") => `<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2"><pattern><rule context="/*"><assert id="${id}" test="${test}">no</assert></rule></pattern></schema>`
+    const rules = new URL("../../rules/", import.meta.url)
+    const manifest = JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")) as Manifest
+    const official = manifest.ruleSets.find((r) => r.id === "en16931-ubl-invoice" && r.origin.kind === "kosit-scenario")!
+    const file = official.steps.flatMap((s) => (s.kind === "schematron" ? [s.file] : []))[0]!
+    const key = `${official.id}@${official.version}`
+    const outcome = async (v: ReturnType<typeof createValidator>, ruleSet: string) => {
+      const r = await v.validate(en, { ruleSet })
+      return [r.complete, r.findings.map((f) => f.ruleId).filter((id) => id === "OWN").length]
+    }
+
+    it("runs the added rules like any of the user's", async () => {
+      const mix = { ...official, id: "mix", steps: [...official.steps, { kind: "schematron" as const, name: "own", file: "own.sch", includes: [] }] }
+      const v = createValidator({ customRuleSets: [{ ruleSet: mix, files: { "own.sch": own("matches('0', '[0-\\d]')") } }] })
+      expect(await outcome(v, "mix")).toEqual([false, 0])
+    })
+
+    it("keeps files of the same path apart", async () => {
+      const v = () => createValidator({ customRuleSets: [{ ruleSet: { ...official, id: "mix" }, files: { [file]: own("false()") } }] })
+      for (const order of [["mix", key], [key, "mix"]]) {
+        const validator = v()
+        for (const id of order) expect(await outcome(validator, id)).toEqual([true, id === "mix" ? 1 : 0])
+      }
+    })
+
+    it("checks the schema that an official one leads to", async () => {
+      const xsd = official.steps.find((s) => s.kind === "xsd")!
+      const at = (name: string) => xsd.files.find((f) => f.endsWith(name))!
+      const text = (p: string) => readFileSync(new URL(`data/${p}`, rules), "utf8")
+      const types = at("UBL-UnqualifiedDataTypes-2.1.xsd")
+      const importing = at("UBL-QualifiedDataTypes-2.1.xsd")
+      const other = types.replace(/[^/]*$/, "other.xsd")
+      const files = {
+        [other]: text(types).replace(/<xsd:extension base="ccts-cct:IdentifierType"\s*\/>/, '<xsd:extension base="ccts-cct:IdentifierType"><xsd:attribute name="extra" use="required"/></xsd:extension>'),
+        [importing]: text(importing).replace("UBL-UnqualifiedDataTypes-2.1.xsd", "other.xsd"),
+      }
+      const mix = { ...official, id: "mix", steps: [{ ...xsd, files: [...xsd.files, other] }] }
+      const r = await createValidator({ customRuleSets: [{ ruleSet: mix, files }] }).validate(en, { ruleSet: "mix" })
+      expect(r.findings[0]?.message).toContain("'extra' is required")
+    })
+
+    it("keeps the phase of a step whose file is used without one, too", async () => {
+      const step = official.steps.find((s) => s.kind === "schematron")!
+      for (const steps of [[step, { ...step, phase: "missing" }], [{ ...step, phase: "missing" }, step]])
+        await expect(createValidator({ customRuleSets: [{ ruleSet: { ...official, id: "mix", steps }, files: {} }] }).validate(en, { ruleSet: "mix" })).rejects.toThrow(/phase "missing" not found/)
+    })
+
+    it("does not take other files for official ones because the manifest says so", async () => {
+      const paths = official.steps.flatMap((s) => (s.kind === "xsd" ? [s.schema, ...s.files] : [s.file, ...s.includes]))
+      const files = Object.fromEntries(paths.map((p) => [p, new Uint8Array(readFileSync(new URL(`data/${p}`, rules)))]))
+      expect(await outcome(createValidator({ rules: rulesFromMemory(manifest, files) }), key)).toEqual([true, 0])
+      expect(await outcome(createValidator({ rules: rulesFromMemory(manifest, { ...files, [file]: own("matches('0', '[0-\\d]')") }) }), key)).toEqual([false, 0])
+    })
+  })
+
+  it("reads a file again that could not be read", async () => {
+    const rules = new URL("../../rules/", import.meta.url)
+    let down = true
+    const file = async (p: string) => {
+      if (down && p.endsWith("UBL-Waybill-2.1.xsd")) throw new Error("down")
+      return new Uint8Array(readFileSync(new URL(`data/${p}`, rules)))
+    }
+    const v = createValidator({ rules: { manifest: async () => JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")) as Manifest, file } })
+    // Only libxml2 needs that file, and only it reads other encodings.
+    const ascii = new TextDecoder().decode(en).replace(/^<\?xml.*?\?>/, '<?xml version="1.0" encoding="US-ASCII"?>').replace(/[^\0-\x7f]/g, "?")
+    await v.validate(en)
+    await expect(v.validate(Buffer.from(ascii))).rejects.toThrow("down")
+    down = false
+    expect((await v.validate(Buffer.from(ascii))).valid).toBe(true)
   })
 
   it("runs on request and renders messages", async () => {

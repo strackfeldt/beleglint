@@ -1,6 +1,7 @@
 {
   "pages": [
     "index",
+    "cli",
     "report",
     "rule-sets",
     "errors",

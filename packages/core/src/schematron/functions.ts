@@ -10,8 +10,9 @@
 // big-integer `mod 97` is wrong). Those have native implementations, pinned to a fingerprint of the
 // upstream definition: if upstream changes the function, compilation fails instead of silently
 // running stale native code.
-import type { Element, Node } from "../xml.ts"
-import { evaluateXPathToBoolean, registerCustomXPathFunction, registerXQueryModule, evaluateXPathToString } from "../xpath.ts"
+import type { Element, Node } from "../dom.ts"
+import type { UserFunction } from "../fast/xpath.ts"
+import { fontoxpath } from "../lazy.ts"
 import { Scope, letPrefix, stringLiteral, type Let } from "./lets.ts"
 import { SchematronCompileError } from "./errors.ts"
 
@@ -24,6 +25,10 @@ export interface CompiledFunctions {
   readonly moduleImports: Readonly<Record<string, string>>
   /** Names of functions that run natively instead of being interpreted. */
   readonly native: ReadonlyArray<string>
+  /** By `{namespace}local`; native ones as in NATIVE. */
+  readonly definitions?: ReadonlyMap<string, UserFunction | NativeFunction>
+  /** Make the functions known to fontoxpath (once). */
+  readonly register?: () => void
 }
 
 /** FNV-1a 32-bit over whitespace-normalised text. */
@@ -36,40 +41,41 @@ export const fingerprint = (text: string): string => {
   return h.toString(16).padStart(8, "0")
 }
 
-interface NativeFunction {
+export interface NativeFunction {
   /** Fingerprint of the upstream xsl:function element this replaces. */
   readonly fingerprints: ReadonlyArray<string>
   readonly params: ReadonlyArray<string>
   readonly returns: string
-  readonly make: (globals: (name: string) => string) => (...args: any[]) => unknown
+  /** A schema variable the function uses. */
+  readonly global: string
+  readonly call: (arg: string, global: string, matches: (input: string, pattern: string) => boolean) => boolean
 }
 
 // Keyed by "{namespace-uri}local-name" of the upstream (not remapped) namespace.
-const NATIVE: Readonly<Record<string, NativeFunction>> = {
+export const NATIVE: Readonly<Record<string, NativeFunction>> = {
   // XRechnung: IBAN check digits (ISO 13616 mod 97 over a ~30-digit integer).
   "{xrechnung}checkIBAN": {
     fingerprints: ["20c91810" /* XRechnung Schematron 2.6.0 */],
     params: ["xs:string"],
     returns: "xs:boolean",
-    make: (globals) => {
-      let regex: string | undefined
-      return (_ctx: unknown, iban: string) => {
-        // normalize-space(replace($iban, '([\s])', ''))  — XPath \s is [ \t\n\r]
-        const normalized = iban.replace(/[ \t\n\r]/g, "")
-        regex ??= globals("XR-IBAN-REGEX")
-        if (!evaluateXPathToBoolean("matches($s, $r)", null, null, { s: normalized, r: regex })) return false
-        const rearranged = normalized.slice(4) + normalized.slice(0, 2).toUpperCase() + normalized.slice(2, 4)
-        let digits = ""
-        for (const ch of rearranged) {
-          const cp = ch.codePointAt(0)!
-          digits += String(cp > 64 ? cp - 55 : cp - 48)
-        }
-        if (!/^-?\d+$/.test(digits)) return false
-        return BigInt(digits) % 97n === 1n
+    global: "XR-IBAN-REGEX",
+    call: (iban, regex, matches) => {
+      // normalize-space(replace($iban, '([\s])', ''))  — XPath \s is [ \t\n\r]
+      const normalized = iban.replace(/[ \t\n\r]/g, "")
+      if (!matches(normalized, regex)) return false
+      const rearranged = normalized.slice(4) + normalized.slice(0, 2).toUpperCase() + normalized.slice(2, 4)
+      let digits = ""
+      for (const ch of rearranged) {
+        const cp = ch.codePointAt(0)!
+        digits += String(cp > 64 ? cp - 55 : cp - 48)
       }
+      if (!/^-?\d+$/.test(digits)) return false
+      return BigInt(digits) % 97n === 1n
     },
   },
 }
+
+export const nativeFunction = (key: string): NativeFunction => NATIVE[key]!
 
 const registeredModules = new Set<string>()
 const registeredNative = new Set<string>()
@@ -146,13 +152,13 @@ export const translateFunctions = (
   schemaKey: string,
 ): CompiledFunctions => {
   const fns = [...fnElements]
-  if (fns.length === 0) return { namespaces: {}, moduleImports: {}, native: [] }
+  if (fns.length === 0) return { namespaces: {}, moduleImports: {}, native: [], definitions: new Map(), register: () => {} }
   const suffix = `#beleglint-${fingerprint(schemaKey)}`
   // Constant globals referenced from function bodies: bound inside the function (no context item).
   const fnScope = (params: ReadonlySet<string>) => new Scope(globals, [], (l) => l.value, params)
   const globalValue = (name: string) => {
     const scope = new Scope(globals, [], (l) => l.value)
-    return evaluateXPathToString(scope.prefixFor(`$${name}`) + `$${name}`, null)
+    return fontoxpath.get().evaluateXPathToString(scope.prefixFor(`$${name}`) + `$${name}`, null)
   }
 
   // Group by upstream namespace URI.
@@ -160,6 +166,7 @@ export const translateFunctions = (
   const namespaces: Record<string, string> = {}
   const moduleImports: Record<string, string> = {}
   const native: string[] = []
+  const definitions = new Map<string, UserFunction | NativeFunction>()
 
   for (const fn of fns) {
     const qname = fn.getAttribute("name") ?? ""
@@ -176,11 +183,7 @@ export const translateFunctions = (
       const fp = fingerprint(paramsAndBodyText(fn) + "|" + (fn.textContent ?? ""))
       if (!nativeFn.fingerprints.includes(fp))
         throw new SchematronCompileError(`upstream definition of ${qname} changed (fingerprint ${fp}); the native implementation must be re-checked`)
-      const key = `{${uniqueUri}}${local}`
-      if (!registeredNative.has(key)) {
-        registerCustomXPathFunction({ namespaceURI: uniqueUri, localName: local }, [...nativeFn.params], nativeFn.returns, nativeFn.make(globalValue) as never)
-        registeredNative.add(key)
-      }
+      definitions.set(`{${uniqueUri}}${local}`, nativeFn)
       native.push(qname)
       continue
     }
@@ -190,6 +193,12 @@ export const translateFunctions = (
     const body = fn.childNodes.filter((n) => !(n.nodeType === 1 && (n as Element).namespaceURI === XSL_NS && (n as Element).localName === "param"))
     const bodyExpr = translateSequence(body)
     const lets = fnScope(paramNames).needed(bodyExpr)
+    if (lets.length === 0)
+      definitions.set(`{${uniqueUri}}${local}`, {
+        params: params.map((p) => ({ name: p.getAttribute("name")!, as: p.getAttribute("as") ?? undefined })),
+        body: bodyExpr,
+        as: fn.getAttribute("as") ?? undefined,
+      })
     const sig = params.map((p) => `$${p.getAttribute("name")} as ${p.getAttribute("as") ?? "item()*"}`).join(", ")
     const as = fn.getAttribute("as")
     const decl = `declare function ${prefix}:${local}(${sig})${as ? ` as ${as}` : ""} {\n  ${letPrefix(lets)}(${bodyExpr})\n};`
@@ -198,22 +207,36 @@ export const translateFunctions = (
     byNs.set(uniqueUri, entry)
   }
 
-  for (const [uniqueUri, { prefix, decls }] of byNs) {
+  for (const [uniqueUri, { prefix }] of byNs) {
     moduleImports[prefix] = uniqueUri
     for (const [p, u] of Object.entries(namespaces)) if (u === uniqueUri) moduleImports[p] = uniqueUri
-    if (registeredModules.has(uniqueUri)) continue
-    const nsDecls = Object.entries({ ...schemaNamespaces, ...namespaces })
-      .filter(([p]) => p !== prefix && p !== "xs" && p !== "xml")
-      .map(([p, u]) => `declare namespace ${p} = ${stringLiteral(u)};`)
-    const module = [`module namespace ${prefix} = ${stringLiteral(uniqueUri)};`, ...nsDecls, ...decls].join("\n")
-    try {
-      registerXQueryModule(module)
-    } catch (e) {
-      throw new SchematronCompileError(`could not register functions of namespace ${uniqueUri}: ${(e as Error).message}\n${module}`)
-    }
-    registeredModules.add(uniqueUri)
   }
-  return { namespaces, moduleImports, native }
+
+  const register = () => {
+    const { evaluateXPathToBoolean, registerCustomXPathFunction, registerXQueryModule } = fontoxpath.get()
+    const matches = (s: string, r: string) => evaluateXPathToBoolean("matches($s, $r)", null, null, { s, r })
+    for (const [key, f] of definitions) {
+      if (!("call" in f) || registeredNative.has(key)) continue
+      const [, namespaceURI, localName] = /^\{(.*)\}(.*)$/.exec(key)!
+      let global: string | undefined
+      registerCustomXPathFunction({ namespaceURI: namespaceURI!, localName: localName! }, [...f.params], f.returns, ((_context: unknown, arg: string) => f.call(arg, (global ??= globalValue(f.global)), matches)) as never)
+      registeredNative.add(key)
+    }
+    for (const [uniqueUri, { prefix, decls }] of byNs) {
+      if (registeredModules.has(uniqueUri)) continue
+      const nsDecls = Object.entries({ ...schemaNamespaces, ...namespaces })
+        .filter(([p]) => p !== prefix && p !== "xs" && p !== "xml")
+        .map(([p, u]) => `declare namespace ${p} = ${stringLiteral(u)};`)
+      const module = [`module namespace ${prefix} = ${stringLiteral(uniqueUri)};`, ...nsDecls, ...decls].join("\n")
+      try {
+        registerXQueryModule(module)
+      } catch (e) {
+        throw new SchematronCompileError(`could not register functions of namespace ${uniqueUri}: ${(e as Error).message}\n${module}`)
+      }
+      registeredModules.add(uniqueUri)
+    }
+  }
+  return { namespaces, moduleImports, native, definitions, register }
 }
 
 /** Canonical text of a function definition (params, selects, tests) for fingerprinting. */

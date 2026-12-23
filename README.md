@@ -11,6 +11,8 @@ E-Rechnungen prüfen und erstellen, ohne Java: [Kurzfassung auf Deutsch](package
 **[Try it in your browser](https://beleglint.vercel.app)** · [Documentation](https://beleglint.vercel.app/docs) ·
 [npm package](packages/core#readme) · [How it compares](packages/core/README.md#how-it-compares) · [Cloudflare Workers example](examples/cloudflare-worker)
 
+Check a file from the command line with `npx beleglint invoice.xml` ([options](https://beleglint.vercel.app/docs/cli)), or use it in code:
+
 ```sh
 npm install beleglint
 ```
@@ -54,8 +56,6 @@ level, and accept/reject. CI posts the numbers as a comment on every pull reques
 
 Known limitations:
 
-- Large invoices are slow: version 0.3.0 needs about 7 seconds for 1,000 lines in UBL and 40 seconds
-  in CII.
 - Invoice XML and Schematron files must be namespace-well-formed and at most 1,024 elements
   deep. The parser rejects `DOCTYPE` declarations because it cannot apply DTD defaults.
 - `parseInput` and `parseInputAsync` from `beleglint/effect` return a document for read-only

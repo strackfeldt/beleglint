@@ -1,0 +1,149 @@
+// Performance tests: is beleglint still as fast as it was, and still faster than comparable packages?
+//
+//   node src/cli.ts [--alone] [--beleglint <path of another build's dist/index.js>]
+//
+// Needs a build (pnpm --filter beleglint build). Every number is the best of several processes, because
+// other work on the machine only ever adds time, and whoever is compared takes turns, so that a slow
+// phase hits all of them. A check that fails is measured again with more processes before it counts.
+// Exit code 1 if any check fails:
+//
+//   limit    beleglint alone. Far above the usual time, because machines differ; the aim is to catch
+//            what makes validation several times slower, such as an expression that cannot be compiled.
+//   growth   the time per line of a large invoice compared with a smaller one, in the same process.
+//   fastest  beleglint takes less time than each of the other packages (not with --alone). Where two
+//            are level, `ratio` allows it a little more.
+//
+// The other packages are third-party code. Their processes get no environment variables, and Node's
+// permission model denies them the network, writing files and starting programs.
+import { execFile } from "node:child_process"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { basename, join, resolve } from "node:path"
+import { promisify } from "node:util"
+import { invoice } from "./invoices.ts"
+import { VALIDATORS, type Validator } from "./validators.ts"
+
+interface Measure {
+  readonly name: string
+  readonly what: "first" | "small" | "large"
+  readonly syntax: "ubl" | "cii"
+  readonly lines: number
+  /** Milliseconds. */
+  readonly limit: number
+  /** beleglint's time divided by that of another package must stay below this. Default 1. */
+  readonly ratio?: Partial<Record<Validator, number>>
+}
+
+const MEASURES: ReadonlyArray<Measure> = [
+  { name: "first validation, UBL", what: "first", syntax: "ubl", lines: 1, limit: 200 },
+  { name: "first validation, CII", what: "first", syntax: "cii", lines: 1, limit: 200 },
+  // Level with attestwire: 8 % ahead on one machine, 16 % behind on GitHub's. The room is for that.
+  { name: "1 line, UBL", what: "small", syntax: "ubl", lines: 1, limit: 3, ratio: { attestwire: 1.3 } },
+  { name: "1 line, CII", what: "small", syntax: "cii", lines: 1, limit: 3 },
+  { name: "1000 lines, UBL", what: "large", syntax: "ubl", lines: 1000, limit: 250 },
+  { name: "1000 lines, CII", what: "large", syntax: "cii", lines: 1000, limit: 250 },
+]
+const GROWTH = { from: 250, to: 2000, limit: 1.6 }
+/** Processes per number: at first, then in total if a check fails. */
+const ROUNDS = [5, 11, 21]
+
+const args = process.argv.slice(2)
+const alone = args.includes("--alone")
+const build = args.includes("--beleglint") ? resolve(args[args.indexOf("--beleglint") + 1]!) : undefined
+
+const root = resolve(import.meta.dirname, "../../..")
+const dir = mkdtempSync(join(tmpdir(), "beleglint-perf-"))
+const run = async (validator: Validator, what: string, ...files: string[]): Promise<number[]> => {
+  const permissions = ["--permission", ...[root, dir, ...(build ? [resolve(build, "../../../..")] : [])].map((p) => `--allow-fs-read=${p}`)]
+  const { stdout } = await promisify(execFile)(process.execPath, [...permissions, join(import.meta.dirname, "measure.ts"), validator, what, ...files], {
+    env: validator === "beleglint" && build ? { BELEGLINT: build } : {},
+    timeout: 180_000,
+  }).catch((e) => {
+    throw e.killed ? new Error(`${validator} took more than three minutes: ${what} ${files.map((f) => basename(f)).join(" ")}`) : e
+  })
+  const ms = stdout.trim().split(/\s+/).map(Number)
+  if (ms.length !== (what === "growth" ? 2 : 1) || !ms.every((n) => Number.isFinite(n) && n > 0)) throw new Error(`${validator} ${what}: expected milliseconds, got ${JSON.stringify(stdout.slice(0, 200))}`)
+  return ms
+}
+const file = async (syntax: "ubl" | "cii", lines: number) => {
+  const path = join(dir, `${syntax}-${lines}.xml`)
+  writeFileSync(path, await invoice(syntax, lines))
+  return path
+}
+const best = (ms: ReadonlyArray<number>) => Math.min(...ms)
+const show = (n: number) => n.toFixed(n < 10 ? 2 : 0)
+
+interface Problem {
+  readonly text: string
+  /** How many times the allowed time it took. */
+  readonly factor: number
+}
+const failures: string[] = []
+/** Measure until all checks pass, or often enough to be sure that they do not. */
+const check = async (measure: (round: number) => Promise<void>, problems: () => ReadonlyArray<Problem>) => {
+  let round = 0
+  const end = performance.now() + 180_000
+  // No noise explains five times as long.
+  const isClear = () => round > 0 && (performance.now() > end || problems().some((p) => p.factor > 5))
+  for (const rounds of ROUNDS) {
+    while (round < rounds && !isClear()) await measure(round++)
+    if (problems().length === 0) return
+  }
+  failures.push(...problems().map((p) => p.text))
+}
+
+const validators = (Object.keys(VALIDATORS) as Validator[]).filter((v) => !alone || v === "beleglint")
+const others = validators.filter((v) => v !== "beleglint")
+try {
+  console.log(`| ms | ${validators.join(" | ")} |\n|---|${validators.map(() => "---:|").join("")}`)
+  for (const { name, what, syntax, lines, limit, ratio } of MEASURES) {
+    const path = await file(syntax, lines)
+    const ms = Object.fromEntries(validators.map((v) => [v, [] as number[]])) as Record<Validator, number[]>
+    await check(
+      async (round) => {
+        for (const v of validators) {
+          // One look is enough at a package that takes many times as long.
+          if (round > 0 && ms[v][0]! > 5 * ms.beleglint[0]!) continue
+          ms[v].push((await run(v, what, path))[0]!)
+        }
+      },
+      () => {
+        const own = best(ms.beleglint)
+        return [
+          { text: `${name}: ${show(own)} ms, limit ${limit} ms`, factor: own / limit },
+          ...others.map((v) => ({ text: `${name}: ${show(own)} ms, ${v} ${show(best(ms[v]))} ms`, factor: own / best(ms[v]) / (ratio?.[v] ?? 1) })),
+        ].filter((p) => p.factor >= 1)
+      },
+    )
+    console.log(`| ${name} | ${validators.map((v) => show(best(ms[v]))).join(" | ")} |`)
+  }
+
+  console.log(`\n| ms per line | ${GROWTH.from} lines | ${GROWTH.to} lines |\n|---|---:|---:|`)
+  for (const syntax of ["ubl", "cii"] as const) {
+    const paths = [await file(syntax, GROWTH.from), await file(syntax, GROWTH.to)]
+    const smaller: number[] = []
+    const larger: number[] = []
+    await check(
+      async () => {
+        const [a, b] = (await run("beleglint", "growth", ...paths)) as [number, number]
+        smaller.push(a / GROWTH.from)
+        larger.push(b / GROWTH.to)
+      },
+      () => {
+        const growth = best(larger) / best(smaller)
+        const text = `${syntax.toUpperCase()}: a line of an invoice with ${GROWTH.to} lines takes ${growth.toFixed(1)} times as long as with ${GROWTH.from}, limit ${GROWTH.limit}`
+        return [{ text, factor: growth / GROWTH.limit }].filter((p) => p.factor >= 1)
+      },
+    )
+    console.log(`| ${syntax.toUpperCase()} | ${best(smaller).toFixed(4)} | ${best(larger).toFixed(4)} |`)
+  }
+} catch (e) {
+  failures.push((e as Error).message)
+} finally {
+  rmSync(dir, { recursive: true, force: true })
+}
+
+if (failures.length > 0) {
+  console.error(`\nFailed:\n${failures.map((f) => `- ${f}`).join("\n")}`)
+  process.exitCode = 1
+} else console.log("\nAll checks passed.")

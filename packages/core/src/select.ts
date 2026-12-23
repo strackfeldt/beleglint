@@ -1,7 +1,12 @@
 // Document inspection and rule-set selection. Pure.
-import type { Document } from "./xml.ts"
-import type { DocumentInfo, RuleSet, Syntax } from "./model.ts"
-import { evaluateXPathToBoolean, evaluateXPathToString } from "./xpath.ts"
+import type { Document } from "./dom.ts"
+import { treeOfDocument } from "./fast/documents.ts"
+import { matchKey } from "./checksum.ts"
+import { BAIL, begin, compileXPath, finish, joined, type Expr } from "./fast/xpath.ts"
+import { fontoxpath, Missing } from "./lazy.ts"
+import { isShippedMatch } from "./shipped.ts"
+import { namesOf } from "./schematron/program.ts"
+import type { DocumentInfo, RuleSet, Syntax } from "./types.ts"
 
 const NS = {
   ubl: "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2",
@@ -11,8 +16,35 @@ const NS = {
   ram: "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100",
   udt: "urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100",
 } as const
-const resolver = (p: string | null) => (p ? (NS as Record<string, string>)[p] ?? null : null)
-const str = (expr: string, doc: Document) => evaluateXPathToString(expr, doc, null, null, { namespaceResolver: resolver }).trim()
+
+const compiled = new WeakMap<object, Map<string, Expr | undefined>>()
+const compile = (xpath: string, namespaces: Readonly<Record<string, string>>): Expr | undefined => {
+  let cache = compiled.get(namespaces)
+  if (!cache) compiled.set(namespaces, (cache = new Map()))
+  if (!cache.has(xpath)) cache.set(xpath, compileXPath(xpath, namesOf(namespaces), () => undefined))
+  return cache.get(xpath)
+}
+
+/** Evaluate an expression at the document node; like the rules, with fontoxpath where necessary, and always if it is not a shipped one. */
+const evaluate = <A>(doc: Document, xpath: string, namespaces: Readonly<Record<string, string>>, fast: (e: Expr) => ((n: number) => A) | undefined, slow: (engine: ReturnType<typeof fontoxpath.get>) => EvaluateXPath<A>, shipped = true): A => {
+  const tree = treeOfDocument(doc)
+  const e = shipped ? compile(xpath, namespaces) : undefined
+  const run = e && fast(e)
+  if (run) {
+    begin(tree)
+    try {
+      return run(0)
+    } catch (x) {
+      if (x !== BAIL) throw x
+    } finally {
+      finish()
+    }
+  }
+  return slow(fontoxpath.get())(xpath, doc, null, null, { namespaceResolver: (p: string | null) => (p ? namespaces[p] ?? null : null) })
+}
+type EvaluateXPath<A> = (selector: string, contextItem: Document, domFacade: null, variables: null, options: { readonly namespaceResolver: (p: string | null) => string | null }) => A
+
+const str = (expr: string, doc: Document) => evaluate(doc, expr, NS, joined, (x) => x.evaluateXPathToString).trim()
 
 /** ZUGFeRD 2.x / Factur-X profiles by guideline (specification) identifier. */
 export const PROFILES: Readonly<Record<string, string>> = {
@@ -25,11 +57,12 @@ export const PROFILES: Readonly<Record<string, string>> = {
 }
 
 export const inspect = (doc: Document): Omit<DocumentInfo, "source" | "attachment"> => {
-  const root = doc.documentElement
+  const tree = treeOfDocument(doc)
+  const root = tree.size > 1 ? tree.nameOf(tree.name[1]!) : undefined
   let syntax: Syntax | undefined
-  if (root?.namespaceURI === NS.ubl && root.localName === "Invoice") syntax = "ubl-invoice"
-  else if (root?.namespaceURI === NS.cn && root.localName === "CreditNote") syntax = "ubl-creditnote"
-  else if (root?.namespaceURI === NS.rsm && root.localName === "CrossIndustryInvoice") syntax = "cii"
+  if (root?.namespace === NS.ubl && root.local === "Invoice") syntax = "ubl-invoice"
+  else if (root?.namespace === NS.cn && root.local === "CreditNote") syntax = "ubl-creditnote"
+  else if (root?.namespace === NS.rsm && root.local === "CrossIndustryInvoice") syntax = "cii"
   if (!syntax) return {}
   const specificationId =
     syntax === "cii"
@@ -73,17 +106,21 @@ export const pickVersion = (versions: ReadonlyArray<RuleSet>, date: string): { r
   return { ruleSet: fallback, note: `(${date} is before every shipped spec version; using ${fallback.spec})` }
 }
 
+const keys = new WeakMap<RuleSet["match"], string>()
+
 /** Auto-selection: every rule set whose KoSIT-style match XPath holds; then the version valid on the date. */
 export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, date: string, dateSource: string): Selection => {
   const matching = new Map<string, RuleSet[]>()
   const cache = new Map<string, boolean>()
   for (const rs of ruleSets) {
-    const key = JSON.stringify([rs.match.xpath, rs.match.namespaces])
+    let key = keys.get(rs.match)
+    if (!key) keys.set(rs.match, (key = matchKey(rs.match)))
     let ok = cache.get(key)
     if (ok === undefined) {
       try {
-        ok = evaluateXPathToBoolean(rs.match.xpath, doc, null, null, { namespaceResolver: (p: string | null) => (p ? rs.match.namespaces[p] ?? null : null) })
-      } catch {
+        ok = evaluate(doc, rs.match.xpath, rs.match.namespaces, (e) => (n) => e.test(n), (x) => x.evaluateXPathToBoolean, isShippedMatch(rs.match))
+      } catch (e) {
+        if (e instanceof Missing) throw e
         ok = false
       }
       cache.set(key, ok)

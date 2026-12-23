@@ -1,10 +1,22 @@
 // Node, Bun, Deno: read the installed @beleglint/rules package.
-import { readFile } from "node:fs/promises"
+import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { fromReader, type RuleSource } from "./rule-source.ts"
 
 export const defaultRuleSource = (): RuleSource => {
   const dir = dirname(fileURLToPath(import.meta.resolve("@beleglint/rules/manifest.json")))
-  return fromReader(async (path) => new Uint8Array(await readFile(join(dir, path))))
+  // Reading a file synchronously takes less time than a round trip through the thread pool.
+  return fromReader(async (path) => new Uint8Array(readFileSync(join(dir, path))))
 }
+
+/** The images that scripts/images.ts puts next to the built files; there are none for the sources. */
+export const defaultImage = (path: string): Uint8Array | undefined => {
+  try {
+    return readFileSync(new URL(`./images/${imageName(path)}`, import.meta.url))
+  } catch {
+    return undefined
+  }
+}
+
+export const imageName = (path: string) => path.replace(/[^\w.-]/g, "_") + ".json"

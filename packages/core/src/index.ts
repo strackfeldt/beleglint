@@ -1,19 +1,24 @@
 // Promise API. For the Effect-native API, import "beleglint/effect".
 //
 // This entry is published with the used parts of Effect bundled in, so nothing exported here may
-// mention Effect in its types (scripts/check-package.mjs checks the published files).
-import { Effect, Layer, ManagedRuntime } from "effect"
-import { defaultRuleSource } from "#default-rules"
-import type * as Internal from "./errors.ts"
-import { RuleFiles } from "./rule-files.ts"
+// mention Effect in its types (scripts/check-package.mjs checks the published files). It loads
+// quickly because it imports neither Effect nor fontoxpath nor libxml2; see lazy.ts.
+import { defaultImage, defaultRuleSource } from "#default-rules"
+import { createCore, Failure } from "./core.ts"
+import { fontoxpath, libxml2, xmlParser } from "./lazy.ts"
+import { readManifest } from "./manifest.ts"
+import { toPublicError } from "./public-errors.ts"
 import type { RuleSource } from "./rule-source.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, Syntax, ValidateOptions } from "./types.ts"
-import { Validator } from "./validator.ts"
 
 export type { Report, Finding, Severity, StepReport, DocumentInfo, EngineProblem, RuleSet, Manifest, Syntax } from "./types.ts"
 export type { ValidateOptions, CustomRuleSet, Input } from "./types.ts"
 export { InputError, NoMatchingRuleSet, RuleSetNotFound, RuleFileError, RuleSetCompileError, type ValidationError } from "./public-errors.ts"
 export { fromUrl as rulesFromUrl, fromMemory as rulesFromMemory, type RuleSource } from "./rule-source.ts"
+
+xmlParser.loadWith(() => import("./xml.ts"))
+fontoxpath.loadWith(() => import("./xpath.ts"))
+libxml2.loadWith(() => import("./libxml2.ts"))
 
 export interface ValidatorOptions {
   /** Where rule files come from. Default: the installed @beleglint/rules package (Node only). */
@@ -33,20 +38,44 @@ export interface BeleglintValidator {
 
 /** Create a validator. Compiled rule sets are cached per validator; reuse it. */
 export const createValidator = (options: ValidatorOptions = {}): BeleglintValidator => {
-  const runtime = ManagedRuntime.make(
-    Validator.layer({
-      ...(options.customRuleSets ? { customRuleSets: options.customRuleSets } : {}),
-      ...(options.cacheCapacity ? { cacheCapacity: options.cacheCapacity } : {}),
-    }).pipe(Layer.provide(RuleFiles.layer(RuleFiles.fromSource(options.rules ?? defaultRuleSource())))),
-  )
-  const run = <A>(f: (v: Validator.Interface) => Effect.Effect<A, Internal.ValidationError>) =>
-    runtime.runPromise(Effect.flatMap(Validator.Service, f))
+  const source = options.rules ?? defaultRuleSource()
+  const loading = async <A>(path: string, load: () => Promise<A>): Promise<A> => {
+    try {
+      return await load()
+    } catch (e) {
+      throw new Failure("RuleFileError", e instanceof Error ? e.message : String(e), { path })
+    }
+  }
+  const core = createCore({
+    rules: {
+      manifest: () =>
+        loading("manifest.json", async () => {
+          const raw = await source.manifest()
+          return readManifest(raw) ?? (await import("./model.ts")).decodeManifest(raw)
+        }),
+      file: (path) => loading(path, () => source.file(path)),
+      ...(options.rules ? {} : { image: defaultImage }),
+    },
+    customRuleSets: options.customRuleSets,
+    cacheCapacity: options.cacheCapacity || undefined,
+  })
+  let disposed = false
+  const run = async <A>(f: () => Promise<A>): Promise<A> => {
+    if (disposed) throw new Error("this validator has been disposed")
+    try {
+      return await f()
+    } catch (e) {
+      throw e instanceof Failure ? toPublicError(e) : e
+    }
+  }
   return {
-    validate: (input, opts) => run((v) => v.validate(input, opts)),
-    ruleSets: () => run((v) => v.ruleSets),
-    manifest: () => run((v) => v.manifest),
-    warmUp: (rs) => run((v) => v.warmUp(rs)),
-    dispose: () => runtime.dispose(),
+    validate: (input, opts) => run(() => core.validate(input, opts)),
+    ruleSets: () => run(core.ruleSets),
+    manifest: () => run(core.manifest),
+    warmUp: (rs) => run(() => core.warmUp(rs)),
+    dispose: async () => {
+      disposed = true
+    },
   }
 }
 

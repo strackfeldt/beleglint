@@ -8,7 +8,10 @@
 // - schema-level and pattern-level <let>s are global variables evaluated against the document;
 //   rule-level <let>s are evaluated against the context node, in order;
 // - the document node, every element and every attribute are candidate context nodes.
-import { attach, parseXmlDocument, type Element } from "../xml.ts"
+import { attach, type Element } from "../dom.ts"
+import { parseDocument } from "../fast/documents.ts"
+import type { Ast } from "../fast/parse.ts"
+import type { AstReader } from "../image/ast.ts"
 import { translateFunctions, type CompiledFunctions } from "./functions.ts"
 import { Scope, type Let, stringLiteral } from "./lets.ts"
 import { patternToSelect } from "./match.ts"
@@ -55,9 +58,24 @@ export interface CompiledSchematron {
   readonly namespaces: Readonly<Record<string, string>>
   readonly functions: CompiledFunctions
   readonly patterns: ReadonlyArray<CompiledPattern>
+  /** See CompileOptions. */
+  readonly shipped?: boolean
 }
 
 export { SchematronCompileError }
+
+/** What program.ts needs to compile an expression, for the asserts and rules made here or in image.ts. */
+export interface Scoped {
+  readonly expr: string
+  /** `expr`, if it is already parsed. */
+  readonly ast?: () => Ast
+  readonly globals: ReadonlyArray<Let>
+  readonly locals: ReadonlyArray<Let>
+  /** For a rule: its asserts, if they need not be made to be evaluated. */
+  readonly tests?: { readonly count: number; readonly isReport: (assert: number) => boolean; readonly ast: (assert: number) => Ast; readonly needs: AstReader["needs"] }
+}
+export const scoped = new WeakMap<CompiledRule | CompiledAssert, Scoped>()
+export const scopeOf = (o: CompiledRule | CompiledAssert) => scoped.get(o)
 
 /** Resolves an include href relative to the including file; returns the file content. */
 export type IncludeResolver = (href: string, from: string) => { readonly path: string; readonly content: string }
@@ -70,6 +88,13 @@ export interface CompileOptions {
   readonly phase?: string
   /** Assert corrections (see errata.ts); each must match its upstream test exactly. */
   readonly errata?: ReadonlyArray<Erratum>
+  /**
+   * One of the rule files that come with beleglint. Their expressions run as closures (program.ts),
+   * whose results are compared with KoSIT's for exactly these files, and fontoxpath is only prepared
+   * when it has to evaluate something. All other rules run on fontoxpath, which knows all of XPath.
+   * Asked once all includes are resolved.
+   */
+  readonly shipped?: () => boolean
 }
 
 const schChildren = (el: Element, localName?: string) =>
@@ -93,7 +118,7 @@ const expandIncludes = (el: Element, path: string, resolve: IncludeResolver | un
     if (child.namespaceURI === SCH_NS && child.localName === "include") {
       if (!resolve) throw new SchematronCompileError(`<include href="${child.getAttribute("href")}"> but no include resolver given`)
       const r = resolve(requireAttr(child, "href"), path)
-      const included = parseXmlDocument(r.content).documentElement
+      const included = parseDocument(r.content).documentElement
       if (!included) throw new SchematronCompileError(`included file ${r.path} is empty`)
       attach(el, included, child)
       expandIncludes(included, r.path, resolve, depth + 1)
@@ -103,7 +128,7 @@ const expandIncludes = (el: Element, path: string, resolve: IncludeResolver | un
   }
 }
 
-const readMessage = (el: Element): MessagePart[] => {
+export const readMessage = (el: Element): MessagePart[] => {
   const parts: MessagePart[] = []
   const walk = (n: Element) => {
     for (const c of n.childNodes) {
@@ -123,7 +148,7 @@ const readMessage = (el: Element): MessagePart[] => {
 const FLAGS: ReadonlySet<string> = new Set(["fatal", "error", "warning", "information"])
 
 export const compileSchematron = (source: string, options: CompileOptions = {}): CompiledSchematron => {
-  const doc = parseXmlDocument(source)
+  const doc = parseDocument(source)
   const schema = doc.documentElement
   if (!schema || schema.namespaceURI !== SCH_NS || schema.localName !== "schema")
     throw new SchematronCompileError("not an ISO Schematron schema (root must be sch:schema)")
@@ -172,6 +197,8 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
     globals,
     source,
   )
+  const shipped = options.shipped?.() === true
+  if (!shipped) functions.register?.()
   Object.assign(namespaces, functions.namespaces)
 
   const patterns: CompiledPattern[] = []
@@ -199,22 +226,37 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
         if (!FLAGS.has(flag)) throw new SchematronCompileError(`unknown flag "${flag}" on ${a.getAttribute("id") ?? test}`)
         const message = readMessage(a)
         const valueExprs = message.flatMap((m) => (m.kind === "value-of" ? [m.expr] : []))
-        asserts.push({
+        const assert: CompiledAssert = {
           id,
           flag: flag as Flag,
           kind: a.localName,
           test,
-          expr: ruleScope.prefixFor(expr) + `(${expr})`,
+          get expr() {
+            return ruleScope.prefixFor(expr) + `(${expr})`
+          },
           message,
-          messagePrelude: ruleScope.prefixFor(...valueExprs),
-        })
+          get messagePrelude() {
+            return ruleScope.prefixFor(...valueExprs)
+          },
+        }
+        scoped.set(assert, { expr, globals, locals })
+        asserts.push(assert)
       }
-      rules.push({ context, select: ctxScope.prefixFor(context) + `(${select})`, asserts })
+      const rule: CompiledRule = {
+        context,
+        get select() {
+          return ctxScope.prefixFor(context) + `(${select})`
+        },
+        asserts,
+      }
+      scoped.set(rule, { expr: select, globals, locals })
+      rules.push(rule)
     }
     patterns.push({ id, rules })
   }
 
   return {
+    ...(shipped ? { shipped: true } : {}),
     title: schChildren(schema, "title")[0]?.textContent?.trim() ?? "",
     namespaces,
     functions,
