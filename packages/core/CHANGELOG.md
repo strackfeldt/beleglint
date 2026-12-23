@@ -1,5 +1,16 @@
 # beleglint
 
+## 0.4.0
+
+### Minor Changes
+
+- 40be1b1: **Command line.** `npx beleglint invoice.xml` checks XML and PDF files, directories and standard input. It prints each finding, with a link to the rule if it is a business rule, or the full reports with `--json`. The exit code is 0 if all invoices are valid, 1 if one is invalid or not fully checked, and 2 if a file could not be checked at all.
+- 40be1b1: **New engine.** It runs the same official rules, and its results match the KoSIT validator's on all invoices we compare. The XPath engine and libxml2 used so far are now loaded only for the invoices that need them; your own rules still run on that XPath engine. An `encoding` in an `<?xml-stylesheet?>` line is no longer taken for the invoice's encoding. The installed package is 1 MB larger because it contains the rules in a compiled form.
+
+### Patch Changes
+
+- eaef1f6: Describe the package by what people search for on npm, and add a comparison with other validators and a German summary to the README.
+
 ## 0.3.0
 
 ### Minor Changes
