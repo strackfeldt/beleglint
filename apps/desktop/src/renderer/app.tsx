@@ -3,7 +3,7 @@ import { BotIcon, DownloadIcon, FileCheckIcon, FilePenLineIcon, SparklesIcon } f
 import { toast } from "sonner"
 import icon from "../../../../assets/icon.svg"
 import type { Locale } from "../shared/decimal"
-import { getAt, newDraft } from "../shared/draft"
+import { getAt, newDraft, offeredDraft } from "../shared/draft"
 import type { Draft, Update } from "../shared/types"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -107,8 +107,7 @@ export function App() {
             <Button
               size="sm"
               onClick={() => {
-                // The user's own company and payment details stay unless the assistant sent others.
-                replaceDraft({ ...newDraft(today(), draft), ...offer }, t.offer.opened)
+                replaceDraft(offeredDraft(today(), draft, offer), t.offer.opened)
                 setOffer(null)
                 setTab("create")
               }}

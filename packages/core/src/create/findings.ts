@@ -8,7 +8,6 @@ import type { InvoiceIssue } from "./types.ts"
 const RULE_PATHS: Readonly<Record<string, Path>> = {
   "BR-DE-17": ["typeCode"],
   "BR-DE-18": ["paymentTerms"],
-  "BR-DE-19": ["payment", "iban"],
   "BR-DE-20": ["payment", "debtorIban"],
   "BR-DE-26": ["precedingInvoices"],
   "BR-DE-27": ["seller", "contact", "phone"],
@@ -16,14 +15,21 @@ const RULE_PATHS: Readonly<Record<string, Path>> = {
   "BR-DE-TMP-32": ["delivery", "date"],
 }
 
+/** Rules that test a group, of which there can be several, for one field. */
+const RULE_FIELDS: Readonly<Record<string, string>> = { "BR-DE-19": "iban" }
+
 /** Code list rules that point at an element but mean its attribute. */
 const RULE_ATTRIBUTES: Readonly<Record<string, string>> = {
   "BR-CL-03": "currencyID",
+  "BR-CL-07": "schemeID",
   "BR-CL-10": "schemeID",
   "BR-CL-11": "schemeID",
+  "BR-CL-13": "listID",
+  "BR-CL-21": "schemeID",
   "BR-CL-23": "unitCode",
   "BR-CL-24": "mimeCode",
   "BR-CL-25": "schemeID",
+  "BR-CL-26": "schemeID",
 }
 
 const localName = (name: string) => name.slice(name.indexOf(":") + 1)
@@ -50,6 +56,8 @@ const pathOf = (finding: Finding, root: XmlNode, { nodeAtLine }: Serialised): Pi
   const attributePath = node?.attributes[attribute ?? RULE_ATTRIBUTES[finding.ruleId] ?? ""]?.path
   if (attributePath) return { path: attributePath, exact: true }
   const nearest = trail.findLast((n) => n.path)
+  const field = RULE_FIELDS[finding.ruleId]
+  if (field && nearest) return { path: [...nearest.path!, field], exact: true }
   return { path: nearest?.path ?? [], exact: nearest !== undefined && nearest === node && !attribute && nearest.path!.length > 0 }
 }
 

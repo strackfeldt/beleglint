@@ -95,7 +95,7 @@ An invalid invoice does not throw. `validate` rejects only if there is nothing t
 
 ## Create an invoice
 
-`beleglint/create` writes XRechnung 3.0 as UBL or CII from a plain object. It calculates the totals and checks the result with the official rules before you get it:
+`beleglint/create` writes XRechnung 3.0 or plain EN 16931 as UBL or CII from a plain object. It calculates the totals and checks the result with the official rules before you get it:
 
 ```js
 import { createInvoice } from "beleglint/create"
@@ -129,6 +129,8 @@ console.log(totals.net, totals.vat, totals.due) // 1140.00 216.60 1356.60
 ```
 
 If something is missing or wrong, it throws and names the input field, for example `lines[0].unit: Missing unit code (BT-130) […] [BR-23]`. Amounts are calculated exactly, never with floating point. Pass the totals of your own system as `expectedTotals` to have any difference rejected, even one cent.
+
+For plain EN 16931, which is also the ZUGFeRD/Factur-X profile EN 16931 (COMFORT), add `profile: "en16931"`. Fields that only XRechnung requires, such as the buyer reference and the seller's contact, are optional then.
 
 It writes XML, not ZUGFeRD PDFs. [Guide with all fields](https://beleglint.vercel.app/docs/create)
 

@@ -1,10 +1,19 @@
 import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
-import { calculateTotals, createInvoice, formatPath, InvoiceInputError, type InvoiceInput, type InvoiceIssue, InvoiceRejectedError } from "../src/create.ts"
+import { calculateTotals, type CoreInvoiceInput, createInvoice, formatPath, InvoiceInputError, type InvoiceInput, type InvoiceIssue, InvoiceRejectedError, type Profile } from "../src/create.ts"
 import { defaultRuleSource } from "#default-rules"
+import { CREDIT_NOTE_CODES, INVOICE_CODES } from "../src/create/codes.ts"
+import { checkInput, Issues } from "../src/create/check.ts"
+import { toCii } from "../src/create/cii.ts"
+import { profileOf } from "../src/create/profiles.ts"
+import { checkSyntax } from "../src/create/syntax.ts"
+import { calculate } from "../src/create/totals.ts"
+import { serialise } from "../src/create/tree.ts"
+import { toUbl } from "../src/create/ubl.ts"
 import * as Beleglint from "../src/effect.ts"
+import { validate } from "../src/index.ts"
 import { parseXmlDocument, type Element } from "../src/xml.ts"
-import { cash, directDebit, full, minimal, randomInvoice } from "./helpers/invoices.ts"
+import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomInvoice } from "./helpers/invoices.ts"
 
 const SYNTAXES = ["ubl", "cii"] as const
 
@@ -18,9 +27,9 @@ const set = (value: any, path: Path, to: unknown): any => {
 }
 const parse = (path: string): Path => path.split(".").map((p) => (/^\d+$/.test(p) ? Number(p) : p))
 
-const inputIssues = (input: unknown): ReadonlyArray<InvoiceIssue> => {
+const inputIssues = (input: unknown, profile?: Profile): ReadonlyArray<InvoiceIssue> => {
   try {
-    calculateTotals(input as InvoiceInput)
+    calculateTotals(input as InvoiceInput, profile && { profile })
   } catch (error) {
     if (error instanceof InvoiceInputError) return error.issues
     throw error
@@ -36,6 +45,7 @@ describe("createInvoice()", () => {
       ["full", full],
       ["direct debit", directDebit],
       ["cash", cash],
+      ["card", card],
     ])(`writes a valid ${syntax} invoice and credit note: %s`, async (_, input) => {
       for (const typeCode of [input.typeCode ?? "380", "381"] as const) {
         const { report, issues } = await createInvoice({ ...input, typeCode }, { syntax })
@@ -46,7 +56,7 @@ describe("createInvoice()", () => {
 
   // The conformance harness checks more of these, also with KoSIT.
   it("writes valid invoices from random input", async () => {
-    for (let seed = 1; seed <= 20; seed++) for (const syntax of SYNTAXES) await createInvoice(randomInvoice(seed), { syntax })
+    for (let seed = 1; seed <= 30; seed++) for (const syntax of SYNTAXES) await createInvoice(randomInvoice(seed, syntax), { syntax })
   }, 30_000)
 
   it("skips the rules with validate: false", async () => {
@@ -92,6 +102,8 @@ const A = "SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement"
 const D = "SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery"
 const S = "SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement"
 const L = "SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem"
+const T = `${A}/SellerTaxRepresentativeTradeParty`
+const P = `${S}/PayeeTradeParty`
 const SP = "AccountingSupplierParty/Party"
 const BP = "AccountingCustomerParty/Party"
 
@@ -127,13 +139,24 @@ const FULL_FIELDS: ReadonlyArray<readonly [field: string, ubl: string, cii: stri
   ["number", "ID", "ExchangedDocument/ID"],
   ["issueDate", "IssueDate", "ExchangedDocument/IssueDateTime/DateTimeString"],
   ["typeCode", "InvoiceTypeCode", "ExchangedDocument/TypeCode"],
+  ["businessProcess", "ProfileID", "ExchangedDocumentContext/BusinessProcessSpecifiedDocumentContextParameter/ID"],
+  ["taxPointDate", "TaxPointDate", `${S}/ApplicableTradeTax/TaxPointDate/DateString`],
+  ["accountingReference", "AccountingCost", `${S}/ReceivableSpecifiedTradeAccountingAccount/ID`],
   ["currency", "DocumentCurrencyCode", `${S}/InvoiceCurrencyCode`],
+  ["taxCurrency.currency", "TaxCurrencyCode", `${S}/TaxCurrencyCode`],
+  ["taxCurrency.vat", "TaxTotal[2]/TaxAmount", `${S}/SpecifiedTradeSettlementHeaderMonetarySummation/TaxTotalAmount[2]`],
   ["buyerReference", "BuyerReference", `${A}/BuyerReference`],
   ["dueDate", "DueDate", `${S}/SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString`],
   ["paymentTerms", "PaymentTerms/Note", `${S}/SpecifiedTradePaymentTerms/Description`],
   ["notes.0", "Note", "ExchangedDocument/IncludedNote/Content"],
   ["notes.1", "Note[2]", "ExchangedDocument/IncludedNote[2]/Content"],
   ["orderReference", "OrderReference/ID", `${A}/BuyerOrderReferencedDocument/IssuerAssignedID`],
+  ["salesOrderReference", "OrderReference/SalesOrderID", `${A}/SellerOrderReferencedDocument/IssuerAssignedID`],
+  ["despatchAdviceReference", "DespatchDocumentReference/ID", `${D}/DespatchAdviceReferencedDocument/IssuerAssignedID`],
+  ["receivingAdviceReference", "ReceiptDocumentReference/ID", `${D}/ReceivingAdviceReferencedDocument/IssuerAssignedID`],
+  ["tenderReference", "OriginatorDocumentReference/ID", `${A}/AdditionalReferencedDocument[4]/IssuerAssignedID`],
+  ["invoicedObject.value", "AdditionalDocumentReference[4]/ID", `${A}/AdditionalReferencedDocument[5]/IssuerAssignedID`],
+  ["invoicedObject.scheme", "AdditionalDocumentReference[4]/ID/@schemeID", `${A}/AdditionalReferencedDocument[5]/ReferenceTypeCode`],
   ["contractReference", "ContractDocumentReference/ID", `${A}/ContractReferencedDocument/IssuerAssignedID`],
   ["projectReference", "ProjectReference/ID", `${A}/SpecifiedProcuringProject/ID`],
   ["precedingInvoices.0.number", "BillingReference/InvoiceDocumentReference/ID", `${S}/InvoiceReferencedDocument/IssuerAssignedID`],
@@ -147,8 +170,18 @@ const FULL_FIELDS: ReadonlyArray<readonly [field: string, ubl: string, cii: stri
   ...partyFields("buyer", BP, `${A}/BuyerTradeParty`),
   ["buyer.identifier.value", `${BP}/PartyIdentification/ID`, `${A}/BuyerTradeParty/GlobalID`],
   ["buyer.identifier.scheme", `${BP}/PartyIdentification/ID/@schemeID`, `${A}/BuyerTradeParty/GlobalID/@schemeID`],
+  ["payee.name", "PayeeParty/PartyName/Name", `${P}/Name`],
+  ["payee.identifier.value", "PayeeParty/PartyIdentification/ID", `${P}/GlobalID`],
+  ["payee.identifier.scheme", "PayeeParty/PartyIdentification/ID/@schemeID", `${P}/GlobalID/@schemeID`],
+  ["payee.registrationId.value", "PayeeParty/PartyLegalEntity/CompanyID", `${P}/SpecifiedLegalOrganization/ID`],
+  ["payee.registrationId.scheme", "PayeeParty/PartyLegalEntity/CompanyID/@schemeID", `${P}/SpecifiedLegalOrganization/ID/@schemeID`],
+  ["taxRepresentative.name", "TaxRepresentativeParty/PartyName/Name", `${T}/Name`],
+  ["taxRepresentative.vatId", "TaxRepresentativeParty/PartyTaxScheme/CompanyID", `${T}/SpecifiedTaxRegistration/ID`],
+  ...addressFields("taxRepresentative.address", "TaxRepresentativeParty/PostalAddress", `${T}/PostalTradeAddress`),
   ["delivery.date", "Delivery/ActualDeliveryDate", `${D}/ActualDeliverySupplyChainEvent/OccurrenceDateTime/DateTimeString`],
   ["delivery.name", "Delivery/DeliveryParty/PartyName/Name", `${D}/ShipToTradeParty/Name`],
+  ["delivery.locationId.value", "Delivery/DeliveryLocation/ID", `${D}/ShipToTradeParty/GlobalID`],
+  ["delivery.locationId.scheme", "Delivery/DeliveryLocation/ID/@schemeID", `${D}/ShipToTradeParty/GlobalID/@schemeID`],
   ...addressFields("delivery.address", "Delivery/DeliveryLocation/Address", `${D}/ShipToTradeParty/PostalTradeAddress`),
   ["period.start", "InvoicePeriod/StartDate", `${S}/BillingSpecifiedPeriod/StartDateTime/DateTimeString`],
   ["period.end", "InvoicePeriod/EndDate", `${S}/BillingSpecifiedPeriod/EndDateTime/DateTimeString`],
@@ -157,18 +190,39 @@ const FULL_FIELDS: ReadonlyArray<readonly [field: string, ubl: string, cii: stri
   ["payment.bic", "PaymentMeans/PayeeFinancialAccount/FinancialInstitutionBranch/ID", `${S}/SpecifiedTradeSettlementPaymentMeans/PayeeSpecifiedCreditorFinancialInstitution/BICID`],
   ["payment.accountName", "PaymentMeans/PayeeFinancialAccount/Name", `${S}/SpecifiedTradeSettlementPaymentMeans/PayeePartyCreditorFinancialAccount/AccountName`],
   ["payment.reference", "PaymentMeans/PaymentID", `${S}/PaymentReference`],
+  ["payment.text", "PaymentMeans/PaymentMeansCode/@name", `${S}/SpecifiedTradeSettlementPaymentMeans/Information`],
+  ["payment.furtherAccounts.0.iban", "PaymentMeans[2]/PayeeFinancialAccount/ID", `${S}/SpecifiedTradeSettlementPaymentMeans[2]/PayeePartyCreditorFinancialAccount/IBANID`],
+  ["payment.furtherAccounts.0.bic", "PaymentMeans[2]/PayeeFinancialAccount/FinancialInstitutionBranch/ID", `${S}/SpecifiedTradeSettlementPaymentMeans[2]/PayeeSpecifiedCreditorFinancialInstitution/BICID`],
+  ["payment.furtherAccounts.0.accountName", "PaymentMeans[2]/PayeeFinancialAccount/Name", `${S}/SpecifiedTradeSettlementPaymentMeans[2]/PayeePartyCreditorFinancialAccount/AccountName`],
+  ["payment.furtherAccounts.1.accountId", "PaymentMeans[3]/PayeeFinancialAccount/ID", `${S}/SpecifiedTradeSettlementPaymentMeans[3]/PayeePartyCreditorFinancialAccount/ProprietaryID`],
+  ["payment.furtherAccounts.1.bic", "PaymentMeans[3]/PayeeFinancialAccount/FinancialInstitutionBranch/ID", `${S}/SpecifiedTradeSettlementPaymentMeans[3]/PayeeSpecifiedCreditorFinancialInstitution/BICID`],
   ["lines.0.id", "InvoiceLine/ID", `${L}/AssociatedDocumentLineDocument/LineID`],
   ["lines.0.name", "InvoiceLine/Item/Name", `${L}/SpecifiedTradeProduct/Name`],
   ["lines.0.description", "InvoiceLine/Item/Description", `${L}/SpecifiedTradeProduct/Description`],
   ["lines.0.quantity", "InvoiceLine/InvoicedQuantity", `${L}/SpecifiedLineTradeDelivery/BilledQuantity`],
   ["lines.0.unit", "InvoiceLine/InvoicedQuantity/@unitCode", `${L}/SpecifiedLineTradeDelivery/BilledQuantity/@unitCode`],
   ["lines.0.unitPrice", "InvoiceLine/Price/PriceAmount", `${L}/SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount`],
+  ["lines.0.grossPrice", "InvoiceLine/Price/AllowanceCharge/BaseAmount", `${L}/SpecifiedLineTradeAgreement/GrossPriceProductTradePrice/ChargeAmount`],
+  ["lines.0.priceDiscount", "InvoiceLine/Price/AllowanceCharge/Amount", `${L}/SpecifiedLineTradeAgreement/GrossPriceProductTradePrice/AppliedTradeAllowanceCharge/ActualAmount`],
   ["lines.0.priceBaseQuantity", "InvoiceLine/Price/BaseQuantity", `${L}/SpecifiedLineTradeAgreement/NetPriceProductTradePrice/BasisQuantity`],
   ["lines.0.period.start", "InvoiceLine/InvoicePeriod/StartDate", `${L}/SpecifiedLineTradeSettlement/BillingSpecifiedPeriod/StartDateTime/DateTimeString`],
   ["lines.0.period.end", "InvoiceLine/InvoicePeriod/EndDate", `${L}/SpecifiedLineTradeSettlement/BillingSpecifiedPeriod/EndDateTime/DateTimeString`],
   ["lines.0.note", "InvoiceLine/Note", `${L}/AssociatedDocumentLineDocument/IncludedNote/Content`],
   ["lines.0.sellerItemId", "InvoiceLine/Item/SellersItemIdentification/ID", `${L}/SpecifiedTradeProduct/SellerAssignedID`],
   ["lines.0.buyerItemId", "InvoiceLine/Item/BuyersItemIdentification/ID", `${L}/SpecifiedTradeProduct/BuyerAssignedID`],
+  ["lines.0.standardItemId.value", "InvoiceLine/Item/StandardItemIdentification/ID", `${L}/SpecifiedTradeProduct/GlobalID`],
+  ["lines.0.standardItemId.scheme", "InvoiceLine/Item/StandardItemIdentification/ID/@schemeID", `${L}/SpecifiedTradeProduct/GlobalID/@schemeID`],
+  ...[0, 1].flatMap((i): Array<[string, string, string]> => [
+    [`lines.0.classifications.${i}.code`, `InvoiceLine/Item/CommodityClassification[${i + 1}]/ItemClassificationCode`, `${L}/SpecifiedTradeProduct/DesignatedProductClassification[${i + 1}]/ClassCode`],
+    [`lines.0.classifications.${i}.list`, `InvoiceLine/Item/CommodityClassification[${i + 1}]/ItemClassificationCode/@listID`, `${L}/SpecifiedTradeProduct/DesignatedProductClassification[${i + 1}]/ClassCode/@listID`],
+    [`lines.0.attributes.${i}.name`, `InvoiceLine/Item/AdditionalItemProperty[${i + 1}]/Name`, `${L}/SpecifiedTradeProduct/ApplicableProductCharacteristic[${i + 1}]/Description`],
+    [`lines.0.attributes.${i}.value`, `InvoiceLine/Item/AdditionalItemProperty[${i + 1}]/Value`, `${L}/SpecifiedTradeProduct/ApplicableProductCharacteristic[${i + 1}]/Value`],
+  ]),
+  ["lines.0.classifications.0.listVersion", "InvoiceLine/Item/CommodityClassification/ItemClassificationCode/@listVersionID", `${L}/SpecifiedTradeProduct/DesignatedProductClassification/ClassCode/@listVersionID`],
+  ["lines.0.originCountry", "InvoiceLine/Item/OriginCountry/IdentificationCode", `${L}/SpecifiedTradeProduct/OriginTradeCountry/ID`],
+  ["lines.0.invoicedObject.value", "InvoiceLine/DocumentReference/ID", `${L}/SpecifiedLineTradeSettlement/AdditionalReferencedDocument/IssuerAssignedID`],
+  ["lines.0.invoicedObject.scheme", "InvoiceLine/DocumentReference/ID/@schemeID", `${L}/SpecifiedLineTradeSettlement/AdditionalReferencedDocument/ReferenceTypeCode`],
+  ["lines.0.accountingReference", "InvoiceLine/AccountingCost", `${L}/SpecifiedLineTradeSettlement/ReceivableSpecifiedTradeAccountingAccount/ID`],
   ["lines.0.orderLineId", "InvoiceLine/OrderLineReference/LineID", `${L}/SpecifiedLineTradeAgreement/BuyerOrderReferencedDocument/LineID`],
   ["lines.0.vat.category", "InvoiceLine/Item/ClassifiedTaxCategory/ID", `${L}/SpecifiedLineTradeSettlement/ApplicableTradeTax/CategoryCode`],
   ["lines.0.vat.rate", "InvoiceLine/Item/ClassifiedTaxCategory/Percent", `${L}/SpecifiedLineTradeSettlement/ApplicableTradeTax/RateApplicablePercent`],
@@ -196,6 +250,10 @@ const FULL_FIELDS: ReadonlyArray<readonly [field: string, ubl: string, cii: stri
   ["roundingAmount", "LegalMonetaryTotal/PayableRoundingAmount", `${S}/SpecifiedTradeSettlementHeaderMonetarySummation/RoundingAmount`],
   ["attachments.0.id", "AdditionalDocumentReference/ID", `${A}/AdditionalReferencedDocument/IssuerAssignedID`],
   ["attachments.0.description", "AdditionalDocumentReference/DocumentDescription", `${A}/AdditionalReferencedDocument/Name`],
+  ["attachments.0.url", "AdditionalDocumentReference/Attachment/ExternalReference/URI", `${A}/AdditionalReferencedDocument/URIID`],
+  ["attachments.1.id", "AdditionalDocumentReference[2]/ID", `${A}/AdditionalReferencedDocument[2]/IssuerAssignedID`],
+  ["attachments.1.url", "AdditionalDocumentReference[2]/Attachment/ExternalReference/URI", `${A}/AdditionalReferencedDocument[2]/URIID`],
+  ["attachments.2.id", "AdditionalDocumentReference[3]/ID", `${A}/AdditionalReferencedDocument[3]/IssuerAssignedID`],
   ["attachments.0.filename", "AdditionalDocumentReference/Attachment/EmbeddedDocumentBinaryObject/@filename", `${A}/AdditionalReferencedDocument/AttachmentBinaryObject/@filename`],
   ["attachments.0.mimeType", "AdditionalDocumentReference/Attachment/EmbeddedDocumentBinaryObject/@mimeCode", `${A}/AdditionalReferencedDocument/AttachmentBinaryObject/@mimeCode`],
   ["attachments.0.content", "AdditionalDocumentReference/Attachment/EmbeddedDocumentBinaryObject", `${A}/AdditionalReferencedDocument/AttachmentBinaryObject`],
@@ -224,8 +282,8 @@ describe("fields", () => {
 
   it("covers every field of the full invoice", () => {
     // Lines 2 and 3 only repeat fields of line 1.
-    // The payment method has no element of its own; the code says it.
-    const covered = new Set(["payment.method", ...FULL_FIELDS.map(([field]) => field.replace(/^lines\.\d/, "lines"))])
+    // The payment method has no element of its own; the code says it. Notes with a subject have their own test.
+    const covered = new Set(["payment.method", "notes.2.text", "notes.2.subjectCode", ...FULL_FIELDS.map(([field]) => field.replace(/^lines\.\d/, "lines"))])
     expect(leaves(full).map((p) => p.join(".").replace(/^lines\.\d/, "lines")).filter((f) => !covered.has(f))).toEqual([])
   })
 
@@ -236,8 +294,14 @@ describe("fields", () => {
     [directDebit, "payment.reference", "PaymentMeans/PaymentID", `${S}/PaymentReference`],
     [cash, "payment.code", "PaymentMeans/PaymentMeansCode", `${S}/SpecifiedTradeSettlementPaymentMeans/TypeCode`],
     [cash, "payment.text", "PaymentMeans/PaymentMeansCode/@name", `${S}/SpecifiedTradeSettlementPaymentMeans/Information`],
+    [card, "payment.code", "PaymentMeans/PaymentMeansCode", `${S}/SpecifiedTradeSettlementPaymentMeans/TypeCode`],
+    [card, "payment.cardNumber", "PaymentMeans/CardAccount/PrimaryAccountNumberID", `${S}/SpecifiedTradeSettlementPaymentMeans/ApplicableTradeSettlementFinancialCard/ID`],
+    [card, "payment.cardholder", "PaymentMeans/CardAccount/HolderName", `${S}/SpecifiedTradeSettlementPaymentMeans/ApplicableTradeSettlementFinancialCard/CardholderName`],
+    [card, "payment.reference", "PaymentMeans/PaymentID", `${S}/PaymentReference`],
     // Fields with another place in a UBL credit note.
     [{ ...full, typeCode: "381" }, "dueDate", "PaymentMeans/PaymentDueDate", `${S}/SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString`],
+    [{ ...full, typeCode: "381" }, "taxPointDate", "TaxPointDate", `${S}/ApplicableTradeTax/TaxPointDate/DateString`],
+    [{ ...full, typeCode: "381" }, "tenderReference", "OriginatorDocumentReference/ID", `${A}/AdditionalReferencedDocument[4]/IssuerAssignedID`],
     [{ ...full, typeCode: "381" }, "projectReference", "AdditionalDocumentReference/ID", `${A}/SpecifiedProcuringProject/ID`],
     [{ ...full, typeCode: "381" }, "lines.0.quantity", "CreditNoteLine/CreditedQuantity", `${L}/SpecifiedLineTradeDelivery/BilledQuantity`],
   ])("writes the fields of other payments and credit notes (%#)", async (input, field, ubl, cii) => {
@@ -245,6 +309,222 @@ describe("fields", () => {
       const [actual, expected] = await written(input, syntax, field, at)
       expect(actual, `${syntax} ${at}`).toEqual(expected)
     }
+  })
+
+  const both = (input: InvoiceInput) => Promise.all(SYNTAXES.map(async (syntax) => (await createInvoice(input, { syntax })).xml))
+
+  it("writes the subject of a note", async () => {
+    const [ubl, cii] = await both(full)
+    // EN 16931 puts the code into the text in UBL, which has no element for it.
+    expect(read(ubl!, "Note[3]")).toBe("#REG#Dritte Bemerkung")
+    expect(read(cii!, "ExchangedDocument/IncludedNote[3]/Content")).toBe("Dritte Bemerkung")
+    expect(read(cii!, "ExchangedDocument/IncludedNote[3]/SubjectCode")).toBe("REG")
+    expect(await both({ ...minimal, notes: [{ text: "x" }] })).toEqual(await both({ ...minimal, notes: ["x"] }))
+  })
+
+  it("marks an invoiced object and a tender, which share an element with attachments", async () => {
+    const [ubl, cii] = await both(full)
+    expect(read(ubl!, "AdditionalDocumentReference[3]/DocumentTypeCode")).toBeUndefined()
+    expect(read(ubl!, "AdditionalDocumentReference[4]/DocumentTypeCode")).toBe("130")
+    expect(read(ubl!, "InvoiceLine/DocumentReference/DocumentTypeCode")).toBe("130")
+    expect([3, 4, 5].map((i) => read(cii!, `${A}/AdditionalReferencedDocument[${i}]/TypeCode`))).toEqual(["916", "50", "130"])
+    expect(read(cii!, `${L}/SpecifiedLineTradeSettlement/AdditionalReferencedDocument/TypeCode`)).toBe("130")
+  })
+
+  it.each([
+    ["issue", "3", "5"],
+    ["delivery", "35", "29"],
+    ["payment", "432", "72"],
+  ] as const)("writes the event that makes the VAT due: %s", async (taxPointEvent, inUbl, inCii) => {
+    const lines = [...minimal.lines, { ...minimal.lines[0]!, vat: { category: "S" as const, rate: 7 } }]
+    const [ubl, cii] = await both({ ...minimal, lines, taxPointEvent })
+    expect(read(ubl!, "InvoicePeriod/DescriptionCode")).toBe(inUbl)
+    for (const i of [1, 2]) expect(read(cii!, `${S}/ApplicableTradeTax[${i}]/DueDateTypeCode`)).toBe(inCii)
+  })
+
+  it("writes the seller's order number without the buyer's", async () => {
+    const [ubl, cii] = await both({ ...minimal, salesOrderReference: "SO-1" })
+    expect(read(ubl!, "OrderReference/ID")).toBe("")
+    expect(read(ubl!, "OrderReference/SalesOrderID")).toBe("SO-1")
+    expect(read(cii!, `${A}/BuyerOrderReferencedDocument`)).toBeUndefined()
+  })
+
+  it.each<[InvoiceInput["payment"], string]>([
+    [{ method: "transfer", iban: "DE02120300000000202051" }, "58"],
+    [{ method: "transfer", accountId: "0532013000" }, "30"],
+    [{ method: "transfer", code: "42", iban: "DE02120300000000202051" }, "42"],
+    [{ ...directDebit.payment, code: "49" } as InvoiceInput["payment"], "49"],
+  ])("writes the payment code (%#)", async (payment, code) => {
+    const [ubl, cii] = await both({ ...minimal, payment })
+    expect(read(ubl!, "PaymentMeans/PaymentMeansCode")).toBe(code)
+    expect(read(cii!, `${S}/SpecifiedTradeSettlementPaymentMeans/TypeCode`)).toBe(code)
+  })
+
+  it("writes the creditor identifier of the seller or the payee", async () => {
+    const input: InvoiceInput = { ...directDebit, payee: { name: "Factoring Bank AG", identifier: { value: "F-1" } } }
+    const [seller] = await both(input)
+    expect(read(seller!, `${SP}/PartyIdentification/ID/@schemeID`)).toBe("SEPA")
+    expect(read(seller!, "PayeeParty/PartyIdentification[2]")).toBeUndefined()
+    const [payee, cii] = await both(set(input, ["payment", "creditorIdOwner"], "payee"))
+    expect(read(payee!, `${SP}/PartyIdentification`)).toBeUndefined()
+    expect(read(payee!, "PayeeParty/PartyIdentification[2]/ID")).toBe("DE98ZZZ09999999999")
+    expect(read(payee!, "PayeeParty/PartyIdentification[2]/ID/@schemeID")).toBe("SEPA")
+    expect(read(cii!, `${S}/CreditorReferenceID`)).toBe("DE98ZZZ09999999999")
+  })
+
+  it("repeats neither due date nor text for further accounts in a UBL credit note", async () => {
+    const { xml } = await createInvoice({ ...full, typeCode: "381" }, { syntax: "ubl" })
+    expect(xml.match(/<cbc:PaymentDueDate>/g)).toHaveLength(1)
+    expect(xml.match(/name="Überweisung"/g)).toHaveLength(1)
+    expect(xml.match(/<cac:PaymentMeans>/g)).toHaveLength(3)
+  })
+
+  it("accepts a reason code instead of a reason", async () => {
+    const line = minimal.lines[0]!
+    const input: InvoiceInput = {
+      ...minimal,
+      lines: [{ ...line, allowances: [{ reasonCode: "95", amount: 1 }], charges: [{ reasonCode: "FC", amount: 1 }] }, { ...line, vat: { category: "E", exemptionCode: "VATEX-EU-132" } }],
+      allowances: [{ reasonCode: "95", amount: 1, vat: line.vat }],
+      charges: [{ reasonCode: "FC", amount: 1, vat: line.vat }],
+    }
+    for (const xml of await both(input)) expect(xml).not.toMatch(/AllowanceChargeReason>|TaxExemptionReason>|ram:Reason>|ExemptionReason>/)
+  })
+
+  it("writes the currency of the second VAT total and the unit of the gross price", async () => {
+    const [ubl, cii] = await Promise.all(SYNTAXES.map(async (syntax) => (await createInvoice(full, { syntax, validate: false })).xml))
+    expect(read(ubl!, "TaxTotal[2]/TaxAmount/@currencyID")).toBe("PLN")
+    expect(read(cii!, `${S}/SpecifiedTradeSettlementHeaderMonetarySummation/TaxTotalAmount[2]/@currencyID`)).toBe("PLN")
+    expect(read(cii!, `${L}/SpecifiedLineTradeAgreement/GrossPriceProductTradePrice/BasisQuantity`)).toBe("100")
+  })
+})
+
+// ---------------------------------------------------------------------------------------------
+
+describe("VAT categories L, M and B", () => {
+  const line = minimal.lines[0]!
+  const italian = { postalCode: "00184", city: "Roma", country: "IT" }
+  const split: InvoiceInput = { ...minimal, seller: { ...minimal.seller, vatId: "IT12345678901", address: italian }, buyer: { ...minimal.buyer, address: italian } }
+  it.each<[string, InvoiceInput, string]>([
+    ["L", { ...minimal, lines: [{ ...line, vat: { category: "L", rate: 7 } }, line] }, "79.80"],
+    ["M", { ...minimal, lines: [{ ...line, vat: { category: "M", rate: "0.5" } }, line] }, "5.70"],
+    ["M", { ...minimal, lines: [{ ...line, vat: { category: "M", rate: 0 } }] }, "0.00"],
+    ["B", { ...split, lines: [{ ...line, vat: { category: "B", rate: 22 } }] }, "250.80"],
+  ])("writes %s", async (category, input, tax) => {
+    for (const syntax of SYNTAXES) {
+      const { totals, report } = await createInvoice(input, { syntax })
+      expect(report).toMatchObject({ valid: true, complete: true })
+      expect(totals.vatBreakdown[0]).toMatchObject({ category, tax })
+    }
+  })
+
+  // As in the guide of the Italian agency AgID: the buyer owes the seller the net amount only.
+  it("states the VAT of B as already paid, once and beside an actual prepayment", async () => {
+    const lines: InvoiceInput["lines"] = [{ ...line, quantity: 1, unitPrice: 100, vat: { category: "B", rate: 22 } }]
+    for (const [input, prepaid, due] of [[{ ...split, lines }, "22.00", "100.00"], [{ ...split, lines, prepaidAmount: 30 }, "52.00", "70.00"]] as const) {
+      const [ubl, cii] = await Promise.all(SYNTAXES.map((syntax) => createInvoice(input, { syntax })))
+      expect(ubl!.totals).toMatchObject({ vat: "22.00", gross: "122.00", prepaid, due })
+      expect([read(ubl!.xml, "LegalMonetaryTotal/PrepaidAmount"), read(ubl!.xml, "LegalMonetaryTotal/PayableAmount")]).toEqual([prepaid, due])
+      const sums = `${S}/SpecifiedTradeSettlementHeaderMonetarySummation`
+      expect([read(cii!.xml, `${sums}/TotalPrepaidAmount`), read(cii!.xml, `${sums}/DuePayableAmount`)]).toEqual([prepaid, due])
+    }
+  })
+
+  it("treats an undefined rate as missing", () => {
+    const input = set(minimal, ["lines", 0, "vat"], { category: "Z", rate: undefined }) as InvoiceInput
+    expect(calculateTotals(input).due).toBe("1140.00")
+  })
+
+  it("rejects foreign items with B in UBL, whose rules do not accept them", async () => {
+    const input: InvoiceInput = { ...split, lines: [{ ...line, originCountry: "CN", vat: { category: "B", rate: 22 } }] }
+    await createInvoice(input, { syntax: "cii" })
+    await createInvoice(set(input, ["lines", 0, "originCountry"], "IT"), { syntax: "ubl" })
+    await expect(createInvoice(input, { syntax: "ubl" })).rejects.toMatchObject({ _tag: "beleglint/InvoiceInputError", issues: [{ path: ["lines", 0, "originCountry"], ruleId: "BR-B-01" }] })
+  })
+
+  it("rejects rate 0 for L in CII, whose rules do not accept it", async () => {
+    const input: InvoiceInput = { ...minimal, lines: [{ ...line, vat: { category: "L", rate: "0.0" } }] }
+    await createInvoice(input, { syntax: "ubl" })
+    await expect(createInvoice(input, { syntax: "cii" })).rejects.toMatchObject({ _tag: "beleglint/InvoiceInputError", issues: [{ path: ["lines", 0, "vat", "rate"], ruleId: "BR-AF-05" }] })
+  })
+})
+
+// ---------------------------------------------------------------------------------------------
+
+describe("profile en16931", () => {
+  const profile = "en16931"
+  // Nothing German is required, neither in the types nor in the checks.
+  it.each<[string, CoreInvoiceInput]>([
+    ["core", core],
+    ["everything", full],
+    ["direct debit without details", { ...core, payment: { method: "sepa-direct-debit" } }],
+    ["card without details", { ...core, payment: { method: "other", code: "48" } }],
+    ["contact with a name only", { ...core, seller: { ...core.seller, contact: { name: "Erika Musterfrau" } } }],
+  ])("writes %s", async (_, input) => {
+    for (const syntax of SYNTAXES) {
+      const { xml, report, issues } = await createInvoice(input, { syntax, profile })
+      expect(report).toMatchObject({ valid: true, complete: true, ruleSet: { id: `en16931-${syntax === "cii" ? "cii" : "ubl-invoice"}` }, document: { specificationId: "urn:cen.eu:en16931:2017" } })
+      expect(issues).toEqual([])
+      expect(xml).not.toContain("peppol")
+    }
+  })
+
+  it("writes every invoice type of EN 16931", async () => {
+    for (const typeCode of [...INVOICE_CODES, ...CREDIT_NOTE_CODES]) {
+      const credit = (CREDIT_NOTE_CODES as ReadonlyArray<string>).includes(typeCode)
+      const input: CoreInvoiceInput = { ...core, typeCode, payment: minimal.payment }
+      for (const syntax of SYNTAXES) {
+        const { xml, report } = await createInvoice(input, { syntax, profile })
+        expect(report).toMatchObject({ valid: true, ruleSet: { id: `en16931-${syntax === "cii" ? "cii" : credit ? "ubl-creditnote" : "ubl-invoice"}` } })
+        expect(read(xml, syntax === "cii" ? "ExchangedDocument/TypeCode" : credit ? "CreditNoteTypeCode" : "InvoiceTypeCode")).toBe(typeCode)
+      }
+    }
+  }, 60_000)
+
+  it("writes valid invoices from random input", async () => {
+    for (let seed = 1; seed <= 30; seed++) for (const syntax of SYNTAXES) await createInvoice(randomCoreInvoice(seed, syntax), { syntax, profile })
+  }, 30_000)
+
+  it("is not the default", async () => {
+    // @ts-expect-error XRechnung needs more fields.
+    await expect(createInvoice(core, { syntax: "ubl" })).rejects.toBeInstanceOf(InvoiceInputError)
+    // @ts-expect-error The profile must be named, also if the type argument is.
+    expect(() => calculateTotals<"en16931">(core)).toThrow(InvoiceInputError)
+    // @ts-expect-error
+    await expect(createInvoice<"en16931">(core, { syntax: "ubl" })).rejects.toBeInstanceOf(InvoiceInputError)
+    // @ts-expect-error
+    Beleglint.createInvoice<"en16931">(core, { syntax: "ubl" })
+    expect(calculateTotals(core, { profile: "en16931" }).due).toBe("1356.60")
+    Beleglint.createInvoice(core, { syntax: "ubl", profile: "en16931" })
+    // @ts-expect-error A profile only known at run time needs the fields of every profile.
+    await createInvoice(core, { syntax: "ubl", profile: "en16931" as Profile })
+    const explicit = await createInvoice(minimal, { syntax: "ubl", profile: "xrechnung" })
+    expect(explicit.xml).toBe((await createInvoice(minimal, { syntax: "ubl" })).xml)
+  })
+
+  it("rejects other profiles", async () => {
+    await expect(createInvoice(core as InvoiceInput, { syntax: "cii", profile: "basic" as string as Profile })).rejects.toThrow('Unknown profile "basic". Use "xrechnung" or "en16931".')
+  })
+
+  it("asks for the payment if a UBL credit note has a due date, which is part of it there", async () => {
+    const input: CoreInvoiceInput = { ...core, typeCode: "381" }
+    await createInvoice(input, { syntax: "cii", profile })
+    await expect(createInvoice(input, { syntax: "ubl", profile })).rejects.toMatchObject({ issues: [{ path: ["payment"] }] })
+  })
+
+  // The rules of XRechnung are neither applied nor named.
+  it.each<[string, unknown, string[]]>([
+    ["buyer.address.country", undefined, ["buyer.address.country BR-11"]],
+    ["seller.vatId", undefined, ["seller.vatId BR-CO-26", "seller.vatId BR-S-02"]],
+    ["seller.contact", {}, ["seller.contact -"]],
+    ["seller.electronicAddress", { value: "a@example.com" }, ["seller.electronicAddress.scheme BR-62"]],
+    ["payment", { method: "transfer" }, ["payment.iban BR-61"]],
+    ["notes", [""], ["notes[0] -"]],
+    ["typeCode", "999", ["typeCode BR-CL-01"]],
+    ["typeCode", 380, ["typeCode BR-CL-01"]],
+    ["taxCurrency", { currency: "EUR", vat: 1 }, ["taxCurrency.currency -"]],
+    ["lines.0.grossPrice", "100", ["lines[0].unitPrice -"]],
+  ])("checks %s", (field, value, expected) => {
+    expect(brief(inputIssues(set(core, parse(field), value), profile))).toEqual(expected)
   })
 })
 
@@ -309,7 +589,8 @@ describe("calculateTotals()", () => {
       invoice.charges?.forEach((c, i) => put(c.vat, charges[i]!))
       const vat = add([...bases].map(([key, base]) => round(over(times([base, 100n], fraction(key.replace(/^\D+/, ""))), [100n, 1n]))))
       const net = add(nets) - add(allowances) + add(charges)
-      const due = net + vat - round(fraction(invoice.prepaidAmount ?? 0)) + round(fraction(invoice.roundingAmount ?? 0))
+      const split = add([...bases].filter(([key]) => key.startsWith("B")).map(([key, base]) => round(over(times([base, 100n], fraction(key.replace(/^\D+/, ""))), [100n, 1n]))))
+      const due = net + vat - split - round(fraction(invoice.prepaidAmount ?? 0)) + round(fraction(invoice.roundingAmount ?? 0))
       const actual = calculateTotals(invoice)
       expect([actual.net, actual.vat, actual.due].map(cents), `seed ${seed}`).toEqual([net, vat, due])
       expect(actual.lines.map((l) => cents(l.net))).toEqual(nets)
@@ -338,6 +619,23 @@ describe("input checks", () => {
     [minimal, "number", 42, ["number -"]],
     [minimal, "notes", ["a\u0000b"], ["notes[0] -"]],
     [minimal, "notes", ["a\ud800"], ["notes[0] -"]],
+    [minimal, "notes", [{ text: "x", subjectCode: "Betreff" }], ["notes[0].subjectCode -"]],
+    [minimal, "notes", [{ subjectCode: "REG" }], ["notes[0].text -"]],
+    [minimal, "notes", [5], ["notes[0] -"]],
+    [minimal, "typeCode", "71", ["typeCode -"]],
+    [minimal, "taxPointDate", "18.12.2026", ["taxPointDate -"]],
+    [minimal, "taxPointEvent", "432", ["taxPointEvent -"]],
+    [full, "taxPointEvent", "issue", ["taxPointEvent BR-CO-03"]],
+    [full, "invoicedObject", { scheme: "MG" }, ["invoicedObject.value -"]],
+    [full, "invoicedObject.scheme", "Zähler", ["invoicedObject.scheme -"]],
+    [full, "delivery.locationId.value", undefined, ["delivery.locationId.value -"]],
+    [full, "lines.0.standardItemId.scheme", undefined, ["lines[0].standardItemId.scheme BR-64"]],
+    [full, "lines.0.classifications.1.list", undefined, ["lines[0].classifications[1].list BR-65"]],
+    [full, "lines.0.classifications.0.list", "CPV 2008", ["lines[0].classifications[0].list -"]],
+    [full, "lines.0.originCountry", "China", ["lines[0].originCountry -"]],
+    [full, "lines.0.attributes.1.value", undefined, ["lines[0].attributes[1].value BR-54"]],
+    [full, "lines.0.attributes.0.name", undefined, ["lines[0].attributes[0].name BR-54"]],
+    [full, "lines.0.invoicedObject.value", "", ["lines[0].invoicedObject.value PEPPOL-EN16931-R008"]],
     [minimal, "issueDate", new Date(0), ["issueDate -"]],
     [minimal, "issueDate", "2026-02-30", ["issueDate -"]],
     [minimal, "discount", 5, ["discount -"]],
@@ -353,9 +651,60 @@ describe("input checks", () => {
     [minimal, "payment", undefined, ["payment BR-DE-1"]],
     [minimal, "payment.method", "paypal", ["payment.method -"]],
     [minimal, "payment.iban", undefined, ["payment.iban BR-DE-23-a"]],
+    [minimal, "payment.accountId", "0532013000", ["payment.iban -"]],
+    [minimal, "payment", { method: "transfer", code: "58", accountId: "0532013000" }, ["payment.accountId -"]],
+    [minimal, "payment.furtherAccounts", [{ accountId: "0532013000" }], ["payment.furtherAccounts[0].accountId -"]],
+    [minimal, "payment.furtherAccounts", [{ bic: "COBADEFFXXX" }], ["payment.furtherAccounts[0].iban BR-DE-23-a"]],
+    [minimal, "payment.code", "59", ["payment.code BR-DE-25-b"]],
+    [minimal, "payment.code", "48", ["payment.code BR-DE-24-b"]],
+    [directDebit, "payment.code", "58", ["payment.code -"]],
     [directDebit, "payment.mandateId", undefined, ["payment.mandateId PEPPOL-EN16931-R061"]],
     [cash, "payment.code", "58", ["payment.code BR-DE-23-a"]],
     [cash, "payment.code", "48", ["payment.code BR-DE-24-a"]],
+    [cash, "payment.code", "59", ["payment.code BR-DE-25-a"]],
+    [card, "payment.cardNumber", undefined, ["payment.cardNumber BR-51"]],
+    [card, "payment.cardNumber", "4111111111111111", ["payment.cardNumber BR-51"]],
+    [card, "payment.cardNumber", "hi", ["payment.cardNumber -"]],
+    [card, "payment.cardNumber", "123", ["payment.cardNumber -"]],
+    [card, "payment.cardNumber", "1234567", ["payment.cardNumber -"]],
+    [minimal, "notes", [{ text: "x", subjectCode: "GS7" }], []],
+    [card, "payment.cardNumber", 4711, ["payment.cardNumber -"]],
+    [card, "payment.code", "58", ["payment.code -"]],
+    [card, "payment.iban", "DE02120300000000202051", ["payment.iban -"]],
+    [full, "payee.name", undefined, ["payee.name BR-17"]],
+    [full, "payee.name", "Muster GmbH", ["payee.name BR-17"]],
+    [full, "payee.name", "Muster", []],
+    [full, "payee.identifier", { value: "4000001123452", scheme: "0088" }, ["payee.identifier BR-17"]],
+    [full, "payee.identifier", { value: "4000001123452", scheme: "0002" }, []],
+    [directDebit, "payment.creditorIdOwner", "payee", ["payment.creditorIdOwner -"]],
+    [directDebit, "payment.creditorIdOwner", "buyer", ["payment.creditorIdOwner -"]],
+    [minimal, "payment.code", "10", ["payment.code -"]],
+    [minimal, "payment.code", "31", ["payment.code -"]],
+    [minimal, "payment.code", "99", ["payment.code -"]],
+    [minimal, "seller.vatId", "D", ["seller.vatId BR-CO-09"]],
+    [minimal, "seller.vatId", "A 123", ["seller.vatId BR-CO-09"]],
+    [minimal, "seller.vatId", " 123456", ["seller.vatId BR-CO-09"]],
+    [full, "allowances.0.vat", { category: "S", rate: 0 }, ["allowances[0].vat.rate BR-S-06"]],
+    [full, "charges.0.vat", { category: "L", rate: -1 }, ["charges[0].vat.rate BR-AF-07"]],
+    [{ ...full, seller: { ...full.seller, vatId: "DE1" } }, "allowances.0.vat", { category: "O" }, ["seller.vatId BR-O-03", "buyer.vatId BR-O-03", "taxRepresentative BR-O-03", "lines[0].vat.category BR-O-11"]],
+    [full, "payee.registrationId.value", "4000001987658", ["payee.registrationId BR-17"]],
+    [full, "payee.identifier.scheme", "SEPA", ["payee.identifier -"]],
+    [full, "payee.iban", "x", ["payee.iban -"]],
+    [full, "taxRepresentative.name", undefined, ["taxRepresentative.name BR-18"]],
+    [full, "taxRepresentative.address", undefined, ["taxRepresentative.address BR-19"]],
+    [full, "taxRepresentative.address", { city: "Köln" }, ["taxRepresentative.address.country BR-20"]],
+    [full, "taxRepresentative.vatId", undefined, ["taxRepresentative.vatId BR-56"]],
+    [full, "taxCurrency.vat", undefined, ["taxCurrency.vat BR-53"]],
+    [full, "taxCurrency.vat", "1.234", ["taxCurrency.vat -"]],
+    [full, "taxCurrency.vat", "-1.23", ["taxCurrency.vat PEPPOL-EN16931-R055"]],
+    [full, "taxCurrency.currency", undefined, ["taxCurrency.currency -"]],
+    [full, "taxCurrency.currency", "EUR", ["taxCurrency.currency PEPPOL-EN16931-R005"]],
+    [full, "lines.0.grossPrice", undefined, ["lines[0].grossPrice -"]],
+    [full, "lines.0.grossPrice", "4.0001", ["lines[0].unitPrice PEPPOL-EN16931-R046"]],
+    [full, "lines.0.grossPrice", -1, ["lines[0].grossPrice BR-28"]],
+    [full, "lines.0.priceDiscount", undefined, ["lines[0].unitPrice PEPPOL-EN16931-R046"]],
+    [full, "lines.0.priceDiscount", "-0.5433", ["lines[0].priceDiscount PEPPOL-EN16931-R044"]],
+    [minimal, "lines.0.grossPrice", 95, []],
     [minimal, "lines", [], ["lines BR-16"]],
     [minimal, "lines", {}, ["lines -"]],
     [minimal, "lines.0.unit", undefined, ["lines[0].unit BR-23"]],
@@ -370,6 +719,13 @@ describe("input checks", () => {
     [minimal, "lines.0.vat", { category: "S", rate: 0 }, ["lines[0].vat.rate BR-S-05"]],
     [minimal, "lines.0.vat", { category: "Z", rate: 0 }, ["lines[0].vat.rate -"]],
     [minimal, "lines.0.vat", { category: "E" }, ["lines[0].vat.exemptionReason BR-E-10"]],
+    [minimal, "lines.0.vat", { category: "L" }, ["lines[0].vat.rate -"]],
+    [minimal, "lines.0.vat", { category: "L", rate: -1 }, ["lines[0].vat.rate BR-AF-05"]],
+    [minimal, "lines.0.vat", { category: "M", rate: 4, exemptionReason: "x" }, ["lines[0].vat.exemptionReason -"]],
+    [{ ...minimal, seller: registered }, "lines.0.vat", { category: "M", rate: 4 }, ["seller.vatId BR-DE-16"]],
+    [minimal, "lines.0.vat", { category: "B", rate: 22 }, ["seller.address.country BR-B-01", "buyer.address.country BR-B-01"]],
+    [{ ...minimal, seller: registered, taxRepresentative: full.taxRepresentative! }, "lines.0.vat", { category: "G" }, []],
+    [{ ...minimal, seller: registered, taxRepresentative: full.taxRepresentative! }, "lines.0.vat", O, ["taxRepresentative BR-O-02"]],
     [minimal, "lines.0.allowances", [{ reason: "x", amount: 0.1 + 0.2 }], ["lines[0].allowances[0].amount -"]],
     [minimal, "lines.0.allowances", [{ reason: "x", amount: "1.500" }], []],
     [minimal, "lines.0.allowances", [{ amount: 1 }], ["lines[0].allowances[0].reason BR-42"]],
@@ -381,6 +737,9 @@ describe("input checks", () => {
     [full, "lines.0.period.start", "2026-11-30", ["lines[0].period.start PEPPOL-EN16931-R110"]],
     [full, "lines.0.period.end", "2027-01-01", ["lines[0].period.end PEPPOL-EN16931-R111"]],
     [full, "attachments", [full.attachments![0], full.attachments![0]], ["attachments[1].filename BR-DE-22"]],
+    [full, "attachments.0.filename", undefined, ["attachments[0].filename -"]],
+    [full, "attachments.0.content", undefined, ["attachments[0].content -"]],
+    [full, "attachments.1.id", undefined, ["attachments[1].id BR-52"]],
     [full, "attachments.0.content", "Tag;Stunden", ["attachments[0].content -"]],
     [full, "lines.1.id", "A1", ["lines[1].id -"]],
     [full, "lines.0.id", "2", ["lines[1].id -"]],
@@ -398,8 +757,27 @@ describe("input checks", () => {
     expect(brief(inputIssues(set(base, parse(field), value)))).toEqual(expected)
   })
 
+  it("needs the creditor identifier if its owner is given", () => {
+    const input = { ...core, payee: { name: "Factor" }, payment: { method: "sepa-direct-debit", mandateId: "ref" } }
+    expect(brief(inputIssues(input, "en16931"))).toEqual([])
+    for (const creditorIdOwner of ["seller", "payee"]) expect(brief(inputIssues(set(input, ["payment", "creditorIdOwner"], creditorIdOwner), "en16931"))).toEqual(["payment.creditorId -"])
+  })
+
+  it("survives holes in a list", () => {
+    expect(brief(inputIssues({ ...minimal, lines: [, minimal.lines[0]] }))).toEqual(["lines[0] -"])
+  })
+
   it.each([undefined, null, "x", [], 5])("survives %o", (input) => {
     expect(brief(inputIssues(input))).toEqual([" -"])
+  })
+
+  it("does not allow split payment beside the standard rate", () => {
+    const lines = [{ ...minimal.lines[0]!, vat: { category: "B", rate: 22 } }, minimal.lines[0]!]
+    expect(brief(inputIssues({ ...minimal, lines }))).toContain("lines[1].vat.category BR-B-02")
+  })
+
+  it("does not repeat a full card number", () => {
+    for (const cardNumber of ["4111 1111 1111 1111", 4111111111111111, "41111111"]) expect(JSON.stringify(inputIssues(set(card, ["payment", "cardNumber"], cardNumber)))).not.toMatch(/4111/)
   })
 
   it("reports all problems at once", () => {
@@ -414,8 +792,108 @@ describe("input checks", () => {
   })
 })
 
+// Each case is valid in one syntax and an input error in the other. The guide lists them.
+describe("what only one syntax can hold", () => {
+  const { buyerReference, payment: _, ...unpaid } = minimal
+  const line = minimal.lines[0]!
+  const one = (vat: object, over: object = {}) => ({ ...minimal, lines: [{ ...line, quantity: 1, unitPrice: 1000, vat, ...over }] })
+  const correction = (vat: unknown) => ({ ...one({ category: "S", rate: 19 }, { quantity: -1, unitPrice: "0.03" }), taxCurrency: { currency: "GBP", vat } })
+  const withPayee = (seller: object, payee: object) => ({ ...minimal, seller: { ...minimal.seller, ...seller }, payee: { name: "Factoring Bank AG", ...payee } })
+  const zero = { category: "L", rate: 0 }
+  const split = one({ category: "B", rate: 22 }, { originCountry: "CN" })
+  const italian = { postalCode: "00184", city: "Roma", country: "IT" }
+
+  it.each<[string, "ubl" | "cii", unknown, string, Profile?]>([
+    ["a note that starts like a subject code", "cii", { ...minimal, notes: ["#REG#wörtlich"] }, "notes[0] BR-CL-08"],
+    ["a note with a subject code inside", "cii", { ...minimal, notes: ["x", { text: "Auftrag #123# storniert" }] }, "notes[1].text BR-CL-08"],
+    ["a note with a subject code across lines", "cii", { ...minimal, notes: ["#A\r\nB#", "#A\rB#"] }, "notes[0] BR-CL-08, notes[1] BR-CL-08"],
+    ["a UBL credit note with a due date, but no payment", "cii", { ...unpaid, typeCode: "381" }, "payment -", "en16931"],
+    ["a foreign item with split payment", "cii", { ...split, seller: { ...minimal.seller, vatId: "IT12345678901", address: italian }, buyer: { ...minimal.buyer, address: italian } }, "lines[0].originCountry BR-B-01"],
+    ["a rate below 0.5 % (M)", "cii", one({ category: "M", rate: "0.25" }), "lines[0].vat.rate BR-CO-17"],
+    ["a rate below 0.5 % (L)", "cii", one({ category: "L", rate: "0.499" }), "lines[0].vat.rate BR-CO-17"],
+    ["a space before the VAT ID", "ubl", { ...minimal, seller: { ...minimal.seller, vatId: " DE123456789" } }, "seller.vatId BR-CO-09"],
+    ["a payee with the seller's trading name", "cii", withPayee({ tradingName: "Muster" }, { name: "Muster" }), "payee.name BR-17"],
+    ["a payee with the seller's identifier in another scheme", "cii", withPayee({ identifiers: [{ value: "123", scheme: "0088" }] }, { identifier: { value: "123", scheme: "0002" } }), "payee.identifier BR-17"],
+    ["several preceding invoices", "ubl", { ...minimal, precedingInvoices: [{ number: "1" }, { number: "2" }] }, "precedingInvoices[1] -"],
+    ["rate 0 for L in a line", "ubl", one(zero), "lines[0].vat.rate BR-AF-05"],
+    ["rate 0 for L in an allowance", "ubl", { ...minimal, allowances: [{ reason: "x", amount: 1, vat: zero }] }, "allowances[0].vat.rate BR-AF-06"],
+    ["rate 0 for L in a charge", "ubl", { ...minimal, charges: [{ reason: "x", amount: 1, vat: zero }] }, "charges[0].vat.rate BR-AF-07"],
+    ["negative VAT that is zero in the second currency", "ubl", correction(0), "taxCurrency.vat PEPPOL-EN16931-R055"],
+    ["zero VAT that is negative in the second currency", "ubl", { ...one({ category: "Z" }), taxCurrency: { currency: "GBP", vat: "-0.01" } }, "taxCurrency.vat PEPPOL-EN16931-R055"],
+    ["a payee with the seller's registration ID in another scheme", "ubl", withPayee({ registrationId: { value: "123", scheme: "0088" } }, { registrationId: { value: "123", scheme: "0002" } }), "payee.registrationId BR-17"],
+  ])("%s", async (_, accepting, input, expected, profile = "xrechnung") => {
+    expect((await createInvoice(input as InvoiceInput, { syntax: accepting, profile })).report?.valid).toBe(true)
+    const error = await createInvoice(input as InvoiceInput, { syntax: accepting === "ubl" ? "cii" : "ubl", profile }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(InvoiceInputError)
+    expect(brief((error as InvoiceInputError).issues).join(", ")).toBe(expected)
+  })
+
+  it.each<[string, unknown, Profile?]>([
+    ["number signs that are no subject code", { ...minimal, notes: ["#1", "#AB#", "#A\r\n#", "#\r\n\r\n#", "#ABCD#", "a # bc # d"] }],
+    ["a small amount at a rate below 0.5 %", one({ category: "M", rate: "0.25" }, { unitPrice: "197.99" })],
+    ["a rate of 0.5 %", one({ category: "M", rate: "0.5" })],
+    ["VAT that is negative in both currencies", correction("-0.01")],
+    ["negative VAT that is zero in the second currency, without XRechnung", correction(0), "en16931"],
+  ])("both can hold %s", async (_, input, profile = "xrechnung") => {
+    for (const syntax of SYNTAXES) expect((await createInvoice(input as InvoiceInput, { syntax, profile })).report?.valid).toBe(true)
+  })
+
+  it.each(["1000", "125"])("neither can hold a standard rate below 0.5 %% with VAT of 0.50 or more (%s)", async (unitPrice) => {
+    for (const syntax of SYNTAXES) {
+      const error = await createInvoice(one({ category: "S", rate: "0.4" }, { unitPrice }) as InvoiceInput, { syntax }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(InvoiceInputError)
+      expect(brief((error as InvoiceInputError).issues)).toEqual(["lines[0].vat.rate BR-CO-17"])
+      expect((error as InvoiceInputError).message).not.toContain("Use CII")
+    }
+  })
+
+  // A rejection by the rules would mean that an input check is missing.
+  it("is never left to the rules", async () => {
+    for (let seed = 1; seed <= 60; seed++)
+      for (const [made, syntax] of [["ubl", "cii"], ["cii", "ubl"]] as const) {
+        const error = await createInvoice(randomInvoice(seed, made), { syntax }).then(() => undefined, (e: unknown) => e)
+        if (error) expect(error, `seed ${seed}`).toBeInstanceOf(InvoiceInputError)
+      }
+  }, 30_000)
+})
+
+// The default rule sets can rename their rules. The invoice is written without the input checks here.
+describe("the rule an input error names", () => {
+  const line = { ...minimal.lines[0]!, quantity: 1, unitPrice: 1000 }
+  const { vatId: _, ...noVatId } = minimal.seller
+  const at = (place: string, vat: object, over: object = {}) => ({ ...minimal, ...over, ...(place === "lines" ? { lines: [{ ...line, vat }] } : { [place]: [{ reason: "x", amount: 3, vat }] }) })
+  const cases = ["lines", "allowances", "charges"].flatMap((place) => [
+    ...["S", "L", "M"].flatMap((category) => [-1, 0].map((rate) => [`rate ${rate} for ${category} in ${place}`, at(place, { category, rate })] as const)),
+    ...[{ category: "S", rate: 7 }, { category: "Z" }, { category: "E", exemptionReason: "x" }, { category: "L", rate: 7 }, { category: "M", rate: 7 }, { category: "AE" }, { category: "K" }, { category: "G" }].map(
+      (vat) => [`${vat.category} in ${place} without VAT IDs`, { ...at(place, vat), seller: { ...noVatId, registrationId: { value: "HRB 1" } } }] as const,
+    ),
+    [`O in ${place} with VAT IDs`, at(place, { category: "O" })] as const,
+  ])
+  it.each(cases)("is one that fires: %s", async (_, value) => {
+    const input = value as unknown as CoreInvoiceInput
+    for (const profile of ["xrechnung", "en16931"] as const)
+      for (const syntax of SYNTAXES) {
+        const definition = profileOf(profile)
+        const issues = checkInput(input, definition)
+        const calculated = calculate(input, new Issues(definition))
+        if (!issues.list.length) checkSyntax(input, calculated, syntax, issues)
+        const { root, namespaces } = (syntax === "ubl" ? toUbl : toCii)(input, calculated, definition)
+        const fired = (await validate(serialise(root, namespaces).xml)).findings.map((f) => f.ruleId)
+        for (const { ruleId } of issues.list) if (ruleId) expect(fired, `${profile} ${syntax}`).toContain(ruleId)
+      }
+  })
+})
+
 describe("findings of the official rules", () => {
   const cases: Array<[InvoiceInput, string, unknown, string]> = [
+    [full, "notes.2.subjectCode", "XXX", "BR-CL-08"],
+    [full, "invoicedObject.scheme", "NOPE", "BR-CL-07"],
+    [full, "delivery.locationId.scheme", "9", "BR-CL-26"],
+    [full, "lines.0.standardItemId.scheme", "9", "BR-CL-21"],
+    [full, "lines.0.classifications.1.list", "NOPE", "BR-CL-13"],
+    [full, "lines.0.originCountry", "XX", "BR-CL-15"],
+    [full, "lines.0.invoicedObject.scheme", "NOPE", "BR-CL-07"],
+    [{ ...minimal, payment: { method: "transfer", iban: "DE02120300000000202051", furtherAccounts: [{ iban: "x" }] } }, "payment.furtherAccounts.0.iban", "DE00", "BR-DE-19"],
     [full, "currency", "XXY", "BR-CL-04"],
     [full, "seller.address.country", "XX", "BR-CL-14"],
     [full, "buyer.electronicAddress.scheme", "NOPE", "BR-CL-25"],
@@ -430,6 +908,11 @@ describe("findings of the official rules", () => {
     [minimal, "payment.iban", "DE00", "BR-DE-19"],
     [directDebit, "payment.debtorIban", "DE00", "BR-DE-20"],
     [cash, "payment.code", "99", "BR-CL-16"],
+    [full, "taxCurrency.currency", "XXY", "BR-CL-05"],
+    [full, "payee.identifier.scheme", "9", "BR-CL-10"],
+    [full, "payee.registrationId.scheme", "9", "BR-CL-11"],
+    [full, "taxRepresentative.vatId", "123456789", "BR-CO-09"],
+    [full, "taxRepresentative.address.country", "XX", "BR-CL-14"],
     [minimal, "seller.contact.phone", "1", "BR-DE-27"],
     [minimal, "seller.contact.email", "x", "BR-DE-28"],
   ]

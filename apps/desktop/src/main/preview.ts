@@ -1,36 +1,42 @@
 // Totals while the form is still incomplete. calculateTotals wants a whole invoice, so everything
 // that has no influence on the amounts is filled in here. Nothing of this reaches a real invoice.
-import { calculateTotals, type InvoiceInput, type InvoiceTotals } from "beleglint/create"
+import { calculateTotals, type InvoiceInput, type InvoiceTotals, type Line } from "beleglint/create"
 import type { Draft, Preview } from "../shared/types.ts"
 
-const address = { postalCode: "1", city: "-", country: "DE" }
-const party = { name: "-", address, electronicAddress: { scheme: "EM", value: "-" }, registrationId: { value: "-" } }
+const party = { name: "-", electronicAddress: { scheme: "EM", value: "-" }, registrationId: { value: "-" } }
+/** The fields of a line that decide its amount and VAT. */
+const AMOUNT_FIELDS: ReadonlyArray<string> = ["quantity", "unitPrice", "grossPrice", "priceDiscount", "priceBaseQuantity", "vat", "allowances", "charges"] satisfies ReadonlyArray<keyof Line>
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 const list = (value: unknown): ReadonlyArray<unknown> => (Array.isArray(value) ? value : [])
 
-/** A missing exemption reason does not change an amount either. */
-const withReason = (item: Record<string, unknown>) =>
-  isObject(item.vat) && item.vat.category === "E" ? { ...item, vat: { exemptionReason: "-", ...item.vat } } : item
+/** Exemption reasons do not change an amount either, whether they are missing or differ. */
+const withoutReason = (item: unknown) => {
+  if (!isObject(item) || !isObject(item.vat)) return item
+  const { exemptionReason: _, exemptionCode: __, ...vat } = item.vat
+  return { ...item, vat: vat.category === "E" ? { ...vat, exemptionReason: "-" } : vat }
+}
 
 const total = (draft: Draft, lines: ReadonlyArray<Record<string, unknown>>): InvoiceTotals | null => {
-  // VAT categories K and G need VAT IDs, O forbids them.
-  const vatId = lines.some((l) => isObject(l.vat) && l.vat.category === "O") ? {} : { vatId: "DE1" }
+  const has = (category: string) => [...lines, ...list(draft.allowances), ...list(draft.charges)].some((item) => isObject(item) && isObject(item.vat) && item.vat.category === category)
+  // VAT categories K and G need VAT IDs, O forbids them. B needs Italian addresses.
+  const vatId = has("O") ? {} : { vatId: "DE1" }
+  const address = { postalCode: "1", city: "-", country: has("B") ? "IT" : "DE" }
   const { currency, prepaidAmount, roundingAmount } = draft
   const input = {
     number: "-",
     issueDate: "2000-01-01",
     buyerReference: "-",
-    seller: { ...party, ...vatId, contact: { name: "-", phone: "-", email: "-" } },
-    buyer: { ...party, ...vatId },
+    seller: { ...party, address, ...vatId, contact: { name: "-", phone: "-", email: "-" } },
+    buyer: { ...party, address, ...vatId },
     delivery: { date: "2000-01-01", address },
     payment: { method: "other", code: "10" },
-    lines,
+    lines: lines.map(withoutReason),
     ...(currency === undefined ? {} : { currency }),
     ...(prepaidAmount === undefined ? {} : { prepaidAmount }),
     ...(roundingAmount === undefined ? {} : { roundingAmount }),
-    ...(draft.allowances === undefined ? {} : { allowances: draft.allowances }),
-    ...(draft.charges === undefined ? {} : { charges: draft.charges }),
+    ...(draft.allowances === undefined ? {} : { allowances: list(draft.allowances).map(withoutReason) }),
+    ...(draft.charges === undefined ? {} : { charges: list(draft.charges).map(withoutReason) }),
   }
   try {
     return calculateTotals(input as unknown as InvoiceInput)
@@ -42,8 +48,8 @@ const total = (draft: Draft, lines: ReadonlyArray<Record<string, unknown>>): Inv
 export const preview = (draft: Draft): Preview => {
   const lines = list(draft.lines).map((value, index) => {
     if (!isObject(value)) return null
-    const { period: _, ...line } = value
-    const stub = withReason({ ...line, name: "-", unit: "C62", id: String(index) })
+    const line = Object.fromEntries(Object.entries(value).filter(([field]) => AMOUNT_FIELDS.includes(field)))
+    const stub = { ...line, name: "-", unit: "C62", id: String(index) }
     const net = total({}, [stub])?.lines[0]?.net
     return net === undefined ? null : { stub, net }
   })
