@@ -286,6 +286,13 @@ describe("embedInvoice()", () => {
       expect(await id("long identity of the file")).toHaveLength(34)
     })
 
+    it("does not take its own objects for those that the PDF refers to but does not have", async () => {
+      const { pdf, pdfa } = await embedInvoice(CASES["content and annotations that are missing"]!, await cii())
+      expect(pdfa).toBe("PDF/A-3b")
+      expect(text(pdf)).toMatch(/\/Contents \[\d+ 0 R( null){40}\]/)
+      expect(text(pdf)).toMatch(/\/Annots \[null( null){39}\]/)
+    })
+
     it("keeps drawings whose names mean something elsewhere", async () => {
       const xml = await cii()
       for (const name of ["form named Metadata", "form named Metadata, without a type", "drawings named like parts of a font"]) {
@@ -297,7 +304,8 @@ describe("embedInvoice()", () => {
 
     it("opens PDFs with very many objects", () => {
       const objects = new Map(Array.from({ length: 1_000_000 }, (_, i) => [i + 1, { value: null }]))
-      expect(new PdfDocument(objects, new Map()).add(null).num).toBe(1_000_001)
+      const doc = new PdfDocument(objects, new Map())
+      expect(doc.get(doc.add(1))).toBe(1)
     })
 
     it("accepts CMYK colours with their profile", async () => {
@@ -538,6 +546,17 @@ describe("createInvoicePdf()", () => {
     // The amount due contradicts it, or less was deducted than the VAT.
     expect(totals(xml.replace(/(<ram:DuePayableAmount[^>]*>)[^<]*/, "$111.00"))).toEqual([[LABELS.en.prepaidOrSplitVat, "−300.80"]])
     expect(totals(xml.replace(/(<ram:TotalPrepaidAmount[^>]*>)[^<]*/, "$150.00"))).toEqual([[LABELS.en.prepaidOrSplitVat, "−50.00"]])
+  })
+
+  it("shows a payee of whom only one detail is known", async () => {
+    const xml = await cii(minimal)
+    const address = "<ram:PostalTradeAddress><ram:CityName>Köln</ram:CityName><ram:CountryID>DE</ram:CountryID></ram:PostalTradeAddress>"
+    for (const [detail, shown] of [["<ram:ID>P-4711</ram:ID>", "P-4711"], ["<ram:SpecifiedLegalOrganization><ram:ID>HRB 4711</ram:ID></ram:SpecifiedLegalOrganization>", "HRB 4711"], [address, "Köln"], ["<ram:Name>Acme Factoring AG</ram:Name>", "Acme Factoring AG"]] as const) {
+      const pages = await drawn(xml.replace("<ram:SpecifiedTradeSettlementPaymentMeans>", `<ram:PayeeTradeParty>${detail}</ram:PayeeTradeParty>$&`))
+      const texts = pages.flat().map((p) => p.text)
+      expect(texts.filter((s) => s.includes(shown)), detail).toHaveLength(1)
+      expect(texts.filter((s) => s === "Payee"), detail).toHaveLength(1)
+    }
   })
 
   it("keeps the payee and each account together on one page", async () => {

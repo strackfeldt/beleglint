@@ -1,6 +1,6 @@
 // createInvoicePdf: a plain, readable A4 PDF from the invoice, with the invoice embedded.
 import type { Input } from "../types.ts"
-import { dict, pdfName, PdfDocument, PdfRef, text } from "./document.ts"
+import { FIRST, dict, pdfName, PdfDocument, PdfRef, text } from "./document.ts"
 import { finish, readInvoice } from "./embed.ts"
 import { PdfInputError } from "./errors.ts"
 import { decodeStream, type PdfValue } from "./extract.ts"
@@ -20,7 +20,7 @@ export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): P
 
   // The references of this small tree are filled in below.
   // What is drawn here is no input, so it may take any work to check.
-  const doc = new PdfDocument(new Map(), dict({ Root: new PdfRef(1, 0) }), undefined, Infinity)
+  const doc = new PdfDocument(new Map(), dict({ Root: new PdfRef(FIRST, 0) }), undefined, Infinity)
   const root = dict({ Type: pdfName("Catalog"), Lang: text(options.language), ViewerPreferences: dict({ DisplayDocTitle: true }) })
   doc.add(root)
   const pages = dict({ Type: pdfName("Pages") })

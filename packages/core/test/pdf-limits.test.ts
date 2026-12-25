@@ -223,6 +223,18 @@ describe("adding an invoice to a small PDF cannot use up the memory", () => {
     expect(mb).toBeLessThan(700)
   })
 
+  it("counts objects and unpacked parts together, whichever comes first", () => {
+    const objects = (budget: Budget) => Array.from({ length: 4 }, () => budget.keep(() => budget.object(50 * MB)))
+    const parts = (budget: Budget) => [1, 2].forEach(() => budget.unpack(90 * MB, 90 * MB))
+    for (const steps of [[objects, parts], [parts, objects]]) {
+      const budget = new Budget(100 * MB)
+      expect(() => steps.forEach((step) => step(budget))).toThrow("too many objects")
+    }
+    // Reading again keeps no objects.
+    const work = new Budget(0, MAX_WORK, 0)
+    for (let i = 0; i < 10; i++) work.unpack(90 * MB, 90 * MB)
+  })
+
   it("stops at fonts that never end", () => {
     // Type 1 as in a PFB file, with a part of negative length.
     const work = new Budget(0, MAX_WORK, 0)

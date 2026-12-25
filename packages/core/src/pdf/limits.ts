@@ -68,6 +68,7 @@ export class Budget {
     this.unpackedBytes += more
     if (size > MAX_STREAM) this.stop(`one of its parts unpacks to more than ${MAX_STREAM / MB} MB`)
     if (this.unpackedBytes > this.maxUnpacked) this.stop(`it unpacks to more than ${this.maxUnpacked / MB} MB`)
+    this.limitObjects()
   }
 
   /** Count an object of about this size, until `release`. */
@@ -75,7 +76,13 @@ export class Budget {
     this.passingBytes += bytes
     // Creating something takes longer than looking at it.
     this.visit(bytes / 8)
-    if (this.passingBytes > MAX_PASSING || this.keptBytes + this.passingBytes > Math.min(MAX_OBJECTS, MAX_TOGETHER - this.unpackedBytes)) this.stop("it has too many objects")
+    this.limitObjects()
+  }
+
+  /** What is unpacked leaves less for objects, whichever comes first. Without objects it has only its own limits. */
+  private limitObjects() {
+    const objects = this.keptBytes + this.passingBytes
+    if (this.passingBytes > MAX_PASSING || (objects > 0 && objects > Math.min(MAX_OBJECTS, MAX_TOGETHER - this.unpackedBytes))) this.stop("it has too many objects")
   }
 
   /** Whatever `read` counts stays in memory. */

@@ -4,11 +4,11 @@ import { deflateSync } from "node:zlib"
 import { REGULAR } from "../../src/pdf/noto-sans.ts"
 
 /** A PDF with one page and any objects; object 4 is the content of the page. `page` adds entries to the page. */
-export const pdfOf = (content: string, resources = "", more: ReadonlyArray<string> = [], catalog = "", page = "") => {
+export const pdfOf = (content: string, resources = "", more: ReadonlyArray<string> = [], catalog = "", page = "", contents = "4 0 R") => {
   const objects = [
     `<< /Type /Catalog /Pages 2 0 R ${catalog} >>`,
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << ${resources} >> ${page} >>`,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${contents} /Resources << ${resources} >> ${page} >>`,
     stream("", content),
     ...more,
   ]
@@ -77,6 +77,9 @@ const HELVETICA = "/Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helveti
 /** Two pages lists that both have the page, with other sizes. */
 const sharedPage = (second: string) =>
   changed(pdfOf(draw, "", ["<< /Type /Pages /Kids [3 0 R] /Count 1 >>", `<< /Type /Pages /Kids [3 0 R] /Count 1 ${second} >>`]), "/Kids [3 0 R] /Count 1", "/Kids [5 0 R 6 0 R] /Count 2")
+
+/** References to objects that the file does not have, where new ones could get their number. */
+const MISSING = Array.from({ length: 40 }, (_, i) => `${i + 5} 0 R`).join(" ")
 
 export const CASES: Readonly<Record<string, Uint8Array>> = {
   // Operands of page content
@@ -327,6 +330,7 @@ export const CASES: Readonly<Record<string, Uint8Array>> = {
   "attached file without details": pdfOf("", "", ["<< /EF << /F 6 0 R >> /F (a.txt) >>", stream("", "x")], "/Names << /EmbeddedFiles << /Names [(a) 5 0 R] >> >>"),
   "attached file with a wrong type": pdfOf("", "", ["<< /Type /Filespec /EF << /F 6 0 R >> /F (a.txt) >>", stream("/Subtype /foo", "x")], "/Names << /EmbeddedFiles << /Names [(a) 5 0 R] >> >>"),
   "attached file of a note": annotation("/Subtype /FileAttachment /Rect [0 0 10 10] /F 4 /AP << /N 6 0 R >> /FS << /Type /Filespec /F (a.txt) /EF << /F 7 0 R >> >>", [stream("", "x")]),
+  "content and annotations that are missing": pdfOf(draw, "/XObject << /X 5 0 R /Y 6 0 R /Z 7 0 R >>", [], "/Outlines 9 0 R", `/Annots [${MISSING}]`, `[4 0 R ${MISSING}]`),
   "attached file that is missing": pdfOf("", "", ["<< /Type /Filespec /F (a.txt) /EF << /F 99 0 R >> >>"], "/Names << /EmbeddedFiles << /Names [(a) 5 0 R] >> >>"),
   "file outside the PDF": annotation("/Subtype /Link /Rect [0 0 10 10] /F 4 /A << /S /GoToR /F << /Type /Filespec /F (a.pdf) /UF (a.pdf) >> /D [0 /Fit] >>"),
 }
