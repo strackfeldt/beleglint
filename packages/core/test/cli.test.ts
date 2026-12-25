@@ -136,8 +136,8 @@ describe("input", () => {
     expect(code).toBe(0)
     const { files } = JSON.parse(stdout) as Output
     expect(files.map((f) => [f.file, f.status, f.report?.document.source])).toEqual([
-      ["tree/b.xml", "valid", "xml"],
-      ["tree/deep/a.PDF", "valid", "pdf"],
+      [join("tree", "b.xml"), "valid", "xml"],
+      [join("tree", "deep", "a.PDF"), "valid", "pdf"],
     ])
   })
 
