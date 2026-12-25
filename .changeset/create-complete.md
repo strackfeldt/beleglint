@@ -7,7 +7,7 @@
 `createInvoice` now has a field for every term of EN 16931, in UBL and CII:
 
 - Prices and VAT: gross price and price discount, the VAT total in a second currency, the tax point date, and the VAT categories `L`, `M` and `B`
-- Payment: cards, several bank accounts, accounts without an IBAN, a payee, and the seller's tax representative
+- Payment: cards, several bank accounts, accounts without an IBAN, more codes for transfers (`TRANSFER_CODES`), a payee, and the seller's tax representative
 - Items: standard numbers such as a GTIN, classifications, attributes and country of origin
 - References: sales order, despatch and receiving advice, tender, invoiced object, accounting reference and delivery location
 - Attachments as a link or only a reference, notes with a subject code, and reason codes without a text

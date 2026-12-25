@@ -1,6 +1,6 @@
 // Calls as users of the package write them. check-package.mjs compiles this against the packed types;
 // it never runs.
-import { type Attachment, type BankAccount, calculateTotals, type CreateOptions, createInvoice, type InvoiceInput, type CoreInvoiceInput, type Payment, type Vat } from "beleglint/create"
+import { type Attachment, type BankAccount, calculateTotals, type CreateOptions, createInvoice, type InvoiceInput, type CoreInvoiceInput, type CorePayment, type Payment, type TRANSFER_CODES, type Vat } from "beleglint/create"
 
 declare const invoices: InvoiceInput[]
 declare const invoice: InvoiceInput
@@ -38,6 +38,11 @@ export const account = (payment: Payment): string | undefined => {
   if (payment.code === "58") return undefined
   return payment.accountId.trim()
 }
+// @ts-expect-error The owner of the creditor identifier needs the identifier.
+export const owner: CorePayment = { method: "sepa-direct-debit", creditorIdOwner: "payee" }
+export const debit: CorePayment = { method: "sepa-direct-debit", creditorId: "DE98ZZZ09999999999", creditorIdOwner: "payee" }
+export const transferCode: (typeof TRANSFER_CODES)[number] = "30"
+
 export const accounts: BankAccount[] = [{ iban: "DE02120300000000202051" }, { accountId: "0532013000" }]
 // @ts-expect-error One or the other.
 export const both: BankAccount = { iban: "DE02120300000000202051", accountId: "0532013000" }

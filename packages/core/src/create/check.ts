@@ -213,10 +213,16 @@ const taxRepresentative = object<TaxRepresentative>({
   address: required("address of the tax representative (BG-12)", address({ country: "BR-20" }), "BR-19"),
 })
 
-/** The rules for a category have their own numbers for lines (05), allowances (06) and charges (07). */
 type VatPlace = "lines" | "allowances" | "charges"
+/**
+ * How the names of the rules for a VAT category start, in the rule sets that `validate` uses by default. EN 16931
+ * 1.3.17 renames BR-AF and BR-AG; a test compares the names, so it fails when that version becomes the default.
+ */
+const VAT_RULES = { S: "BR-S", Z: "BR-Z", E: "BR-E", AE: "BR-AE", K: "BR-IC", G: "BR-G", O: "BR-O", L: "BR-AF", M: "BR-AG", B: "BR-B" } as const
+/** The rules about the VAT IDs of the parties, and about the rate: one each for lines, allowances and charges. */
+const PARTY_RULE = { lines: "02", allowances: "03", charges: "04" } as const
 const RATE_RULE = { lines: "05", allowances: "06", charges: "07" } as const
-export const rateRule = (rules: string, place: VatPlace) => `${rules}-${RATE_RULE[place]}`
+export const rateRule = (category: "S" | "L" | "M", place: VatPlace) => `${VAT_RULES[category]}-${RATE_RULE[place]}`
 
 const vatWithRate = (ruleId?: string) =>
   object<Extract<Vat, { category: "L" | "M" | "B" }>>({ category: optional(text), rate: required("VAT rate", notNegative("The rate must not be negative.", ruleId)) })
@@ -224,7 +230,7 @@ const exemption = { exemptionReason: optional(text), exemptionCode: optional(tex
 const vatShapes = (place: VatPlace): Record<Vat["category"], Check> => ({
   S: object<Extract<Vat, { category: "S" }>>({
     category: optional(text),
-    rate: required("VAT rate", positive('The rate of category S must be above 0; use "Z", "E" or another category for 0 %.', rateRule("BR-S", place))),
+    rate: required("VAT rate", positive('The rate of category S must be above 0; use "Z", "E" or another category for 0 %.', rateRule("S", place))),
   }),
   Z: object<Extract<Vat, { category: "Z" }>>({ category: optional(text) }),
   E: object<Extract<Vat, { category: "E" }>>({ category: optional(text), ...exemption, exemptionReason: requiredUnless("exemptionCode", required('reason for the exemption, e.g. "Steuerfrei nach § 19 UStG", or exemptionCode', text, "BR-E-10")) }),
@@ -232,8 +238,8 @@ const vatShapes = (place: VatPlace): Record<Vat["category"], Check> => ({
     const check = object<Extract<Vat, { category: "AE" | "K" | "G" | "O" }>>({ category: optional(text), ...exemption })
     return { AE: check, K: check, G: check, O: check }
   })(),
-  L: vatWithRate(rateRule("BR-IG", place)),
-  M: vatWithRate(rateRule("BR-IP", place)),
+  L: vatWithRate(rateRule("L", place)),
+  M: vatWithRate(rateRule("M", place)),
   B: vatWithRate(),
 })
 
@@ -358,14 +364,18 @@ const payment = union("method", {
     cardNumber: required("last 4 to 6 digits of the card number (BT-87)", cardNumber, "BR-51"),
     cardholder: optional(text),
   }),
-  "sepa-direct-debit": object<Extract<CorePayment, { method: "sepa-direct-debit" }>>({
-    ...anyPayment,
-    code: optional(oneOf(DEBIT)),
-    mandateId: requiredBy("PEPPOL-EN16931-R061", "mandate reference (BT-89)", text),
-    creditorId: requiredBy("BR-DE-30", "creditor identifier (BT-90)", text),
-    creditorIdOwner: optional(oneOf(["seller", "payee"])),
-    debtorIban: requiredBy("BR-DE-31", "IBAN of the debited account (BT-91)", text),
-  }),
+  "sepa-direct-debit": (value, path, issues) => {
+    // Without the identifier, the XML would silently miss whose it is.
+    const owned = (value as { creditorIdOwner?: unknown }).creditorIdOwner !== undefined
+    object<Extract<CorePayment, { method: "sepa-direct-debit" }>>({
+      ...anyPayment,
+      code: optional(oneOf(DEBIT)),
+      mandateId: requiredBy("PEPPOL-EN16931-R061", "mandate reference (BT-89)", text),
+      creditorId: (owned ? required : (missing: string, check: Check, rule: string) => requiredBy(rule, missing, check))("creditor identifier (BT-90)", text, "BR-DE-30"),
+      creditorIdOwner: optional(oneOf(["seller", "payee"])),
+      debtorIban: requiredBy("BR-DE-31", "IBAN of the debited account (BT-91)", text),
+    })(value, path, issues)
+  },
   other: object<Extract<CorePayment, { method: "other" }>>({ ...anyPayment, code: required("payment means code (BT-81)", otherCode, "BR-49") }),
 })
 
@@ -471,10 +481,6 @@ const unique = (values: ReadonlyArray<string | undefined>, path: (i: number) => 
 
 export const lineId = (l: Line, index: number) => l.id ?? String(index + 1)
 
-/** How the names of the rules for a VAT category start. */
-const VAT_RULES = { S: "BR-S", Z: "BR-Z", E: "BR-E", AE: "BR-AE", K: "BR-IC", G: "BR-G", O: "BR-O", L: "BR-IG", M: "BR-IP", B: "BR-B" } as const
-/** The rule about the VAT IDs of the parties: one each for lines, allowances and charges. */
-const PARTY_RULE = { lines: "02", allowances: "03", charges: "04" } as const
 const partyRule = ({ vat, path }: VatEntry) => `${VAT_RULES[vat.category]}-${PARTY_RULE[path[0]]}`
 
 const checkPrice = (l: Line, path: Path, issues: Issues) => {

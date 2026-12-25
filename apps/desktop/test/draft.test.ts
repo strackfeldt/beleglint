@@ -71,6 +71,21 @@ describe("newDraft", () => {
     expect(draft.payment).toEqual({ method: "transfer" })
     expect(draft).not.toHaveProperty("payee")
   })
+  const account = { iban: "DE1", accountId: "001", bic: "B", accountName: "Factor", furtherAccounts: [{ iban: "DE2" }] }
+  it.each<[string, object, object]>([
+    ["no method", { ...account, code: "30", creditorId: "C1" }, { method: "transfer" }],
+    ["a transfer", { ...account, method: "transfer", creditorId: "C1" }, { method: "transfer" }],
+    ["a direct debit", { ...account, method: "sepa-direct-debit", code: "49", mandateId: "M", creditorId: "C1", debtorIban: "DE3" }, { method: "sepa-direct-debit", code: "49" }],
+    ["another method", { ...account, method: "other", code: "10", creditorId: "C1" }, { method: "other", code: "10" }],
+    ["a card", { ...account, method: "card", code: "54", cardNumber: "4711" }, { method: "transfer" }],
+  ])("keeps nothing of a previous payee: %s", (_, payment, expected) => {
+    expect(newDraft("2026-12-25", { seller, payee: { name: "Factor" }, payment }).payment).toEqual(expected)
+  })
+  it("keeps the creditor identifier that is named as the seller's", () => {
+    const payment = { method: "sepa-direct-debit", creditorId: "C1", creditorIdOwner: "seller" }
+    expect(newDraft("2026-12-25", { seller, payee: { name: "Factor" }, payment }).payment).toEqual({ method: "sepa-direct-debit", creditorId: "C1" })
+  })
+  it("keeps the seller's account if the method is missing", () => expect(next({ iban: "DE1" }).payment).toEqual({ method: "transfer", iban: "DE1" }))
   it("replaces the card of the previous customer by a transfer", () => {
     expect(next({ method: "card", code: "54", cardNumber: "4711", cardholder: "x" }).payment).toEqual({ method: "transfer" })
   })

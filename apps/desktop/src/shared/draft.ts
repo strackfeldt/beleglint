@@ -39,20 +39,28 @@ export const hasRate = (category: unknown): boolean => ["S", "L", "M", "B"].incl
 
 export const newLine = () => ({ unit: "C62", vat: { category: "S", rate: "19" } })
 
+/** The payment fields that can belong to the seller, for each method the form can edit. */
+const SELLER_PAYMENT: Record<string, ReadonlyArray<string> | undefined> = {
+  transfer: ["code", "iban", "accountId", "bic", "accountName", "furtherAccounts"],
+  "sepa-direct-debit": ["code", "creditorId"],
+  other: ["code"],
+}
+
 /**
  * The payment details that belong to the seller. The debtor's account, the mandate and references belong to one
  * customer or invoice. So does a card, which the form cannot edit either; a transfer takes its place.
  */
 const sellerPayment = ({ payment, payee }: Draft): Container => {
-  const method = getAt(payment, ["method"])
-  // With a payee, such as a factoring company, the accounts of a transfer are theirs. The payee is not kept.
-  if (method === "card" || (method === "transfer" && !isEmpty(payee))) return { method: "transfer" }
-  const debit = getAt(payment, ["creditorIdOwner"]) === "payee" ? [] : ["creditorId"]
-  const own = ["method", "code", "iban", "accountId", "bic", "accountName", "furtherAccounts", ...debit].flatMap((key) => {
-    const value = getAt(payment, [key])
-    return value === undefined ? [] : [[key, value] as const]
-  })
-  return { method: "transfer", ...Object.fromEntries(own) }
+  // An assistant may leave the method out; the form then uses a transfer.
+  const method = String(getAt(payment, ["method"]) ?? "transfer")
+  const fields = SELLER_PAYMENT[method]
+  if (!fields) return { method: "transfer" }
+  // With a payee, such as a factoring company, accounts and identifiers are theirs unless the seller is named. The payee is not kept.
+  const owner = getAt(payment, ["creditorIdOwner"])
+  const isOwn = (field: string) => (field === "creditorId" && owner !== undefined ? owner === "seller" : isEmpty(payee))
+  // Without its account, a transfer also starts with its default code.
+  const kept = fields.filter((field) => (field === "code" && method !== "transfer") || isOwn(field))
+  return { method, ...Object.fromEntries(kept.map((field) => [field, getAt(payment, [field])] as const).filter(([, value]) => value !== undefined)) }
 }
 
 /** A new invoice for the same seller; nothing about the previous customer stays. */

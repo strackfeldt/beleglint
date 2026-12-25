@@ -1,7 +1,7 @@
 // The input of createInvoice as a schema, so that assistants see its fields. createInvoice checks
 // the values and the conditions between them; its messages name the field and the official rule.
 // Fields that only XRechnung requires are optional, because the profile en16931 has the same schema.
-import type { CoreInvoiceInput, Line } from "beleglint/create"
+import { type CoreInvoiceInput, type Line, TRANSFER_CODES } from "beleglint/create"
 import { z } from "zod"
 
 const decimal = z.union([z.string(), z.number()]).describe('Exact decimal, preferably a string such as "95.00"')
@@ -23,7 +23,33 @@ const needs = <T extends z.ZodObject>(schema: T, kind: "oneOf" | "anyOf", ...gro
       },
       `Needs ${kind === "oneOf" ? "either " : ""}${groups.map((group) => group.join(" with ")).join(" or ")}`,
     )
-    .meta({ allOf: [...((schema.meta()?.["allOf"] as Array<object> | undefined) ?? []), { [kind]: groups.map((required) => ({ required, ...(kind === "oneOf" ? { not: { anyOf: groups.filter((g) => g !== required).flat().map((key) => ({ required: [key] })) } } : {}) })) }] })
+    .meta(and(schema, { [kind]: groups.map((required) => ({ required, ...(kind === "oneOf" ? { not: { anyOf: groups.filter((g) => g !== required).flat().map((key) => ({ required: [key] })) } } : {}) })) }))
+
+const and = (schema: z.ZodObject, condition: object) => ({ allOf: [...((schema.meta()?.["allOf"] as Array<object> | undefined) ?? []), condition] })
+
+/** A SEPA transfer, which is the default for an IBAN, only has accounts with an IBAN. */
+const sepaNeedsIban = <T extends z.ZodObject>(schema: T): T =>
+  schema
+    .refine((value) => {
+      const { code, accountId, furtherAccounts } = value as { code?: string; accountId?: string; furtherAccounts?: ReadonlyArray<{ accountId?: string }> }
+      const sepa = code === "58" || (code === undefined && accountId === undefined)
+      return !sepa || [value as { accountId?: string }, ...(furtherAccounts ?? [])].every((account) => account.accountId === undefined)
+    }, 'A SEPA transfer (code 58, the default for an IBAN) needs an IBAN for every account. Use code "30" for other accounts')
+    .meta(
+      and(schema, {
+        anyOf: [
+          { required: ["code"], properties: { code: { not: { const: "58" } } } },
+          { required: ["accountId"], not: { required: ["code"] } },
+          { required: ["iban"], properties: { furtherAccounts: { items: { required: ["iban"] } } } },
+        ],
+      }),
+    )
+
+/** Whose identifier it is says nothing without the identifier. */
+const ownerNeedsId = <T extends z.ZodObject>(schema: T): T =>
+  schema
+    .refine((value) => value.creditorIdOwner === undefined || value.creditorId !== undefined, { message: "creditorIdOwner needs creditorId", path: ["creditorId"] })
+    .meta(and(schema, { anyOf: [{ required: ["creditorId"] }, { not: { required: ["creditorIdOwner"] } }] }))
 
 const build = (draft: boolean) => {
   /** A field an invoice must have. In a draft the user can still fill it in. */
@@ -110,7 +136,7 @@ const build = (draft: boolean) => {
   } satisfies Record<keyof Line, z.ZodType>
 
   const anyPayment = { text: z.string().optional().describe("The payment means in words"), reference: z.string().optional().describe("For the bank statement") }
-  const transfer = { method: z.literal("transfer"), code: z.string().optional().describe('"58" SEPA (default for an IBAN) or "30" any other'), ...accountNumber, furtherAccounts, ...anyPayment }
+  const transfer = { method: z.literal("transfer"), code: z.enum(TRANSFER_CODES).optional().describe('"58" SEPA (default for an IBAN), "30" any other, or another UNTDID 4461 code of a transfer'), ...accountNumber, furtherAccounts, ...anyPayment }
   const card = {
     method: z.literal("card"),
     code: z.enum(["48", "54", "55"]).optional().describe('"48" any card (default), "54" credit card, "55" debit card'),
@@ -123,14 +149,14 @@ const build = (draft: boolean) => {
     code: z.enum(["49", "59"]).optional().describe('"59" SEPA (default) or "49" any other'),
     mandateId: z.string().optional().describe(XRECHNUNG),
     creditorId: z.string().optional().describe(`${XRECHNUNG}. The creditor identifier of the seller`),
-    creditorIdOwner: z.enum(["seller", "payee"]).optional().describe('"payee" if the creditor identifier belongs to the payee'),
+    creditorIdOwner: z.enum(["seller", "payee"]).optional().describe('"payee" if the creditor identifier belongs to the payee. Needs creditorId'),
     debtorIban: z.string().optional().describe(`${XRECHNUNG}. The account of the buyer`),
     ...anyPayment,
   }
   const other = { method: z.literal("other"), code: z.string().describe('UNTDID 4461 code, e.g. "10" for cash'), ...anyPayment }
   const payment = draft
     ? z.strictObject({ ...card, ...debit, ...other, ...transfer, method: z.enum(["transfer", "card", "sepa-direct-debit", "other"]), code: z.string() }).partial()
-    : z.discriminatedUnion("method", [withAccount(z.strictObject(transfer)), z.strictObject(card), z.strictObject(debit), z.strictObject(other)])
+    : z.discriminatedUnion("method", [sepaNeedsIban(withAccount(z.strictObject(transfer))), z.strictObject(card), ownerNeedsId(z.strictObject(debit)), z.strictObject(other)])
 
   return z.strictObject({
     number: must(z.string()),

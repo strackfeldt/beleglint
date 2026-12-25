@@ -3,7 +3,15 @@ import { describe, expect, it } from "vitest"
 import { calculateTotals, type CoreInvoiceInput, createInvoice, formatPath, InvoiceInputError, type InvoiceInput, type InvoiceIssue, InvoiceRejectedError, type Profile } from "../src/create.ts"
 import { defaultRuleSource } from "#default-rules"
 import { CREDIT_NOTE_CODES, INVOICE_CODES } from "../src/create/codes.ts"
+import { checkInput, Issues } from "../src/create/check.ts"
+import { toCii } from "../src/create/cii.ts"
+import { profileOf } from "../src/create/profiles.ts"
+import { checkSyntax } from "../src/create/syntax.ts"
+import { calculate } from "../src/create/totals.ts"
+import { serialise } from "../src/create/tree.ts"
+import { toUbl } from "../src/create/ubl.ts"
 import * as Beleglint from "../src/effect.ts"
+import { validate } from "../src/index.ts"
 import { parseXmlDocument, type Element } from "../src/xml.ts"
 import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomInvoice } from "./helpers/invoices.ts"
 
@@ -436,7 +444,7 @@ describe("VAT categories L, M and B", () => {
   it("rejects rate 0 for L in CII, whose rules do not accept it", async () => {
     const input: InvoiceInput = { ...minimal, lines: [{ ...line, vat: { category: "L", rate: "0.0" } }] }
     await createInvoice(input, { syntax: "ubl" })
-    await expect(createInvoice(input, { syntax: "cii" })).rejects.toMatchObject({ _tag: "beleglint/InvoiceInputError", issues: [{ path: ["lines", 0, "vat", "rate"], ruleId: "BR-IP-05" }] })
+    await expect(createInvoice(input, { syntax: "cii" })).rejects.toMatchObject({ _tag: "beleglint/InvoiceInputError", issues: [{ path: ["lines", 0, "vat", "rate"], ruleId: "BR-AF-05" }] })
   })
 })
 
@@ -677,7 +685,7 @@ describe("input checks", () => {
     [minimal, "seller.vatId", "A 123", ["seller.vatId BR-CO-09"]],
     [minimal, "seller.vatId", " 123456", ["seller.vatId BR-CO-09"]],
     [full, "allowances.0.vat", { category: "S", rate: 0 }, ["allowances[0].vat.rate BR-S-06"]],
-    [full, "charges.0.vat", { category: "L", rate: -1 }, ["charges[0].vat.rate BR-IG-07"]],
+    [full, "charges.0.vat", { category: "L", rate: -1 }, ["charges[0].vat.rate BR-AF-07"]],
     [{ ...full, seller: { ...full.seller, vatId: "DE1" } }, "allowances.0.vat", { category: "O" }, ["seller.vatId BR-O-03", "buyer.vatId BR-O-03", "taxRepresentative BR-O-03", "lines[0].vat.category BR-O-11"]],
     [full, "payee.registrationId.value", "4000001987658", ["payee.registrationId BR-17"]],
     [full, "payee.identifier.scheme", "SEPA", ["payee.identifier -"]],
@@ -712,7 +720,7 @@ describe("input checks", () => {
     [minimal, "lines.0.vat", { category: "Z", rate: 0 }, ["lines[0].vat.rate -"]],
     [minimal, "lines.0.vat", { category: "E" }, ["lines[0].vat.exemptionReason BR-E-10"]],
     [minimal, "lines.0.vat", { category: "L" }, ["lines[0].vat.rate -"]],
-    [minimal, "lines.0.vat", { category: "L", rate: -1 }, ["lines[0].vat.rate BR-IG-05"]],
+    [minimal, "lines.0.vat", { category: "L", rate: -1 }, ["lines[0].vat.rate BR-AF-05"]],
     [minimal, "lines.0.vat", { category: "M", rate: 4, exemptionReason: "x" }, ["lines[0].vat.exemptionReason -"]],
     [{ ...minimal, seller: registered }, "lines.0.vat", { category: "M", rate: 4 }, ["seller.vatId BR-DE-16"]],
     [minimal, "lines.0.vat", { category: "B", rate: 22 }, ["seller.address.country BR-B-01", "buyer.address.country BR-B-01"]],
@@ -747,6 +755,12 @@ describe("input checks", () => {
   ]
   it.each(cases.map((c) => [`${c[1]} → ${c[3].join(", ") || "accepted"}`, c] as const))("%s", (_, [base, field, value, expected]) => {
     expect(brief(inputIssues(set(base, parse(field), value)))).toEqual(expected)
+  })
+
+  it("needs the creditor identifier if its owner is given", () => {
+    const input = { ...core, payee: { name: "Factor" }, payment: { method: "sepa-direct-debit", mandateId: "ref" } }
+    expect(brief(inputIssues(input, "en16931"))).toEqual([])
+    for (const creditorIdOwner of ["seller", "payee"]) expect(brief(inputIssues(set(input, ["payment", "creditorIdOwner"], creditorIdOwner), "en16931"))).toEqual(["payment.creditorId -"])
   })
 
   it("survives holes in a list", () => {
@@ -792,6 +806,7 @@ describe("what only one syntax can hold", () => {
   it.each<[string, "ubl" | "cii", unknown, string, Profile?]>([
     ["a note that starts like a subject code", "cii", { ...minimal, notes: ["#REG#wörtlich"] }, "notes[0] BR-CL-08"],
     ["a note with a subject code inside", "cii", { ...minimal, notes: ["x", { text: "Auftrag #123# storniert" }] }, "notes[1].text BR-CL-08"],
+    ["a note with a subject code across lines", "cii", { ...minimal, notes: ["#A\r\nB#", "#A\rB#"] }, "notes[0] BR-CL-08, notes[1] BR-CL-08"],
     ["a UBL credit note with a due date, but no payment", "cii", { ...unpaid, typeCode: "381" }, "payment -", "en16931"],
     ["a foreign item with split payment", "cii", { ...split, seller: { ...minimal.seller, vatId: "IT12345678901", address: italian }, buyer: { ...minimal.buyer, address: italian } }, "lines[0].originCountry BR-B-01"],
     ["a rate below 0.5 % (M)", "cii", one({ category: "M", rate: "0.25" }), "lines[0].vat.rate BR-CO-17"],
@@ -800,9 +815,9 @@ describe("what only one syntax can hold", () => {
     ["a payee with the seller's trading name", "cii", withPayee({ tradingName: "Muster" }, { name: "Muster" }), "payee.name BR-17"],
     ["a payee with the seller's identifier in another scheme", "cii", withPayee({ identifiers: [{ value: "123", scheme: "0088" }] }, { identifier: { value: "123", scheme: "0002" } }), "payee.identifier BR-17"],
     ["several preceding invoices", "ubl", { ...minimal, precedingInvoices: [{ number: "1" }, { number: "2" }] }, "precedingInvoices[1] -"],
-    ["rate 0 for L in a line", "ubl", one(zero), "lines[0].vat.rate BR-IP-05"],
-    ["rate 0 for L in an allowance", "ubl", { ...minimal, allowances: [{ reason: "x", amount: 1, vat: zero }] }, "allowances[0].vat.rate BR-IP-06"],
-    ["rate 0 for L in a charge", "ubl", { ...minimal, charges: [{ reason: "x", amount: 1, vat: zero }] }, "charges[0].vat.rate BR-IP-07"],
+    ["rate 0 for L in a line", "ubl", one(zero), "lines[0].vat.rate BR-AF-05"],
+    ["rate 0 for L in an allowance", "ubl", { ...minimal, allowances: [{ reason: "x", amount: 1, vat: zero }] }, "allowances[0].vat.rate BR-AF-06"],
+    ["rate 0 for L in a charge", "ubl", { ...minimal, charges: [{ reason: "x", amount: 1, vat: zero }] }, "charges[0].vat.rate BR-AF-07"],
     ["negative VAT that is zero in the second currency", "ubl", correction(0), "taxCurrency.vat PEPPOL-EN16931-R055"],
     ["zero VAT that is negative in the second currency", "ubl", { ...one({ category: "Z" }), taxCurrency: { currency: "GBP", vat: "-0.01" } }, "taxCurrency.vat PEPPOL-EN16931-R055"],
     ["a payee with the seller's registration ID in another scheme", "ubl", withPayee({ registrationId: { value: "123", scheme: "0088" } }, { registrationId: { value: "123", scheme: "0002" } }), "payee.registrationId BR-17"],
@@ -810,11 +825,11 @@ describe("what only one syntax can hold", () => {
     expect((await createInvoice(input as InvoiceInput, { syntax: accepting, profile })).report?.valid).toBe(true)
     const error = await createInvoice(input as InvoiceInput, { syntax: accepting === "ubl" ? "cii" : "ubl", profile }).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(InvoiceInputError)
-    expect(brief((error as InvoiceInputError).issues)).toEqual([expected])
+    expect(brief((error as InvoiceInputError).issues).join(", ")).toBe(expected)
   })
 
   it.each<[string, unknown, Profile?]>([
-    ["number signs that are no subject code", { ...minimal, notes: ["#1", "#AB#", "#ABCD#", "a # bc # d"] }],
+    ["number signs that are no subject code", { ...minimal, notes: ["#1", "#AB#", "#A\r\n#", "#\r\n\r\n#", "#ABCD#", "a # bc # d"] }],
     ["a small amount at a rate below 0.5 %", one({ category: "M", rate: "0.25" }, { unitPrice: "197.99" })],
     ["a rate of 0.5 %", one({ category: "M", rate: "0.5" })],
     ["VAT that is negative in both currencies", correction("-0.01")],
@@ -840,6 +855,33 @@ describe("what only one syntax can hold", () => {
         if (error) expect(error, `seed ${seed}`).toBeInstanceOf(InvoiceInputError)
       }
   }, 30_000)
+})
+
+// The default rule sets can rename their rules. The invoice is written without the input checks here.
+describe("the rule an input error names", () => {
+  const line = { ...minimal.lines[0]!, quantity: 1, unitPrice: 1000 }
+  const { vatId: _, ...noVatId } = minimal.seller
+  const at = (place: string, vat: object, over: object = {}) => ({ ...minimal, ...over, ...(place === "lines" ? { lines: [{ ...line, vat }] } : { [place]: [{ reason: "x", amount: 3, vat }] }) })
+  const cases = ["lines", "allowances", "charges"].flatMap((place) => [
+    ...["S", "L", "M"].flatMap((category) => [-1, 0].map((rate) => [`rate ${rate} for ${category} in ${place}`, at(place, { category, rate })] as const)),
+    ...[{ category: "S", rate: 7 }, { category: "Z" }, { category: "E", exemptionReason: "x" }, { category: "L", rate: 7 }, { category: "M", rate: 7 }, { category: "AE" }, { category: "K" }, { category: "G" }].map(
+      (vat) => [`${vat.category} in ${place} without VAT IDs`, { ...at(place, vat), seller: { ...noVatId, registrationId: { value: "HRB 1" } } }] as const,
+    ),
+    [`O in ${place} with VAT IDs`, at(place, { category: "O" })] as const,
+  ])
+  it.each(cases)("is one that fires: %s", async (_, value) => {
+    const input = value as unknown as CoreInvoiceInput
+    for (const profile of ["xrechnung", "en16931"] as const)
+      for (const syntax of SYNTAXES) {
+        const definition = profileOf(profile)
+        const issues = checkInput(input, definition)
+        const calculated = calculate(input, new Issues(definition))
+        if (!issues.list.length) checkSyntax(input, calculated, syntax, issues)
+        const { root, namespaces } = (syntax === "ubl" ? toUbl : toCii)(input, calculated, definition)
+        const fired = (await validate(serialise(root, namespaces).xml)).findings.map((f) => f.ruleId)
+        for (const { ruleId } of issues.list) if (ruleId) expect(fired, `${profile} ${syntax}`).toContain(ruleId)
+      }
+  })
 })
 
 describe("findings of the official rules", () => {

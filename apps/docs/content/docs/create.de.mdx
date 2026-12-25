@@ -158,9 +158,9 @@ paymentTerms: "#SKONTO#TAGE=7#PROZENT=2.00#\n"
 
 | `method` | Felder |
 | --- | --- |
-| `"transfer"` | `iban`, oder `accountId` für ein Konto ohne IBAN; optional `bic` und `accountName`; `code: "30"` oder [ein anderer Code für eine Überweisung](https://docs.peppol.eu/poacc/billing/3.0/codelist/UNCL4461/), wenn es keine SEPA-Überweisung ist |
+| `"transfer"` | `iban`, oder `accountId` für ein Konto ohne IBAN; optional `bic` und `accountName`; `code: "30"` oder [ein anderer Code für eine Überweisung](https://docs.peppol.eu/poacc/billing/3.0/codelist/UNCL4461/), wenn es keine SEPA-Überweisung ist; `TRANSFER_CODES` enthält alle |
 | `"card"` | `cardNumber`, optional `cardholder`; `code: "54"` für Kreditkarte, `"55"` für Debitkarte |
-| `"sepa-direct-debit"` | `mandateId`, `creditorId`, `debtorIban`; bei reiner EN 16931 optional. `code: "49"`, wenn es keine SEPA-Lastschrift ist; `creditorIdOwner: "payee"`, wenn die Gläubiger-ID dem Zahlungsempfänger gehört |
+| `"sepa-direct-debit"` | `mandateId`, `creditorId`, `debtorIban`; bei reiner EN 16931 optional. `code: "49"`, wenn es keine SEPA-Lastschrift ist; `creditorIdOwner: "payee"`, wenn die `creditorId` dem Zahlungsempfänger gehört |
 | `"other"` | `code` aus UNTDID 4461, zum Beispiel `"10"` für Barzahlung |
 
 Dazu passen jeweils `reference`, der Verwendungszweck, und `text`, eine Beschreibung der Zahlungsart. Kann der Käufer zwischen mehreren Konten wählen, ergänze die weiteren:

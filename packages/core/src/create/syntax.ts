@@ -4,6 +4,7 @@ import { type Issues, rateRule, vatEntries } from "./check.ts"
 import { isCreditNote } from "./codes.ts"
 import { exact, minus } from "./decimal.ts"
 import { creditorIdOf, noteOf } from "./shared.ts"
+import { lines } from "./tree.ts"
 import { type Calculated, rateOf } from "./totals.ts"
 import type { CoreInvoiceInput } from "./types.ts"
 
@@ -22,7 +23,7 @@ const checkUbl = (invoice: CoreInvoiceInput, { groups }: Calculated, issues: Iss
   // UBL has no element for the subject of a note: EN 16931 writes it as #REG#text.
   invoice.notes?.forEach((note, i) => {
     const { text, subjectCode } = noteOf(note)
-    const read = /^[^#]*#([^#]*)#/.exec(text)?.[1]
+    const read = /^[^#]*#([^#]*)#/.exec(lines(text))?.[1]
     if (subjectCode === undefined && read !== undefined && [...read].length === 3)
       issues.add(["notes", i, ...(typeof note === "string" ? [] : ["text"])], `UBL would read "#${read}#" as a subject code. Give the code as subjectCode, or write the text without the number signs.`, "BR-CL-08")
   })
@@ -59,9 +60,9 @@ const checkCii = (invoice: CoreInvoiceInput, { totals, groups }: Calculated, iss
 
   if ((invoice.precedingInvoices?.length ?? 0) > 1) issues.add(["precedingInvoices", 1], "CII holds one preceding invoice. Use UBL to refer to several.")
 
-  // The CII rules have the IDs of L and M the wrong way round, and want more than 0 for L.
+  // The CII rules want more than 0 for L.
   for (const { vat, path } of vatEntries(invoice))
-    if (vat.category === "L" && rateOf(vat) === "0") issues.add([...path, "rate"], "The official CII rules do not accept rate 0 for category L. Use UBL.", rateRule("BR-IP", path[0]))
+    if (vat.category === "L" && rateOf(vat) === "0") issues.add([...path, "rate"], "The official CII rules do not accept rate 0 for category L. Use UBL.", rateRule("L", path[0]))
 
   // Here 0 only goes with 0 or more; the UBL rule also accepts it with a negative amount.
   if (taxCurrency && issues.rule("PEPPOL-EN16931-R055")) {

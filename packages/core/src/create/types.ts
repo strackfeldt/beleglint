@@ -247,9 +247,12 @@ type SharedPayment =
   /** Any other UNTDID 4461 code, e.g. "10" for cash. */
   | (AnyPayment & { readonly method: "other"; readonly code: string })
 
+/** The creditor identifier (BT-90); its owner says nothing without it. */
+type CoreCreditorId = { readonly creditorId: string; readonly creditorIdOwner?: CreditorIdOwner } | { readonly creditorId?: string; readonly creditorIdOwner?: undefined }
+
 export type CorePayment =
   | SharedPayment
-  | (AnyPayment & { readonly method: "sepa-direct-debit"; readonly code?: "49" | "59"; readonly mandateId?: string; readonly creditorId?: string; readonly creditorIdOwner?: CreditorIdOwner; readonly debtorIban?: string })
+  | (AnyPayment & { readonly method: "sepa-direct-debit"; readonly code?: "49" | "59"; readonly mandateId?: string; readonly debtorIban?: string } & CoreCreditorId)
 
 export type Payment =
   | SharedPayment

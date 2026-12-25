@@ -158,9 +158,9 @@ paymentTerms: "#SKONTO#TAGE=7#PROZENT=2.00#\n"
 
 | `method` | Fields |
 | --- | --- |
-| `"transfer"` | `iban`, or `accountId` for an account without one; optionally `bic` and `accountName`; `code: "30"` or [another code for a transfer](https://docs.peppol.eu/poacc/billing/3.0/codelist/UNCL4461/) if it is not a SEPA transfer |
+| `"transfer"` | `iban`, or `accountId` for an account without one; optionally `bic` and `accountName`; `code: "30"` or [another code for a transfer](https://docs.peppol.eu/poacc/billing/3.0/codelist/UNCL4461/) if it is not a SEPA transfer; `TRANSFER_CODES` lists all of them |
 | `"card"` | `cardNumber`, optionally `cardholder`; `code: "54"` for a credit card, `"55"` for a debit card |
-| `"sepa-direct-debit"` | `mandateId`, `creditorId`, `debtorIban`; optional in plain EN 16931. `code: "49"` if it is not a SEPA direct debit; `creditorIdOwner: "payee"` if the creditor identifier belongs to the payee |
+| `"sepa-direct-debit"` | `mandateId`, `creditorId`, `debtorIban`; optional in plain EN 16931. `code: "49"` if it is not a SEPA direct debit; `creditorIdOwner: "payee"` if the `creditorId` belongs to the payee |
 | `"other"` | `code` from UNTDID 4461, such as `"10"` for cash |
 
 Each can have a `reference`, the text for the bank statement, and a `text` that describes the payment means. If the buyer can choose between several accounts, add the others:

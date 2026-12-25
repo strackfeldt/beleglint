@@ -7,7 +7,7 @@ import { join } from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
-import type { CoreInvoiceInput, InvoiceInput } from "beleglint/create"
+import { calculateTotals, type CoreInvoiceInput, type InvoiceInput } from "beleglint/create"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomInvoice } from "../../../packages/core/test/helpers/invoices.ts"
 import { draftSchema, invoiceSchema } from "../src/main/invoice-schema.ts"
@@ -173,12 +173,33 @@ describe("schema", () => {
         expect(schema.safeParse({ ...withoutFiles(input), ...notes }).error).toBeUndefined()
       }
   })
+  it("allows the same transfers as createInvoice", async () => {
+    const further = [undefined, [{ iban: "DE02120300000000202051" }], [{ accountId: "1" }]]
+    const validator = new AjvJsonSchemaValidator().getValidator((await client.listTools()).tools.find((t) => t.name === "create_invoice")!.inputSchema as never)
+    const { attachments: _, ...plain } = invoice as CoreInvoiceInput
+    for (const code of [undefined, ...Array.from({ length: 100 }, (_, i) => String(i)), "ZZZ"])
+      for (const account of [{ iban: "DE02120300000000202051" }, { accountId: "1" }])
+        for (const furtherAccounts of further) {
+          const input = { ...plain, payment: { method: "transfer", ...(code ? { code } : {}), ...account, ...(furtherAccounts ? { furtherAccounts } : {}) } }
+          let accepted = true
+          try {
+            calculateTotals(input as InvoiceInput)
+          } catch {
+            accepted = false
+          }
+          expect([invoiceSchema.safeParse(input).success, validator({ invoice: input }).valid], JSON.stringify(input.payment)).toEqual([accepted, accepted])
+        }
+  })
   const line = invoice.lines[0]!
   it.each<[string, object]>([
     ["a card without its number", { payment: { method: "card" } }],
     ["two kinds of account", { payment: { method: "transfer", iban: "DE90", accountId: "001" } }],
     ["a transfer without an account", { payment: { method: "transfer" } }],
     ["a further account without a number", { payment: { method: "transfer", iban: "DE90", furtherAccounts: [{ bic: "x" }] } }],
+    ["the code of cash for a transfer", { payment: { method: "transfer", code: "10", iban: "DE90" } }],
+    ["a SEPA transfer without an IBAN", { payment: { method: "transfer", code: "58", accountId: "001" } }],
+    ["a SEPA transfer with a further account without an IBAN", { payment: { method: "transfer", iban: "DE90", furtherAccounts: [{ accountId: "001" }] } }],
+    ["the owner of a missing creditor identifier", { payment: { method: "sepa-direct-debit", mandateId: "M", creditorIdOwner: "payee" } }],
     ["a rate for Z", { lines: [{ ...line, vat: { category: "Z", rate: 0 } }] }],
     ["B without a rate", { lines: [{ ...line, vat: { category: "B" } }] }],
     ["E without a reason", { lines: [{ ...line, vat: { category: "E" } }] }],
