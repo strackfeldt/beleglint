@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process"
 import { appendFileSync, existsSync, globSync, mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, relative } from "node:path"
+import { join, relative, resolve } from "node:path"
 import { command, findingsOf, lineFinder, summaryOf } from "./output.mjs"
 
 const input = (name) => (process.env[`INPUT_${name.toUpperCase()}`] ?? "").trim()
@@ -65,14 +65,15 @@ const main = async () => {
   // BELEGLINT_CLI is for the tests of this repository: the command of the checkout instead of npm.
   const cli = process.env.BELEGLINT_CLI || (await install(input("version") || "latest"))
 
-  const results = []
+  // By path: a pattern can find a directory and the files in it.
+  const results = new Map()
   for (const batch of batches(files)) {
     const { stdout } = await run(process.execPath, [...process.execArgv, cli, "--json", ...(ruleSet ? ["--rule-set", ruleSet] : []), "--", ...batch])
     if (!stdout) throw new Error("beleglint did not check the files. The log above says why.")
-    results.push(...JSON.parse(stdout).files)
+    for (const result of JSON.parse(stdout).files) results.set(resolve(result.file), result)
   }
 
-  const checked = results.map((result) => {
+  const checked = [...results.values()].map((result) => {
     const file = relative(process.cwd(), result.file).replaceAll("\\", "/")
     const place = result.status !== "error" && result.report.document.source === "xml" && result.report.findings.length ? lineFinder(textOf(readFileSync(result.file))) : () => undefined
     return { file, status: result.status, findings: findingsOf(result, place) }

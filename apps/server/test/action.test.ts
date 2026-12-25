@@ -62,6 +62,12 @@ describe("the action", () => {
     expect([status, stdout]).toEqual([0, '"out/valid.xml": valid\n'])
   })
 
+  it("counts a file once, even if a pattern finds its directory, too", () => {
+    const { stdout, summary } = action({ files: "out/**\n./out/valid.xml" })
+    expect(stdout.match(/^::error/gm)).toHaveLength(1)
+    expect(summary).toContain("1 of 2 valid")
+  })
+
   it("fails if a file was not checked, or not completely", () => {
     const unchecked = action({ files: "pom.xml" })
     expect([unchecked.status, unchecked.stdout]).toEqual([1, expect.stringContaining("::error file=pom.xml,title=Could not be checked::")])
