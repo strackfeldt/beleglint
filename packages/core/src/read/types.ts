@@ -1,6 +1,6 @@
 // Public contracts of beleglint/read. The fields are those of beleglint/create; only what a received
 // document can do differently is defined here.
-import type { Adjustment, InvoiceInput, InvoiceTotals, Line, Payment, Seller, Buyer, Vat } from "../create/types.ts"
+import type { Adjustment, Attachment, BankAccount, CoreBuyer, CoreInvoiceInput, CorePayment, CoreSeller, InvoiceTotals, Line, Vat } from "../create/types.ts"
 import type { Syntax } from "../types.ts"
 
 /** They say which fields an object has, so an object without one does not exist. */
@@ -22,15 +22,18 @@ export type Received<T> = T extends number
           readonly [K in keyof T as K extends Discriminator ? never : K]?: K extends Code ? string : Received<Exclude<T[K], undefined>>
         }
 
-export type ReceivedSeller = Received<Seller>
-export type ReceivedBuyer = Received<Buyer>
+export type ReceivedSeller = Received<CoreSeller>
+export type ReceivedBuyer = Received<CoreBuyer>
 export type ReceivedVat = Received<Vat>
-export type ReceivedPayment = Received<Payment>
+export type ReceivedPayment = Received<CorePayment>
+export type ReceivedBankAccount = Received<BankAccount>
+/** Without the distinction between a file and a reference, because a document can lack any part. */
+export type ReceivedAttachment = Received<Attachment>
 export type ReceivedAdjustment = Received<Adjustment>
 export type ReceivedLine = Received<Line>
 
-/** The input of createInvoice as far as the document states it. */
-export type ReceivedInvoice = Omit<Received<InvoiceInput>, "lines" | "expectedTotals"> & {
+/** The input of createInvoice, for any profile, as far as the document states it. */
+export type ReceivedInvoice = Omit<Received<CoreInvoiceInput>, "lines" | "expectedTotals"> & {
   /** Empty if the document has none. */
   readonly lines: ReadonlyArray<ReceivedLine>
 }
@@ -69,7 +72,7 @@ export interface UnmappedContent {
   /** Attributes of the element, e.g. `{ currencyID: "USD" }`. */
   readonly attributes?: Readonly<Record<string, string>>
   readonly reason: UnmappedReason
-  /** EN 16931 term such as "BT-19", if the location is one of the terms that have no field. */
+  /** EN 16931 term such as "BT-84", if it is one whose content does not always fit a field. */
   readonly term?: string
 }
 
@@ -82,8 +85,6 @@ export interface ReadDocument {
   readonly otherFiles?: ReadonlyArray<string>
   /** BT-24, which says which rules the invoice claims to follow. */
   readonly specificationId?: string
-  /** BT-23 */
-  readonly businessProcess?: string
 }
 
 export interface ReadResult {

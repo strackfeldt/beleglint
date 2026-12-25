@@ -12,7 +12,7 @@ import { readInvoice } from "beleglint/read"
 const { invoice, totals, unmapped } = await readInvoice(await readFile("invoice.xml"))
 
 console.log(invoice.number, invoice.seller?.name, totals.due)
-for (const { term, location, value } of unmapped) console.log("No field for", term ?? location, value)
+for (const { term, location, value } of unmapped) console.log("Not in the object:", term ?? location, value)
 ```
 
 Reading does not check the invoice. It works on invalid and incomplete ones, too; to know whether to accept an invoice, [validate](/docs) it as well.
@@ -21,10 +21,10 @@ Reading does not check the invoice. It works on invalid and incomplete ones, too
 
 | Field | Content |
 | --- | --- |
-| `invoice` | The fields [`createInvoice`](/docs/create) takes, as far as the document has them |
+| `invoice` | All fields that [`createInvoice`](/docs/create) takes, as far as the document has them |
 | `totals` | Line amounts, VAT breakdown and document totals, as the document states them |
 | `unmapped` | Everything else the document says |
-| `document` | Syntax, specification identifier, business process, and for a PDF the names of the embedded files |
+| `document` | Syntax, specification identifier, and for a PDF the names of the embedded files |
 
 ## Any field can be missing
 
@@ -35,16 +35,34 @@ A field that is there has a usable value:
 - **Decimals are strings** with the digits of the document, such as `"95.00"`. Calculate with a decimal library, not with floating point.
 - **Dates exist** and are written `"YYYY-MM-DD"`. A date such as 30 February is in `unmapped` instead.
 - **Amounts are in `invoice.currency`.** Amounts in another currency are in `unmapped`.
-- **`iban` and `bic` have the form of one**, and the IBAN has correct check digits. Other account numbers are in `unmapped`.
+- **`iban` and `bic` have the form of one**, and the IBAN has correct check digits. The number of another account is the `accountId`. A mistyped IBAN is neither and is in `unmapped`.
+- **`cardNumber` has 4 to 6 digits.** A full card number is in `unmapped`.
 - **Other codes and text are not checked.** `typeCode` or a unit can be any text.
 
-If the document does not say clearly what a value is, the field is missing and the content is in `unmapped`. That is the case if it states two different invoice numbers, for example, or a VAT total that includes another tax. The payment method is what the payment code says: `sepa-direct-debit` for 59, `transfer` for 30 and 58 (and 42 with an IBAN), and `other` for the rest or without a code.
+If the document does not say clearly what a value is, the field is missing and the content is in `unmapped`. That is the case if it states two different invoice numbers, for example, or a VAT total that includes another tax.
 
 Text comes from someone else, so escape it before you show it as HTML.
+
+## Payment
+
+The `method` is what the payment code says, and `code` always has that code:
+
+| `method` | Payment code |
+| --- | --- |
+| `"transfer"` | 30 or 58, and the other codes in `TRANSFER_CODES` if there is an account |
+| `"card"` | 48, 54 or 55 if there are details of the card |
+| `"sepa-direct-debit"` | 59, and 49 if there are details of a direct debit. 49 is one outside SEPA |
+| `"other"` | All others, or none |
+
+Several accounts for the same payment are in `furtherAccounts`. If the invoice names several ways to pay, for example by transfer or direct debit, the first is used and the others are in `unmapped`.
+
+`creditorIdOwner` says whose creditor identifier it is. CII has no place for that, so the field is missing there.
 
 ## Totals
 
 `totals` contains the amounts written in the document, right or wrong. `totals.lines` has an entry for each of `invoice.lines`, in the same order. beleglint calculates none of them; whether they add up is a question for `validate`.
+
+With Italian split payment (VAT category `B`), the stated prepaid amount includes the VAT that the buyer pays to the tax office. `totals.prepaid` has it as stated, `invoice.prepaidAmount` has only the rest, as `createInvoice` expects it. If the amounts do not confirm that rest, the field is missing.
 
 An allowance or charge has `percent` and `baseAmount` only if they give the stated amount to the cent. Otherwise it has the stated `amount`, and the percentage is in `unmapped`.
 
@@ -52,34 +70,31 @@ The reason for a VAT exemption is part of the VAT breakdown. `readInvoice` also 
 
 ## What does not fit
 
-E-invoices can say more than the object has fields for. All of it is in `unmapped`:
+The object has a field for every term of EN 16931. An invoice can still say more, or say it in a way that no field can hold. All of that is in `unmapped`:
 
 ```js
 {
-  location: "/ubl:Invoice[1]/cbc:AccountingCost[1]",
-  value: "4711",
-  reason: "no-field",
-  term: "BT-19",
+  location: "/ubl:Invoice[1]/cac:PaymentMeans[1]/cac:PayeeFinancialAccount[1]/cbc:ID[1]",
+  value: "DE03120300000000202051",
+  reason: "unsupported-value",
+  term: "BT-84",
 }
 ```
 
 | `reason` | Meaning |
 | --- | --- |
 | `no-field` | The object has no field for this |
-| `repeated` | The field holds one value and the document has more. If they differ, all are reported and the field is missing. Only of several payment instructions, the first is used |
-| `unsupported-value` | The field cannot hold the value: a malformed date or number, an account that is not an IBAN, or an unknown VAT category |
+| `repeated` | The field holds one value and the document has more. If they differ, all are reported and the field is missing. Only of several ways to pay, the first is used |
+| `unsupported-value` | The field cannot hold the value: a malformed date or number, a mistyped IBAN, or an unknown VAT category |
 | `conflict` | It contradicts a value next to it, for example an amount in another currency, a price for another unit than the billed one, a bank account on a cash payment, or a credit note with the type code of an invoice |
 
-`location` is an XPath like that of a finding. `attributes` has the attributes of the element, if there are any. `term` is the EN 16931 term, if it is one of those below. Comments, processing instructions and empty elements are not reported.
+`location` is an XPath like that of a finding. `attributes` has the attributes of the element, if there are any. `term` is the EN 16931 term, if it is one whose content does not always fit. Comments, processing instructions and empty elements are not reported.
 
-These terms have no field yet:
+The most common cases in valid invoices:
 
-- Accounts and banks without a valid IBAN or BIC (BT-84, BT-86, BT-91)
-- Gross price and price discount (BT-147, BT-148), card payments (BT-87, BT-88), the payee (BG-10) and the tax representative (BG-11)
-- VAT accounting currency and VAT in it (BT-6, BT-111), VAT date (BT-7, BT-8), and the VAT categories `L`, `M` and `B`
-- References to sales order, receipt, despatch, tender and invoiced object (BT-14 to BT-18, BT-128), and accounting references (BT-19, BT-133)
-- Note subject codes in CII (BT-21), the delivery location ID (BT-71), links to external documents (BT-124)
-- Standard item ID, classification, origin and attributes of an item (BT-157 to BT-161)
+- A second way to pay, or details that do not go with the payment code, such as a card number on a transfer
+- A creditor identifier or mandate without a direct debit (BT-89, BT-90), and the name of the card network in UBL
+- `TaxCurrencyCode` with the currency of the invoice (BT-6). There is no second VAT total then
 - Sub-lines of the XRechnung extension, and groups and information lines of ZUGFeRD EXTENDED
 
 ## Write it again
@@ -97,9 +112,9 @@ const differences = compareInvoices(received, await readInvoice(xml))
 if (differences.length) throw new Error(`Not the same invoice: ${JSON.stringify(differences)}`)
 ```
 
-An empty list means that both documents state the same invoice: every field, line amount, VAT amount and total. A difference has the `path` of the value and what it was `before` and is `after`, for example `{ path: ["invoice", "typeCode"], after: "380" }` for a credit note without a type code. Everything in `unmapped` counts as a difference. `document` is not compared, because the syntax and the specification are meant to change.
+An empty list means that both documents state the same invoice: every field, line amount, VAT amount and total. A difference has the `path` of the value and what it was `before` and is `after`, for example `{ path: ["invoice", "typeCode"], after: "380" }` for a credit note without a type code. Everything in `unmapped` counts as a difference. So does what the other syntax cannot state: `creditorIdOwner` is lost in CII, which matters if the invoice names a payee. If CII cannot hold something else, such as a second preceding invoice, [`createInvoice` rejects it](/docs/create#differences-between-ubl-and-cii). `document` is not compared, because the syntax and the specification are meant to change.
 
-`createInvoice` writes XRechnung and requires its mandatory fields. If the received invoice lacks one, the error names it. In TypeScript, assert the type first (`invoice as InvoiceInput`); `createInvoice` checks every field when it runs.
+`createInvoice` writes XRechnung and requires its mandatory fields. If the received invoice lacks one, the error names it. With `profile: "en16931"` it writes plain EN 16931, which needs fewer. In TypeScript, assert the type first: `invoice as InvoiceInput`, or `invoice as CoreInvoiceInput` for plain EN 16931. `createInvoice` checks every field when it runs.
 
 ## Errors
 

@@ -145,7 +145,7 @@ import { readInvoice } from "beleglint/read"
 const { invoice, totals, unmapped } = await readInvoice(await readFile("invoice.xml"))
 
 console.log(invoice.number, invoice.seller?.name, totals.due)
-for (const { term, location, value } of unmapped) console.log("No field for", term ?? location, value)
+for (const { term, location, value } of unmapped) console.log("Not in the object:", term ?? location, value)
 ```
 
 Any field can be missing. Amounts are exact strings, and `totals` has them as the document states them, never recalculated. `unmapped` lists everything that has no place in the object, so nothing is dropped silently. [Guide](https://beleglint.vercel.app/docs/read)

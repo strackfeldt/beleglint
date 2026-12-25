@@ -12,7 +12,6 @@ import { fromUbl } from "./ubl.ts"
 /** What the readers of both syntaxes return. */
 export interface Body {
   readonly specificationId: string | undefined
-  readonly businessProcess: string | undefined
   readonly invoice: ReceivedInvoice
   readonly totals: StatedTotals
 }
@@ -39,11 +38,11 @@ export const read = async (input: Input): Promise<ReadOutcome> => {
   const { root, name, rest } = track(parsed.value.doc)
   const syntax = Object.hasOwn(SYNTAXES, name) ? SYNTAXES[name] : undefined
   if (!syntax) return { ok: false, error: "the root element is not a UBL Invoice/CreditNote or a CII CrossIndustryInvoice" }
-  const { specificationId, businessProcess, invoice, totals } = syntax === "cii" ? fromCii(root) : fromUbl(root, syntax === "ubl-creditnote")
+  const { specificationId, invoice, totals } = syntax === "cii" ? fromCii(root) : fromUbl(root, syntax === "ubl-creditnote")
   return {
     ok: true,
     value: {
-      document: { source: parsed.value.source, syntax, ...pdf, ...(specificationId ? { specificationId } : {}), ...(businessProcess ? { businessProcess } : {}) },
+      document: { source: parsed.value.source, syntax, ...pdf, ...(specificationId ? { specificationId } : {}) },
       invoice,
       totals,
       unmapped: rest(syntax === "cii" ? CII_TERMS : UBL_TERMS),

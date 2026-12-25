@@ -11,9 +11,9 @@ export interface Difference {
   readonly after?: unknown
 }
 
-const DECIMALS = new Set("quantity unitPrice priceBaseQuantity rate percent amount baseAmount prepaidAmount roundingAmount net taxable tax lineTotal allowances charges vat gross prepaid rounding due".split(" "))
+const DECIMALS = new Set("quantity unitPrice grossPrice priceDiscount priceBaseQuantity rate percent amount baseAmount prepaidAmount roundingAmount net taxable tax lineTotal allowances charges vat gross prepaid rounding due".split(" "))
 /** createInvoice leaves these out if there is nothing to state, which is the same as stating 0. No other missing value is. */
-const ZERO_IF_MISSING = new Set("rate allowances charges prepaid rounding prepaidAmount roundingAmount".split(" "))
+const ZERO_IF_MISSING = new Set("rate allowances charges prepaid rounding prepaidAmount roundingAmount priceDiscount".split(" "))
 const IBANS = new Set(["iban", "debtorIban"])
 
 /** The same text for values that mean the same. */
@@ -60,6 +60,13 @@ const compareBreakdown = (before: Breakdown, after: Breakdown, found: Difference
   for (const i of [...rows.values()].flat().sort((a, b) => a - b)) found.push({ path: path(i), after: after[i] })
 }
 
+/** CII cannot state whose creditor identifier it is. Without a payee, it can only be the seller's. */
+const withOwner = (invoice: ReadResult["invoice"]): ReadResult["invoice"] => {
+  const { payment, payee } = invoice
+  if (payee || payment?.method !== "sepa-direct-debit" || payment.creditorId === undefined || payment.creditorIdOwner !== undefined) return invoice
+  return { ...invoice, payment: { ...payment, creditorId: payment.creditorId, creditorIdOwner: "seller" } }
+}
+
 /**
  * Everything in which two documents differ, after reading both; empty if they state the same invoice.
  * Compares `invoice` and `totals`. Content in `unmapped` always counts as a difference, because it
@@ -70,7 +77,7 @@ export const compareInvoices = (before: ReadResult, after: ReadResult): Readonly
   const found: Difference[] = []
   const { vatBreakdown, ...totals } = before.totals
   const { vatBreakdown: otherBreakdown, ...otherTotals } = after.totals
-  compare({ invoice: before.invoice, totals }, { invoice: after.invoice, totals: otherTotals }, [], found)
+  compare({ invoice: withOwner(before.invoice), totals }, { invoice: withOwner(after.invoice), totals: otherTotals }, [], found)
   compareBreakdown(vatBreakdown, otherBreakdown, found)
   before.unmapped.forEach((content, i) => found.push({ path: ["unmapped", i], before: content }))
   after.unmapped.forEach((content, i) => found.push({ path: ["unmapped", i], after: content }))

@@ -213,6 +213,11 @@ export class At {
     return this.tracker.refusal(this.row) ? UNCLEAR : trim(this.tracker.text(this.row)) || undefined
   }
 
+  /** Whether there is a value, and only one. */
+  get isClear(): boolean {
+    return this.peek !== undefined && this.peek !== UNCLEAR
+  }
+
   /** Free text exactly as written, with its line breaks. */
   text(): string | undefined {
     return this.as(() => this.tracker.text(this.row!))

@@ -1,8 +1,9 @@
 // What both syntaxes have in common: values and the parts of an invoice that need more than copying.
-import { cents, exact, formatCents, normalise } from "../create/decimal.ts"
-import type { Adjustment, Vat } from "../create/types.ts"
+import { TRANSFER_CODES } from "../create/codes.ts"
+import { cents, exact, format, formatCents, fromCents, minus, normalise } from "../create/decimal.ts"
+import type { Adjustment, TaxCurrency, Vat } from "../create/types.ts"
 import type { At } from "./cursor.ts"
-import type { Received, ReceivedPayment, ReceivedVat, StatedTotals } from "./types.ts"
+import type { Received, ReceivedBankAccount, ReceivedPayment, ReceivedVat, StatedTotals } from "./types.ts"
 
 /**
  * The object without its missing fields, or undefined if all are missing. Every field of T has to be
@@ -74,39 +75,82 @@ export const amountIn = (currency: string | undefined, root: At) => {
 }
 
 /**
- * Which totals of a tax are in the currency of the invoice; another one may be in the accounting
- * currency (BT-111). Without a currency, a total only counts if it cannot be the other one.
+ * Which totals of a tax are in the currency of the invoice, and which in that of the tax declaration
+ * (BT-111). Without a currency, a total only counts if it cannot be the other one.
  */
-export const totalsIn = (currency: string | undefined, accounting: string | undefined, totals: ReadonlyArray<At>, amountOf: (total: At) => At): ReadonlyArray<At> => {
+export const totalsIn = (currency: string | undefined, accounting: string | undefined, totals: ReadonlyArray<At>, amountOf: (total: At) => At): { readonly own: ReadonlyArray<At>; readonly converted: ReadonlyArray<At> } => {
   const unit = (total: At) => amountOf(total).look("@currencyID").peek
   const isForeign = (total: At) => currency !== undefined && unit(total) !== undefined && unit(total) !== currency
-  for (const total of totals)
-    if (isForeign(total)) {
-      if (accounting === undefined || accounting === unit(total)) amountOf(total).note("no-field", "BT-111")
-      else amountOf(total).note("conflict")
-    }
+  const converted = totals.filter((total) => isForeign(total) && unit(total) === accounting)
+  for (const total of totals) if (isForeign(total) && !converted.includes(total)) amountOf(total).note("conflict", "BT-111")
   const stated = totals.filter((total) => unit(total) !== undefined && !isForeign(total))
   const silent = totals.filter((total) => unit(total) === undefined)
-  if (currency !== undefined && stated.length) return stated
+  if (currency !== undefined && stated.length) return { own: stated, converted }
   const isClear = currency !== undefined ? silent.length === 1 && (totals.length > 1 || accounting === undefined || accounting === currency) : totals.length === 1 && (accounting === undefined || (stated.length === 1 && unit(stated[0]!) !== accounting))
-  if (isClear) return currency !== undefined ? silent : totals
+  if (isClear) return { own: currency !== undefined ? silent : totals, converted }
   for (const total of [...stated, ...silent]) amountOf(total).note("conflict")
-  return []
+  return { own: [], converted }
 }
 export type ReadAmount = ReturnType<typeof amountIn>
 
-/** The price of a line and the quantity it is for. If that is not clear or in another unit than the billed one, the price would be misread, so it is reported. */
-export const priceOf = (price: At, baseQuantity: At, unit: string | undefined, amount: ReadAmount) => {
-  const baseUnit = baseQuantity.one("@unitCode")
-  const isSameUnit = baseUnit.peek === undefined || baseUnit.peek === unit
-  if (isSameUnit && (baseQuantity.peek === undefined || decimal(baseQuantity.peek) !== undefined)) {
-    baseUnit.token()
-    return { unitPrice: amount(price), priceBaseQuantity: baseQuantity.as(decimal) }
+/** The VAT total in the currency of the tax declaration. If that is the currency of the invoice, there is no other total and no field. */
+export const taxCurrency = (code: At, currency: string | undefined, total: At): Received<TaxCurrency> | undefined => {
+  if (code.isClear && code.peek === currency) {
+    code.note("unsupported-value")
+    return undefined
   }
-  price.note("conflict")
-  if (isSameUnit) baseQuantity.as(decimal)
-  else for (const at of [baseQuantity, baseUnit]) at.note("conflict")
-  return { unitPrice: undefined, priceBaseQuantity: undefined }
+  const accounting = code.token()
+  return fields<Received<TaxCurrency>>({ currency: accounting, vat: accounting === undefined ? undefined : amountIn(accounting, total)(total) })
+}
+
+export interface PriceAt {
+  readonly net: At
+  readonly baseQuantity: At
+  readonly gross: At
+  /** CII states the quantity for both prices. */
+  readonly grossBaseQuantity?: At
+  readonly discount: At
+  /** Says that the discount is one, and no surcharge. */
+  readonly indicator: At
+}
+
+/**
+ * The prices of a line and the quantity they are for. If that is not clear or in another unit than
+ * the billed one, a price would be misread, so it is reported.
+ */
+export const priceOf = (at: PriceAt, unit: string | undefined, amount: ReadAmount) => {
+  const unitOf = (quantity: At) => quantity.one("@unitCode")
+  const isSameUnit = (quantity: At) => [undefined, unit].includes(unitOf(quantity).peek)
+  const isClear = (quantity: At) => isSameUnit(quantity) && (quantity.peek === undefined || decimal(quantity.peek) !== undefined)
+  const report = (quantity: At) => {
+    if (isSameUnit(quantity) && !isClear(quantity)) quantity.as(decimal)
+    else for (const part of [quantity, unitOf(quantity)]) part.note("conflict")
+  }
+  const { net, baseQuantity, gross, grossBaseQuantity, discount, indicator } = at
+  if (!isClear(baseQuantity)) {
+    for (const price of [net, gross, discount]) price.note("conflict")
+    report(baseQuantity)
+    if (grossBaseQuantity) report(grossBaseQuantity)
+    return { unitPrice: undefined, priceBaseQuantity: undefined, grossPrice: undefined, priceDiscount: undefined }
+  }
+  const result = { unitPrice: amount(net), priceBaseQuantity: baseQuantity.as(decimal) }
+  unitOf(baseQuantity).token()
+
+  const valueOf = (quantity: At) => normalise(decimal(quantity.peek ?? "") ?? "1")
+  const isForSame = !grossBaseQuantity || (isClear(grossBaseQuantity) && valueOf(grossBaseQuantity) === valueOf(baseQuantity))
+  const isDiscount = boolean(indicator.peek ?? "") === false
+  if (!isForSame || (!isDiscount && (discount.peek !== undefined || indicator.peek !== undefined))) {
+    for (const part of [gross, discount]) part.note("conflict")
+    grossBaseQuantity?.note("conflict")
+    return { ...result, grossPrice: undefined, priceDiscount: undefined }
+  }
+  const [grossPrice, priceDiscount] = [amount(gross), amount(discount)]
+  if (grossPrice !== undefined && grossBaseQuantity) {
+    grossBaseQuantity.as(decimal)
+    unitOf(grossBaseQuantity).token()
+  }
+  if (grossPrice !== undefined || priceDiscount !== undefined) indicator.token()
+  return { ...result, grossPrice, priceDiscount }
 }
 
 /** Longer numbers are not compared; multiplying them could take very long. */
@@ -132,8 +176,32 @@ export const adjustment = (at: { readonly amount: At; readonly percent: At; read
   return fields({ ...about, amount: stated })
 }
 
+/**
+ * What was paid before. With split payment (category B), the stated amount includes the VAT that the
+ * buyer pays to the tax office, while InvoiceInput has the rest. That is only read if the VAT and the
+ * amount due confirm it, and without split payment only if the categories say that there is none. The
+ * stated amount is in the totals in any case. `parts` are all lines, allowances and charges.
+ */
+export const prepaidAmount = ({ prepaid, gross, rounding, due }: Omit<StatedTotals, "lines" | "vatBreakdown">, breakdown: StatedTotals["vatBreakdown"], parts: ReadonlyArray<{ readonly vat?: ReceivedVat | undefined }>): string | undefined => {
+  const split = breakdown.filter((entry) => entry.category === "B")
+  if (prepaid === undefined) return undefined
+  if (!split.length) {
+    const isKnown = (breakdown.length > 0 && breakdown.every((entry) => entry.category !== undefined)) || parts.every(({ vat }) => vat)
+    return isKnown && !parts.some(({ vat }) => vat?.category === "B") ? prepaid : undefined
+  }
+  if (gross === undefined || due === undefined || [prepaid, gross, due, rounding ?? ""].some((n) => n.length > MAX_DIGITS)) return undefined
+  let rest = exact(prepaid)
+  for (const { rate, taxable, tax } of split) {
+    if (rate === undefined || taxable === undefined || tax === undefined || !givesAmount(rate, taxable, tax)) return undefined
+    rest = minus(rest, exact(tax))
+  }
+  const expected = minus(minus(exact(gross), exact(prepaid)), minus(fromCents(0n), exact(rounding ?? "0")))
+  if (minus(expected, exact(due)).units !== 0n || rest.units === 0n) return undefined
+  return rest.scale > 2 ? format(rest) : formatCents(cents(rest))
+}
+
 /** What an invoice line may say about its VAT category besides the code. */
-const CATEGORIES: Readonly<Record<Vat["category"], "rate" | "exemption" | "nothing">> = { S: "rate", Z: "nothing", E: "exemption", AE: "exemption", K: "exemption", G: "exemption", O: "exemption" }
+const CATEGORIES: Readonly<Record<Vat["category"], "rate" | "exemption" | "nothing">> = { S: "rate", Z: "nothing", E: "exemption", AE: "exemption", K: "exemption", G: "exemption", O: "exemption", L: "rate", M: "rate", B: "rate" }
 
 /** The adjustments of one kind. Whether it is a charge is only taken if the rest gives one. */
 export const adjustmentsOf = <A>(all: ReadonlyArray<At>, charge: boolean, indicatorOf: (at: At) => At, readOne: (at: At) => A | undefined) =>
@@ -184,7 +252,7 @@ export const iban = (value: string): string | undefined => {
 /** ISO 9362 */
 export const bic = (value: string): string | undefined => (/^[A-Z0-9]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/.test(value) ? value : undefined)
 
-/** An identifier of this kind. Others have no field. A scheme next to it must say the same. */
+/** An identifier of this kind. A scheme next to it must say the same. */
 const ofKind = (at: At, kind: "IBAN" | "BIC") => {
   const scheme = at.one("@schemeID")
   if (scheme.peek !== undefined && scheme.peek.toUpperCase() !== kind) {
@@ -196,26 +264,65 @@ const ofKind = (at: At, kind: "IBAN" | "BIC") => {
   return id
 }
 
-// Codes of UNTDID 4461.
-/** Credit transfers, and 42, a payment to a bank account, which only is one with an IBAN. */
-const TRANSFER = new Set(["30", "42", "58"])
-/** Cash, cheques and drafts, cards, bills and promissory notes, clearing: an account contradicts them. */
-const NO_ACCOUNT = new Set("10 20 21 22 23 24 25 26 44 48 54 55 60 61 62 63 64 65 66 67 70 74 75 76 77 78 91 92 97".split(" "))
-
-export interface PaymentAt {
+export interface AccountAt {
+  /** In UBL, the number of any account. */
+  readonly iban: At
+  /** Where CII has the number of an account without an IBAN. */
+  readonly proprietary?: At
+  readonly bic: At
+  /** The document calls it a BIC. Otherwise it only is one next to an account. */
+  readonly bicIsNamed: boolean
+  readonly name: At
+}
+export interface MeansAt {
   readonly code: At
   readonly text: At
   readonly reference: At
-  readonly iban: At
-  readonly bic: At
-  /** The document calls it a BIC. Otherwise it only is one next to an IBAN. */
-  readonly bicIsNamed: boolean
-  readonly accountName: At
+  readonly account: AccountAt
+  readonly cardNumber: At
+  readonly cardholder: At
+  /** The schema of UBL requires it, so createInvoice writes "NA". */
+  readonly cardNetwork?: At
   readonly mandateId: At
-  /** Only a party that collects by direct debit has one. */
-  readonly creditorId: At
   readonly debtorIban: At
 }
+
+/** Built like an IBAN, but maybe mistyped: not the number of another kind of account. */
+const looksLikeIban = (value: string) => /^(?:IBAN)?[A-Z]{2}(?:\d[A-Z0-9]|[A-Z0-9]\d)[A-Z0-9]{11,}$/.test(value.toUpperCase().replace(/[^A-Z0-9]/g, ""))
+
+/** Text without any digit names something else, such as a payment service. */
+const isNumber = (at: At) => at.isClear && /\d/.test(at.peek!)
+
+/** What kind of account number the document clearly states. SEPA knows accounts by their IBAN only. */
+const kindOf = ({ iban: at, proprietary }: AccountAt, isSepa: boolean): "iban" | "accountId" | undefined => {
+  const scheme = at.look("@schemeID").peek
+  if (at.isClear && iban(at.peek!) !== undefined && (scheme === undefined || scheme.toUpperCase() === "IBAN")) return "iban"
+  if (isSepa) return undefined
+  if (proprietary) return at.peek === undefined && isNumber(proprietary) ? "accountId" : undefined
+  return isNumber(at) && scheme === undefined && !looksLikeIban(at.peek!) ? "accountId" : undefined
+}
+
+/** Names of Swedish clearing systems, stated in the place of the bank. By their form they could be BICs. */
+const CLEARING = ["BANKGIRO", "PLUSGIRO"]
+
+/** The account with its bank and owner. What is not clear is reported. */
+const account = (at: AccountAt, isSepa: boolean): ReceivedBankAccount | undefined => {
+  const kind = kindOf(at, isSepa)
+  const id = kind === "iban" ? { iban: ofKind(at.iban, "IBAN") } : kind === "accountId" ? { accountId: (at.proprietary ?? at.iban).token() } : undefined
+  if (!id) {
+    ofKind(at.iban, "IBAN")
+    if (at.proprietary) at.proprietary.note(isSepa ? "conflict" : at.proprietary.isClear && !isNumber(at.proprietary) ? "unsupported-value" : "no-field")
+  }
+  const isBic = kind === "iban" || at.bicIsNamed || at.bic.look("@schemeID").peek !== undefined || (kind === "accountId" && !CLEARING.includes(at.bic.peek ?? ""))
+  if (!isBic) at.bic.note("unsupported-value")
+  return fields({ ...id, bic: isBic ? ofKind(at.bic, "BIC") : undefined, accountName: at.name.text() }) as ReceivedBankAccount | undefined
+}
+
+// Codes of UNTDID 4461.
+const TRANSFER: ReadonlySet<string> = new Set(TRANSFER_CODES)
+const CARD = new Set(["48", "54", "55"])
+/** Cash, cheques and drafts, cards, bills and promissory notes, clearing: an account contradicts them. */
+const NO_ACCOUNT = new Set("10 20 21 22 23 24 25 26 44 48 54 55 60 61 62 63 64 65 66 67 70 74 75 76 77 78 91 92 97".split(" "))
 
 const creditor = (at: At) => {
   const id = at.token()
@@ -223,20 +330,55 @@ const creditor = (at: At) => {
   return id
 }
 
-/** The method is what the code says, never what the accounts suggest. */
-export const payment = (at: PaymentAt): ReceivedPayment | undefined => {
-  const code = at.code.peek
-  if (code === "59") {
-    at.code.token()
-    return { method: "sepa-direct-debit", ...fields({ mandateId: at.mandateId.token(), creditorId: creditor(at.creditorId), debtorIban: ofKind(at.debtorIban, "IBAN"), reference: at.reference.token() }) }
+/** Only the last digits may be on an invoice; anything else is not what the field is for. */
+const cardNumber = (value: string) => (/^\d{4,6}$/.test(value) ? value : undefined)
+
+/**
+ * The method is what the code says, never what the details suggest. The details only decide between a
+ * method with fields for them and "other", which says the same without details.
+ *
+ * The first payment means count; `others` only add accounts to a transfer. `creditorIds` are those of the seller and the payee, or one whose owner the document does not state.
+ */
+export const payment = (first: At, others: ReadonlyArray<At>, read: (means: At) => MeansAt, creditorIds: { readonly seller?: At; readonly payee?: At; readonly unknown?: At }): ReceivedPayment | undefined => {
+  const at = read(first)
+  const { code, text, reference } = at
+  const stated = code.peek ?? ""
+  const shared = () => ({ code: code.token(), text: text.text(), reference: reference.token() })
+  const noAccount = () => {
+    if (NO_ACCOUNT.has(stated)) for (const detail of [at.account.iban, at.account.proprietary, at.account.bic, at.account.name]) detail?.note("conflict")
   }
-  const account = code !== undefined && TRANSFER.has(code) ? ofKind(at.iban, "IBAN") : undefined
-  if (code === "30" || code === "58" || account !== undefined) {
-    const isBic = account !== undefined || at.bicIsNamed || at.bic.look("@schemeID").peek !== undefined
-    if (!isBic) at.bic.note("unsupported-value")
-    return { method: "transfer", ...fields({ code: at.code.token(), iban: account, bic: isBic ? ofKind(at.bic, "BIC") : undefined, accountName: at.accountName.text(), reference: at.reference.token() }) }
+
+  const owners = (["seller", "payee", "unknown"] as const).filter((owner) => creditorIds[owner]?.peek !== undefined)
+  if (stated === "59" || (stated === "49" && (owners.length || at.mandateId.peek !== undefined || at.debtorIban.peek !== undefined))) {
+    // Two identifiers do not say which one is used.
+    const owner = owners.length === 1 ? owners[0]! : undefined
+    const creditorId = owner && creditor(creditorIds[owner]!)
+    const creditorIdOwner = creditorId === undefined || owner === "unknown" ? undefined : owner
+    return { method: "sepa-direct-debit", ...fields({ ...shared(), mandateId: at.mandateId.token(), creditorId, creditorIdOwner, debtorIban: ofKind(at.debtorIban, "IBAN") }) } as ReceivedPayment
   }
-  if (code !== undefined && NO_ACCOUNT.has(code)) for (const detail of [at.iban, at.bic, at.accountName]) detail.note("conflict")
-  const other = fields({ code: at.code.token(), text: at.text.text(), reference: at.reference.token() })
+
+  if (CARD.has(stated) && (at.cardNumber.peek !== undefined || at.cardholder.peek !== undefined)) {
+    noAccount()
+    at.cardNetwork?.expect(equals("NA"))
+    return { method: "card", ...fields({ ...shared(), cardNumber: at.cardNumber.as(cardNumber), cardholder: at.cardholder.text() }) }
+  }
+
+  const isSepa = stated === "58"
+  const kind = TRANSFER.has(stated) ? kindOf(at.account, isSepa) : undefined
+  if (stated === "30" || isSepa || kind) {
+    const further = kind && others.flatMap((means) => {
+      const next = read(means)
+      // Another code or reference is another way to pay, not another account.
+      if (next.code.peek !== stated || next.reference.peek !== reference.peek || !kindOf(next.account, isSepa)) return []
+      means.enter()
+      next.code.token()
+      next.reference.token()
+      return [account(next.account, isSepa)]
+    })
+    return { method: "transfer", ...fields({ ...shared(), ...account(at.account, isSepa), furtherAccounts: list(further ?? []) }) } as ReceivedPayment
+  }
+  if (TRANSFER.has(stated)) ofKind(at.account.iban, "IBAN")
+  noAccount()
+  const other = fields(shared())
   return other && { method: "other", ...other }
 }
