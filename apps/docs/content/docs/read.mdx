@@ -35,7 +35,10 @@ A field that is there has a usable value:
 - **Decimals are strings** with the digits of the document, such as `"95.00"`. Calculate with a decimal library, not with floating point.
 - **Dates exist** and are written `"YYYY-MM-DD"`. A date such as 30 February is in `unmapped` instead.
 - **Amounts are in `invoice.currency`.** Amounts in another currency are in `unmapped`.
-- **Codes and text are not checked.** `typeCode` or a unit can be any text.
+- **`iban` and `bic` have the form of one**, and the IBAN has correct check digits. Other account numbers are in `unmapped`.
+- **Other codes and text are not checked.** `typeCode` or a unit can be any text.
+
+If the document does not say clearly what a value is, the field is missing and the content is in `unmapped`. That is the case if it states two different invoice numbers, for example, or a VAT total that includes another tax. The payment method is what the payment code says: `sepa-direct-debit` for 59, `transfer` for 30, 42 and 58, and `other` for the rest or without a code.
 
 Text comes from someone else, so escape it before you show it as HTML.
 
@@ -63,35 +66,38 @@ E-invoices can say more than the object has fields for. All of it is in `unmappe
 | `reason` | Meaning |
 | --- | --- |
 | `no-field` | The object has no field for this |
-| `repeated` | The field holds one value and the document has more, for example a second bank account |
-| `unsupported-value` | The field cannot hold the value: a malformed date or number, or an unknown VAT category |
-| `conflict` | It contradicts a value next to it, for example an amount in another currency, a price for another unit than the billed one, or a bank account on a cash payment |
+| `repeated` | The field holds one value and the document has more. If they differ, all are reported and the field is missing. Only of several payment instructions, the first is used |
+| `unsupported-value` | The field cannot hold the value: a malformed date or number, an account that is not an IBAN, or an unknown VAT category |
+| `conflict` | It contradicts a value next to it, for example an amount in another currency, a price for another unit than the billed one, a bank account on a cash payment, or a credit note with the type code of an invoice |
 
 `location` is an XPath like that of a finding. `attributes` has the attributes of the element, if there are any. `term` is the EN 16931 term, if it is one of those below. Comments, processing instructions and empty elements are not reported.
 
 These terms have no field yet:
 
+- Accounts and banks without a valid IBAN or BIC (BT-84, BT-86, BT-91)
 - Gross price and price discount (BT-147, BT-148), card payments (BT-87, BT-88), the payee (BG-10) and the tax representative (BG-11)
 - VAT accounting currency and VAT in it (BT-6, BT-111), VAT date (BT-7, BT-8), and the VAT categories `L`, `M` and `B`
 - References to sales order, receipt, despatch, tender and invoiced object (BT-14 to BT-18, BT-128), and accounting references (BT-19, BT-133)
 - Note subject codes in CII (BT-21), the delivery location ID (BT-71), links to external documents (BT-124)
 - Standard item ID, classification, origin and attributes of an item (BT-157 to BT-161)
-- Sub-lines of the XRechnung extension
+- Sub-lines of the XRechnung extension, and groups and information lines of ZUGFeRD EXTENDED
 
 ## Write it again
 
-To convert an invoice from one syntax to the other, pass the object to `createInvoice`, with the stated totals as `expectedTotals`. A difference is then an error, not a silent correction:
+To convert an invoice from one syntax to the other, pass the object to `createInvoice`. It has defaults for some missing fields, such as type 380 and the currency EUR, and calculates all totals itself. So read the result, too, and compare: `compareInvoices` lists everything in which the two differ.
 
 ```js
 import { createInvoice } from "beleglint/create"
-import { readInvoice } from "beleglint/read"
+import { compareInvoices, readInvoice } from "beleglint/read"
 
-const { invoice, totals, unmapped } = await readInvoice(bytes)
-if (unmapped.length) throw new Error("Some content would be lost")
+const received = await readInvoice(bytes)
+const { xml } = await createInvoice(received.invoice, { syntax: "cii" })
 
-const { net, vat, gross, due } = totals
-const { xml } = await createInvoice({ ...invoice, expectedTotals: { net, vat, gross, due } }, { syntax: "cii" })
+const differences = compareInvoices(received, await readInvoice(xml))
+if (differences.length) throw new Error(`Not the same invoice: ${JSON.stringify(differences)}`)
 ```
+
+An empty list means that both documents state the same invoice: every field, line amount, VAT amount and total. A difference has the `path` of the value and what it was `before` and is `after`, for example `{ path: ["invoice", "typeCode"], after: "380" }` for a credit note without a type code. Everything in `unmapped` counts as a difference. `document` is not compared, because the syntax and the specification are meant to change.
 
 `createInvoice` writes XRechnung and requires its mandatory fields. If the received invoice lacks one, the error names it. In TypeScript, assert the type first (`invoice as InvoiceInput`); `createInvoice` checks every field when it runs.
 

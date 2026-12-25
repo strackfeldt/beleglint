@@ -15,8 +15,10 @@ const PREFIXES: ReadonlyMap<string, string> = new Map([
   ["urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100", "ram"],
   ["urn:un:unece:uncefact:data:standard:QualifiedDataType:100", "qdt"],
   ["urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100", "udt"],
+  ["http://www.w3.org/2001/XMLSchema-instance", "xsi"],
 ])
-const XSI = "http://www.w3.org/2001/XMLSchema-instance"
+/** What `peek` gives instead of a value that is there but not clear. No document can contain it, so it equals nothing. */
+const UNCLEAR = "\0"
 
 /** White space of XML. Not a regular expression, which would take quadratic time on long runs. */
 const isSpace = (c: number) => c === 32 || c === 10 || c === 9 || c === 13
@@ -41,6 +43,8 @@ class Tracker {
   readonly entered = new Set<number>()
   /** Elements that are something else than their name suggests, so no term applies to their content. */
   readonly skipped = new Set<number>()
+  /** Elements of which there may be one, but there are several that differ. */
+  readonly ambiguous = new Set<number>()
   readonly notes = new Map<number, Note>()
   private readonly names = new Map<number, string>()
   private readonly children = new Map<number, ReadonlyMap<string, ReadonlyArray<number>>>()
@@ -88,6 +92,28 @@ class Tracker {
     return byName.get(name) ?? []
   }
 
+  /** The element says that it has no content. */
+  isNil(row: number): boolean {
+    return this.named(row, "@xsi:nil").some((a) => /^\s*(?:true|1)\s*$/.test(this.tree.value(a)))
+  }
+
+  isEmpty(row: number): boolean {
+    return !this.elements(row).length && !trim(this.text(row))
+  }
+
+  /** Why the text of an element is not a value, if it is not. */
+  refusal(row: number): UnmappedReason | undefined {
+    if (this.isNil(row)) return "conflict"
+    return this.elements(row).length ? "unsupported-value" : undefined
+  }
+
+  /** Whether two elements say the same. */
+  isSame(a: number, b: number): boolean {
+    if (this.name(a) !== this.name(b) || trim(this.text(a)) !== trim(this.text(b))) return false
+    const [x, y] = [a, b].map((row) => [...this.attributes(row), ...this.elements(row)]) as [number[], number[]]
+    return x.length === y.length && x.every((child, i) => this.isSame(child, y[i]!))
+  }
+
   /** Text directly in an element, without that of its children, or the value of an attribute. */
   text(row: number): string {
     const { tree } = this
@@ -98,40 +124,72 @@ class Tracker {
   }
 }
 
-/** A place in the document: an element, an attribute, or nothing, where every value is missing. */
+/**
+ * A place in the document: an element, an attribute, or nothing, where every value is missing. It is
+ * unclear if the document has several and they differ; then no value is read there.
+ */
 export class At {
   private readonly tracker: Tracker
   private readonly row: number | undefined
+  private readonly unclear: boolean
 
-  constructor(tracker: Tracker, row: number | undefined) {
+  constructor(tracker: Tracker, row: number | undefined, unclear = false) {
     this.tracker = tracker
     this.row = row
+    this.unclear = unclear
   }
 
-  get exists(): boolean {
-    return this.row !== undefined
-  }
-
-  /** The first child with this name, e.g. "cbc:ID", or the attribute, e.g. "@schemeID". */
+  /** The only child with this name, e.g. "cbc:ID", or the attribute, e.g. "@schemeID". */
   one(name: string): At {
-    return this.look(name).enter()
+    return this.isReadable ? this.oneOf(this.all(name)) : this.look(name)
   }
 
-  /** Like `one`, only to decide something: a second one is not yet too many. */
+  /** Like `one`, only to decide something. */
   look(name: string): At {
-    return this.all(name)[0] ?? new At(this.tracker, undefined)
+    return this.isReadable ? this.only(this.all(name)) : new At(this.tracker, undefined, true)
   }
 
-  /** The first child with this name that is `wanted`. The others are something else, not one too many. */
+  /** The one that these places are. If they differ, none is right, and all are reported. */
+  oneOf(places: ReadonlyArray<At>): At {
+    const at = this.only(places)
+    if (at.unclear) for (const { row } of places) this.tracker.ambiguous.add(row!)
+    else at.enter()
+    return at
+  }
+
+  private only(places: ReadonlyArray<At>): At {
+    const [first, ...others] = places
+    if (!first) return new At(this.tracker, undefined)
+    return others.every((at) => this.tracker.isSame(first.row!, at.row!)) ? first : new At(this.tracker, first.row, true)
+  }
+
+  /** The first child with this name, where EN 16931 allows several and the object has room for one. */
+  first(name: string): At {
+    return this.all(name)[0]?.enter() ?? new At(this.tracker, undefined)
+  }
+
+  /** The only child with this name that is `wanted`. The others are something else, not one too many. */
   which(name: string, wanted: (at: At) => boolean): At {
     const all = this.all(name)
     for (const at of all) if (!wanted(at)) at.skip()
-    return (all.find(wanted) ?? new At(this.tracker, undefined)).enter()
+    return this.oneOf(all.filter(wanted))
   }
 
   /** Every child with this name. Call `enter` on those that are used. */
   all(name: string): ReadonlyArray<At> {
-    return this.row === undefined ? [] : this.tracker.named(this.row, name).map((row) => new At(this.tracker, row))
+    return this.row === undefined || !this.isReadable ? [] : this.tracker.named(this.row, name).map((row) => new At(this.tracker, row))
+  }
+
+  private get isReadable(): boolean {
+    return !this.unclear && !(this.row !== undefined && this.tracker.isNil(this.row))
+  }
+
+  /** The values of all attributes with this name in the document. */
+  everywhere(attribute: string): ReadonlySet<string> {
+    const { tree } = this.tracker
+    const values = new Set<string>()
+    for (let row = 1; row < tree.size; row++) if (this.tracker.name(row) === attribute && trim(tree.value(row))) values.add(trim(tree.value(row)))
+    return values
   }
 
   enter(): At {
@@ -144,16 +202,20 @@ export class At {
     if (this.row !== undefined) this.tracker.skipped.add(this.row)
   }
 
-  /** The trimmed value without taking it; undefined if there is none. */
+  is(other: At): boolean {
+    return this.row === other.row
+  }
+
+  /** The trimmed value without taking it; undefined if there is none. An unclear one equals nothing. */
   get peek(): string | undefined {
-    return this.row === undefined ? undefined : trim(this.tracker.text(this.row)) || undefined
+    if (this.unclear) return UNCLEAR
+    if (this.row === undefined) return undefined
+    return this.tracker.refusal(this.row) ? UNCLEAR : trim(this.tracker.text(this.row)) || undefined
   }
 
   /** Free text exactly as written, with its line breaks. */
   text(): string | undefined {
-    if (this.peek === undefined) return undefined
-    this.take()
-    return this.tracker.text(this.row!)
+    return this.as(() => this.tracker.text(this.row!))
   }
 
   /** An identifier or code, without surrounding white space. */
@@ -165,6 +227,7 @@ export class At {
   as<A>(parse: (value: string) => A | undefined): A | undefined {
     const value = this.peek
     if (value === undefined) return undefined
+    if (value === UNCLEAR) return this.refuse()
     const parsed = parse(value)
     if (parsed === undefined) this.note("unsupported-value")
     else this.take()
@@ -175,13 +238,19 @@ export class At {
   expect(isExpected: (value: string) => boolean, otherwise: UnmappedReason = "no-field") {
     const value = this.peek
     if (value === undefined) return
-    if (isExpected(value)) this.take()
+    if (value === UNCLEAR) this.refuse()
+    else if (isExpected(value)) this.take()
     else this.note(otherwise)
   }
 
   /** Say why the content is reported, if no reader takes it. */
   note(reason: UnmappedReason, term?: string) {
     if (this.row !== undefined) this.tracker.notes.set(this.row, { reason, ...(term ? { term } : {}) })
+  }
+
+  /** Several values that differ are reported as such already. */
+  private refuse(): undefined {
+    if (!this.unclear && this.row !== undefined) this.note(this.tracker.refusal(this.row)!)
   }
 
   private take() {
@@ -200,7 +269,7 @@ export interface Reading {
 export const track = (doc: Document): Reading => {
   const tree = treeOfDocument(doc)
   const tracker = new Tracker(tree)
-  const { taken, entered, skipped, notes } = tracker
+  const { taken, entered, skipped, ambiguous, notes } = tracker
 
   const rest = (terms: Readonly<Record<string, string>>) => {
     const found: UnmappedContent[] = []
@@ -211,13 +280,19 @@ export const track = (doc: Document): Reading => {
         location,
         value: tracker.text(row),
         ...(attributes.length ? { attributes: Object.fromEntries(attributes.map((a) => [tracker.name(a).slice(1), tree.value(a)])) } : {}),
-        reason: note?.reason ?? (repeated ? "repeated" : "no-field"),
+        reason: note?.reason ?? (tracker.name(row) === "@xsi:nil" ? "conflict" : repeated ? "repeated" : "no-field"),
         ...(term ? { term } : {}),
       })
     }
+    /** Says where the schema is, or that an element is or is not empty as everyone can see. */
+    const isIdle = (row: number, a: number) => {
+      const name = tracker.name(a)
+      if (name === "@xsi:schemaLocation" || name === "@xsi:noNamespaceSchemaLocation") return true
+      return name === "@xsi:nil" && (tracker.isNil(row) ? tracker.isEmpty(row) : /^\s*(?:false|0)\s*$/.test(tree.value(a)))
+    }
     // `path` is undefined in what was skipped. The parsers limit how deep elements are nested, so recursion is safe.
     const visit = (row: number, location: string, path: string | undefined, repeated: boolean) => {
-      const attributes = tracker.attributes(row).filter((a) => trim(tree.value(a)) && tree.nameOf(tree.name[a]!).namespace !== XSI)
+      const attributes = tracker.attributes(row).filter((a) => trim(tree.value(a)) && !isIdle(row, a))
       if (!taken.has(row) && trim(tracker.text(row))) report(row, location, path, repeated, attributes)
       else for (const a of attributes) if (!taken.has(a)) report(a, `${location}/${tracker.name(a)}`, path === undefined ? undefined : `${path}/${tracker.name(a)}`, repeated)
 
@@ -230,7 +305,7 @@ export const track = (doc: Document): Reading => {
         positions.set(name, position)
         const skip = skipped.has(child)
         const childPath = skip || path === undefined ? undefined : path ? `${path}/${name}` : name
-        visit(child, `${location}/${name}[${position}]`, childPath, repeated || (!skip && used.has(name) && !entered.has(child)))
+        visit(child, `${location}/${name}[${position}]`, childPath, repeated || ambiguous.has(child) || (!skip && used.has(name) && !entered.has(child)))
       }
     }
     visit(1, `/${tracker.name(1)}[1]`, "", false)

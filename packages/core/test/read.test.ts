@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import { createInvoice, type InvoiceInput } from "../src/create.ts"
 import { toBase64 } from "../src/create/shared.ts"
 import * as Beleglint from "../src/effect.ts"
-import { InputError, readInvoice, type ReadResult, type ReceivedAdjustment, type ReceivedInvoice } from "../src/read.ts"
+import { compareInvoices, InputError, readInvoice, type ReadResult, type ReceivedAdjustment, type ReceivedInvoice } from "../src/read.ts"
 import { fields } from "../src/read/values.ts"
 import { type Element, parseXmlDocument } from "../src/xml.ts"
 import { cash, directDebit, full, minimal, randomInvoice } from "./helpers/invoices.ts"
@@ -172,6 +172,124 @@ const changed = async (input: InvoiceInput, syntax: Syntax, ...replacements: Rea
   return readInvoice(xml)
 }
 
+// ---------------------------------------------------------------------------------------------
+// Documents that are wrong in one place. Whatever the change, a field either has the value it had, or
+// the value that was put in its place, or none: a value never moves to a field that means something
+// else. What is not in a field is in `unmapped`.
+
+/** Fields and their values, without the positions in lists. */
+const entries = (value: unknown, path = ""): string[] =>
+  value instanceof Uint8Array
+    ? [`${path}=${toBase64(value)}`]
+    : typeof value === "object" && value !== null
+      ? Object.entries(value).flatMap(([k, v]) => entries(v, Array.isArray(value) ? path : `${path}.${k}`))
+      : [`${path}=${String(value)}`]
+
+/** Another value of the same kind, which only the position in the document tells apart. */
+const other = (value: string) => {
+  const v = value.trim()
+  if (/^\d{4}-\d\d-\d\d$/.test(v)) return "2025-02-03"
+  if (/^20\d{6}$/.test(v)) return "20250203"
+  if (/^-?\d+(\.\d+)?$/.test(v)) return "7.77"
+  if (v === "true" || v === "false") return v === "true" ? "false" : "true"
+  if (v === "S") return "Z"
+  if (v === "EUR") return "USD"
+  if (/^DE\d{20}$/.test(v)) return "GB82WEST12345698765432"
+  return "MARK"
+}
+
+const ELEMENT = /<([\w:]+)((?:\s[^<>]*?)?)>([^<>]*)<\/\1>/g
+const CONTAINER = /<([\w:]+)>\s*<[^]*?<\/\1>/g
+const ATTRIBUTE = /\s(?!xmlns|xsi:|version|encoding|standalone)([\w:]+)="([^"]*)"/g
+const nil = 'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"'
+type Change = (m: RegExpExecArray) => readonly [replacement: string, value?: string]
+const CHANGES: ReadonlyArray<readonly [name: string, places: RegExp, change: Change]> = [
+  ["element removed", ELEMENT, () => [""]],
+  ["element with another value", ELEMENT, ([, tag, attributes, text]) => [`<${tag}${attributes}>${other(text!)}</${tag}>`, other(text!)]],
+  ["element with an unknown value", ELEMENT, ([, tag, attributes]) => [`<${tag}${attributes}>?!</${tag}>`, "?!"]],
+  ["element repeated", ELEMENT, ([all]) => [all + all]],
+  ["another one before", ELEMENT, ([all, tag, attributes, text]) => [`<${tag}${attributes}>${other(text!)}</${tag}>${all}`, other(text!)]],
+  ["another one after", ELEMENT, ([all, tag, attributes, text]) => [`${all}<${tag}${attributes}>${other(text!)}</${tag}>`, other(text!)]],
+  ["element in a value", ELEMENT, ([, tag, attributes, text]) => [`<${tag}${attributes}>${text!.slice(0, 1)}<x xmlns="">0</x>${text!.slice(1)}</${tag}>`]],
+  ["value in an element", ELEMENT, ([, tag, attributes, text]) => [`<${tag}${attributes}><x xmlns="">${text}</x></${tag}>`]],
+  ["value that is nil", ELEMENT, ([, tag, attributes, text]) => [`<${tag}${attributes} ${nil}>${text}</${tag}>`]],
+  ["unknown element", ELEMENT, ([all]) => [`<x xmlns="">MARK</x>${all}`]],
+  ["group removed", CONTAINER, () => [""]],
+  ["group repeated", CONTAINER, ([all]) => [all + all]],
+  ["another group before", CONTAINER, ([all]) => [all.replace(ELEMENT, (_, tag, attributes, text) => `<${tag}${attributes}>${other(text)}</${tag}>`) + all, "*"]],
+  ["group that is nil", CONTAINER, ([all, tag]) => [all.replace(`<${tag}>`, `<${tag} ${nil}>`)]],
+  ["attribute removed", ATTRIBUTE, () => [""]],
+  ["attribute with another value", ATTRIBUTE, ([, name, value]) => [` ${name}="${other(value!)}"`, other(value!)]],
+  ["unknown attribute", ATTRIBUTE, ([all]) => [`${all} mark="MARK"`]],
+]
+
+describe("documents that are wrong in one place", () => {
+  const inputs: ReadonlyArray<readonly [string, InvoiceInput]> = [["full", full], ["direct debit", directDebit], ["cash", cash], ["credit note", { ...full, typeCode: "381" }]]
+  const documents = SYNTAXES.flatMap((syntax) => inputs.map(([name, input]) => [`${syntax} ${name}`, () => write(input, syntax)] as const))
+  documents.push(["ubl sample", async () => fixture("en16931.ubl.xml")], ["cii sample", async () => fixture("xrechnung.cii.xml")])
+  /** Fields that mean something else because of the change, and rightly so. */
+  const FOLLOWS: ReadonlyArray<readonly [change: RegExp, entry: RegExp]> = [
+    // The method is what the code says, and without one it is "other".
+    [/MeansCode|TypeCode|PaymentMeans/, /^\.invoice\.payment\.(?:method=other|code=)/],
+    // EN 16931 only tells these apart by a code, whose absence has a meaning, too.
+    [/<cbc:DocumentTypeCode>50</, /^\.invoice\.attachments\.id=/],
+    [/schemeID="SEPA"/, /^\.invoice\.seller\.identifiers\./],
+  ]
+  const swapped = (entry: string) => entry.replace(/\.(allowances|charges)\./, (_, kind) => (kind === "charges" ? ".allowances." : ".charges."))
+  interface Applied {
+    readonly xml: string
+    readonly what: string
+    readonly put: ReadonlyArray<string>
+  }
+  const apply = (xml: string, [name, , change]: (typeof CHANGES)[number], match: RegExpExecArray): Applied => {
+    const [replacement, value] = change(match)
+    const put = value === "*" ? [...replacement.matchAll(ELEMENT)].map((m) => other(m[3]!)) : value === undefined ? [] : [value]
+    return { xml: xml.slice(0, match.index) + replacement + xml.slice(match.index + match[0].length), what: `${name}: ${match[0]}`, put }
+  }
+  const mistakes = async (before: ReadonlySet<string>, changes: ReadonlyArray<Applied>): Promise<string[]> => {
+    const { xml } = changes.at(-1)!
+    const what = changes.map((c) => c.what).join(" + ")
+    const put = new Set(changes.flatMap((c) => c.put))
+    const paths = new Set([...before].map((entry) => entry.slice(0, entry.indexOf("="))))
+    // The same attribute can be added twice.
+    const result = await readInvoice(xml).catch((e: Error) => {
+      if (!e.message.includes("duplicate attribute")) throw e
+    })
+    if (!result) return []
+    const wrong = entries({ invoice: result.invoice, totals: result.totals }).filter((entry) => {
+      const [path, value] = [entry.slice(0, entry.indexOf("=")), entry.slice(entry.indexOf("=") + 1)]
+      if (before.has(entry) || FOLLOWS.some(([change, e]) => change.test(what) && e.test(entry))) return false
+      const known = /Indicator>/.test(what) && paths.has(swapped(path)) ? swapped(path) : path
+      if (known !== path && before.has(swapped(entry))) return false
+      // Without a percentage that gives it, the stated amount is used.
+      if (/\.(?:allowances|charges)\.amount$/.test(path) && xml.includes(`>${value}<`)) return false
+      return !(paths.has(known) && (put.has(value) || put.has(value.replaceAll("-", ""))))
+    })
+    return [...wrong, ...lost(xml, result).map((l) => `lost ${l}`)].map((w) => `${what} → ${w}`)
+  }
+
+  it.each(documents)("never puts a value where it does not belong: %s", async (_, document) => {
+    const xml = await document()
+    const { invoice, totals } = await readInvoice(xml)
+    const before = new Set(entries({ invoice, totals }))
+    const wrong: string[] = []
+    for (const change of CHANGES) for (const match of xml.matchAll(change[1])) wrong.push(...(await mistakes(before, [apply(xml, change, match)])))
+    // Two changes at once, in random places. The same ones in every run.
+    let seed = 1
+    const pick = <A>(items: ReadonlyArray<A>): A => items[(seed = (seed * 48271) % 2147483647) % items.length]!
+    for (let i = 0; i < 500; i++) {
+      const applied: Applied[] = []
+      for (const change of [pick(CHANGES), pick(CHANGES)]) {
+        const current = applied.at(-1)?.xml ?? xml
+        const matches = [...current.matchAll(change[1])]
+        if (matches.length) applied.push(apply(current, change, pick(matches)))
+      }
+      wrong.push(...(await mistakes(before, applied)))
+    }
+    expect(wrong).toEqual([])
+  })
+})
+
 describe("received invoices", () => {
   it("reads an invoice without any content", async () => {
     const empty = { invoice: { lines: [] }, totals: { lines: [], vatBreakdown: [] }, unmapped: [] }
@@ -273,7 +391,7 @@ describe("received invoices", () => {
     const second = "<cac:PaymentMeans><cbc:PaymentMeansCode>58</cbc:PaymentMeansCode><cac:PayeeFinancialAccount><cbc:ID>AT61</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans>"
     const { invoice, unmapped } = await changed(cash, "ubl", [">10<", ">48<"], ["</cbc:PaymentID>", `</cbc:PaymentID>${card}`], ["<cac:TaxTotal>", `${second}<cac:TaxTotal>`])
     expect(invoice.payment).toEqual({ method: "other", code: "48", text: "Bar bezahlt", reference: "Kasse 3" })
-    expect(unmapped.map((u) => [u.value, u.reason, u.term])).toEqual([["1234", "no-field", "BT-87"], ["VISA", "no-field", undefined], ["58", "repeated", undefined], ["AT61", "repeated", undefined]])
+    expect(unmapped.map((u) => [u.value, u.reason, u.term])).toEqual([["1234", "no-field", "BT-87"], ["VISA", "no-field", undefined], ["58", "repeated", undefined], ["AT61", "repeated", "BT-84"]])
   })
 
   it("does not take a proprietary account number for an IBAN", async () => {
@@ -281,10 +399,9 @@ describe("received invoices", () => {
     expect(invoice.payment).toMatchObject({ method: "transfer", code: "58" })
     expect(invoice.payment).not.toHaveProperty("iban")
     expect(unmapped.map((u) => [u.value, u.reason, u.term])).toEqual([["123456789", "no-field", "BT-84"]])
-    // Without an IBAN, code 42 is no transfer for createInvoice, but nothing contradicts the account either.
     const other = await changed({ ...minimal, payment: { method: "transfer", iban: "DE02120300000000202051", accountName: "Muster" } }, "cii", [">58<", ">42<"], [/ram:IBANID/g, "ram:ProprietaryID"])
-    expect(other.invoice.payment).toEqual({ method: "other", code: "42" })
-    expect(other.unmapped.map((u) => [u.value, u.reason])).toEqual([["DE02120300000000202051", "no-field"], ["Muster", "no-field"]])
+    expect(other.invoice.payment).toEqual({ method: "transfer", code: "42", accountName: "Muster" })
+    expect(other.unmapped.map((u) => [u.value, u.reason])).toEqual([["DE02120300000000202051", "no-field"]])
   })
 
   it("does not take another tax for VAT", async () => {
@@ -305,15 +422,19 @@ describe("received invoices", () => {
     for (const syntax of SYNTAXES) {
       const plain = await readInvoice(await write(discounted, syntax))
       const { invoice, totals, unmapped } = await changed(discounted, syntax, ...changes[syntax])
-      expect({ invoice, totals }).toEqual({ invoice: plain.invoice, totals: plain.totals })
+      // The total includes the other tax.
+      const { vat, ...others } = plain.totals
+      expect({ invoice, totals }).toEqual({ invoice: plain.invoice, totals: others })
+      expect(unmapped).toContainEqual(expect.objectContaining({ value: vat, reason: "conflict" }))
       expect(unmapped.filter((u) => u.value === "OTHER")).toHaveLength(syntax === "ubl" ? 4 : 3)
-      expect(new Set(unmapped.map((u) => u.reason))).toEqual(new Set(["no-field"]))
+      expect(new Set(unmapped.filter((u) => u.value !== vat).map((u) => u.reason))).toEqual(new Set(["no-field"]))
       // The terms are about VAT: BT-151 and, in CII, BT-8.
       expect(unmapped.filter((u) => u.term)).toEqual([])
       // Not even if it is the only one.
       const only = await changed(minimal, syntax, [/>VAT</g, ">OTHER<"])
       expect(only.invoice.lines[0]).not.toHaveProperty("vat")
       expect(only.totals.vatBreakdown).toEqual([])
+      expect(only.totals).not.toHaveProperty("vat")
     }
   })
 
@@ -335,6 +456,159 @@ describe("received invoices", () => {
       expect(invoice.lines[0]).not.toHaveProperty("priceBaseQuantity")
       expect(unmapped).toMatchObject([{ value: "95.00", reason: "conflict" }, { value: "2", attributes: { unitCode: "KGM" }, reason: "conflict" }])
     }
+  })
+
+  const PAYEE: InvoiceInput = { ...minimal, payment: { method: "transfer", code: "30", iban: "DE02120300000000202051", bic: "BYLADEM1001", accountName: "Muster" } }
+
+  it("does not take a domestic account for an IBAN, nor its bank for a BIC", async () => {
+    for (const [from, to] of [["DE02120300000000202051", "1234567"], ["DE02120300000000202051", "DE03120300000000202051"]] as const) {
+      const { invoice, unmapped } = await changed(PAYEE, "ubl", [from, to], ["BYLADEM1001", "SE:BANKGIRO"])
+      expect(invoice.payment).toEqual({ method: "transfer", code: "30", accountName: "Muster" })
+      expect(unmapped.map((u) => [u.value, u.reason, u.term])).toEqual([[to, "unsupported-value", "BT-84"], ["SE:BANKGIRO", "unsupported-value", "BT-86"]])
+    }
+    // "BANKGIRO" has the form of a BIC, but UBL does not say that it is one.
+    expect((await changed(PAYEE, "ubl", ["DE02120300000000202051", "1234567"], ["BYLADEM1001", "BANKGIRO"])).invoice.payment).not.toHaveProperty("bic")
+    expect((await changed(PAYEE, "ubl", [/<cbc:ID>(?=DE0212)/, '<cbc:ID schemeID="BBAN">'])).invoice.payment).not.toHaveProperty("iban")
+    const named = await changed(PAYEE, "ubl", [/<cbc:ID>(?=DE0212)/, '<cbc:ID schemeID="IBAN">'], [/<cbc:ID>(?=BYLA)/, '<cbc:ID schemeID="BIC">'])
+    expect(named).toMatchObject({ invoice: { payment: PAYEE.payment }, unmapped: [] })
+    for (const syntax of SYNTAXES) {
+      const debtor = await changed(directDebit, syntax, ["DE02120300000000202051", "1234567"])
+      expect(debtor.invoice.payment).toEqual({ method: "sepa-direct-debit", mandateId: "M-1", creditorId: "DE98ZZZ09999999999", reference: "R-1" })
+      expect(debtor.unmapped).toMatchObject([{ value: "1234567", reason: "unsupported-value", term: "BT-91" }])
+    }
+  })
+
+  it("does not guess the method of payment", async () => {
+    for (const syntax of SYNTAXES) {
+      const code = syntax === "ubl" ? /<cbc:PaymentMeansCode>.*/ : /<ram:TypeCode>5[89]<.*/
+      const debit = await changed(directDebit, syntax, [">59<", ">49<"])
+      expect(debit.invoice.payment).toEqual({ method: "other", code: "49", reference: "R-1" })
+      expect(debit.unmapped.map((u) => u.value).sort()).toEqual(["DE02120300000000202051", "DE98ZZZ09999999999", "M-1"])
+      expect((await changed(directDebit, syntax, [code, ""])).invoice.payment).toEqual({ method: "other", reference: "R-1" })
+      const transfer = await changed(minimal, syntax, [code, ""])
+      expect(transfer.invoice).not.toHaveProperty("payment")
+      expect(transfer.unmapped).toMatchObject([{ value: "DE02120300000000202051", reason: "no-field", term: "BT-84" }])
+    }
+  })
+
+  it("does not take a total that includes another tax for the VAT", async () => {
+    const ubl = '<cac:TaxSubtotal><cbc:TaxAmount currencyID="EUR">3.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cac:TaxScheme><cbc:ID>OTHER</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>'
+    const cii = "<ram:ApplicableTradeTax><ram:CalculatedAmount>3.00</ram:CalculatedAmount><ram:TypeCode>OTHER</ram:TypeCode></ram:ApplicableTradeTax><ram:SpecifiedTradePaymentTerms>"
+    for (const [syntax, before, after] of [["ubl", "</cac:TaxTotal>", ubl], ["cii", "<ram:SpecifiedTradePaymentTerms>", cii]] as const) {
+      const { totals, unmapped } = await changed(minimal, syntax, [before, after])
+      expect(totals).not.toHaveProperty("vat")
+      expect(totals.vatBreakdown).toEqual([{ category: "S", rate: "19", taxable: "1140.00", tax: "216.60" }])
+      expect(unmapped).toContainEqual(expect.objectContaining({ value: "216.60", reason: "conflict" }))
+    }
+  })
+
+  it("finds the VAT by its currency, not by its place", async () => {
+    const total = (syntax: Syntax, amount: string, currency?: string) => {
+      const unit = currency ? ` currencyID="${currency}"` : ""
+      return syntax === "ubl" ? `<cac:TaxTotal><cbc:TaxAmount${unit}>${amount}</cbc:TaxAmount></cac:TaxTotal>` : `<ram:TaxTotalAmount${unit}>${amount}</ram:TaxTotalAmount>`
+    }
+    for (const syntax of SYNTAXES) {
+      const vat = async (currency: string | undefined, accounting: string | undefined, ...totals: ReadonlyArray<string>) => {
+        const [tax, own, code] = syntax === "ubl" ? [/<cac:TaxTotal>[^]*<\/cac:TaxTotal>/, /<cbc:DocumentCurrencyCode>.*/, "cbc:DocumentCurrencyCode"] : [/<ram:TaxTotalAmount.*/, /<ram:InvoiceCurrencyCode>.*/, "ram:InvoiceCurrencyCode"]
+        const accountingCode = syntax === "ubl" ? "cbc:TaxCurrencyCode" : "ram:TaxCurrencyCode"
+        const codes = `<!-- -->${accounting ? `<${accountingCode}>${accounting}</${accountingCode}>` : ""}${currency ? `<${code}>${currency}</${code}>` : ""}`
+        const result = await changed(minimal, syntax, [tax, totals.join("")], [own, codes])
+        for (const amount of ["500", "400"]) expect(strings([result.totals.vat ?? [], result.unmapped]).filter((v) => v === amount).length).toBe(totals.join("").includes(amount) ? 1 : 0)
+        return result.totals.vat
+      }
+      expect(await vat("EUR", "USD", total(syntax, "500"), total(syntax, "400", "EUR"))).toBe("400")
+      expect(await vat("EUR", "USD", total(syntax, "500", "USD"), total(syntax, "400", "EUR"))).toBe("400")
+      expect(await vat("EUR", "USD", total(syntax, "500", "USD"), total(syntax, "400"))).toBe("400")
+      expect(await vat("EUR", undefined, total(syntax, "400"))).toBe("400")
+      expect(await vat("EUR", "USD", total(syntax, "500"))).toBeUndefined()
+      expect(await vat("EUR", "USD", total(syntax, "500"), total(syntax, "400"))).toBeUndefined()
+      expect(await vat("EUR", undefined, total(syntax, "500", "EUR"), total(syntax, "400", "EUR"))).toBeUndefined()
+      expect(await vat(undefined, "USD", total(syntax, "500", "USD"), total(syntax, "400", "EUR"))).toBeUndefined()
+      expect(await vat(undefined, "USD", total(syntax, "500", "USD"))).toBeUndefined()
+    }
+  })
+
+  it("does not mix currencies if the invoice does not state one", async () => {
+    const discounted: InvoiceInput = { ...minimal, allowances: [{ reason: "Rabatt", percent: 10, baseAmount: "100.00", vat: { category: "S", rate: 19 } }] }
+    const { invoice, totals, unmapped } = await changed(discounted, "ubl", [/<cbc:DocumentCurrencyCode>.*/, ""], [/(<cbc:BaseAmount currencyID=")EUR/, "$1USD"])
+    expect(invoice.allowances).toEqual([{ reason: "Rabatt", vat: { category: "S", rate: "19" } }])
+    expect(totals).toMatchObject({ lines: [{ id: "1" }] })
+    expect(totals).not.toHaveProperty("due")
+    expect(unmapped.map((u) => `${u.value} ${u.attributes?.["currencyID"]} ${u.reason}`)).toEqual(expect.arrayContaining(["10.00 EUR conflict", "100.00 USD conflict", "10 undefined conflict"]))
+  })
+
+  it("gives no value for an element that contains elements or is nil", async () => {
+    for (const [content, reason] of [['>1<x xmlns="">2</x>3.00<', "unsupported-value"], ['><x xmlns="">-</x>13.00<', "unsupported-value"], [' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true">13.00<', "conflict"]] as const) {
+      const { totals, unmapped } = await changed(minimal, "ubl", [/(<cbc:PayableAmount[^>]*)>[^<]*</, `$1${content}`])
+      expect(totals).not.toHaveProperty("due")
+      expect(unmapped[0]).toMatchObject({ location: expect.stringContaining("PayableAmount"), reason })
+    }
+    const { totals } = await changed(minimal, "ubl", [/(<cbc:PayableAmount[^>]*>)[^<]*/, "$1 1<!-- 9 -->3<![CDATA[.0]]><?x 9?>0 "])
+    expect(totals.due).toBe("13.00")
+  })
+
+  it("reports attributes of XML Schema unless they say nothing", async () => {
+    const xsi = 'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"'
+    const { unmapped } = await changed(minimal, "ubl", ["<cbc:BuyerReference>", `<cbc:AccountingCost ${xsi} xsi:nil="true"/><cbc:BuyerReference ${xsi} xsi:nil="false" xsi:schemaLocation="a b" xsi:type="x">`])
+    expect(brief({ unmapped } as unknown as ReadResult)).toEqual([["/ubl:Invoice[1]/cbc:BuyerReference[1]/@xsi:type", "x", "no-field"]])
+  })
+
+  it("does not read a type that contradicts the document", async () => {
+    for (const [typeCode, stated] of [["381", "380"], ["380", "381"]] as const) {
+      const { invoice, unmapped } = await changed({ ...minimal, typeCode }, "ubl", [`TypeCode>${typeCode}<`, `TypeCode>${stated}<`])
+      expect(invoice).not.toHaveProperty("typeCode")
+      expect(unmapped).toMatchObject([{ value: stated, reason: "conflict" }])
+    }
+  })
+
+  it("says whether an adjustment without an amount was a charge", async () => {
+    for (const indicator of ["true", "false"]) {
+      const { invoice, unmapped } = await changed(minimal, "ubl", ["<cac:Item>", `<cac:AllowanceCharge><cbc:ChargeIndicator>${indicator}</cbc:ChargeIndicator><cbc:Amount currencyID="USD">12</cbc:Amount></cac:AllowanceCharge><cac:Item>`])
+      expect(invoice.lines).toEqual((await readInvoice(await write(minimal, "ubl"))).invoice.lines)
+      expect(unmapped.map((u) => [u.value, u.reason])).toEqual([[indicator, "no-field"], ["12", "conflict"]])
+    }
+  })
+
+  it("has terms that are text, whatever the codes are", async () => {
+    for (const code of ["constructor", "toString", "__proto__"]) {
+      const { unmapped } = await changed(minimal, "cii", ["</ram:ApplicableHeaderTradeAgreement>", `<ram:AdditionalReferencedDocument><ram:IssuerAssignedID>D</ram:IssuerAssignedID><ram:TypeCode>${code}</ram:TypeCode></ram:AdditionalReferencedDocument></ram:ApplicableHeaderTradeAgreement>`])
+      expect(structuredClone(unmapped)).toMatchObject([{ value: "D", reason: "no-field" }, { value: code }])
+      expect(unmapped[0]).not.toHaveProperty("term")
+    }
+  })
+
+  it("reports the type of an ordinary project reference", async () => {
+    const { invoice, unmapped } = await changed(minimal, "ubl", ["<cac:AccountingSupplierParty>", "<cac:ProjectReference><cbc:ID>P</cbc:ID><cbc:DocumentTypeCode>999</cbc:DocumentTypeCode></cac:ProjectReference><cac:AccountingSupplierParty>"])
+    expect(invoice.projectReference).toBe("P")
+    expect(unmapped).toMatchObject([{ value: "999", reason: "no-field" }])
+  })
+
+  it("does not take groups and information for lines of the invoice", async () => {
+    for (const [status, count] of [["DETAIL", 1], ["GROUP", 0], ["INFORMATION", 0]] as const) {
+      const { invoice, totals, unmapped } = await changed(minimal, "cii", [/(<ram:LineID>1<\/ram:LineID>)/, `$1<ram:LineStatusReasonCode>${status}</ram:LineStatusReasonCode>`])
+      expect([invoice.lines.length, totals.lines.length]).toEqual([count, count])
+      expect(unmapped.some((u) => u.value === "95.00")).toBe(!count)
+    }
+  })
+
+  it("only takes what says so for a tax number", async () => {
+    for (const [scheme, taxNumber] of [["TAX", "29/815/08154"], ["VA", undefined], ["LOC", undefined]] as const) {
+      const { invoice } = await changed(full, "ubl", [">FC<", `>${scheme}<`])
+      expect(invoice.seller?.taxNumber).toBe(taxNumber)
+      expect(invoice.seller?.vatId).toBe("DE123456789")
+    }
+  })
+
+  it("does not read a price for an unknown quantity", async () => {
+    const input: InvoiceInput = { ...minimal, lines: [{ ...minimal.lines[0]!, priceBaseQuantity: 2 }] }
+    for (const syntax of SYNTAXES)
+      for (const [from, to] of [[/(<\w+:Bas(?:e|is)Quantity[^>]*>)2</, "$1two<"], [/(<\w+:(?:Invoiced|Billed)Quantity) unitCode="HUR"/, "$1"]] as const)
+        expect((await changed(input, syntax, [from, to])).invoice.lines[0]).not.toHaveProperty("unitPrice")
+  })
+
+  it("reads XML that mentions a PDF", async () => {
+    const xml = '<?xml version="1.0" encoding="UTF-8"?>\n<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"><cbc:Note>Attached as %PDF-1.7</cbc:Note></Invoice>'
+    for (const input of [xml, new TextEncoder().encode(xml), new TextEncoder().encode(`\uFEFF${xml}`)]) expect((await readInvoice(input)).invoice.notes).toEqual(["Attached as %PDF-1.7"])
   })
 
   it("reads any prefix, and content in comments, CDATA and entities as XML means it", async () => {
@@ -383,6 +657,35 @@ describe("received invoices", () => {
     await readInvoice(root(`<cac:AllowanceCharge><cbc:ChargeIndicator>true</cbc:ChargeIndicator><cbc:MultiplierFactorNumeric>${digits}</cbc:MultiplierFactorNumeric><cbc:Amount>1</cbc:Amount><cbc:BaseAmount>${digits}</cbc:BaseAmount></cac:AllowanceCharge>`))
     await readInvoice(root("x<a>".repeat(190) + "</a>".repeat(190)))
     expect(performance.now() - start).toBeLessThan(10_000)
+  })
+})
+
+describe("compareInvoices", () => {
+  const convert = async (xml: string, syntax: Syntax) => {
+    const before = await readInvoice(xml)
+    return compareInvoices(before, await readInvoice(await write(before.invoice, syntax)))
+  }
+  it("finds nothing after a complete conversion", async () => {
+    // CII states at most one preceding invoice.
+    for (const input of [minimal, full, directDebit, cash, ...Array.from({ length: 60 }, (_, i) => randomInvoice(i + 1))])
+      for (const [from, to] of [["ubl", "cii"], ["cii", "ubl"]] as const) expect(await convert(await write(input, from), to)).toEqual([])
+  })
+
+  it("finds what createInvoice fills in or calculates differently", async () => {
+    const credit = await write({ ...minimal, typeCode: "381" }, "ubl")
+    expect(await convert(credit.replace(/<cbc:CreditNoteTypeCode>.*/, ""), "cii")).toEqual([{ path: ["invoice", "typeCode"], after: "380" }])
+    expect((await convert(credit.replace(">381<", ">380<"), "cii")).map((d) => d.path)).toEqual([["invoice", "typeCode"], ["unmapped", 0]])
+    const xml = await write(minimal, "ubl")
+    expect(await convert(xml.replace(/<cbc:DocumentCurrencyCode>.*/, "").replaceAll(' currencyID="EUR"', ""), "cii")).toEqual([{ path: ["invoice", "currency"], after: "EUR" }])
+    const line = xml.replace(/(<cbc:LineExtensionAmount[^>]*>)1140.00(?=<\/cbc:LineExtensionAmount>\s*<cac:Item>)/, "$11141.00")
+    expect(await convert(line, "cii")).toEqual([{ path: ["totals", "lines", 0, "net"], before: "1141.00", after: "1140.00" }])
+  })
+
+  it("compares amounts by value and files by content", async () => {
+    const result = await readInvoice(await write(full, "ubl"))
+    expect(compareInvoices(result, { ...result, totals: { ...result.totals, due: `${result.totals.due}0` } })).toEqual([])
+    const file = { ...result.invoice.attachments![0]!, content: new Uint8Array([1]) }
+    expect(compareInvoices(result, { ...result, invoice: { ...result.invoice, attachments: [file] } }).map((d) => d.path)).toEqual([["invoice", "attachments", 0, "content"]])
   })
 })
 

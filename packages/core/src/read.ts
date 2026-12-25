@@ -6,6 +6,7 @@ import { read } from "./read/read.ts"
 import type { ReadResult } from "./read/types.ts"
 import type { Input } from "./types.ts"
 
+export { compareInvoices, type Difference } from "./read/compare.ts"
 export type * from "./read/types.ts"
 export type { Input, Syntax } from "./types.ts"
 export { InputError } from "./public-errors.ts"

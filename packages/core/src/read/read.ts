@@ -1,7 +1,7 @@
 // The document as an object, without the errors of a particular API: bytes → document → reader.
-import { parseInputAsync } from "../input.ts"
+import { isPdfInput, parseXml, toBytes, type ParseResult } from "../input.ts"
 import { withMissing } from "../lazy.ts"
-import { extractInvoiceFromPdf, isPdf } from "../pdf/extract.ts"
+import { extractInvoiceFromPdf } from "../pdf/extract.ts"
 import type { Input, Syntax } from "../types.ts"
 import { fromCii } from "./cii.ts"
 import { track } from "./cursor.ts"
@@ -21,23 +21,20 @@ const SYNTAXES: Readonly<Record<string, Syntax>> = { "ubl:Invoice": "ubl-invoice
 
 export type ReadOutcome = { readonly ok: true; readonly value: ReadResult } | { readonly ok: false; readonly error: string }
 
-/** The names of the other files in a PDF, which parseInputAsync does not tell. */
-const extract = async (input: Input): Promise<{ xml: Input; pdf?: Pick<ReadDocument, "attachment" | "otherFiles"> } | { error: string }> => {
-  if (typeof input === "string") return { xml: input }
-  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
-  if (!isPdf(bytes)) return { xml: bytes }
+/** Like parseInputAsync, but with the names of the other files in a PDF. */
+const parse = async (input: Input): Promise<{ readonly parsed: ParseResult; readonly pdf?: Pick<ReadDocument, "attachment" | "otherFiles"> }> => {
+  const bytes = toBytes(input)
+  if (!isPdfInput(bytes)) return { parsed: await withMissing(async () => parseXml(bytes, "xml", undefined, typeof input === "string" ? input : undefined)) }
   const found = await extractInvoiceFromPdf(bytes)
-  if (!found.ok) return found
-  const { name, attachments } = found.value
+  if (!found.ok) return { parsed: found }
+  const { name, attachments, bytes: xml } = found.value
   const own = attachments.indexOf(name)
   const otherFiles = attachments.filter((_, i) => i !== own)
-  return { xml: found.value.bytes, pdf: { attachment: name, ...(otherFiles.length ? { otherFiles } : {}) } }
+  return { parsed: await withMissing(async () => parseXml(xml, "pdf", name)), pdf: { attachment: name, ...(otherFiles.length ? { otherFiles } : {}) } }
 }
 
 export const read = async (input: Input): Promise<ReadOutcome> => {
-  const extracted = await extract(input)
-  if ("error" in extracted) return { ok: false, error: extracted.error }
-  const parsed = await withMissing(() => parseInputAsync(extracted.xml))
+  const { parsed, pdf } = await parse(input)
   if (!parsed.ok) return parsed
   const { root, name, rest } = track(parsed.value.doc)
   const syntax = Object.hasOwn(SYNTAXES, name) ? SYNTAXES[name] : undefined
@@ -46,7 +43,7 @@ export const read = async (input: Input): Promise<ReadOutcome> => {
   return {
     ok: true,
     value: {
-      document: { source: extracted.pdf ? "pdf" : "xml", syntax, ...extracted.pdf, ...(specificationId ? { specificationId } : {}), ...(businessProcess ? { businessProcess } : {}) },
+      document: { source: parsed.value.source, syntax, ...pdf, ...(specificationId ? { specificationId } : {}), ...(businessProcess ? { businessProcess } : {}) },
       invoice,
       totals,
       unmapped: rest(syntax === "cii" ? CII_TERMS : UBL_TERMS),

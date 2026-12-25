@@ -90,6 +90,6 @@ export interface ReadResult {
   readonly document: ReadDocument
   readonly invoice: ReceivedInvoice
   readonly totals: StatedTotals
-  /** Everything else the document says, in document order. Empty: nothing is missing. */
+  /** Everything else the document says, in document order. Empty: all it says is in the other fields. */
   readonly unmapped: ReadonlyArray<UnmappedContent>
 }

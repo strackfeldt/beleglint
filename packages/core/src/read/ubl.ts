@@ -1,7 +1,7 @@
 // UBL 2.1 Invoice or CreditNote → object: the reverse of create/ubl.ts, in the same order.
 import type { Address, Contact, Identifier, Period, Seller } from "../create/types.ts"
 import type { At } from "./cursor.ts"
-import { adjustment, amountIn, base64, boolean, canBeVat, decimal, equals, fields, isoDate, isVat, list, payment, priceOf, vatWith } from "./values.ts"
+import { adjustment, adjustmentsOf, amountIn, base64, canBeVat, decimal, equals, fields, isoDate, isVat, list, payment, priceOf, totalsIn, vatWith } from "./values.ts"
 import type { Body } from "./read.ts"
 import type { Received, ReceivedBuyer, ReceivedInvoice, ReceivedLine, ReceivedSeller, StatedTotals } from "./types.ts"
 
@@ -26,21 +26,22 @@ const party = (at: At) => {
   const endpoint = at.one("cbc:EndpointID")
   const schemes = at.all("cac:PartyTaxScheme")
   const codeOf = (scheme: At) => scheme.look("cac:TaxScheme").look("cbc:ID")
-  /** BT-31 is the one of the scheme "VAT"; BT-32 is any other, for which "FC" is usual. */
-  const [vat, other] = [true, false].map((wanted) => schemes.find((s) => (codeOf(s).peek ?? "") !== "" && isVat(codeOf(s).peek!) === wanted)?.enter())
-  if (vat) codeOf(vat).expect(isVat)
+  const of = (wanted: (code: string) => boolean) => at.oneOf(schemes.filter((s) => wanted(codeOf(s).peek ?? "")))
+  /** BT-32 may have any other scheme than "VAT", but only these say that it is a tax number. */
+  const [vat, other] = [of(isVat), of((code) => /^(?:FC|TAX)$/i.test(code))]
+  codeOf(vat).expect(isVat)
   return {
     entity,
     identifications: at.all("cac:PartyIdentification"),
     taxNumber: () => {
-      if (other) codeOf(other).expect(equals("FC"))
-      return other?.one("cbc:CompanyID").token()
+      codeOf(other).expect(equals("FC"))
+      return other.one("cbc:CompanyID").token()
     },
     shared: {
       name: entity.one("cbc:RegistrationName").text(),
       tradingName: at.one("cac:PartyName").one("cbc:Name").text(),
       address: address(at.one("cac:PostalAddress")),
-      vatId: vat?.one("cbc:CompanyID").token(),
+      vatId: vat.one("cbc:CompanyID").token(),
       registrationId: identifier(entity.one("cbc:CompanyID")),
       electronicAddress: fields<Received<Seller["electronicAddress"]>>({ scheme: endpoint.one("@schemeID").token(), value: endpoint.token() }),
       contact: fields<Received<Contact>>({ name: contact.one("cbc:Name").text(), phone: contact.one("cbc:Telephone").token(), email: contact.one("cbc:ElectronicMail").token() }),
@@ -56,11 +57,13 @@ const taxCategory = (at: At) => {
   return { category: at.one("cbc:ID"), rate: at.one("cbc:Percent"), reason: at.one("cbc:TaxExemptionReason"), reasonCode: at.one("cbc:TaxExemptionReasonCode") }
 }
 
+/** UNTDID 1001 codes that EN 16931 allows in a CreditNote; an Invoice may have none of them. */
+const CREDIT_NOTES = new Set("81 83 261 262 296 308 381 396 420 458 502 503 532".split(" "))
+
 export const fromUbl = (root: At, credit: boolean): Body => {
   const currency = root.one("cbc:DocumentCurrencyCode").token()
-  const amount = amountIn(currency)
+  const amount = amountIn(currency, root)
 
-  // A second TaxTotal states the VAT in the accounting currency (BT-111).
   const isVatSubtotal = (subtotal: At) => isVatCategory(subtotal.look("cac:TaxCategory"))
   const taxTotals = root.all("cac:TaxTotal").filter((total) => {
     const subtotals = total.all("cac:TaxSubtotal")
@@ -69,10 +72,14 @@ export const fromUbl = (root: At, credit: boolean): Body => {
     total.skip()
     return false
   })
-  const isOurs = (total: At) => currency === undefined || (total.look("cbc:TaxAmount").one("@currencyID").peek ?? currency) === currency
-  const taxTotal = taxTotals.find(isOurs)?.enter()
-  for (const total of taxTotals) if (!isOurs(total)) total.look("cbc:TaxAmount").note("no-field", "BT-111")
-  const vatBreakdown = (taxTotal?.all("cac:TaxSubtotal") ?? []).flatMap((subtotal) => {
+  const ours = totalsIn(currency, root.look("cbc:TaxCurrencyCode").peek, taxTotals, (total) => total.look("cbc:TaxAmount"))
+  const detailed = ours.filter((total) => total.all("cac:TaxSubtotal").length)
+  const taxTotal = root.oneOf(detailed.length ? detailed : ours)
+  // A total that includes another tax is not the VAT.
+  const vatTotal = taxTotal.one("cbc:TaxAmount")
+  const isAllVat = taxTotal.all("cac:TaxSubtotal").every(isVatSubtotal)
+  if (!isAllVat) vatTotal.note("conflict")
+  const vatBreakdown = taxTotal.all("cac:TaxSubtotal").flatMap((subtotal) => {
     if (!isVatSubtotal(subtotal)) {
       subtotal.skip()
       return []
@@ -91,22 +98,20 @@ export const fromUbl = (root: At, credit: boolean): Body => {
   const vat = vatWith(vatBreakdown)
 
   const adjustments = (at: At, charge: boolean, withVat: boolean) =>
-    at.all("cac:AllowanceCharge").map((a) => {
-      const indicator = a.enter().one("cbc:ChargeIndicator")
-      if (indicator.as(boolean) !== charge) return undefined
+    adjustmentsOf(at.all("cac:AllowanceCharge"), charge, (a) => a.one("cbc:ChargeIndicator"), (a) => {
       const read = adjustment({ amount: a.one("cbc:Amount"), percent: a.one("cbc:MultiplierFactorNumeric"), base: a.one("cbc:BaseAmount"), reason: a.one("cbc:AllowanceChargeReason"), reasonCode: a.one("cbc:AllowanceChargeReasonCode") }, amount)
       const category = withVat ? vat(taxCategory(a.which("cac:TaxCategory", isVatCategory))) : undefined
       return category ? { ...read, vat: category } : read
     })
 
-  const means = root.one("cac:PaymentMeans")
+  const means = root.first("cac:PaymentMeans")
   const account = means.one("cac:PayeeFinancialAccount")
   const mandate = means.one("cac:PaymentMandate")
   const seller = party(root.one("cac:AccountingSupplierParty").one("cac:Party"))
   const buyerAt = root.one("cac:AccountingCustomerParty").one("cac:Party")
   const buyer = party(buyerAt)
-  const creditor = seller.identifications.find(isSepa)?.enter().one("cbc:ID")
-  creditor?.note("no-field", "BT-90")
+  const creditor = root.oneOf(seller.identifications.filter(isSepa)).one("cbc:ID")
+  creditor.note("no-field", "BT-90")
   const code = means.one("cbc:PaymentMeansCode")
   const paid = payment({
     code,
@@ -114,6 +119,7 @@ export const fromUbl = (root: At, credit: boolean): Body => {
     reference: means.one("cbc:PaymentID"),
     iban: account.one("cbc:ID"),
     bic: account.one("cac:FinancialInstitutionBranch").one("cbc:ID"),
+    bicIsNamed: false,
     accountName: account.one("cbc:Name"),
     mandateId: mandate.one("cbc:ID"),
     creditorId: creditor,
@@ -125,8 +131,11 @@ export const fromUbl = (root: At, credit: boolean): Body => {
   const typeOf = (reference: At) => reference.look("cbc:DocumentTypeCode").peek ?? "916"
   for (const r of references) if (typeOf(r) === "130") r.enter().look("cbc:ID").note("no-field", "BT-18")
   // A credit note has no ProjectReference; EN 16931 puts the project here, marked with code 50.
-  const project = credit ? references.find((r) => typeOf(r) === "50")?.enter() : root.one("cac:ProjectReference")
-  project?.one("cbc:DocumentTypeCode").token()
+  const project = credit ? root.oneOf(references.filter((r) => typeOf(r) === "50")) : root.one("cac:ProjectReference")
+  if (credit) project.one("cbc:DocumentTypeCode").expect(equals("50"))
+  const type = root.one(credit ? "cbc:CreditNoteTypeCode" : "cbc:InvoiceTypeCode")
+  const isContradiction = type.peek !== undefined && CREDIT_NOTES.has(type.peek) !== credit
+  if (isContradiction) type.note("conflict")
 
   const lineTotals: Array<StatedTotals["lines"][number]> = []
   const lines = root.all(credit ? "cac:CreditNoteLine" : "cac:InvoiceLine").map((line): ReceivedLine => {
@@ -163,15 +172,15 @@ export const fromUbl = (root: At, credit: boolean): Body => {
     ...fields<Omit<ReceivedInvoice, "lines">>({
       number: root.one("cbc:ID").token(),
       issueDate: root.one("cbc:IssueDate").as(isoDate),
-      typeCode: root.one(credit ? "cbc:CreditNoteTypeCode" : "cbc:InvoiceTypeCode").token(),
+      typeCode: isContradiction ? undefined : type.token(),
       currency,
       buyerReference: root.one("cbc:BuyerReference").token(),
-      dueDate: (credit ? means.one("cbc:PaymentDueDate") : root.one("cbc:DueDate")).as(isoDate),
+      dueDate: (credit ? root.oneOf(root.all("cac:PaymentMeans").flatMap((m) => m.all("cbc:PaymentDueDate"))) : root.one("cbc:DueDate")).as(isoDate),
       paymentTerms: root.one("cac:PaymentTerms").one("cbc:Note").text(),
       notes: list(root.all("cbc:Note").map((note) => note.enter().text())),
       orderReference: root.one("cac:OrderReference").one("cbc:ID").token(),
       contractReference: root.one("cac:ContractDocumentReference").one("cbc:ID").token(),
-      projectReference: project?.one("cbc:ID").token(),
+      projectReference: project.one("cbc:ID").token(),
       precedingInvoices: list(
         root.all("cac:BillingReference").map((r) => {
           const preceding = r.enter().one("cac:InvoiceDocumentReference")
@@ -224,7 +233,7 @@ export const fromUbl = (root: At, credit: boolean): Body => {
         allowances: amount(sums.one("cbc:AllowanceTotalAmount")),
         charges: amount(sums.one("cbc:ChargeTotalAmount")),
         net: amount(sums.one("cbc:TaxExclusiveAmount")),
-        vat: taxTotal && amount(taxTotal.one("cbc:TaxAmount")),
+        vat: isAllVat ? amount(vatTotal) : undefined,
         gross: amount(sums.one("cbc:TaxInclusiveAmount")),
         prepaid,
         rounding,

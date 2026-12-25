@@ -3,7 +3,7 @@ import type { Address, Contact, Identifier, Period, Seller } from "../create/typ
 import type { At } from "./cursor.ts"
 import type { Body } from "./read.ts"
 import type { Received, ReceivedBuyer, ReceivedInvoice, ReceivedLine, ReceivedSeller, StatedTotals } from "./types.ts"
-import { adjustment, amountIn, base64, boolean, canBeVat, decimal, equals, fields, isoDate, isVat, list, payment, priceOf, vatWith } from "./values.ts"
+import { adjustment, adjustmentsOf, amountIn, base64, canBeVat, decimal, equals, fields, isoDate, isVat, list, payment, priceOf, totalsIn, vatWith } from "./values.ts"
 
 /** Dates are YYYYMMDD, which is format 102. Months and weeks (610, 616) are not dates. */
 const date = (at: At, type = "udt:DateTimeString") => {
@@ -37,10 +37,11 @@ const party = (at: At) => {
   const endpoint = at.one("ram:URIUniversalCommunication").one("ram:URIID")
   const registrations = at.all("ram:SpecifiedTaxRegistration")
   const registration = (scheme: string) => {
-    const id = registrations.find((r) => r.look("ram:ID").one("@schemeID").peek === scheme)?.enter().one("ram:ID")
+    const id = at.oneOf(registrations.filter((r) => r.look("ram:ID").look("@schemeID").peek === scheme)).one("ram:ID")
     return () => {
-      id?.one("@schemeID").token()
-      return id?.token()
+      const value = id.token()
+      if (value !== undefined) id.one("@schemeID").token()
+      return value
     }
   }
   const [vatId, taxNumber] = [registration("VA"), registration("FC")]
@@ -78,9 +79,10 @@ export const fromCii = (root: At): Body => {
   const shipment = transaction.one("ram:ApplicableHeaderTradeDelivery")
   const settlement = transaction.one("ram:ApplicableHeaderTradeSettlement")
   const currency = settlement.one("ram:InvoiceCurrencyCode").token()
-  const amount = amountIn(currency)
+  const amount = amountIn(currency, root)
 
-  const vatBreakdown = settlement.all("ram:ApplicableTradeTax").flatMap((at) => {
+  const taxes = settlement.all("ram:ApplicableTradeTax")
+  const vatBreakdown = taxes.flatMap((at) => {
     if (!isVatTax(at)) {
       at.skip()
       return []
@@ -99,9 +101,7 @@ export const fromCii = (root: At): Body => {
   const vat = vatWith(vatBreakdown)
 
   const adjustments = (at: At, charge: boolean, withVat: boolean) =>
-    at.all("ram:SpecifiedTradeAllowanceCharge").map((a) => {
-      const indicator = a.enter().one("ram:ChargeIndicator").one("udt:Indicator")
-      if (indicator.as(boolean) !== charge) return undefined
+    adjustmentsOf(at.all("ram:SpecifiedTradeAllowanceCharge"), charge, (a) => a.one("ram:ChargeIndicator").one("udt:Indicator"), (a) => {
       const read = adjustment({ amount: a.one("ram:ActualAmount"), percent: a.one("ram:CalculationPercent"), base: a.one("ram:BasisAmount"), reason: a.one("ram:Reason"), reasonCode: a.one("ram:ReasonCode") }, amount)
       const category = withVat ? vat(tax(a.which("ram:CategoryTradeTax", isVatTax))) : undefined
       return category ? { ...read, vat: category } : read
@@ -109,8 +109,8 @@ export const fromCii = (root: At): Body => {
 
   const terms = settlement.all("ram:SpecifiedTradePaymentTerms")
   /** Several payment terms are allowed in newer versions, and each may state something else. */
-  const term = (name: string) => (terms.find((t) => t.look(name).exists) ?? settlement.look("ram:SpecifiedTradePaymentTerms")).enter().one(name)
-  const means = settlement.one("ram:SpecifiedTradeSettlementPaymentMeans")
+  const term = (name: string) => settlement.oneOf(terms.flatMap((t) => t.enter().all(name)))
+  const means = settlement.first("ram:SpecifiedTradeSettlementPaymentMeans")
   const account = means.one("ram:PayeePartyCreditorFinancialAccount")
   const paid = payment({
     code: means.one("ram:TypeCode"),
@@ -118,6 +118,7 @@ export const fromCii = (root: At): Body => {
     reference: settlement.one("ram:PaymentReference"),
     iban: account.one("ram:IBANID"),
     bic: means.one("ram:PayeeSpecifiedCreditorFinancialInstitution").one("ram:BICID"),
+    bicIsNamed: true,
     accountName: account.one("ram:AccountName"),
     mandateId: term("ram:DirectDebitMandateID"),
     creditorId: settlement.one("ram:CreditorReferenceID"),
@@ -125,15 +126,17 @@ export const fromCii = (root: At): Body => {
   })
 
   const references = agreement.all("ram:AdditionalReferencedDocument")
-  const typeOf = (reference: At) => reference.look("ram:TypeCode").peek ?? "916"
-  for (const r of references) if (typeOf(r) !== "916") r.enter().look("ram:IssuerAssignedID").note("no-field", ({ "50": "BT-17", "130": "BT-18" } as Record<string, string>)[typeOf(r)])
+  const typeOf = (reference: At) => reference.look("ram:TypeCode").peek
+  for (const r of references) if (typeOf(r) !== "916") r.enter().look("ram:IssuerAssignedID").note("no-field", typeOf(r) === "50" ? "BT-17" : typeOf(r) === "130" ? "BT-18" : undefined)
   const project = agreement.one("ram:SpecifiedProcuringProject")
   // The schema requires a name; EN 16931 only knows the reference.
   project.one("ram:Name").expect(equals("Project reference", project.look("ram:ID").peek))
 
   const lineTotals: Array<StatedTotals["lines"][number]> = []
-  const lines = transaction.all("ram:IncludedSupplyChainTradeLineItem").map((line): ReceivedLine => {
+  const lines = transaction.all("ram:IncludedSupplyChainTradeLineItem").flatMap((line): ReceivedLine[] => {
     const about = line.enter().one("ram:AssociatedDocumentLineDocument")
+    // Groups repeat what their lines say, and information is not billed. Neither is a line of the invoice.
+    if ((about.look("ram:LineStatusReasonCode").peek ?? "DETAIL") !== "DETAIL") return []
     const product = line.one("ram:SpecifiedTradeProduct")
     const terms = line.one("ram:SpecifiedLineTradeAgreement")
     const settled = line.one("ram:SpecifiedLineTradeSettlement")
@@ -143,7 +146,7 @@ export const fromCii = (root: At): Body => {
     const price = terms.one("ram:NetPriceProductTradePrice")
     const net = amount(settled.one("ram:SpecifiedTradeSettlementLineMonetarySummation").one("ram:LineTotalAmount"))
     lineTotals.push(fields<StatedTotals["lines"][number]>({ id, net }) ?? {})
-    return (
+    return [
       fields<ReceivedLine>({
         id,
         name: product.one("ram:Name").text(),
@@ -159,8 +162,8 @@ export const fromCii = (root: At): Body => {
         sellerItemId: product.one("ram:SellerAssignedID").token(),
         buyerItemId: product.one("ram:BuyerAssignedID").token(),
         orderLineId: terms.one("ram:BuyerOrderReferencedDocument").one("ram:LineID").token(),
-      }) ?? {}
-    )
+      }) ?? {},
+    ]
   })
 
   const sellerAt = agreement.one("ram:SellerTradeParty")
@@ -168,11 +171,11 @@ export const fromCii = (root: At): Body => {
   const buyerAt = agreement.one("ram:BuyerTradeParty")
   const shipTo = shipment.one("ram:ShipToTradeParty")
   const sums = settlement.one("ram:SpecifiedTradeSettlementHeaderMonetarySummation")
-  // A second TaxTotalAmount states the VAT in the accounting currency (BT-111).
-  const taxAmounts = sums.all("ram:TaxTotalAmount")
-  const isOurs = (at: At) => currency === undefined || (at.one("@currencyID").peek ?? currency) === currency
-  const taxAmount = taxAmounts.find(isOurs)?.enter()
-  for (const at of taxAmounts) if (!isOurs(at)) at.note("no-field", "BT-111")
+  const ours = totalsIn(currency, settlement.look("ram:TaxCurrencyCode").peek, sums.all("ram:TaxTotalAmount"), (total) => total)
+  const vatTotal = sums.oneOf(ours)
+  // The total includes all taxes, so with another one it is not the VAT.
+  const isAllVat = taxes.every(isVatTax)
+  if (!isAllVat) for (const at of ours) at.note("conflict")
   const prepaid = amount(sums.one("ram:TotalPrepaidAmount"))
   const rounding = amount(sums.one("ram:RoundingAmount"))
   const invoice: ReceivedInvoice = {
@@ -237,7 +240,7 @@ export const fromCii = (root: At): Body => {
         allowances: amount(sums.one("ram:AllowanceTotalAmount")),
         charges: amount(sums.one("ram:ChargeTotalAmount")),
         net: amount(sums.one("ram:TaxBasisTotalAmount")),
-        vat: taxAmount && amount(taxAmount),
+        vat: isAllVat ? amount(vatTotal) : undefined,
         gross: amount(sums.one("ram:GrandTotalAmount")),
         prepaid,
         rounding,
