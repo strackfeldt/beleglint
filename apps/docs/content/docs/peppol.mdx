@@ -1,0 +1,78 @@
+---
+title: Peppol
+description: Check Peppol BIS Billing 3 invoices with the rules of OpenPeppol.
+---
+
+beleglint checks Peppol BIS Billing 3 invoices and credit notes in UBL. The rules are not part of beleglint: you download them from OpenPeppol, or let beleglint do it. It never does so unless you ask.
+
+The rules come from OpenPeppol, and OpenPeppol's terms apply to them. You find them in the [statement of copyright](https://docs.peppol.eu/poacc/billing/3.0/bis/) of the specification.
+
+## Command line
+
+Download the rules once into a directory:
+
+```sh
+npx beleglint --peppol peppol-rules --download
+```
+
+Then check with them. This needs no network:
+
+```sh
+npx beleglint --peppol peppol-rules invoice.xml
+```
+
+The report names the version, such as `peppol-bis-billing-ubl-invoice@3.0.22`. With `--download`, files that are there already are kept. Invoices of other kinds are checked as usual.
+
+## JavaScript
+
+```js title="check-peppol.mjs"
+import { readFile } from "node:fs/promises"
+import { createValidator } from "beleglint"
+import { loadPeppolRules } from "beleglint/peppol"
+
+const validator = createValidator({ customRuleSets: await loadPeppolRules() })
+const report = await validator.validate(await readFile(process.argv[2]))
+
+console.log(report.ruleSet.version, report.valid, report.findings)
+```
+
+`loadPeppolRules` downloads the files each time you call it, so call it once and keep the validator. To work without a network, use files you saved:
+
+```js
+import { peppolRules } from "beleglint/peppol"
+
+const customRuleSets = await peppolRules([
+  await readFile("peppol-rules/PEPPOL-EN16931-UBL-3.0.22.sch"),
+  await readFile("peppol-rules/PEPPOL-EN16931-UBL-3.1.0.sch"),
+])
+```
+
+If you download them yourself, you need only `PEPPOL-EN16931-UBL.sch` from the [releases of OpenPeppol](https://github.com/OpenPEPPOL/peppol-bis-invoice-3/releases). The EN 16931 rules that belong to it come with beleglint.
+
+## Versions
+
+| Version | For invoices issued |
+| --- | --- |
+| 3.0.22 | until 21 February 2027 |
+| 3.1.0 | from 22 February 2027 |
+
+With both files, the issue date decides. If the invoice has none, or one that cannot be read, the date of today does, and `ruleSet.reason` in the report says so. With one file, it is used for every date.
+
+- Downloads are compared with the checksums of the files that beleglint was tested with. Anything else is refused.
+- If a file was changed, its version in the report ends in `-modified`, such as `3.1.0-modified`.
+- You can pass a file that beleglint does not know, for example a newer release, but only on its own. Its version ends in `-unverified`. Test the result before you rely on it.
+- In both cases the title of the rule set and the command line say that these are not the official rules.
+
+## What is checked
+
+The XML Schema, the EN 16931 rules and the Peppol rules, including the national ones in the same file. Results are [compared with two references](/docs/conformance#peppol).
+
+Not checked:
+
+- Peppol invoices in CII
+- Self-billing, PINT and all other Peppol documents
+- Whether the receiver is registered in the Peppol network
+
+Without the rules, a Peppol invoice is rejected with [`NoMatchingRuleSet`](/docs/errors).
+
+XRechnung invoices sent over Peppol carry the identifier of XRechnung and are checked as XRechnung, with or without these rules.

@@ -43,6 +43,15 @@ Von den 2.431 Regeln in diesen Dateien wurden dabei 1.857 mindestens einmal verl
 
 Die Dateien stammen aus [einer öffentlichen Kopie](https://github.com/LandrixSoftware/validator-configuration-zugferd) des offiziellen Pakets, weil der Download beim Herausgeber persönliche Daten verlangt. Jede Datei wird mit einer zweiten Kopie in [Mustang](https://github.com/ZUGFeRD/mustangproject) verglichen.
 
+## Peppol
+
+Die KoSIT-Konfiguration für XRechnung deckt [Peppol BIS Billing 3](/de/docs/peppol) nicht ab, ihr Validator bestätigt also auch diese Ergebnisse nicht. Jeder Pull Request vergleicht die Versionen 3.0.22 und 3.1.0 mit zwei Referenzen:
+
+- den Unit-Tests von OpenPeppol, rund 1.400 Fälle, die sagen, welche Regel anschlagen muss und welche nicht
+- denselben Regeln, mit [SchXslt](https://github.com/schxslt/schxslt) in XSLT übersetzt und mit Saxon ausgeführt, in rund 4.400 Vergleichen: den Beispielen und Tests von OpenPeppol, den anderen Testrechnungen mit der Peppol-Kennung und fehlerhaften Varianten
+
+Etwa 70 % der Regeln haben bei diesen Rechnungen mindestens einmal angeschlagen.
+
 ## Was nicht geprüft wird
 
 - **PDF/A-3.** Bei einem PDF wird nur das eingebettete XML geprüft. Für die Datei selbst nimm [veraPDF](https://verapdf.org).

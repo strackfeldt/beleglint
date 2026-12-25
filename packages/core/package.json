@@ -61,6 +61,12 @@
       "workerd": "./dist/workerd/read.js",
       "default": "./dist/read.js"
     },
+    "./peppol": {
+      "source": "./src/peppol.ts",
+      "types": "./dist/peppol.d.ts",
+      "workerd": "./dist/workerd/peppol.js",
+      "default": "./dist/peppol.js"
+    },
     "./effect": {
       "source": "./src/effect.ts",
       "types": "./dist/effect.d.ts",

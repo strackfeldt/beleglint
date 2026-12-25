@@ -1,0 +1,77 @@
+# beleglint vs. OpenPeppol's unit tests, and vs. its rules run with Saxon (packages/conformance/src/peppol.ts).
+# The rules are not in this repository, so this depends on a download. If that fails, "compare" is shown as
+# skipped and not as passed. It only fails the run where the result matters: on main, and if a pull request
+# changes something about Peppol.
+name: peppol
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: peppol-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      complete: ${{ steps.download.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      # Only for the job below; a cache cannot be downloaded by others, unlike an artifact.
+      - uses: actions/cache@v4
+        with:
+          path: packages/conformance/.cache
+          key: &key peppol-${{ hashFiles('packages/conformance/src/peppol.ts', 'packages/conformance/src/kosit.ts', 'packages/core/src/peppol-rules.ts', 'packages/rules/manifest.json') }}
+      - name: Download OpenPeppol's rules and the programs for the comparison
+        id: download
+        continue-on-error: true
+        working-directory: packages/conformance
+        run: |
+          for wait in 0 10 30; do
+            sleep $wait
+            node --conditions=source src/peppol.ts --download && exit 0
+          done
+          exit 1
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: Say that nothing was compared
+        if: steps.download.outcome != 'success'
+        run: |
+          echo "## Peppol: not compared, because a download failed" >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning title=Peppol was not compared::A download failed. Run this workflow again."
+          if [ "${{ github.event_name }}" != pull_request ] || git diff --name-only HEAD^1 | grep -qi peppol; then exit 1; fi
+  compare:
+    needs: download
+    if: needs.download.outputs.complete == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: pnpm install --frozen-lockfile
+      - name: Download test corpus (pinned by manifest)
+        run: node packages/rules/scripts/sync.ts --corpus
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - uses: actions/cache/restore@v4
+        with:
+          path: packages/conformance/.cache
+          key: *key
+      - name: Compare
+        working-directory: packages/conformance
+        run: node --conditions=source src/peppol.ts
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: Show the result
+        if: always() && hashFiles('packages/conformance/results/peppol.md') != ''
+        run: cat packages/conformance/results/peppol.md >> "$GITHUB_STEP_SUMMARY"

@@ -41,6 +41,7 @@ try {
   visit("index.d.ts")
   visit("create.d.ts")
   visit("read.d.ts")
+  visit("peppol.d.ts")
 
   // Calls of users in TypeScript, against the packed types.
   copyFileSync(join(core, "scripts/consumer.ts"), join(dir, "consumer.mts"))

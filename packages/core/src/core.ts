@@ -8,6 +8,7 @@ import { parseInputAsync, UnreadableError } from "./input.ts"
 import { fontoxpath, libxml2, Missing, schematron, withMissing, xmlParser } from "./lazy.ts"
 import { MAX_PROBLEMS, shorten } from "./limited.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
+import { withOfficialSteps } from "./official-steps.ts"
 import { isShippedStep } from "./shipped.ts"
 import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet, whyNone, type UnclearMatch } from "./select.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, ValidateOptions } from "./types.ts"
@@ -49,13 +50,19 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     })
     return loading
   }
-  const ruleSets = async () => [...(await getManifest()).ruleSets, ...custom.map((c) => c.ruleSet)]
+  /** The user's rule sets as they are used, in the order of `custom`. */
+  let own: ReadonlyArray<RuleSet> | undefined
+  const ownRuleSets = async () => {
+    const official = (await getManifest()).ruleSets
+    return (own ??= custom.map((c) => withOfficialSteps(c.ruleSet, official)))
+  }
+  const ruleSets = async () => [...(await getManifest()).ruleSets, ...(await ownRuleSets())]
 
   /** Its files may differ from others of the same path, and it may be named like an official one. */
-  const customOf = (rs: RuleSet) => custom.find((c) => c.ruleSet === rs)
+  const customOf = (rs: RuleSet) => custom[own?.indexOf(rs) ?? -1]
   const isOwn = (rs: RuleSet) => customOf(rs) !== undefined
   /** To choose from: of two with the same name and version, the user's own comes first. */
-  const candidates = async () => [...custom.map((c) => c.ruleSet), ...(await getManifest()).ruleSets]
+  const candidates = async () => [...(await ownRuleSets()), ...(await getManifest()).ruleSets]
   const loadFile = async (rs: RuleSet, path: string): Promise<Uint8Array> => {
     const f = customOf(rs)?.files[path]
     if (f !== undefined) return typeof f === "string" ? new TextEncoder().encode(f) : f

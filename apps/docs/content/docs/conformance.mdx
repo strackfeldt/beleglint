@@ -43,6 +43,15 @@ Of the 2,431 rules in these files, 1,857 were broken at least once in this compa
 
 The files come from [a public copy](https://github.com/LandrixSoftware/validator-configuration-zugferd) of the official package, because the original download asks for personal data. Each file is compared with a second copy, in [Mustang](https://github.com/ZUGFeRD/mustangproject).
 
+## Peppol
+
+The KoSIT configuration for XRechnung does not cover [Peppol BIS Billing 3](/docs/peppol), so its validator does not confirm these results either. Every pull request compares the versions 3.0.22 and 3.1.0 with two references:
+
+- OpenPeppol's own unit tests, about 1,400 cases that say which rule must fire and which must not
+- the same rules compiled to XSLT with [SchXslt](https://github.com/schxslt/schxslt) and run with Saxon, in about 4,400 comparisons: OpenPeppol's examples and tests, the other test invoices with the Peppol identifier, and broken variants
+
+About 70 % of the rules fired at least once on these invoices.
+
 ## What it does not check
 
 - **PDF/A-3.** From a PDF, only the embedded XML is validated. Use [veraPDF](https://verapdf.org) for the file itself.

@@ -61,6 +61,7 @@ error BR-CO-16 /ubl:Invoice[1]/cac:LegalMonetaryTotal[1] [BR-CO-16]-Amount due f
 | XRechnung 3.0 in UBL and CII, including the extension | Whether a PDF is valid PDF/A-3 (use [veraPDF](https://verapdf.org)) |
 | EN 16931 invoices and credit notes | Whether the PDF pages show the same amounts as the XML |
 | ZUGFeRD 2 / Factur-X, as XML or PDF: MINIMUM, BASIC WL, BASIC, EN 16931, EXTENDED and XRECHNUNG ([how it was checked](https://beleglint.vercel.app/docs/conformance#zugferd-profiles)) | ZUGFeRD 1.0 |
+| Peppol BIS Billing 3 in UBL, with the rules of OpenPeppol, which [one command downloads](https://beleglint.vercel.app/docs/peppol) | Peppol in CII, self-billing and other Peppol documents |
 | Your own Schematron rules, with `customRuleSet` | |
 
 ## How it compares
@@ -191,4 +192,4 @@ The engine is [MIT](https://github.com/strackfeldt/beleglint/blob/main/LICENSE).
 
 beleglint is an application of the ZUGFeRD publication by FeRD. Content of EN 16931 in it is reproduced with the permission of CEN and DIN, the owners of the copyright. More in the [third-party notices](https://github.com/strackfeldt/beleglint/blob/main/packages/core/THIRD_PARTY_NOTICES.md).
 
-beleglint is an independent project, not affiliated with KoSIT, CEN or FeRD.
+beleglint is an independent project, not affiliated with KoSIT, CEN, FeRD or OpenPeppol.

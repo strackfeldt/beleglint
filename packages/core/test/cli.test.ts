@@ -261,3 +261,50 @@ it("stops when nobody reads its output any more", async () => {
   const code = await new Promise((resolve) => child.on("close", resolve))
   expect({ code, stderr }).toEqual({ code: 2, stderr: "" })
 })
+
+describe("--peppol", () => {
+  // Made up; OpenPeppol's rules are not in this repository.
+  const rules = `<!-- Last update: 9.1.0. --><schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2"><ns prefix="inv" uri="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"/>
+    <pattern><rule context="/inv:Invoice"><assert id="PEPPOL-EN16931-R004" flag="fatal" test="false()">Made up for the test.</assert></rule></pattern></schema>`
+  const billing = "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0"
+  beforeAll(() => {
+    save("peppol.xml", ubl.replace(/(<cbc:CustomizationID>)[^<]*/, `$1${billing}`))
+    mkdirSync(join(dir, "rules"))
+    save("rules/PEPPOL-EN16931-UBL.sch", rules)
+    save("rules/CEN-EN16931-UBL.sch", "not needed")
+    save("huge.sch", " ".repeat(6_000_000))
+    mkdirSync(join(dir, "changed"))
+    save("changed/PEPPOL-EN16931-UBL-3.1.0.sch", "mine")
+  })
+
+  it.each(["rules", "rules/PEPPOL-EN16931-UBL.sch"])("checks with the rules in %s", async (path) => {
+    const { code, stdout, stderr } = await run(["--peppol", path, "peppol.xml", "valid.xml"])
+    expect([code, stderr]).toEqual([1, ""])
+    expect(stdout).toContain("Rules: peppol-bis-billing-ubl-invoice@9.1.0-unverified")
+    expect(stdout).toMatch(/Not checked with the official rules: .*a file that beleglint does not know/)
+    expect(stdout).toContain("error PEPPOL-EN16931-R004")
+    expect(stdout).not.toContain("/rules/PEPPOL")
+    expect(stdout).toContain("valid.xml: valid")
+  })
+
+  it("is suggested for a Peppol invoice without rules", async () => {
+    const { code, stdout } = await run(["peppol.xml"])
+    expect(code).toBe(2)
+    expect(stdout).toMatch(/Peppol BIS Billing 3 invoice.*--peppol/)
+  })
+
+  it.each([
+    [["--peppol", "missing", "peppol.xml"], /"missing" does not exist\. Add --download/],
+    [["--peppol", "empty", "peppol.xml"], /no PEPPOL-EN16931-UBL\.sch in "empty"\. Add --download/],
+    [["--peppol", "valid.xml", "peppol.xml"], /not OpenPeppol's file/],
+    [["--download", "peppol.xml"], /--download needs --peppol/],
+    [["--peppol", "valid.xml", "--download"], /needs a directory/],
+    [["--peppol", "rules"], /no files given/],
+    [["--peppol", "huge.sch", "peppol.xml"], /too large to be the Peppol rules/],
+    [["--peppol", "changed", "--download"], /was changed\. Delete it, or use another directory/],
+  ])("explains wrong usage: %s", async (args, message) => {
+    const { code, stdout, stderr } = await run(args)
+    expect([code, stdout]).toEqual([2, ""])
+    expect(stderr).toMatch(message)
+  })
+})
