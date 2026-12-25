@@ -751,7 +751,7 @@ class PdfObjects {
       }
       const { value, streamStart } = this.parse(place.at)
       if (streamStart === undefined || !(value instanceof Map)) return { value }
-      const { start, length } = place.stream ?? { start: streamStart, length: this.lengthOf(value, streamStart, (n) => this.numberAt(this.places.get(n))) }
+      const { start, length } = place.stream ?? { start: streamStart, length: this.lengthOf(value, streamStart, (n) => this.numberAt(this.places.get(n)) ?? this.numberAt(this.scanned?.get(n))) }
       return { value, stream: { data: this.b.subarray(start, start + length) } }
     } catch (e) {
       passLimit(e)
@@ -1165,6 +1165,8 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
   }
   type Content = Pick<Attachment, "bytes" | "incomplete" | "unsupported">
   const contents = new Map<number, Content>()
+  /** Streams whose length, or how they are packed, is in an object that could not be read. They may seem whole. */
+  const unsure = new Set<number>()
   const contentOf = async (ref: PdfValue | undefined): Promise<Content> => {
     const streamNum = ref instanceof PdfRef ? ref.num : -1
     let content = contents.get(streamNum)
@@ -1173,7 +1175,13 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
       const stream = objects.get(streamNum)
       if (stream?.stream && stream.value instanceof Map)
         try {
-          const { bytes, complete } = await decode(stream.value, stream.stream.data, resolve, budget)
+          const follow = (v: PdfValue | undefined) => {
+            const value = resolve(v)
+            if (v instanceof PdfRef && value === undefined) unsure.add(streamNum)
+            return value
+          }
+          follow(stream.value.get("Length"))
+          const { bytes, complete } = await decode(stream.value, stream.stream.data, follow, budget)
           content = { bytes, ...(complete ? {} : { incomplete: true }) }
         } catch (e) {
           passLimit(e)
@@ -1226,7 +1234,7 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
   let out = await list()
   if (await objects.findEarlier()) {
     // What was whole stays, so that it is not unpacked twice.
-    for (const [n, content] of contents) if (content.incomplete) contents.delete(n)
+    for (const [n, content] of contents) if (content.incomplete || unsure.has(n)) contents.delete(n)
     compared.clear()
     out = await list()
   }

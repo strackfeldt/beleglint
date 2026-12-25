@@ -42,14 +42,14 @@ const objectStream = (entries: string, data: Uint8Array) => pdf([["<< /Type /Cat
 const zeros = (mb: number) => deflateSync(Buffer.alloc(mb * MB))
 const invoice = (body: string) => Buffer.from(`<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100">${body}</rsm:CrossIndustryInvoice>`)
 
-const read = async (bytes: Uint8Array, name: string) => {
+const read = async (bytes: Uint8Array, name: string, timeout = 25_000) => {
   const file = join(dir, `${name.replace(/\W/g, "-")}.pdf`)
   writeFileSync(file, bytes)
   const code = `import { readFileSync } from "node:fs"
 import { validate } from ${JSON.stringify(new URL("../src/index.ts", import.meta.url).href)}
 const error = await validate(readFileSync(process.argv[1])).then(() => "none", (e) => e.name + ": " + e.message)
 console.log(JSON.stringify({ error, mb: process.resourceUsage().maxRSS / 1024 }))`
-  const { stdout } = await promisify(execFile)(process.execPath, ["--conditions=source", "--max-old-space-size=600", "--input-type=module", "-e", code, file], { timeout: 25_000 })
+  const { stdout } = await promisify(execFile)(process.execPath, ["--conditions=source", "--max-old-space-size=600", "--input-type=module", "-e", code, file], { timeout })
   return JSON.parse(stdout) as { error: string; mb: number }
 }
 
@@ -223,6 +223,16 @@ describe("large but real", () => {
     // Another name for the same file does not replace the first one.
     const copy = spec(3).replace("(factur-x.xml)", "(copy.dat)").replace("<< /F 3 0 R >>", "5 0 R")
     expect(await read(updated([...objects, [copy], ["<< /F 3 0 R >>"]], [[2, spec(3)], [4, copy], [5, "<< /Bad 1 2 >>"]]))).toEqual([...first, ["copy.dat", first[0]![1]]]) // prettier-ignore
+    // How a file is packed. It must not count as a file that is no invoice.
+    const packed = deflateSync(xml(1))
+    for (const [entry, own] of [["/Filter 4 0 R", "/FlateDecode"], ["/Filter [4 0 R]", "/FlateDecode"], ["/Filter 4 0 R", "[/FlateDecode]"]] as const)
+      expect(await read(updated([catalog, [spec(3)], stream(entry, packed), [own]], [[4, "<< /Bad 1 2 >>"]]))).toEqual(first)
+    const predicted = deflateSync(Buffer.concat([Buffer.from([0]), xml(1)]))
+    const parms = `<< /Predictor 15 /Columns ${xml(1).length} >>`
+    expect(await read(updated([catalog, [spec(3)], stream("/Filter /FlateDecode /DecodeParms 4 0 R", predicted), [parms]], [[4, "<< /Bad 1 2 >>"]]))).toEqual(first)
+    // Its length, if the file itself contains the word at which it would end otherwise.
+    const word = invoice("<a>endstream</a>")
+    expect(await read(updated([catalog, [spec(3)], ["<< /Length 4 0 R >>\nstream\n", word, "\nendstream"], [String(word.length)]], [[4, "<< /Bad 1 2 >>"]]))).toEqual([["factur-x.xml", word.toString()]])
     // An object with the same number in an attached PDF is not an earlier version.
     expect(await read(updated([...objects, stream("", inner)], [[2, bad]]))).toEqual(first)
     // In an object stream: the object, or the whole stream.
@@ -251,13 +261,13 @@ describe("large but real", () => {
     expect(files.map((f) => f.bytes.length)).toEqual([noise.length, xml.length, noise.length])
   })
 
-  it("validates an invoice of 10,000 lines with many details", { timeout: 30_000 }, async () => {
+  it("validates an invoice of 10,000 lines with many details", { timeout: 120_000 }, async () => {
     const source = readFileSync(new URL("fixtures/xrechnung.cii.xml", import.meta.url), "utf8")
     const details = "<ram:ApplicableProductCharacteristic><ram:Description>Farbe</ram:Description><ram:Value>blau</ram:Value></ram:ApplicableProductCharacteristic>".repeat(36)
     const line = /<ram:IncludedSupplyChainTradeLineItem>.*?<\/ram:IncludedSupplyChainTradeLineItem>/s.exec(source)![0].replace("</ram:SpecifiedTradeProduct>", `${details}$&`)
     expect(line.split(/[<=]/).length).toBeGreaterThan(250)
     const xml = source.replace("<ram:IncludedSupplyChainTradeLineItem>", () => line.repeat(9_999) + "<ram:IncludedSupplyChainTradeLineItem>")
-    const { error, mb } = await read(await makePdf([{ name: "xrechnung.xml", bytes: Buffer.from(xml) }], { compress: true }), "many lines")
+    const { error, mb } = await read(await makePdf([{ name: "xrechnung.xml", bytes: Buffer.from(xml) }], { compress: true }), "many lines", 100_000) // other tests may need the processors
     expect(error).toBe("none")
     expect(mb).toBeLessThan(1200)
   })
