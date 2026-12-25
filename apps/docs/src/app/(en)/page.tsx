@@ -7,7 +7,7 @@ export const metadata = { alternates: alternates("en", "/") }
 
 export default function Page() {
   return (
-    <HomeLayout {...baseOptions("en")}>
+    <HomeLayout {...baseOptions("en")} className="[--fd-layout-width:72rem]">
       <Home locale="en" />
     </HomeLayout>
   )

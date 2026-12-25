@@ -18,6 +18,8 @@ export const isSyntaxRule = (r: Rule) => /^(CII|UBL)-/.test(r.id)
 
 const ruleTitles: Localized<Record<string, string>> = { en, de }
 
+/** What is wrong when the rule fires, e.g. "amount due for payment wrong". Missing for syntax rules. */
+export const shortTitle = (id: string, locale: Locale) => ruleTitles[locale][id]
 /** ID and problem, e.g. "BR-CO-16: amount due for payment wrong". */
 export const ruleTitle = (r: Rule, locale: Locale) => `${r.id}: ${ruleTitles[locale][r.id] ?? r.messages[0]!.replace(/\.$/, "")}`
 /** The language of an official message: German for most XRechnung rules, otherwise English. */

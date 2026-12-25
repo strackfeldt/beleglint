@@ -1,14 +1,20 @@
 "use client"
 
-// The invoice checker on the home page. It validates in a Web Worker with the rule files that
-// scripts/copy-rules.mjs puts under /rules/.
+// The invoice checker on the home page. It starts with a sample that scripts/generate-samples.ts has
+// checked, and validates other files in a Web Worker with the rule files that scripts/copy-rules.mjs
+// puts under /rules/.
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react"
 import type { Finding, Report, RuleSet } from "beleglint"
 import { localize, type Locale } from "@/lib/i18n"
-import { Specimen } from "./specimen"
+import type { Samples } from "../../../scripts/generate-samples"
+import samplesJson from "@/generated/samples.json"
+import { InvoiceSheet, type SampleName } from "./invoice-sheet"
+import { FILE_INPUT } from "./file-input"
 import { text, type CheckerText } from "./text"
 import { useValidator } from "./use-validator"
 import "./checker.css"
+
+const samples = samplesJson as unknown as Samples
 
 interface Invoice {
   readonly name: string
@@ -18,9 +24,11 @@ interface Options {
   readonly ruleSet: string
   readonly date: string
 }
+type Titles = Readonly<Record<string, string>>
 type Result = { readonly report: Report } | { readonly error: string }
 
-export function Checker({ locale }: { locale: Locale }) {
+/** `sampleTitles`: titles of the rules in the sample, which are on the page from the start. */
+export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles: Titles }) {
   const t = text[locale]
   const call = useValidator()
   const [ruleSets, setRuleSets] = useState<ReadonlyArray<RuleSet>>([])
@@ -28,7 +36,17 @@ export function Checker({ locale }: { locale: Locale }) {
   const [invoice, setInvoice] = useState<Invoice>()
   const [result, setResult] = useState<Result>()
   const [dragging, setDragging] = useState(false)
+  const [sample, setSample] = useState<SampleName>("broken")
+  /** The rule whose place in the sample is highlighted. */
+  const [active, setActive] = useState<string>()
+  const [titles, setTitles] = useState(sampleTitles)
   const latest = useRef(0)
+  const panel = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const load = locale === "de" ? import("@/lib/rule-titles.de") : import("@/lib/rule-titles")
+    void load.then((m) => setTitles(m.ruleTitles))
+  }, [locale])
 
   useEffect(() => {
     void call({ kind: "ruleSets" }).then((r) => r.ok && "ruleSets" in r && setRuleSets(r.ruleSets))
@@ -42,12 +60,13 @@ export function Checker({ locale }: { locale: Locale }) {
     if (run !== latest.current) return // another file was chosen in the meantime
     setResult(r.ok && "report" in r ? { report: r.report } : { error: t.error(r.ok ? { kind: "other", message: "Unexpected answer" } : r.error) })
   }
-  const open = async (file: File) => check({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }, options)
-  const openSample = async (name: string) => {
-    const response = await fetch(`/samples/${name}`)
-    if (response.ok) return check({ name, bytes: new Uint8Array(await response.arrayBuffer()) }, options)
-    setInvoice({ name, bytes: new Uint8Array() })
-    setResult({ error: t.sampleFailed(response.status) })
+  const open = async (file: File) => {
+    const { current } = panel
+    if (current && current.getBoundingClientRect().top < 0) current.scrollIntoView({ block: "start" })
+    else current?.scrollIntoView({ block: "nearest" })
+    // The file may come from a button further down: continue with the keyboard at the report.
+    if (!current?.contains(document.activeElement)) current?.focus({ preventScroll: true })
+    return check({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }, options)
   }
   const reset = () => {
     latest.current++ // ignore a check that is still running
@@ -60,9 +79,10 @@ export function Checker({ locale }: { locale: Locale }) {
     if (invoice) void check(invoice, next)
   }
 
-  const picker = (label: string, className: string) => (
-    <label className={className}>
+  const fileInput = (
+    <label className={invoice ? "button primary" : "button outline"}>
       <input
+        id={FILE_INPUT}
         type="file"
         accept=".xml,.pdf,application/xml,text/xml,application/pdf"
         onChange={(e) => {
@@ -71,12 +91,15 @@ export function Checker({ locale }: { locale: Locale }) {
           e.target.value = "" // so that the same file can be chosen again after a fix
         }}
       />
-      {label}
+      {invoice ? t.another : t.choose}
     </label>
   )
 
   return (
     <div
+      ref={panel}
+      id="checker"
+      tabIndex={-1}
       className="checker"
       data-dragging={dragging || undefined}
       onDragOver={(e) => (e.preventDefault(), setDragging(true))}
@@ -88,63 +111,65 @@ export function Checker({ locale }: { locale: Locale }) {
         if (file) void open(file)
       }}
     >
-      {!invoice ? (
-        <div className="start">
-          <div className="drop">
-            <p className="title">{t.drop}</p>
-            {picker(t.choose, "button primary")}
-            <p className="muted">{t.privacy}</p>
-          </div>
-          <div className="sample">
-            <Specimen label={t.specimen} />
-            <p>
-              {t.sample}
-              <span className="actions">
-                <button type="button" className="button" onClick={() => void openSample("broken.xml")}>
-                  {t.checkSample}
-                </button>
-                <button type="button" className="link" onClick={() => void openSample("valid.xml")}>
-                  {t.checkCorrected}
-                </button>
-              </span>
-            </p>
-          </div>
-        </div>
-      ) : (
-        <>
-          <div className="file">
-            <span className="name">{invoice.name}</span>
-            <span className="actions">
-              <button type="button" className="link" onClick={reset}>
+      <div className="panel">
+        <div className="toolbar">
+          {invoice ? (
+            <>
+              <span className="name">{invoice.name}</span>
+              <button type="button" className="button" onClick={reset}>
                 {t.reset}
               </button>
-              {picker(t.another, "button")}
-            </span>
-          </div>
-          <div aria-live="polite">
-            {!result && (
-              <div className="verdict busy">
-                <p className="title">{t.busy}</p>
-                <p>{t.busyText}</p>
-              </div>
-            )}
-            {result && "error" in result && (
-              <div className="verdict invalid">
-                <p className="title">{t.failed}</p>
-                <p>{result.error}</p>
-              </div>
-            )}
-            {result && "report" in result && <Findings report={result.report} locale={locale} />}
-          </div>
-          {result && (
-            <details className="how" open={"error" in result}>
-              <summary>{t.how}</summary>
-              {"report" in result && <Facts report={result.report} t={t} />}
-              <RuleChoice t={t} ruleSets={ruleSets} options={options} onChange={change} />
-            </details>
+            </>
+          ) : (
+            <div className="switch" role="group" aria-label={t.sample}>
+              {(["broken", "valid"] as const).map((name) => (
+                <button key={name} type="button" aria-pressed={sample === name} onClick={() => setSample(name)}>
+                  {t.samples[name]}
+                </button>
+              ))}
+            </div>
           )}
-        </>
-      )}
+          {fileInput}
+        </div>
+
+        {!invoice ? (
+          <div className="split">
+            <div className="desk">
+              <InvoiceSheet key={sample} sample={sample} label={t.sheets[sample]} active={active} onActive={setActive} />
+            </div>
+            <div className="result" aria-live="polite">
+              <Findings report={samples[sample]} locale={locale} titles={titles} active={active} onActive={setActive} />
+            </div>
+          </div>
+        ) : (
+          <div className="result wide">
+            <div aria-live="polite">
+              {!result && <Verdict kind="busy" title={t.busy} text={t.busyText} />}
+              {result && "error" in result && <Verdict kind="invalid" title={t.failed} text={result.error} />}
+              {result && "report" in result && <Findings report={result.report} locale={locale} titles={titles} />}
+            </div>
+            {result && (
+              <details className="how" open={"error" in result}>
+                <summary>{t.how}</summary>
+                {"report" in result && <Facts report={result.report} t={t} />}
+                <RuleChoice t={t} ruleSets={ruleSets} options={options} onChange={change} />
+              </details>
+            )}
+          </div>
+        )}
+        <p className="drop-hint" aria-hidden={!dragging}>
+          {t.drop}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function Verdict({ kind, title, text }: { kind: "valid" | "invalid" | "incomplete" | "busy"; title: string; text: string }) {
+  return (
+    <div className={`verdict ${kind}`}>
+      <p className="title">{title}</p>
+      <p>{text}</p>
     </div>
   )
 }
@@ -158,7 +183,15 @@ const ruleUrl = (id: string, locale: Locale) => (/^(BR|PEPPOL|CII|UBL)-/.test(id
 /** Most messages repeat the rule ID, as "[BR-01]-An Invoice shall …". */
 const textOf = (f: Finding) => f.message.replace(/^\[[^\]]+\]\s*-?\s*/, "")
 
-function Findings({ report, locale }: { report: Report; locale: Locale }) {
+interface FindingsProps {
+  readonly report: Report
+  readonly locale: Locale
+  readonly titles: Titles
+  readonly active?: string | undefined
+  readonly onActive?: (rule: string | undefined) => void
+}
+
+function Findings({ report, locale, titles, active, onActive }: FindingsProps) {
   const t = text[locale]
   const findings = report.findings.toSorted((a, b) => ORDER[a.severity] - ORDER[b.severity])
   const { error, warning, information } = report.counts
@@ -166,13 +199,7 @@ function Findings({ report, locale }: { report: Report; locale: Locale }) {
   const verdict = !report.complete ? "incomplete" : report.valid ? "valid" : "invalid"
   return (
     <>
-      <div className={`verdict ${verdict}`}>
-        <p className="title">{t.verdicts[verdict]}</p>
-        <p>
-          {counts || t.noFindings}
-          {verdict === "incomplete" && `. ${t.incomplete}`}
-        </p>
-      </div>
+      <Verdict kind={verdict} title={t.verdicts[verdict]} text={`${counts || t.noFindings}${verdict === "incomplete" ? `. ${t.incomplete}` : ""}`} />
 
       {report.problems.length > 0 && (
         <ul className="problems">
@@ -188,15 +215,23 @@ function Findings({ report, locale }: { report: Report; locale: Locale }) {
         <ol className="findings">
           {findings.map((f, i) => {
             const url = ruleUrl(f.ruleId, locale)
+            const title = titles[f.ruleId]
             return (
-              <li key={i}>
-                <span className={`severity ${f.severity}`}>{t.severities[f.severity]}</span>
-                {url ? <a href={url}>{f.ruleId}</a> : <span>{f.ruleId}</span>}
-                <div>
-                  <p>{textOf(f)}</p>
-                  {f.location && <code>{f.location}</code>}
-                  {f.line && <span className="muted">{t.line(f.line)}</span>}
-                </div>
+              <li
+                key={i}
+                data-active={(active !== undefined && active === f.ruleId) || undefined}
+                onMouseEnter={() => onActive?.(f.ruleId)}
+                onMouseLeave={() => onActive?.(undefined)}
+                onFocus={() => onActive?.(f.ruleId)}
+                onBlur={() => onActive?.(undefined)}
+              >
+                <p className="rule">
+                  <span className={`severity ${f.severity}`}>{t.severities[f.severity]}</span> {url ? <a href={url}>{f.ruleId}</a> : <span>{f.ruleId}</span>}
+                </p>
+                {title && <p className="problem">{title}</p>}
+                <p className={title ? "muted" : undefined}>{textOf(f)}</p>
+                {f.location && <code>{f.location}</code>}
+                {f.line && <p className="muted">{t.line(f.line)}</p>}
               </li>
             )
           })}

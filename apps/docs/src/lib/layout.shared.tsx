@@ -8,12 +8,13 @@ export function baseOptions(locale: Locale): BaseLayoutProps {
       url: localize(locale, "/"),
       title: (
         <>
-          <img src="/icon.svg" width={28} height={28} alt="" />
+          <img src="/icon.svg" width={24} height={24} alt="" />
           {appName}
         </>
       ),
     },
     links: [
+      { text: { en: "Desktop app", de: "Desktop-App" }[locale], url: `${localize(locale, "/")}#desktop`, active: "none" },
       { text: { en: "Docs", de: "Doku" }[locale], url: localize(locale, "/docs"), active: "nested-url" },
       { text: { en: "Rules", de: "Regeln" }[locale], url: localize(locale, "/rules"), active: "nested-url" },
       {
