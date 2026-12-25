@@ -3,20 +3,26 @@
 import { Effect, Stream } from "effect"
 import { Xml } from "effect/encoding"
 import { attach, CharacterData, Document, Element, type Node } from "./dom.ts"
+import { checkLimits, MAX_DEPTH } from "./xml-limits.ts"
 
 export * from "./dom.ts"
 
-export const parseXmlDocument = (xml: string): Document => {
-  // The input is already buffered. Allow a single base64 attachment up to its
-  // length instead of imposing the decoder's default 10 MiB token limit.
-  const events = Stream.make(xml).pipe(
-    Stream.pipeThroughChannel(Xml.decodeString({ namespaces: "strict", maxTokenSize: Math.max(1, xml.length) })),
-    Stream.runCollect,
-    Effect.runSync,
-  )
+/** Read piece by piece, so that only the document takes up memory, and not also everything the parser reports. */
+function* pieces(xml: string) {
+  const SIZE = 65536
+  for (let at = 0; at < xml.length || at === 0; ) {
+    let end = at + SIZE
+    if (xml.charCodeAt(end - 1) >= 0xd800 && xml.charCodeAt(end - 1) <= 0xdbff) end++ // keep surrogate pairs together
+    yield xml.slice(at, end)
+    at = end
+  }
+}
+
+export const parseXmlDocument = (xml: string, maxTags = Infinity): Document => {
+  checkLimits(xml, maxTags)
   const doc = new Document()
   let parent: Node = doc
-  for (const event of events) {
+  const read = (event: Xml.Event) => {
     switch (event._tag) {
       case "Doctype":
         // Effect skips DTD defaults. Never let XPath see a different set of
@@ -42,6 +48,14 @@ export const parseXmlDocument = (xml: string): Document => {
         break
     }
   }
+  // The input is already buffered. Allow a single base64 attachment up to its
+  // length instead of imposing the decoder's default 10 MiB token limit.
+  // One piece at a time, so that no more than its events are in memory.
+  Stream.fromIterable(pieces(xml), { chunkSize: 1 }).pipe(
+    Stream.pipeThroughChannel(Xml.decodeString({ namespaces: "strict", maxDepth: MAX_DEPTH, maxTokenSize: Math.max(1, xml.length) })),
+    Stream.runForEachArray((events) => Effect.sync(() => events.forEach(read))),
+    Effect.runSync,
+  )
   return doc
 }
 

@@ -1,5 +1,6 @@
 // XML Schema validation with libxml2: the reference for what is valid, and the only source of messages.
 import { ParseOption, XmlBufferInputProvider, XmlDocument, XmlParseError, XmlValidateError, XsdValidator, xmlRegisterInputProvider } from "libxml2-wasm"
+import * as internals from "libxml2-wasm/lib/libxml2.mjs"
 import { isAnyURI, trim } from "./fast/text.ts"
 import type { Document, Element, Node } from "./dom.ts"
 import { UnreadableError } from "./input.ts"
@@ -62,9 +63,14 @@ const isMistaken = (message: string): boolean => {
   })
 }
 
-const parse = (xml: Uint8Array) =>
-  // Whether an xml:id is a name and occurs only once is no question of being well-formed.
-  XmlDocument.fromBuffer(xml, { option: ParseOption.XML_PARSE_SKIP_IDS })
+/**
+ * SKIP_IDS: whether an xml:id is a name and occurs only once is no question of being well-formed.
+ * HUGE: otherwise texts may only have 10 MB. xml-limits.ts says what protects us instead.
+ * NOCDATA: the schema check joins all parts of a text one by one, and this makes its CDATA sections one part
+ * with what is around them.
+ */
+const OPTIONS = { option: ParseOption.XML_PARSE_SKIP_IDS | ParseOption.XML_PARSE_HUGE | ParseOption.XML_PARSE_NOCDATA }
+const parse = (xml: Uint8Array) => XmlDocument.fromBuffer(xml, OPTIONS)
 const unreadable = (e: unknown) => (e instanceof XmlParseError ? new UnreadableError(e.message.trim().split("\n")[0], { cause: e }) : e)
 
 /**
@@ -91,6 +97,26 @@ const rewritten = (doc: Document, e: unknown): Uint8Array => {
   return new TextEncoder().encode(out.join(""))
 }
 
+// The types leave out addFunction.
+const { addFunction, error, XmlErrorStruct } = internals as typeof internals & { readonly addFunction: (f: (index: number, e: number) => void, signature: string) => number }
+/**
+ * Collects errors as libxml2-wasm does, but without the path to the element. To find it, libxml2 counts all
+ * elements before it, for each error, which takes minutes if very many next to each other are wrong.
+ */
+const collect: number = addFunction((index, e) => {
+  error.storage.get(index).push({ message: XmlErrorStruct.message(e), level: XmlErrorStruct.level(e), line: XmlErrorStruct.line(e), col: XmlErrorStruct.col(e) })
+}, "vii")
+const validateDocument = (validator: XsdValidator, doc: XmlDocument) => {
+  const { errorCollector } = error
+  error.errorCollector = collect
+  try {
+    validator.validate(doc)
+  } finally {
+    // Others may use libxml2-wasm, too.
+    error.errorCollector = errorCollector
+  }
+}
+
 /** @param corrected whether to leave out errors that are mistaken; for shipped schemas */
 export const schemaErrors = (validator: XsdValidator, bytes: Uint8Array, doc: Document, corrected: boolean): Array<{ message: string; line?: number }> => {
   let xdoc: XmlDocument
@@ -107,7 +133,7 @@ export const schemaErrors = (validator: XsdValidator, bytes: Uint8Array, doc: Do
     }
   }
   try {
-    validator.validate(xdoc)
+    validateDocument(validator, xdoc)
     return []
   } catch (e) {
     if (!(e instanceof XmlValidateError)) throw e

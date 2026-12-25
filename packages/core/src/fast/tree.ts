@@ -6,6 +6,7 @@
 // read with certainty (malformed input, DOCTYPE, unusual names) yields undefined
 // and is left to the full parser in xml.ts, whose result treeOf turns into the same table.
 import type { Attr, Document, Element, Node } from "../dom.ts"
+import { checkName, checkTags, countInText } from "../xml-limits.ts"
 
 /** Text directly inside an element: one run, several runs (split by elements or comments), not blank. */
 export const TEXT = 1
@@ -27,8 +28,12 @@ export interface Name {
 type Ids = Map<string | null, Map<string, number>>
 const elementIds: Ids = new Map()
 const attributeIds: Ids = new Map()
+const idsIn = (all: Ids, namespace: string | null) => {
+  let ids = all.get(namespace)
+  if (!ids) all.set(namespace, (ids = new Map()))
+  return ids
+}
 export const names: Name[] = [{ namespace: null, local: "", attribute: false }]
-const keyOf = (namespace: string | null, local: string, attribute: boolean) => `${attribute ? "@" : ""}{${namespace ?? ""}}${local}`
 
 /** The document being worked on. Rules and schemas are compiled meanwhile, and may add names. */
 let current: Tree | undefined
@@ -40,8 +45,7 @@ export const workOn = (tree: Tree | undefined) => {
 /** The id of a name used in a rule or schema. */
 export const nameId = (namespace: string | null, local: string, attribute = false): number => {
   const all = attribute ? attributeIds : elementIds
-  let ids = all.get(namespace)
-  if (!ids) all.set(namespace, (ids = new Map()))
+  const ids = idsIn(all, namespace)
   let id = ids.get(local)
   if (id === undefined) {
     ids.set(local, (id = names.length))
@@ -77,7 +81,9 @@ export class Tree {
   decimals: Float64Array | undefined
   /** Names as written, with prefix. */
   readonly lexical: string[] = [""]
-  private readonly local = new Map<string, number>()
+  // By namespace first: together with it, every name could be a very long key.
+  private readonly localElements: Ids = new Map()
+  private readonly localAttributes: Ids = new Map()
   private readonly localNames: Name[] = []
   private known = names.length
   private index: Map<number, number[]> | undefined
@@ -131,11 +137,11 @@ export class Tree {
       this.present[shared] = 1
       return shared
     }
-    const key = keyOf(namespace, local, attribute)
-    let id = this.local.get(key)
+    const own = idsIn(attribute ? this.localAttributes : this.localElements, namespace)
+    let id = own.get(local)
     if (id === undefined) {
       this.localNames.push({ namespace, local, attribute })
-      this.local.set(key, (id = -this.localNames.length))
+      own.set(local, (id = -this.localNames.length))
     }
     return id
   }
@@ -152,10 +158,10 @@ export class Tree {
   /** Rules started to use a name after this document was read: give its rows the shared id. */
   adopt(id: number) {
     const { namespace, local, attribute } = names[id]!
-    const key = keyOf(namespace, local, attribute)
-    const own = this.local.get(key)
+    const ids = (attribute ? this.localAttributes : this.localElements).get(namespace)
+    const own = ids?.get(local)
     if (own === undefined) return
-    this.local.delete(key)
+    ids!.delete(local)
     for (let i = 0; i < this.size; i++) if (this.name[i] === own) this.name[i] = id
     this.index = undefined
     if (id >= this.present.length) {
@@ -168,7 +174,7 @@ export class Tree {
 
   /** Adopt all names added since the last call. */
   sync() {
-    if (this.local.size > 0) for (let id = this.known; id < names.length; id++) this.adopt(id)
+    if (this.localNames.length > 0) for (let id = this.known; id < names.length; id++) this.adopt(id)
     this.known = names.length
   }
 
@@ -274,8 +280,6 @@ const textBetween = (s: string, from: number, to: number): string => {
   return out
 }
 
-/** Beyond this, libxml2's limits could matter: the document is read here, but its schema check is left to libxml2. */
-const PLAIN_LENGTH = 8_000_000
 const MAX_DEPTH = 200
 const MAX_NAME = 1000
 /** URIs that are certainly valid; libxml2 checks those of namespaces, and rejects relative ones. */
@@ -330,7 +334,8 @@ const namespaceOf = (scope: Scope | undefined, prefix: string): string | undefin
   return undefined
 }
 
-export const parseTree = (xml: string): Tree | undefined => {
+/** Throws only if there are more tags than `maxTags`, or names that are too long. */
+export const parseTree = (xml: string, maxTags = Infinity): Tree | undefined => {
   let s = xml
   if (INVALID.test(s) || (SURROGATE.test(s) && LONE_SURROGATE.test(s))) return undefined
   if (s.indexOf("\r") >= 0) s = s.replace(/\r\n?/g, "\n")
@@ -344,8 +349,9 @@ export const parseTree = (xml: string): Tree | undefined => {
     if (encoding !== undefined && !ENCODINGS.test(encoding)) return undefined
     i = m[0].length
   }
-  const t = new Tree(s, Math.max(64, length >> 4))
-  t.plain = length <= PLAIN_LENGTH && (encoding === undefined || /^utf-8$/i.test(encoding))
+  // One row for 16 characters, but a long document is mostly attachments. The table grows if not.
+  const t = new Tree(s, Math.min(Math.max(64, length >> 4), 1 << 20))
+  t.plain = encoding === undefined || /^utf-8$/i.test(encoding)
   // "]]>" may only end a CDATA section; look closer only if it occurs at all.
   let cdataEnd = s.indexOf("]]>")
   // The next one from the current position on; searching again for every value would be quadratic.
@@ -377,6 +383,7 @@ export const parseTree = (xml: string): Tree | undefined => {
   let current = 0
   let rootSeen = false
   let size = 1
+  let tags = countInText(s, maxTags)
   // For the attributes of the current tag.
   let declarations: Map<string, string> | undefined
   const raws: string[] = []
@@ -441,6 +448,7 @@ export const parseTree = (xml: string): Tree | undefined => {
       if (s.startsWith("<!--", i)) {
         const end = s.indexOf("--", i + 4)
         if (end < 0 || s.charCodeAt(end + 2) !== 62) return undefined
+        checkTags(++tags, maxTags)
         if (depth > 0) t.flags[current]! |= ENCODED
         i = end + 3
         continue
@@ -463,6 +471,7 @@ export const parseTree = (xml: string): Tree | undefined => {
       const end = s.indexOf("?>", e)
       if (end < 0 || (end !== e && !(s.charCodeAt(e) === 32 || s.charCodeAt(e) === 10 || s.charCodeAt(e) === 9))) return undefined
       if (depth > 0) t.flags[current]! |= ENCODED
+      checkTags(++tags, maxTags)
       i = end + 2
       continue
     }
@@ -475,6 +484,8 @@ export const parseTree = (xml: string): Tree | undefined => {
     let k = ncname(s, i + 1)
     if (k < 0) return undefined
     if (s.charCodeAt(k) === 58 && (k = ncname(s, k + 1)) < 0) return undefined
+    checkName(k - i - 1)
+    checkTags(++tags, maxTags)
     const raw = s.slice(i + 1, k)
     // Attribute values may not contain the next "<".
     let next = s.indexOf("<", k)
@@ -498,6 +509,8 @@ export const parseTree = (xml: string): Tree | undefined => {
       const start = k
       if ((k = ncname(s, k)) < 0) return undefined
       if (s.charCodeAt(k) === 58 && (k = ncname(s, k + 1)) < 0) return undefined
+      checkName(k - start)
+      checkTags(++tags, maxTags)
       const attribute = s.slice(start, k)
       c = s.charCodeAt(k)
       while (c === 32 || c === 10 || c === 9) c = s.charCodeAt(++k)
@@ -509,6 +522,7 @@ export const parseTree = (xml: string): Tree | undefined => {
       k = s.indexOf(c === 34 ? '"' : "'", from)
       if (k < 0 || k > next) return undefined
       if (attribute.startsWith("xmlns") && (attribute.length === 5 || attribute.charCodeAt(5) === 58)) {
+        checkName(k - from)
         const uri = s.slice(from, k)
         const prefix = attribute.slice(6)
         // Everything else is rare, or an error.

@@ -199,6 +199,13 @@ describe("--json", () => {
 })
 
 describe("options", () => {
+  it("--max-tags changes how large an invoice may be", async () => {
+    const small = await run(["--max-tags", "10", "valid.xml"])
+    expect(small.stdout).toContain("the invoice is too large: it has more than 10 tags and attributes")
+    expect(small.code).toBe(2)
+    expect((await run(["--max-tags", "2000000", "valid.xml"])).code).toBe(0)
+  })
+
   it("--rule-set and --date choose the rules", async () => {
     const { stdout } = await run(["--json", "--rule-set", "en16931-ubl-invoice@1.3.17", "valid.xml"])
     expect((JSON.parse(stdout) as Output).files[0]!.report!.ruleSet).toMatchObject({ version: "1.3.17", selection: "manual" })
@@ -216,6 +223,7 @@ describe("options", () => {
     [[], "no files given"],
     [["--fast", "valid.xml"], "Unknown option '--fast'"],
     [["--date", "2026-02-31", "valid.xml"], '"2026-02-31" is not a date'],
+    [["--max-tags", "1e6", "valid.xml"], '"1e6" is not a number'],
     [["--rule-set", "nope", "valid.xml"], 'unknown rule set "nope". Available: en16931-cii@'],
     [["--rule-set", "", "valid.xml"], 'unknown rule set ""'],
   ])("%j is a usage error", async (args, message) => {

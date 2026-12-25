@@ -79,6 +79,11 @@ export interface ValidateOptions {
   readonly date?: string
   /** Run Schematron even if XML Schema validation failed (KoSIT does not). */
   readonly schematronAfterXsdErrors?: boolean
+  /**
+   * How many tags and attributes the invoice may have, default 1,500,000. That is enough for 10,000
+   * lines with very many details. More need more memory, around 1 GB for each million.
+   */
+  readonly maxTags?: number
 }
 
 /** A user-supplied rule set: its definition plus the files it references. */

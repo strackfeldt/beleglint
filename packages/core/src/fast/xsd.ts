@@ -522,13 +522,20 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
   }
   const errors = (t: Tree) => {
     const found: Array<{ message: string; line?: number; same: string }> = []
+    // Elements come in the order of the document, so each line is only counted once.
+    let line = 1
+    let next = t.source.indexOf("\n")
+    const lineOf = (row: number) => {
+      for (; next >= 0 && next < t.from[row]!; next = t.source.indexOf("\n", next + 1)) line++
+      return line
+    }
     const check = (row: number, element: number, check: Check | undefined) => {
       if (check !== isBase64 && check !== isAnyURI) return
       const value = t.value(row)
       const other = check === isBase64 ? /[^A-Za-z0-9+/= \t\n\r]/u.exec(value)?.[0] : undefined
       if (check === isBase64 ? other === undefined : isAnyURI(value)) return
       const { namespace, local } = t.nameOf(t.name[element]!)
-      const line = t.nodes ? undefined : t.source.slice(0, t.from[element]).split("\n").length
+      const line = t.nodes ? undefined : lineOf(element)
       const where = `Element '${namespace ? `{${namespace}}` : ""}${local}'${row === element ? "" : `, attribute '${t.nameOf(t.name[row]!).local}'`}`
       const what = other === undefined ? `'${value}' is not a valid value of the atomic type 'xs:anyURI'.` : `The value contains '${other}', which is not allowed in the atomic type 'xs:base64Binary'.`
       found.push({ message: `${where}: ${what}`, same: `${where}: ${normalizeSpace(value)}`, ...(line ? { line } : {}) })

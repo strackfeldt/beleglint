@@ -2,6 +2,7 @@
 import type { Document } from "./dom.ts"
 import { treeOfDocument } from "./fast/documents.ts"
 import type { Tree } from "./fast/tree.ts"
+import { keys } from "./fast/xpath.ts"
 import { compileSchema, reachableFiles, schemaFiles, valueOfError, type FastSchema } from "./fast/xsd.ts"
 import { openSchema, openSchematron, type Image } from "./image/image.ts"
 import { libxml2, Missing } from "./lazy.ts"
@@ -144,17 +145,29 @@ export interface RunOptions {
   readonly hooks?: RunHooks
 }
 
+/** Messages repeat the value, which can be a whole attachment. */
+const short = (message: string) => (message.length > 1000 ? `${message.slice(0, 1000)}…` : message)
+
 /** libxml2's errors, and those that it does not know. Each of its errors is for one place, of which several can have the same value. */
 const schemaErrors = (c: Extract<CompiledStep, { kind: "xsd" }>, tree: Tree, bytes: Uint8Array, doc: Document): ReadonlyArray<{ readonly message: string; readonly line?: number }> => {
   if (tree.bytes === bytes && c.isValid?.(tree)) return []
   const known = libxml2.get().schemaErrors(c.validator, bytes, doc, c.errors !== undefined)
-  const values = known.map((e) => valueOfError(e.message))
-  const isNew = ({ same }: { readonly same: string }) => {
-    const i = values.indexOf(same)
-    if (i >= 0) values[i] = undefined
-    return i < 0
+  const others = c.errors?.(tree) ?? []
+  if (others.length === 0) return known
+  const keyOf = keys()
+  /** How often each occurs. */
+  const values = new Map<unknown, number>()
+  for (const e of known) {
+    const key = keyOf(valueOfError(e.message) ?? "")
+    values.set(key, (values.get(key) ?? 0) + 1)
   }
-  return [...known, ...(c.errors?.(tree) ?? []).filter(isNew)]
+  const isNew = ({ same }: { readonly same: string }) => {
+    const key = keyOf(same)
+    const left = values.get(key) ?? 0
+    if (left > 0) values.set(key, left - 1)
+    return left === 0
+  }
+  return [...known, ...others.filter(isNew)]
 }
 
 /** Run every step. `bytes` feed the XSD step (libxml2), `doc` the Schematron steps (fontoxpath). */
@@ -171,7 +184,7 @@ export const runRuleSet = (compiled: CompiledRuleSet, bytes: Uint8Array, doc: Do
       const tree = treeOfDocument(doc)
       const errors = schemaErrors(c, tree, bytes, doc)
       for (const err of errors)
-        findings.push({ ruleId: "XSD", severity: severityOf(ruleSet, "XSD", "error"), declared: "error", message: err.message, ...(err.line ? { line: err.line } : {}), step: c.step.name })
+        findings.push({ ruleId: "XSD", severity: severityOf(ruleSet, "XSD", "error"), declared: "error", message: short(err.message), ...(err.line ? { line: err.line } : {}), step: c.step.name })
       xsdFailed ||= errors.length > 0
       steps.push({ name: c.step.name, kind: "xsd", file: c.step.schema, status: errors.length ? "failed" : "passed", durationMs: performance.now() - t0 })
       continue
