@@ -39,7 +39,9 @@ export const formats = (locale: Locale) => {
       isCurrency(currency) ? decimal(value, locale, { style: "currency", currency: currency! }) : `${decimal(value, locale, { minimumFractionDigits: 2 })}${currency ? ` ${currency}` : ""}`,
     date: (value: string) => {
       const date = new Date(`${value}T00:00:00Z`)
-      return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(date.getTime()) ? new Intl.DateTimeFormat(region[locale], { dateStyle: "long", timeZone: "UTC" }).format(date) : value
+      // "2026-02-30" would become a day in March.
+      const isReal = /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value)
+      return isReal ? new Intl.DateTimeFormat(region[locale], { dateStyle: "long", timeZone: "UTC" }).format(date) : value
     },
     country: names("region"),
     currency: names("currency"),
@@ -56,6 +58,7 @@ export const iban = (value: string) => value.replace(/\s+/g, "").replace(/(.{4})
 
 export const isNegative = (value: string | undefined) => value !== undefined && /^-.*[1-9]/.test(value)
 export const isPositive = (value: string | undefined) => value !== undefined && /^[^-]*[1-9]/.test(value)
+export const opposite = (value: string) => (value.startsWith("-") ? value.slice(1) : `-${value}`)
 /** The amount that a percentage gives, rounded to cents. The reader only has a percentage if the file states this very amount, too. */
 export const percentage = (percent: string, base: string) => {
   const [a, b] = [percent, base].map((n) => ({ units: BigInt(n.replace(".", "")), scale: n.split(".")[1]?.length ?? 0 })) as [{ units: bigint; scale: number }, { units: bigint; scale: number }]

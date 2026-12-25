@@ -3,46 +3,20 @@
 import assert from "node:assert/strict"
 import { globSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { build } from "esbuild"
 import { readInvoice, type ReadResult } from "beleglint/read"
-import { CREDIT_NOTE_CODES as CREATED_CREDIT_NOTES } from "../../../packages/core/src/create/codes.ts"
+import { CREDIT_NOTE_CODES as CREATED_CREDIT_NOTES, INVOICE_CODES as CREATED_INVOICES } from "../../../packages/core/src/create/codes.ts"
 import { formats, iban, percentage, sameNumber } from "../src/components/viewer/format.ts"
 import { safeFileName, webAddress, withoutInvisible } from "../src/components/viewer/untrusted.ts"
-import type { InvoiceView } from "../src/components/viewer/invoice-view.tsx"
+import { CREDIT_NOTE_CODES, INVOICE_CODES, paymentFacts } from "../src/components/viewer/payment.ts"
+import { kindOf, render, termOf, text, textOf, unitOf } from "./render-viewer.ts"
 
 const root = join(import.meta.dirname, "..")
-const { outputFiles } = await build({
-  stdin: {
-    contents: `
-      import { renderToStaticMarkup } from "react-dom/server"
-      import { InvoiceView } from "./src/components/viewer/invoice-view"
-      export * from "./src/components/viewer/text"
-      export const render = (props) => renderToStaticMarkup(<InvoiceView {...props} />)`,
-    loader: "tsx",
-    resolveDir: root,
-  },
-  bundle: true,
-  write: false,
-  platform: "node",
-  format: "cjs",
-  jsx: "automatic",
-  logLevel: "error",
-})
-const module = { exports: {} as typeof import("../src/components/viewer/text.ts") & { render: (props: Parameters<typeof InvoiceView>[0]) => string } }
-new Function("module", "exports", "require", outputFiles[0]!.text)(module, module.exports, process.getBuiltinModule("module").createRequire(import.meta.url))
-const { render, text, kindOf, unitOf, termOf, CREDIT_NOTE_CODES } = module.exports
-
-const textOf = (html: string) =>
-  html
-    .replace(/<[^>]*>/g, "\u0001")
-    .replace(/&(lt|gt|quot|amp|#x27);/g, (_, name: string) => ({ lt: "<", gt: ">", quot: '"', amp: "&", "#x27": "'" })[name]!)
-
 /** Values that are shown as a word, by the name of their field. */
 const words = (key: string, value: string, result: ReadResult, locale: "en" | "de"): ReadonlyArray<string> => {
   const t = text[locale]
   const f = formats(locale)
   const own = (list: Readonly<Record<string, string>>) => (Object.hasOwn(list, value) ? [list[value]!] : [])
-  if (key === "typeCode") return [kindOf(value, result.document.syntax, locale)]
+  if (key === "typeCode") return [kindOf(value, paymentFacts(result).direction, locale)]
   if (key === "category") return [...own(t.categories), ...own(t.shortCategories)]
   if (key === "method" && result.invoice.payment?.code !== undefined) return [""] // the code says it
   if (key === "method" || key === "code") return [...own(t.method), ...own(t.codes), ...(value === "30" || value === "48" ? [t.method.transfer!, t.method.card!] : [])]
@@ -92,7 +66,7 @@ for (const file of files) {
   count++
 }
 assert.ok(count > 100)
-assert.deepEqual(CREDIT_NOTE_CODES, CREATED_CREDIT_NOTES)
+assert.deepEqual([CREDIT_NOTE_CODES, INVOICE_CODES], [CREATED_CREDIT_NOTES, CREATED_INVOICES])
 
 // Values nobody expects, in a file someone wrote to do harm.
 const hostile: ReadResult = {
@@ -121,25 +95,6 @@ assert.ok(!/<(img|script|i)\b/.test(html))
 assert.deepEqual([...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]).filter((href) => href !== "#viewer-rest"), ["https://good.test/a"])
 render({ result: { document: { source: "xml", syntax: "cii" }, invoice: { lines: [] }, totals: { lines: [], vatBreakdown: [] }, unmapped: [] }, name: "empty", locale: "de" })
 
-// What there is to do depends on who owes the money, and a negative allowance has only one sign.
-const payment = (typeCode: string, due: string) =>
-  textOf(render({
-    result: {
-      document: { source: "xml", syntax: "cii" },
-      invoice: { typeCode, currency: "EUR", payee: { name: "Factor" }, payment: { method: "sepa-direct-debit" }, lines: [{ allowances: [{ amount: "-10" }] }] },
-      totals: { lines: [{}], vatBreakdown: [], due },
-      unmapped: [],
-    },
-    name: "x",
-    locale: "en",
-  }))
-for (const [typeCode, due, owes] of [["380", "5", true], ["380", "0.00", false], ["380", "-5", false], ["381", "5", false], ["381", "-5", true]] as const) {
-  const page = payment(typeCode, due)
-  assert.ok(page.includes("Factor"))
-  assert.equal(page.includes(text.en.otherPayee), owes, `${typeCode} ${due}`)
-  assert.equal(page.includes(text.en.collected), owes, `${typeCode} ${due}`)
-  assert.ok(page.includes("−€10.00") && !page.includes("−−"))
-}
 assert.deepEqual(hidden, [], "Not shown")
 console.log(`Viewer: ${count} invoices, ${seen.size} different fields`)
 

@@ -1,0 +1,110 @@
+// What the panel at the top may state as certain: who owes whom, how much, until when, to whom and how.
+// The reader reports whatever it did not understand or found twice. Here it is sorted by what it is about.
+import type { ReadResult, UnmappedContent } from "beleglint/read"
+import { isNegative, isPositive } from "./format.ts"
+
+export type Topic = "kind" | "amount" | "due" | "payee" | "account"
+/** Values about one topic that are not in the invoice as it was read. */
+export interface Doubt {
+  readonly entries: ReadonlyArray<UnmappedContent>
+  /** `also`: nothing contradicts what was read; there is only more than it has room for. */
+  readonly kind: "conflict" | "invalid" | "also"
+}
+export type Direction = "invoice" | "credit"
+
+/** As createInvoice sorts them; scripts/check-viewer.ts compares the two. */
+export const CREDIT_NOTE_CODES = ["81", "83", "261", "262", "296", "308", "381", "396", "420", "458", "502", "503", "532"]
+export const INVOICE_CODES = [
+  "71", "80", "82", "84", "102", "130", "202", "203", "204", "211", "218", "219", "295", "325", "326", "331", "380", "382",
+  "383", "384", "385", "386", "387", "388", "389", "390", "393", "394", "395", "456", "457", "471", "472", "473", "500", "501",
+  "527", "553", "575", "623", "633", "751", "780", "817", "870", "875", "876", "877", "935",
+]
+
+/** The names of the elements on the way to an entry, without the ones that hold everything else. */
+export const placeOf = (location: string) =>
+  location
+    .replace(/Q\{[^}]*\}/g, "?") // a namespace beleglint does not know, so the name means nothing
+    .split("/")
+    .slice(2)
+    .map((step) => step.replace(/\[\d+\]$/, "").replace(/^(@?)\w+:/, "$1"))
+    .filter((name) => name !== "SupplyChainTradeTransaction" && !name.startsWith("ApplicableHeaderTrade"))
+    .join("/")
+
+const PAYMENT_TERMS = ["BT-82", "BT-84", "BT-85", "BT-86", "BT-87", "BT-88", "BT-89", "BT-90", "BT-91"]
+/** The first that fits counts. */
+const PLACES: ReadonlyArray<readonly [Topic, RegExp]> = [
+  ["kind", /^(InvoiceTypeCode|CreditNoteTypeCode|ExchangedDocument\/TypeCode)(\/|$)/],
+  ["amount", /^(LegalMonetaryTotal\/Payable(Alternative)?Amount|SpecifiedTradeSettlementHeaderMonetarySummation\/DuePayableAmount|DocumentCurrencyCode|InvoiceCurrencyCode|Payment(Alternative)?CurrencyCode)(\/|$)/],
+  ["due", /^(DueDate|PaymentMeans\/PaymentDueDate|PaymentTerms\/(PaymentDueDate|InstallmentDueDate|Amount)|SpecifiedTradePaymentTerms\/(DueDateDateTime|PartialPaymentAmount))(\/|$)/],
+  ["payee", /^(PayeeParty|(SpecifiedTradePaymentTerms\/)?PayeeTradeParty)(\/|$)/],
+  ["account", /^(PaymentMeans|SpecifiedTradeSettlementPaymentMeans|CreditorReferenceID|PaymentReference|SpecifiedTradePaymentTerms\/DirectDebitMandateID)(\/|$)/],
+]
+/** Without a payee, it is the seller. */
+const SELLER = /^(AccountingSupplierParty\/Party\/PartyLegalEntity\/RegistrationName|SellerTradeParty\/Name)$/
+/** Says more about a payee, but not who it is. */
+const DETAILS = /Address|Contact|Communication|Tax/
+
+/** The date in an entry as YYYY-MM-DD; CII writes it without hyphens. */
+export const dateIn = (value: string) => value.trim().replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3")
+
+const topicOf = (u: UnmappedContent, place: string, { invoice }: ReadResult): Topic | undefined => {
+  const isLoose = u.reason === "no-field"
+  if (u.term !== undefined && PAYMENT_TERMS.includes(u.term)) return "account"
+  const topic = PLACES.find(([, pattern]) => pattern.test(place))?.[0]
+  if (topic === undefined) return !invoice.payee && !isLoose && SELLER.test(place) ? "payee" : undefined
+  if (isLoose) {
+    // Which list a code is from. The currency matters if the invoice states none.
+    if (/\/@/.test(place) && !(topic === "amount" && place.endsWith("/@currencyID"))) return undefined
+    if (topic === "due" && dateIn(u.value) === invoice.dueDate) return undefined
+    if (topic === "amount" && u.value.trim() === invoice.currency) return undefined
+    if (topic === "payee" && invoice.payee && DETAILS.test(place)) return undefined
+  }
+  return topic
+}
+
+export interface PaymentFacts {
+  readonly doubts: Readonly<Partial<Record<Topic, Doubt>>>
+  /** Undefined if the file does not say it, or says both. */
+  readonly direction: Direction | undefined
+  /** Whether the buyer has to pay. Undefined if that is not certain. */
+  readonly owes: boolean | undefined
+  readonly termsUnclear: boolean
+}
+
+export const paymentFacts = (result: ReadResult): PaymentFacts => {
+  const { document, invoice, totals, unmapped } = result
+  const found: Partial<Record<Topic, UnmappedContent[]>> = {}
+  let termsUnclear = false
+  for (const u of unmapped) {
+    const place = placeOf(u.location)
+    if (u.reason !== "no-field" && /^(PaymentTerms\/Note|SpecifiedTradePaymentTerms\/Description)$/.test(place)) termsUnclear = true
+    const topic = topicOf(u, place, result)
+    if (topic) (found[topic] ??= []).push(u)
+  }
+  const doubts: Partial<Record<Topic, Doubt>> = {}
+  for (const [topic, entries] of Object.entries(found) as Array<[Topic, UnmappedContent[]]>) {
+    const has = (...reasons: ReadonlyArray<string>) => entries.some((u) => reasons.includes(u.reason))
+    // A second code for the kind or another date is a contradiction, wherever the file has it.
+    const isSecond = topic === "kind" || (topic === "due" && invoice.dueDate !== undefined && entries.some((u) => /Date/.test(placeOf(u.location))))
+    doubts[topic] = { entries, kind: isSecond || has("repeated", "conflict") ? "conflict" : has("unsupported-value") ? "invalid" : "also" }
+  }
+
+  const { typeCode } = invoice
+  const direction = doubts.kind
+    ? undefined
+    : typeCode !== undefined && CREDIT_NOTE_CODES.includes(typeCode)
+      ? "credit"
+      : document.syntax === "cii"
+        ? typeCode !== undefined && INVOICE_CODES.includes(typeCode) ? "invoice" : undefined
+        : document.syntax === "ubl-creditnote" ? "credit" : "invoice"
+
+  const { due } = totals
+  const isSure = !doubts.amount || doubts.amount.kind === "also"
+  const owes =
+    !isSure || direction === undefined
+      ? undefined
+      : due === undefined
+        ? direction === "invoice" || undefined // the amount is only missing
+        : direction === "invoice" ? isPositive(due) : isNegative(due)
+  return { doubts, direction, owes, termsUnclear }
+}

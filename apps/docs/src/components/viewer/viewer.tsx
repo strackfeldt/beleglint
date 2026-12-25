@@ -8,12 +8,14 @@ import type { Report } from "beleglint"
 import type { ReadResult } from "beleglint/read"
 import { sourcesOf } from "@/components/batch/files"
 import { countsOf, verdictOf } from "@/components/checker/report"
+import { startValidator } from "@/components/checker/start-validator"
 import { text as checkerText } from "@/components/checker/text"
-import { useValidator } from "@/components/checker/use-validator"
 import { HandOverLink } from "@/components/hand-over-link"
 import { handOver, takeOver } from "@/lib/hand-over"
 import { localize, type Locale } from "@/lib/i18n"
+import { invoiceCheck } from "./check-invoice"
 import { InvoiceView } from "./invoice-view"
+import { paymentFacts } from "./payment"
 import { readFile } from "./read-file"
 import { kindOf, text } from "./text"
 import "@/components/checker/checker.css"
@@ -30,13 +32,18 @@ const SAMPLE = "valid.xml"
 
 export function Viewer({ locale }: { locale: Locale }) {
   const t = text[locale]
-  const validate = useValidator()
+  const validator = useRef<ReturnType<typeof invoiceCheck>>(undefined)
   const router = useRouter()
   const [state, setState] = useState<State>({ phase: "empty" })
   const [check, setCheck] = useState<Check>()
   const [dragging, setDragging] = useState(false)
   const run = useRef<AbortController>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
+
+  useEffect(() => {
+    const own = (validator.current = invoiceCheck(startValidator))
+    return own.stop
+  }, [])
 
   const begin = useCallback(() => {
     run.current?.abort()
@@ -52,11 +59,12 @@ export function Viewer({ locale }: { locale: Locale }) {
       if (!opened || signal.aborted) return
       if (!opened.ok) return setState({ phase: "failed", message: t.errors(opened.error) })
       setState({ phase: "shown", file, result: opened.result })
-      const r = await validate({ kind: "validate", bytes: opened.bytes, options: {}, maxFindings: 0 })
-      if (signal.aborted) return
+      const r = await validator.current!.check(opened.bytes, signal)
+      if (!r || signal.aborted) return
+      if (r === "stalled") return setCheck({ error: t.checkStalled })
       setCheck(r.ok && "report" in r ? { report: r.report } : { error: !r.ok && r.error.kind === "NoMatchingRuleSet" ? t.noRuleSet : checkerText[locale].error(r.ok ? { kind: "other", message: "Unexpected answer" } : r.error) })
     },
-    [locale, t, validate],
+    [locale, t],
   )
   const open = useCallback((file: File) => void show(file, begin()), [begin, show])
 
@@ -86,9 +94,9 @@ export function Viewer({ locale }: { locale: Locale }) {
   // that nothing about the invoice is in the title otherwise.
   useEffect(() => {
     if (state.phase !== "shown") return
-    const { invoice, document: source } = state.result
+    const { invoice } = state.result
     const title = document.title
-    const before = () => void (document.title = [kindOf(invoice.typeCode, source.syntax, locale), invoice.number].filter(Boolean).join(" "))
+    const before = () => void (document.title = [kindOf(invoice.typeCode, paymentFacts(state.result).direction, locale), invoice.number].filter(Boolean).join(" "))
     const after = () => void (document.title = title)
     addEventListener("beforeprint", before)
     addEventListener("afterprint", after)

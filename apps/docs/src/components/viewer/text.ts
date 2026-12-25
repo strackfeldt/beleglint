@@ -1,4 +1,5 @@
 import type { Locale, Localized } from "@/lib/i18n"
+import type { Direction, Topic } from "./payment"
 import type { ReadError } from "./read-file"
 
 const en = {
@@ -14,6 +15,7 @@ const en = {
   checking: "Checking against the official rules…",
   notChecked: "Could not be checked",
   noRuleSet: "There are no official rules for this kind of invoice here.",
+  checkStalled: "The check took too long and was stopped. Check your connection and open the invoice again.",
   details: "What is wrong",
   report: "Report",
   errors: (error: ReadError): string => {
@@ -31,10 +33,13 @@ const en = {
     `This is a view of the invoice data in ${embedded === undefined ? `“${name}”` : `“${embedded}”, which is inside “${name}”`}. The XML is the original: keep the file you received.`,
   missing: "missing",
   unclear: "missing or unclear",
+  contradictory: "unclear",
   more: (n: number) => `Show all ${n} entries`,
 
   creditNote: "Credit note",
   invoice: "Invoice",
+  eitherKind: "Invoice or credit note",
+  kind: "Type",
   code: (code: string) => `code ${code}`,
   from: "From",
   to: "To",
@@ -62,9 +67,16 @@ const en = {
   due: "Amount due",
   dueBy: (date: string) => `by ${date}`,
   noDueDate: "No due date stated",
-  inFavour: "In the buyer’s favour: the seller owes this amount.",
+  dueDate: "Due date",
+  /** Who owes whom. A negative amount turns it around, so it is repeated without its sign. */
+  owed: {
+    invoice: (negative: string | undefined) => (negative === undefined ? "The buyer owes the seller this amount." : `The amount of this invoice is negative: the seller owes the buyer ${negative}.`),
+    credit: (negative: string | undefined) => (negative === undefined ? "The seller owes the buyer this amount." : `The amount of this credit note is negative: the buyer owes the seller ${negative}.`),
+  } as Readonly<Record<Direction, (negative: string | undefined) => string>>,
+  directionUnknown: "The file does not clearly say whether this is an invoice or a credit note, and so who owes whom.",
   nothingDue: "Nothing is left to pay.",
   otherPayee: "Pay to someone other than the seller",
+  payeeNamed: "The payee is not the seller",
   otherPayeeHint: (seller: string) => `The invoice comes from ${seller}, but names this payee. If you did not expect that, ask the seller before you pay.`,
   payee: "Payee",
   collected: "Collected by direct debit",
@@ -88,7 +100,24 @@ const en = {
   creditorOwner: { seller: "of the seller", payee: "of the payee" } as Readonly<Record<string, string>>,
   debtorIban: "Buyer’s account",
   terms: "Terms",
-  paymentUnclear: "Some payment details are unclear. Compare them with the end of the invoice before you pay.",
+  conflict: {
+    kind: "The file contradicts itself about whether this is an invoice or a credit note. It is unclear who owes whom.",
+    amount: "The file contradicts itself about the amount due.",
+    due: "The file contradicts itself about the due date.",
+    payee: "The file contradicts itself about who is to be paid.",
+    account: "The file contradicts itself about how to pay.",
+  } as Readonly<Record<Topic, string>>,
+  invalid: {
+    kind: "The type of this document is not in the expected form.",
+    amount: "The amount due is not in the expected form.",
+    due: "The due date in the file is not valid.",
+    payee: "The payee is not in the expected form.",
+    account: "Some payment details are not in the expected form.",
+  } as Readonly<Record<Topic, string>>,
+  also: "The file also states:",
+  askSeller: "Ask the seller before you pay.",
+  compare: "Compare with the end of the invoice",
+  moreEntries: (n: number) => `${n} more at the end of the invoice`,
 
   position: "No.",
   item: "Item",
@@ -120,6 +149,7 @@ const en = {
   gross: "Total with VAT",
   prepaid: "Already paid",
   prepaidOnly: "of this, paid in advance",
+  stated: (amount: string) => `(${amount} in the file)`,
   rounding: "Rounding",
   vatIn: (currency: string) => `VAT in ${currency}`,
   currency: "Currency",
@@ -129,7 +159,7 @@ const en = {
   taxable: "Taxable amount",
   tax: "VAT",
   categories: { S: "", Z: "Zero rated", E: "Exempt from VAT", AE: "Reverse charge: the buyer owes the VAT", K: "Intra-community supply", G: "Export outside the EU", O: "Not subject to VAT", L: "IGIC (Canary Islands)", M: "IPSI (Ceuta and Melilla)", B: "Split payment (Italy)" } as Readonly<Record<string, string>>,
-  shortCategories: { Z: "0%", E: "exempt", AE: "reverse charge", K: "intra-EU", G: "export", O: "none" } as Readonly<Record<string, string>>,
+  shortCategories: { Z: "0%", E: "exempt", AE: "reverse charge", K: "intra-EU", G: "export", O: "none", B: "split payment" } as Readonly<Record<string, string>>,
   category: (code: string) => `Category ${code}`,
 
   notes: "Notes",
@@ -186,6 +216,7 @@ export const text: Localized<ViewerText> = {
     checking: "Wird mit den offiziellen Regeln geprüft …",
     notChecked: "Konnte nicht geprüft werden",
     noRuleSet: "Für diese Art von Rechnung gibt es hier keine offiziellen Regeln.",
+    checkStalled: "Die Prüfung hat zu lange gedauert und wurde beendet. Prüf deine Verbindung und öffne die Rechnung noch einmal.",
     details: "Was falsch ist",
     report: "Prüfbericht",
     errors: (error) => {
@@ -202,10 +233,13 @@ export const text: Localized<ViewerText> = {
     original: (name, embedded) => `Das ist eine Ansicht der Rechnungsdaten aus ${embedded === undefined ? `„${name}“` : `„${embedded}“ im PDF „${name}“`}. Das Original ist das XML: Bewahre die Datei auf, die du bekommen hast.`,
     missing: "fehlt",
     unclear: "fehlt oder ist unklar",
+    contradictory: "unklar",
     more: (n) => `Alle ${n} Angaben zeigen`,
 
     creditNote: "Gutschrift",
     invoice: "Rechnung",
+    eitherKind: "Rechnung oder Gutschrift",
+    kind: "Art",
     code: (code) => `Code ${code}`,
     from: "Von",
     to: "An",
@@ -233,9 +267,15 @@ export const text: Localized<ViewerText> = {
     due: "Fälliger Betrag",
     dueBy: (date) => `bis ${date}`,
     noDueDate: "Kein Fälligkeitsdatum angegeben",
-    inFavour: "Zugunsten des Käufers: Diesen Betrag schuldet der Verkäufer.",
+    dueDate: "Fällig am",
+    owed: {
+      invoice: (negative) => (negative === undefined ? "Diesen Betrag schuldet der Käufer dem Verkäufer." : `Der Betrag dieser Rechnung ist negativ: Der Verkäufer schuldet dem Käufer ${negative}.`),
+      credit: (negative) => (negative === undefined ? "Diesen Betrag schuldet der Verkäufer dem Käufer." : `Der Betrag dieser Gutschrift ist negativ: Der Käufer schuldet dem Verkäufer ${negative}.`),
+    },
+    directionUnknown: "Die Datei sagt nicht klar, ob das eine Rechnung oder eine Gutschrift ist, und damit auch nicht, wer wem etwas schuldet.",
     nothingDue: "Es ist nichts mehr zu zahlen.",
     otherPayee: "Zahlung an jemand anderen als den Verkäufer",
+    payeeNamed: "Der Zahlungsempfänger ist nicht der Verkäufer",
     otherPayeeHint: (seller) => `Die Rechnung kommt von ${seller}, nennt aber diesen Zahlungsempfänger. Wenn du das nicht erwartet hast, frag vor dem Zahlen beim Verkäufer nach.`,
     payee: "Empfänger",
     collected: "Wird per Lastschrift eingezogen",
@@ -259,7 +299,24 @@ export const text: Localized<ViewerText> = {
     creditorOwner: { seller: "des Verkäufers", payee: "des Zahlungsempfängers" },
     debtorIban: "Konto des Käufers",
     terms: "Bedingungen",
-    paymentUnclear: "Einige Zahlungsdaten sind unklar. Vergleiche sie vor dem Zahlen mit den Angaben am Ende der Rechnung.",
+    conflict: {
+      kind: "Die Datei widerspricht sich darin, ob das eine Rechnung oder eine Gutschrift ist. Es ist unklar, wer wem etwas schuldet.",
+      amount: "Die Datei widerspricht sich beim fälligen Betrag.",
+      due: "Die Datei widerspricht sich beim Fälligkeitsdatum.",
+      payee: "Die Datei widerspricht sich darin, wer das Geld bekommt.",
+      account: "Die Datei widerspricht sich darin, wie zu zahlen ist.",
+    },
+    invalid: {
+      kind: "Die Art des Dokuments ist nicht in der erwarteten Form angegeben.",
+      amount: "Der fällige Betrag ist nicht in der erwarteten Form angegeben.",
+      due: "Das Fälligkeitsdatum in der Datei ist ungültig.",
+      payee: "Der Zahlungsempfänger ist nicht in der erwarteten Form angegeben.",
+      account: "Einige Zahlungsdaten sind nicht in der erwarteten Form angegeben.",
+    },
+    also: "Außerdem steht in der Datei:",
+    askSeller: "Frag vor dem Zahlen beim Verkäufer nach.",
+    compare: "Mit dem Ende der Rechnung vergleichen",
+    moreEntries: (n) => `${n} weitere am Ende der Rechnung`,
 
     position: "Pos.",
     item: "Artikel",
@@ -291,6 +348,7 @@ export const text: Localized<ViewerText> = {
     gross: "Gesamt mit Umsatzsteuer",
     prepaid: "Bereits gezahlt",
     prepaidOnly: "davon im Voraus gezahlt",
+    stated: (amount) => `(in der Datei ${amount})`,
     rounding: "Rundung",
     vatIn: (currency) => `Umsatzsteuer in ${currency}`,
     currency: "Währung",
@@ -300,7 +358,7 @@ export const text: Localized<ViewerText> = {
     taxable: "Nettobetrag",
     tax: "Umsatzsteuer",
     categories: { S: "", Z: "Nullsatz", E: "Von der Umsatzsteuer befreit", AE: "Reverse Charge: Der Käufer schuldet die Umsatzsteuer", K: "Innergemeinschaftliche Lieferung", G: "Ausfuhr in ein Land außerhalb der EU", O: "Nicht umsatzsteuerbar", L: "IGIC (Kanarische Inseln)", M: "IPSI (Ceuta und Melilla)", B: "Split Payment (Italien)" },
-    shortCategories: { Z: "0 %", E: "befreit", AE: "Reverse Charge", K: "innergem.", G: "Ausfuhr", O: "keine" },
+    shortCategories: { Z: "0 %", E: "befreit", AE: "Reverse Charge", K: "innergem.", G: "Ausfuhr", O: "keine", B: "Split Payment" },
     category: (code) => `Kategorie ${code}`,
 
     notes: "Hinweise",
@@ -345,21 +403,21 @@ export const text: Localized<ViewerText> = {
 // ---------------------------------------------------------------------------------------------
 // Kinds of documents (UNTDID 1001)
 
-/** As createInvoice sorts them; scripts/check-viewer.ts compares the two. */
-export const CREDIT_NOTE_CODES = ["81", "83", "261", "262", "296", "308", "381", "396", "420", "458", "502", "503", "532"]
-
 const KINDS: Localized<Readonly<Record<string, string>>> = {
   en: { "380": "Invoice", "381": "Credit note", "384": "Corrected invoice", "386": "Prepayment invoice", "389": "Self-billed invoice", "261": "Self-billed credit note", "326": "Partial invoice", "875": "Partial construction invoice", "876": "Partial final construction invoice", "877": "Final construction invoice" },
   de: { "380": "Rechnung", "381": "Gutschrift", "384": "Korrigierte Rechnung", "386": "Vorauszahlungsrechnung", "389": "Selbst ausgestellte Rechnung", "261": "Selbst ausgestellte Gutschrift", "326": "Teilrechnung", "875": "Teilrechnung für Bauleistungen", "876": "Teilschlussrechnung für Bauleistungen", "877": "Schlussrechnung für Bauleistungen" },
 }
-export const isCreditNote = (typeCode: string | undefined, syntax: string) => syntax === "ubl-creditnote" || (typeCode !== undefined && CREDIT_NOTE_CODES.includes(typeCode))
-
 /** What the document calls itself. Rare kinds keep their code, so that nobody takes them for an ordinary invoice. */
-export const kindOf = (typeCode: string | undefined, syntax: string, locale: Locale) => {
-  const known = typeCode !== undefined && Object.hasOwn(KINDS[locale], typeCode) ? KINDS[locale][typeCode] : undefined
+export const kindOf = (typeCode: string | undefined, direction: Direction | undefined, locale: Locale) => {
+  const known = direction !== undefined && typeCode !== undefined && Object.hasOwn(KINDS[locale], typeCode) ? KINDS[locale][typeCode] : undefined
   if (known) return known
   const t = text[locale]
-  return `${isCreditNote(typeCode, syntax) ? t.creditNote : t.invoice}${typeCode === undefined ? "" : ` (${t.code(typeCode)})`}`
+  return `${direction === undefined ? t.eitherKind : direction === "credit" ? t.creditNote : t.invoice}${typeCode === undefined ? "" : ` (${t.code(typeCode)})`}`
+}
+/** A code that stands beside another one, always with its number. */
+export const codeInWords = (typeCode: string, locale: Locale) => {
+  const known = own(KINDS[locale], typeCode)
+  return known === undefined ? text[locale].code(typeCode) : `${known} (${text[locale].code(typeCode)})`
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -388,8 +446,6 @@ const TERMS: Localized<Readonly<Record<string, string>>> = {
   en: { "BT-6": "Currency of the VAT", "BT-82": "Payment method", "BT-84": "Account number", "BT-85": "Account holder", "BT-86": "BIC", "BT-87": "Card number", "BT-88": "Cardholder", "BT-89": "Direct debit mandate", "BT-90": "Creditor identifier", "BT-91": "Account to be debited", "BT-111": "VAT in the other currency", "BT-147": "Discount on the price", "BT-148": "Price before discount", "BT-151": "VAT category" },
   de: { "BT-6": "Währung der Umsatzsteuer", "BT-82": "Zahlungsweg", "BT-84": "Kontonummer", "BT-85": "Kontoinhaber", "BT-86": "BIC", "BT-87": "Kartennummer", "BT-88": "Karteninhaber", "BT-89": "Lastschriftmandat", "BT-90": "Gläubiger-ID", "BT-91": "Zu belastendes Konto", "BT-111": "Umsatzsteuer in der anderen Währung", "BT-147": "Rabatt auf den Preis", "BT-148": "Preis vor Rabatt", "BT-151": "Umsatzsteuerkategorie" },
 }
-/** Where to look before paying. */
-export const PAYMENT_TERMS = ["BT-84", "BT-85", "BT-86", "BT-87", "BT-88", "BT-89", "BT-90", "BT-91"]
 
 /** German names of elements, without prefix. In English, the name itself is split into words. */
 const ELEMENTS: Readonly<Record<string, string>> = {

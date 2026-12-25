@@ -4,8 +4,9 @@ import { useEffect, useState, type ReactNode, type Ref } from "react"
 import { flushSync } from "react-dom"
 import type { ReadResult, ReceivedAdjustment, ReceivedAttachment, ReceivedBankAccount, ReceivedInvoice, ReceivedLine, ReceivedPayment, ReceivedVat, UnmappedContent } from "beleglint/read"
 import type { Locale } from "@/lib/i18n"
-import { formats, iban, isNegative, isPositive, percentage, sameNumber, type Formats } from "./format"
-import { isCreditNote, kindOf, own, pathOf, PAYMENT_TERMS, termOf, text, unitOf, type ViewerText } from "./text"
+import { formats, iban, isNegative, isPositive, opposite, percentage, sameNumber, type Formats } from "./format"
+import { dateIn, paymentFacts, placeOf, type Doubt, type PaymentFacts, type Topic } from "./payment"
+import { codeInWords, kindOf, own, pathOf, termOf, text, unitOf, type ViewerText } from "./text"
 import { safeFileName, save, webAddress } from "./untrusted"
 
 interface Words {
@@ -19,6 +20,8 @@ type Fact = readonly [label: string, value: ReactNode] | undefined | false
 
 /** Entries at the end that are shown at once; a hostile file could have a million. */
 const SHOWN = 1000
+/** Entries of one doubt in the panel at the top. The others are only at the end. */
+const DOUBTS = 8
 const REST = "viewer-rest"
 
 export function InvoiceView({ result, name, locale, heading }: { result: ReadResult; name: string; locale: Locale; heading?: Ref<HTMLHeadingElement> }) {
@@ -35,13 +38,14 @@ export function InvoiceView({ result, name, locale, heading }: { result: ReadRes
     <span className="missing">{t.missing}</span>
   )
   const words: Words = { locale, t, f, missing }
+  const facts = paymentFacts(result)
 
   return (
     <article className="paper" aria-labelledby="viewer-title">
       <header>
         <div className="title">
           <h2 id="viewer-title" ref={heading} tabIndex={-1}>
-            {kindOf(invoice.typeCode, document.syntax, locale)} <span className="number">{invoice.number ?? missing}</span>
+            {kindOf(invoice.typeCode, facts.direction, locale)} <span className="number">{invoice.number ?? missing}</span>
           </h2>
           <Facts items={references(invoice, words)} />
         </div>
@@ -51,7 +55,7 @@ export function InvoiceView({ result, name, locale, heading }: { result: ReadRes
         </div>
       </header>
 
-      <Payment result={result} words={words} />
+      <Payment result={result} facts={facts} words={words} />
       <Lines result={result} words={words} />
       <Totals result={result} words={words} />
       <Notes notes={invoice.notes} words={words} />
@@ -95,7 +99,7 @@ function Section({ title, hint, id, children, className }: { title: string; hint
 }
 
 function Facts({ items, className }: { items: ReadonlyArray<Fact>; className?: string }) {
-  const stated = items.filter((item) => item !== undefined && item !== false && item[1] !== undefined)
+  const stated = items.filter((item) => item !== undefined && item !== false && item[1] !== undefined && item[1] !== false)
   if (!stated.length) return null
   return (
     <dl className={className}>
@@ -170,64 +174,97 @@ const references = (invoice: ReceivedInvoice, words: Words): Fact[] => {
 
 // ---------------------------------------------------------------------------------------------
 
-/** How much, until when, to whom: the reason why most people open an invoice. */
-function Payment({ result: { document, invoice, totals, unmapped }, words }: { result: ReadResult; words: Words }) {
+/**
+ * How much, until when, to whom: the reason why most people open an invoice. What the file says in two
+ * ways is never stated as a fact here, and nothing takes its place.
+ */
+function Payment({ result, facts: { doubts, direction, owes, termsUnclear }, words }: { result: ReadResult; facts: PaymentFacts; words: Words }) {
+  const { invoice, totals } = result
   const { t, f, missing } = words
   const { payee, payment } = invoice
   const { due } = totals
-  const credit = isCreditNote(invoice.typeCode, document.syntax)
-  const inFavour = credit ? isPositive(due) : isNegative(due)
-  const sum = due === undefined ? undefined : f.money(due, invoice.currency)
-  /** Whether the buyer has anything to pay. If the file does not say, better assume so. */
-  const owes = due === undefined || (!inFavour && (isPositive(due) || isNegative(due)))
-  const isDebit = payment?.method === "sepa-direct-debit"
-  const unclear = unmapped.filter((u) => u.term !== undefined && PAYMENT_TERMS.includes(u.term))
+  const isSure = (topic: Topic) => !doubts[topic] || doubts[topic].kind === "also"
+  const sum = due === undefined || !isSure("amount") ? undefined : f.money(due, invoice.currency)
+  const payeeFacts: Fact[] = payee ? [[t.identifier, identifier(payee.identifier, t)], [t.registration, identifier(payee.registrationId, t)]] : []
+  // Only if nothing in the file says otherwise.
+  const seller = !payee && !doubts.payee && owes ? invoice.seller?.name : undefined
+  const ways = payment ? waysToPay(payment, seller, words) : []
+  const doubt = (topic: Topic, read: ReadonlyArray<Fact> = []) => doubts[topic] && <Doubtful topic={topic} doubt={doubts[topic]} read={read} words={words} />
   return (
     <section className="pay" aria-label={t.payBy}>
       <div className="due">
         <p className="label">{t.due}</p>
-        <p className={sum && sum.length > 13 ? "sum long" : "sum"}>{sum ?? missing}</p>
-        {invoice.currency === undefined && due !== undefined && (
+        <p className={sum === undefined || sum.length > 13 ? "sum long" : "sum"}>{sum ?? (isSure("amount") ? missing : <span className="missing">{t.contradictory}</span>)}</p>
+        {doubt("amount", [[t.due, due !== undefined && f.money(due, invoice.currency)]])}
+        {invoice.currency === undefined && sum !== undefined && (
           <p>
             {t.currency}: {missing}
           </p>
         )}
-        <p>{invoice.dueDate ? t.dueBy(f.date(invoice.dueDate)) : t.noDueDate}</p>
-        {inFavour && <p className="aside">{t.inFavour}</p>}
-        {due !== undefined && !isPositive(due) && !isNegative(due) && <p className="aside">{t.nothingDue}</p>}
+        {isSure("due") && <p>{invoice.dueDate ? t.dueBy(f.date(invoice.dueDate)) : doubts.due ? null : t.noDueDate}</p>}
+        {doubt("due", [[t.dueDate, invoice.dueDate && f.date(invoice.dueDate)]])}
+        {doubt("kind", [[t.syntax, result.document.syntax !== "cii" && t.syntaxes[result.document.syntax]], [t.kind, invoice.typeCode && codeInWords(invoice.typeCode, words.locale)]])}
+        {direction === undefined && !doubts.kind && <p className="aside doubt">{t.directionUnknown}</p>}
+        {sum !== undefined && due !== undefined && !isPositive(due) && !isNegative(due) && <p className="aside">{t.nothingDue}</p>}
+        {direction !== undefined && sum !== undefined && due !== undefined && (isPositive(due) || isNegative(due)) && (
+          <p className="aside">{t.owed[direction](isNegative(due) ? f.money(opposite(due), invoice.currency) : undefined)}</p>
+        )}
       </div>
       <div className="how-to-pay">
-        {isDebit && owes && <p className="strong">{t.collected}</p>}
-        {payee && owes && (
+        {payment?.method === "sepa-direct-debit" && owes && isSure("account") && <p className="strong">{t.collected}</p>}
+        {doubt("payee", isSure("payee") ? [] : [[t.payee, payee?.name], ...payeeFacts])}
+        {payee && isSure("payee") && owes !== false && (
           <div className="payee">
-            <p className="strong">{t.otherPayee}</p>
+            <p className="strong">{owes ? t.otherPayee : t.payeeNamed}</p>
             <p className="name">{payee.name ?? missing}</p>
-            <Facts items={[[t.identifier, identifier(payee.identifier, t)], [t.registration, identifier(payee.registrationId, t)]]} />
+            <Facts items={payeeFacts} />
             <p>{t.otherPayeeHint(invoice.seller?.name ?? t.seller)}</p>
           </div>
         )}
-        {payee && !owes && <Facts items={[[t.payee, payee.name ?? missing], [t.identifier, identifier(payee.identifier, t)], [t.registration, identifier(payee.registrationId, t)]]} />}
-        {payment ? <Facts items={waysToPay(payment, payee || !owes ? undefined : invoice.seller?.name, words)} /> : <p>{t.noPayment}</p>}
-        <Facts
-          items={[
-            [t.terms, invoice.paymentTerms && <span className="text">{invoice.paymentTerms}</span>],
-            ...unclear.slice(0, 5).map((u): Fact => [
-              termOf(u.term, words.locale) ?? u.term!,
-              <>
-                <bdi>{u.value}</bdi>
-                {u.reason !== "no-field" && <span className="doubt"> ({own(t.reasons, u.reason) ?? u.reason})</span>}
-              </>,
-            ]),
-          ]}
-        />
-        {unclear.length > 0 && (
-          <p className="doubt">
-            <a href={`#${REST}`}>{t.paymentUnclear}</a>
-          </p>
-        )}
+        {payee && isSure("payee") && owes === false && <Facts items={[[t.payee, payee.name ?? missing], ...payeeFacts]} />}
+        {isSure("account") ? payment ? <Facts items={ways} /> : !doubts.account && <p>{t.noPayment}</p> : null}
+        {doubt("account", isSure("account") ? [] : ways)}
+        <Facts items={[[t.terms, termsUnclear ? missing : invoice.paymentTerms && <span className="text">{invoice.paymentTerms}</span>]]} />
       </div>
     </section>
   )
+}
+
+/** What the file says about one topic besides, or instead of, what was read. */
+function Doubtful({ topic, doubt: { entries, kind }, read, words }: { topic: Topic; doubt: Doubt; read: ReadonlyArray<Fact>; words: Words }) {
+  const { t } = words
+  const seen = new Set<string>()
+  const all = entries.flatMap((u): Array<readonly [string, string]> => {
+    const entry = doubtOf(topic, u, words)
+    const key = entry.join("\n")
+    return seen.has(key) ? [] : (seen.add(key), [entry])
+  })
+  // Who it is comes before the address.
+  if (topic === "payee") all.sort(([a], [b]) => Number(b.endsWith("Name") || b.endsWith("name")) - Number(a.endsWith("Name") || a.endsWith("name")))
+  const isAlso = kind === "also"
+  return (
+    <div className={isAlso ? "also" : "payee"}>
+      <p className={isAlso ? "label" : "strong"}>{isAlso ? t.also : t[kind][topic]}</p>
+      <Facts items={[...(isAlso ? [] : read), ...all.slice(0, DOUBTS)]} />
+      <p>
+        {!isAlso && (topic === "payee" || topic === "account") && `${t.askSeller} `}
+        <a href={`#${REST}`}>{all.length > DOUBTS ? t.moreEntries(all.length - DOUBTS) : t.compare}</a>
+      </p>
+    </div>
+  )
+}
+
+const doubtOf = (topic: Topic, u: UnmappedContent, { t, f, locale }: Words): readonly [label: string, value: string] => {
+  const place = placeOf(u.location)
+  const value = u.value.trim()
+  const label = termOf(u.term, locale) ?? pathOf(u.location, locale).at(-1) ?? u.location
+  if (topic === "kind") return [t.kind, codeInWords(value, locale)]
+  if (/Amount$/.test(place)) return [topic === "amount" ? t.due : label, f.money(value, u.attributes?.currencyID)]
+  if (topic === "amount") return [t.currency, value]
+  if (topic === "due") return [t.dueDate, f.date(dateIn(value))]
+  if (/^PaymentMeans\/PaymentMeansCode$|PaymentMeans\/TypeCode$/.test(place)) return [t.payBy, own(t.codes, value) ? `${t.codes[value]} (${t.code(value)})` : t.code(value)]
+  if (/^(PaymentReference|PaymentMeans\/PaymentID)$/.test(place)) return [t.paymentReference, value]
+  return [label, /^[A-Z]{2}\d{2}[A-Z\d]+$/.test(value) && (u.term === "BT-84" || u.term === "BT-91") ? iban(value) : value]
 }
 
 const accountFacts = ({ iban: number, accountId, bic, accountName }: ReceivedBankAccount, t: ViewerText): Fact[] => [
@@ -286,8 +323,13 @@ const adjustmentOf = (a: ReceivedAdjustment, currency: string | undefined, { t, 
   }
 }
 
-/** Only a positive amount gets the sign; a negative one has its own. */
-const signed = (sign: string, amount: string, currency: string | undefined, f: Formats) => `${isPositive(amount) ? sign : ""}${f.money(amount, currency)}`
+/** What an amount does to the sum: something taken off gets a minus, and if it is negative, it is added. */
+const signed = (sign: string, amount: string, currency: string | undefined, { f }: Words) => {
+  const effect = sign === "−" && (isPositive(amount) || isNegative(amount)) ? opposite(amount) : amount
+  return `${sign && isPositive(effect) ? "+" : ""}${f.money(effect, currency)}`
+}
+/** The amount as it is in the file, if it has the other sign there. */
+const statedAs = (sign: string, amount: string | undefined, currency: string | undefined, { t, f }: Words) => (sign === "−" && isNegative(amount) ? t.stated(f.money(amount!, currency)) : undefined)
 
 function Lines({ result, words }: { result: ReadResult; words: Words }) {
   const { invoice, totals } = result
@@ -352,7 +394,7 @@ const lineFacts = (line: ReceivedLine, { invoice: { currency }, totals }: ReadRe
   const adjustments = (list: ReadonlyArray<ReceivedAdjustment> | undefined, label: string, sign: string) =>
     (list ?? []).map((a): Fact => {
       const { reason, basis, amount } = adjustmentOf(a, currency, words)
-      return [label, joined(reason, basis, amount !== undefined && signed(sign, amount, currency, f))]
+      return [label, joined(reason, basis, amount !== undefined && [signed(sign, amount, currency, words), statedAs(sign, amount, currency, words)].filter(Boolean).join(" "))]
     })
   return [
     [t.period, periodOf(line.period, words)],
@@ -391,8 +433,11 @@ function Totals({ result: { invoice, totals }, words }: { result: ReadResult; wo
   const row = (label: string, value: string | undefined, { sign = "", isNeeded = false, className }: { sign?: string; isNeeded?: boolean; className?: string } = {}) =>
     (value !== undefined || isNeeded) && (
       <div className={className}>
-        <dt>{label}</dt>
-        <dd>{value === undefined ? missing : signed(sign, value, currency, f)}</dd>
+        <dt>
+          {label}
+          {statedAs(sign, value, currency, words) && <span className="hint"> {statedAs(sign, value, currency, words)}</span>}
+        </dt>
+        <dd>{value === undefined ? missing : signed(sign, value, currency, words)}</dd>
       </div>
     )
   return (
@@ -406,9 +451,9 @@ function Totals({ result: { invoice, totals }, words }: { result: ReadResult; wo
             <div key={i}>
               <dt>
                 {label}
-                <span className="hint"> {joined(reason, basis, vat && `${t.vat} ${vat}`, exemptionOf(a.vat, totals))}</span>
+                <span className="hint"> {joined(reason, basis, vat && `${t.vat} ${vat}`, exemptionOf(a.vat, totals))} {statedAs(sign, amount, currency, words)}</span>
               </dt>
-              <dd>{amount !== undefined && signed(sign, amount, currency, f)}</dd>
+              <dd>{amount !== undefined && signed(sign, amount, currency, words)}</dd>
             </div>
           )
         })}
@@ -418,7 +463,7 @@ function Totals({ result: { invoice, totals }, words }: { result: ReadResult; wo
         {row(t.vatTotal, totals.vat)}
         {row(t.gross, totals.gross, { isNeeded: true })}
         {row(t.prepaid, totals.prepaid, { sign: "−" })}
-        {invoice.prepaidAmount !== undefined && (totals.prepaid === undefined || !sameNumber(invoice.prepaidAmount, totals.prepaid)) && row(t.prepaidOnly, invoice.prepaidAmount)}
+        {invoice.prepaidAmount !== undefined && (totals.prepaid === undefined || !sameNumber(invoice.prepaidAmount, totals.prepaid)) && row(t.prepaidOnly, invoice.prepaidAmount, { sign: "−" })}
         {row(t.rounding, totals.rounding)}
         {row(t.due, totals.due, { isNeeded: true, className: "total" })}
         {invoice.taxCurrency && (

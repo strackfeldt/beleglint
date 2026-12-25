@@ -211,7 +211,23 @@
     background: color-mix(in oklab, transparent, var(--warn) 13%);
   }
   .payee .strong {
-    color: var(--warn);
+    color: light-dark(color-mix(in oklab, var(--warn), black 18%), var(--warn));
+  }
+  .due .payee {
+    margin-top: 10px;
+  }
+  .payee .strong + dl {
+    margin-top: 6px;
+  }
+  .payee a {
+    color: inherit;
+    text-decoration: underline;
+  }
+  .payee dt {
+    color: inherit;
+  }
+  .also {
+    font-size: 13px;
   }
   .payee p:last-child {
     margin-top: 6px;
@@ -304,14 +320,13 @@
   .sums {
     grid-column: 2;
     grid-row: 1;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(40%, 1fr) auto;
   }
   .sums dt {
     color: inherit;
   }
   .sums dd {
     text-align: end;
-    white-space: nowrap;
   }
   .sums .total {
     margin-top: 6px;
