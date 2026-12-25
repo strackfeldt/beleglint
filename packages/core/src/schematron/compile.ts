@@ -17,6 +17,7 @@ import { Scope, type Let, stringLiteral } from "./lets.ts"
 import { patternToSelect } from "./match.ts"
 import { SchematronCompileError } from "./errors.ts"
 import { orderChargePredicates, type Erratum } from "./errata.ts"
+import { codeLists } from "./code-lists.ts"
 
 export const SCH_NS = "http://purl.oclc.org/dsdl/schematron"
 export const XSL_NS = "http://www.w3.org/1999/XSL/Transform"
@@ -92,7 +93,7 @@ export interface CompileOptions {
    * One of the rule files that come with beleglint. Their expressions run as closures (program.ts),
    * whose results are compared with KoSIT's for exactly these files, and fontoxpath is only prepared
    * when it has to evaluate something. All other rules run on fontoxpath, which knows all of XPath.
-   * Asked once all includes are resolved.
+   * Asked once all includes and code lists are resolved.
    */
   readonly shipped?: () => boolean
 }
@@ -191,14 +192,17 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
   }
   collectLets(schema)
 
+  const inline = codeLists(globals, (href) => {
+    if (!options.resolveInclude) throw new SchematronCompileError(`document('${href}') but no include resolver given`)
+    return options.resolveInclude(href, options.path ?? "").content
+  })
+
   const functions = translateFunctions(
     schema.getElementsByTagNameNS(XSL_NS, "function"),
     namespaces,
     globals,
     source,
   )
-  const shipped = options.shipped?.() === true
-  if (!shipped) functions.register?.()
   Object.assign(namespaces, functions.namespaces)
 
   const patterns: CompiledPattern[] = []
@@ -221,7 +225,7 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
         if (erratum && erratum.upstream !== upstreamTest)
           throw new SchematronCompileError(`erratum for ${erratum.id} expects test "${erratum.upstream}", upstream has "${upstreamTest}"`)
         const test = erratum ? erratum.test : upstreamTest
-        const expr = orderChargePredicates(options.path ?? "", id, test)
+        const expr = inline(orderChargePredicates(options.path ?? "", id, test))
         const flag = a.getAttribute("flag") ?? "error"
         if (!FLAGS.has(flag)) throw new SchematronCompileError(`unknown flag "${flag}" on ${a.getAttribute("id") ?? test}`)
         const message = readMessage(a)
@@ -254,6 +258,8 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
     }
     patterns.push({ id, rules })
   }
+  const shipped = options.shipped?.() === true
+  if (!shipped) functions.register?.()
 
   return {
     ...(shipped ? { shipped: true } : {}),

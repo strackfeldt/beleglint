@@ -54,6 +54,11 @@ export const PROFILES: Readonly<Record<string, string>> = {
   "urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:basic": "ZUGFeRD/Factur-X BASIC",
   "urn:cen.eu:en16931:2017": "EN 16931 (ZUGFeRD/Factur-X EN 16931 / COMFORT)",
   "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended": "ZUGFeRD/Factur-X EXTENDED",
+  // ZUGFeRD 2.0, still accepted by the current rules.
+  "urn:zugferd.de:2p0:minimum": "ZUGFeRD/Factur-X MINIMUM",
+  "urn:zugferd.de:2p0:basicwl": "ZUGFeRD/Factur-X BASIC WL",
+  "urn:cen.eu:en16931:2017#compliant#urn:zugferd.de:2p0:basic": "ZUGFeRD/Factur-X BASIC",
+  "urn:cen.eu:en16931:2017#conformant#urn:zugferd.de:2p0:extended": "ZUGFeRD/Factur-X EXTENDED",
   "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0": "XRechnung 3.0 (ZUGFeRD XRECHNUNG)",
 }
 
@@ -147,13 +152,13 @@ export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, d
   if (matching.size === 0) return { kind: "none", reason: "no rule set matches this document's syntax and specification identifier", ...notes }
   // KoSIT: a document matching several scenarios is ambiguous and gets no scenario (e.g. two
   // guideline IDs, one for the extension and one for CVD). Mirror that instead of guessing.
-  const kositFamilies = [...matching.entries()].filter(([, v]) => v.some((r) => r.origin.kind === "kosit-scenario")).map(([id]) => id)
-  if (kositFamilies.length > 1) return { kind: "none", reason: `the document matches several rule sets (${kositFamilies.sort().join(", ")}), so the choice is ambiguous; choose one explicitly`, ...notes }
-  // Several rule-set families can otherwise match only through custom rule sets; prefer KoSIT-derived ones.
-  const families = [...matching.entries()].sort(
-    ([a, av], [b, bv]) => Number(!av.some((r) => r.origin.kind === "kosit-scenario")) - Number(!bv.some((r) => r.origin.kind === "kosit-scenario")) || a.localeCompare(b),
-  )
-  const [id, versions] = families[0]!
-  const picked = pickVersion(preferOwn(versions, date, isOwn), date)!
+  // Rule sets that KoSIT knows nothing of come last, so they never change what is chosen without them.
+  const rank = (versions: ReadonlyArray<RuleSet>) => (versions.some((r) => r.origin.kind === "kosit-scenario") ? 0 : versions.every((r) => r.origin.kind === "publisher") ? 2 : 1)
+  const families = [...matching.entries()].sort(([a, av], [b, bv]) => rank(av) - rank(bv) || a.localeCompare(b))
+  const [id, all] = families[0]!
+  const versions = preferOwn(all, date, isOwn)
+  const equals = families.filter(([, v]) => rank(v) === rank(versions)).map(([id]) => id)
+  if (equals.length > 1 && rank(versions) !== 1) return { kind: "none", reason: `the document matches several rule sets (${equals.join(", ")}), so the choice is ambiguous; choose one explicitly`, ...notes }
+  const picked = pickVersion(versions, date)!
   return { kind: "selected", ruleSet: picked.ruleSet, reason: `matched ${id}; version ${picked.ruleSet.version} ${picked.note} (${dateSource})`, ...notes }
 }

@@ -21,7 +21,7 @@ export const SchematronStep = Schema.Struct({
   kind: Schema.Literal("schematron"),
   name: Schema.String,
   file: Schema.String,
-  /** Files reachable via <include> (loaded up front so compilation stays synchronous). */
+  /** Files reachable via <include> or document() (loaded up front so compilation stays synchronous). */
   includes: Schema.Array(Schema.String),
   phase: Schema.optionalKey(Schema.String),
 })
@@ -48,6 +48,7 @@ export const RuleSet = Schema.Struct({
   origin: Schema.Union([
     Schema.Struct({ kind: Schema.Literal("kosit-scenario"), config: Schema.String, scenario: Schema.String }),
     Schema.Struct({ kind: Schema.Literal("en16931-standalone") }),
+    Schema.Struct({ kind: Schema.Literal("publisher"), name: Schema.String }),
     Schema.Struct({ kind: Schema.Literal("custom") }),
   ]),
   kositComparable: Schema.Boolean,

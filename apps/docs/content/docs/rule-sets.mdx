@@ -32,6 +32,7 @@ Pin a version if you need the same result later, for example in tests. Otherwise
 | `xrechnung-ubl-invoice`, `xrechnung-ubl-creditnote`, `xrechnung-cii` | XRechnung 3.0 |
 | `xrechnung-extension-ubl-invoice`, `xrechnung-extension-cii` | XRechnung 3.0 extension |
 | `xrechnung-cvd-ubl-invoice`, `xrechnung-cvd-ubl-creditnote`, `xrechnung-cvd-cii` | XRechnung for the clean vehicles directive |
+| `zugferd-minimum`, `zugferd-basic-wl`, `zugferd-basic`, `zugferd-extended` | ZUGFeRD 2.6 / Factur-X 1.10, profiles MINIMUM, BASIC WL, BASIC and EXTENDED |
 
 List them with their versions:
 
@@ -41,6 +42,20 @@ import { createValidator } from "beleglint"
 for (const { id, version, title } of await createValidator().ruleSets()) console.log(`${id}@${version}`, title)
 ```
 
+## ZUGFeRD and Factur-X
+
+The profile is in the specification identifier, so beleglint selects it by itself, also in files that still use the identifiers of ZUGFeRD 2.0:
+
+| Profile | Rule set |
+| --- | --- |
+| MINIMUM, BASIC WL, BASIC, EXTENDED | `zugferd-*`, with the schema and Schematron file of the profile |
+| EN 16931 (COMFORT) | `en16931-cii`, the rules that KoSIT uses. The extra Factur-X rules for this profile are not checked |
+| XRECHNUNG | `xrechnung-cii` |
+
+- Older ZUGFeRD 2 invoices are checked with version 2.6 too. Its publishers made it backward compatible and declared the earlier files obsolete.
+- MINIMUM and BASIC WL have no invoice lines. Their publishers call them accounting information, not invoices, so a valid file is not yet a full e-invoice.
+- KoSIT has no rules for these profiles. [How they were checked instead](/docs/conformance#zugferd-profiles).
+
 ## Updates
 
-The rules are in the npm package `@beleglint/rules`. When KoSIT or CEN publish a release, it is imported, compared with the KoSIT validator and released. Update both packages to get it: `npm update beleglint @beleglint/rules`.
+The rules are in the npm package `@beleglint/rules`. When KoSIT, CEN or the publishers of ZUGFeRD release new rules, they are imported, [compared](/docs/conformance) and released. Update both packages to get it: `npm update beleglint @beleglint/rules`.

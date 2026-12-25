@@ -127,6 +127,14 @@ export const startDaemon = async (configDir: string, port: number): Promise<Daem
 const REP = "http://www.xoev.de/de/validator/varl/1"
 const SC = "http://www.xoev.de/de/validator/framework/1/scenarios"
 
+/** One copy of each text. A part of a report would keep all of it in memory, and there are many thousands. */
+const texts = new Map<string, string>()
+const kept = (s: string): string => {
+  let copy = texts.get(s)
+  if (copy === undefined) texts.set((copy = Buffer.from(s).toString()), copy)
+  return copy
+}
+
 export const parseReport = (xml: string): KositResult => {
   const doc = parseXmlDocument(xml)
   const root = doc.documentElement!
@@ -136,16 +144,16 @@ export const parseReport = (xml: string): KositResult => {
   const steps = new Map<string, boolean>()
   const messages: KositMessage[] = []
   for (const s of byName(root, REP, "validationStepResult")) {
-    const id = s.getAttribute("id")!
+    const id = kept(s.getAttribute("id")!)
     steps.set(id, s.getAttribute("valid") === "true")
     for (const m of s.children.filter((c) => c.namespaceURI === REP && c.localName === "message")) {
       const loc = m.getAttribute("xpathLocation")
       messages.push({
-        code: m.getAttribute("code") ?? "",
-        level: m.getAttribute("level") as KositMessage["level"],
+        code: kept(m.getAttribute("code") ?? ""),
+        level: kept(m.getAttribute("level")!) as KositMessage["level"],
         step: id,
-        ...(loc ? { location: loc } : {}),
-        text: (m.textContent ?? "").replace(/\s+/g, " ").trim(),
+        ...(loc ? { location: kept(loc) } : {}),
+        text: kept((m.textContent ?? "").replace(/\s+/g, " ").trim()),
       })
     }
   }
@@ -155,6 +163,6 @@ export const parseReport = (xml: string): KositResult => {
   const processingErrors = new Set<string>()
   for (const m of explanation.matchAll(/Error processing schematron validation (.+?)\. Error is/g))
     for (const s of byName(root, REP, "validationStepResult"))
-      if (s.getElementsByTagNameNS(SC, "name")[0]?.textContent?.trim() === m[1]!.trim()) processingErrors.add(s.getAttribute("id")!)
-  return { scenario, accept, steps, messages, processingErrors }
+      if (s.getElementsByTagNameNS(SC, "name")[0]?.textContent?.trim() === m[1]!.trim()) processingErrors.add(kept(s.getAttribute("id")!))
+  return { scenario: scenario === undefined ? undefined : kept(scenario), accept, steps, messages, processingErrors }
 }

@@ -5,7 +5,7 @@
 [English](README.md) · **Deutsch**
 
 Prüfe XRechnung, ZUGFeRD, Factur-X und andere E-Rechnungen nach EN 16931 in TypeScript, und erstelle
-XRechnungen. beleglint kommt bei allen 1.293 Testrechnungen zum selben Ergebnis wie der offizielle
+XRechnungen. beleglint kommt bei allen mehr als 5.000 Testrechnungen für EN 16931 und XRechnung zum selben Ergebnis wie der offizielle
 KoSIT-Validator. Läuft in Node, im Browser und in Cloudflare Workers. Ohne Java. MIT.
 
 **[Im Browser ausprobieren](https://beleglint.vercel.app/de)** · [Dokumentation](https://beleglint.vercel.app/de/docs) ·
@@ -28,9 +28,11 @@ report.findings     // [{ ruleId: "BR-CO-16", severity: "error", message, locati
 
 Rechnungen erstellst du mit `createInvoice` aus [`beleglint/create`](https://beleglint.vercel.app/de/docs/create).
 
-beleglint führt die **offiziellen** Schematron-Regeln und XML-Schemas zu EN 16931 und XRechnung aus,
-dieselben Dateien wie der KoSIT-Validator, aber mit eigener Engine. Jede Änderung wird vor der
-Veröffentlichung mit dem KoSIT-Validator verglichen.
+beleglint führt die **offiziellen** Schematron-Regeln und XML-Schemas zu EN 16931, XRechnung und den
+ZUGFeRD-/Factur-X-Profilen mit eigener Engine aus. Vor jeder Veröffentlichung werden die Ergebnisse für EN 16931
+und XRechnung mit dem KoSIT-Validator verglichen. Für die ZUGFeRD-Profile MINIMUM, BASIC WL, BASIC und EXTENDED
+hat KoSIT keine Regeln; sie werden mit den kompilierten Regeln verglichen, die die Herausgeber von ZUGFeRD
+mitliefern.
 [So funktioniert der Vergleich, und das wird nicht geprüft](https://beleglint.vercel.app/de/docs/conformance)
 
 > beleglint ist nicht der offizielle KoSIT-Validator und nicht mit KoSIT, CEN oder FeRD verbunden.

@@ -65,6 +65,8 @@ export type Ast =
   /** `not(a/b/c)`, which most rules are; only in images. */
   | { readonly kind: "absent"; readonly names: ReadonlyArray<NameTest>; readonly attribute: boolean }
   | { readonly kind: "quantified"; readonly every: boolean; readonly name: string; readonly in: Ast; readonly satisfies: Ast }
+  /** One variable; the parser nests a `for` with several. */
+  | { readonly kind: "for"; readonly name: string; readonly in: Ast; readonly return: Ast }
 
 const UNSUPPORTED = Symbol()
 const fail = (): never => {
@@ -176,7 +178,8 @@ class Parser {
     if (word === "every" || word === "some" || word === "for" || word === "let") {
       this.space()
       if (this.s[this.i] === "$") {
-        if (word === "for" || word === "let") fail()
+        if (word === "let") fail()
+        if (word === "for") return this.forEach()
         const name = this.variable()
         if (!this.keyword("in")) fail()
         const source = this.single()
@@ -197,6 +200,15 @@ class Parser {
     }
     this.i = at
     return this.operators(1)
+  }
+
+  private forEach(): Ast {
+    const name = this.variable()
+    if (!this.keyword("in")) fail()
+    const source = this.single()
+    if (this.take(",")) return { kind: "for", name, in: source, return: this.forEach() }
+    if (!this.keyword("return")) fail()
+    return { kind: "for", name, in: source, return: this.single() }
   }
 
   private variable(): string {

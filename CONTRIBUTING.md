@@ -53,6 +53,9 @@ group never reaches the rules, or if KoSIT does not accept the invoices that the
   may say that it cannot evaluate something, but must never give another result. Add an expression there when you
   change how something is calculated.
 
+KoSIT has no rules for the ZUGFeRD profiles. The same command compares them with the publisher's own compiled
+rules, run with Saxon ([`zugferd.ts`](packages/conformance/src/zugferd.ts)); do not call that confirmed by KoSIT.
+
 The rule files stay unmodified. Where KoSIT's build of a rule differs from the published file, beleglint
 follows KoSIT; the few corrections are listed in [`errata.ts`](packages/core/src/schematron/errata.ts).
 

@@ -36,7 +36,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: packages/conformance/.cache
-          key: kosit-${{ hashFiles('packages/conformance/src/kosit.ts', 'packages/rules/manifest.json') }}
+          key: kosit-${{ hashFiles('packages/conformance/src/kosit.ts', 'packages/conformance/src/zugferd.ts', 'packages/rules/manifest.json') }}
       - name: Compare the XPath engines with Saxon
         working-directory: packages/conformance
         run: node --conditions=source src/characters.ts && node --conditions=source src/expressions.ts

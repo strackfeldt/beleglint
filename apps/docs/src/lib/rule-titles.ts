@@ -32,6 +32,18 @@ const vatTitles = (id: string, name: string): ReadonlyArray<string> => {
   ]
 }
 
+/** The Factur-X EXTENDED rules on VAT categories. "ini" ignores the exemption reasons, "rev" does not; "b" wants one of the two to hold. */
+const extendedVatTitles = Object.fromEntries(
+  Object.entries({ ...vatCategories, IG: "IGIC", IP: "IPSI" })
+    .filter(([id]) => id !== "AF" && id !== "AG")
+    .flatMap(([id, name]) => [
+      [`BR-FXEXT-${id}-01`, `VAT breakdown missing for ${name}`],
+      [`BR-FXEXT-${id}-08b`, `taxable amount wrong for ${name}`],
+      [`BR-FXEXT-${id}-08ini`, `taxable amount differs from the sum for ${name}`],
+      [`BR-FXEXT-${id}-08rev`, `taxable amount differs from the sum for ${name} with the same exemption reason`],
+    ]),
+)
+
 export const ruleTitles: Record<string, string> = {
   ...Object.fromEntries(
     Object.entries(vatCategories).flatMap(([id, name]) => vatTitles(id, name).map((title, i) => [`BR-${id}-${String(i + 1).padStart(2, "0")}`, title])),
@@ -150,6 +162,7 @@ export const ruleTitles: Record<string, string> = {
   "BR-CO-22": "reason for document level charge missing",
   "BR-CO-23": "reason for invoice line allowance missing",
   "BR-CO-24": "reason for invoice line charge missing",
+  "BR-CO-25": "due date or payment terms missing",
   "BR-CO-26": "seller identifier, registration number or VAT ID missing",
 
   "BR-DEC-01": "document level allowance amount has more than 2 decimals",
@@ -261,4 +274,33 @@ export const ruleTitles: Record<string, string> = {
   "PEPPOL-EN16931-R120": "invoice line net amount wrong",
   "PEPPOL-EN16931-R121": "base quantity must be above zero",
   "PEPPOL-EN16931-R130": "unit of base quantity and invoiced quantity differ",
+  ...extendedVatTitles,
+  "BR-FXEXT-S-09b": "VAT amount wrong for standard VAT rate",
+  "BR-FXEXT-01": "text of invoice note missing",
+  "BR-FXEXT-02": "text of invoice line note missing",
+  "BR-FXEXT-03": "tax number not allowed for this party",
+  "BR-FXEXT-06": "type of invoice line missing although it has a parent line",
+  "BR-FXEXT-08": "net amount of a group line is not the sum of its lines",
+  "BR-FXEXT-11": "parent line does not exist",
+  "BR-FXEXT-12": "net amount missing on a group line within a group",
+  "BR-FXEXT-13": "several gross prices without a price type",
+  "BR-FXEXT-14": "several net prices without a price type",
+  "BR-FXEXT-27": "type code is not in its code list",
+  "BR-FXEXT-BR-22": "invoiced quantity missing",
+  "BR-FXEXT-BR-23": "unit code of invoiced quantity missing",
+  "BR-FXEXT-BR-24": "invoice line net amount missing",
+  "BR-FXEXT-BR-26": "item net price missing or repeated",
+  "BR-FXEXT-BR-38": "reason for document level charge or tax missing",
+  "BR-FXEXT-BR-44": "reason for invoice line charge or tax missing",
+  "BR-FXEXT-BR-54-1": "item attribute name or code missing",
+  "BR-FXEXT-BR-54-2": "item attribute needs either a value or a measured value",
+  "BR-FXEXT-CII-DT-097a": "date and time not in the format YYYYMMDDHHMMSS",
+  "BR-FXEXT-CO-04": "VAT category of invoice line missing",
+  "BR-FXEXT-CO-10": "sum of line net amounts wrong",
+  "BR-FXEXT-CO-11": "sum of document level allowances wrong",
+  "BR-FXEXT-CO-12": "sum of document level charges wrong",
+  "BR-FXEXT-CO-13": "total amount without VAT wrong",
+  "BR-FXEXT-CO-15": "total amount with VAT wrong",
+  "BR-FXEXT-CO-16": "amount due for payment wrong",
+  "BR-FXEXT-CO-32": "invoice line net amount does not match price and quantity",
 }
