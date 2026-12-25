@@ -36,13 +36,22 @@ export const setAt = (draft: Draft, path: Path, value: unknown): Draft => {
 
 export const newLine = () => ({ unit: "C62", vat: { category: "S", rate: "19" } })
 
-/** A new invoice for the same seller. */
+/** The payment details that belong to the seller. The debtor's account, the mandate and references belong to one customer or invoice. */
+const sellerPayment = (payment: unknown): Container => {
+  const own = ["method", "code", "iban", "bic", "accountName", "creditorId"].flatMap((key) => {
+    const value = getAt(payment, [key])
+    return value === undefined ? [] : [[key, value] as const]
+  })
+  return { method: "transfer", ...Object.fromEntries(own) }
+}
+
+/** A new invoice for the same seller; nothing about the previous customer stays. */
 export const newDraft = (today: string, previous: Draft = {}): Draft => ({
   typeCode: "380",
   issueDate: today,
   seller: previous.seller ?? { address: { country: "DE" }, electronicAddress: { scheme: "EM" } },
   buyer: { address: { country: "DE" }, electronicAddress: { scheme: "EM" } },
-  payment: previous.payment ?? { method: "transfer" },
+  payment: sellerPayment(previous.payment),
   lines: [newLine()],
 })
 
@@ -65,22 +74,38 @@ export const withGroups = (draft: Draft): Draft => {
 const party = (name: string) => [
   ...["name", "address.line1", "address.postalCode", "address.city", "address.country", "vatId", "registrationId.value", "electronicAddress.scheme", "electronicAddress.value"].map((f) => `${name}.${f}`),
 ]
-/** The fields that have an input. `*` is any line. */
+/** The payment fields the form shows for each method. */
+const paymentFields: Record<string, ReadonlyArray<string>> = {
+  transfer: ["iban", "bic", "accountName"],
+  "sepa-direct-debit": ["mandateId", "creditorId", "debtorIban"],
+  other: ["code"],
+}
+/** The other fields that have an input. `*` is any line. */
 const inForm = new Set([
   ...["number", "typeCode", "issueDate", "dueDate", "buyerReference", "orderReference", "paymentTerms", "prepaidAmount", "notes.0"],
   ...["precedingInvoices.0.number", "precedingInvoices.0.issueDate", "delivery.date", "delivery.name", "delivery.address.line1", "delivery.address.postalCode", "delivery.address.city", "delivery.address.country"],
   ...party("seller"),
   ...["taxNumber", "contact.name", "contact.phone", "contact.email"].map((f) => `seller.${f}`),
   ...party("buyer"),
-  ...["method", "iban", "bic", "accountName", "mandateId", "creditorId", "debtorIban", "code"].map((f) => `payment.${f}`),
+  "payment.method",
   ...["name", "description", "quantity", "unit", "unitPrice", "vat.category", "vat.rate", "vat.exemptionReason"].map((f) => `lines.*.${f}`),
 ])
 const groups = new Set([...inForm].flatMap((f) => f.split(".").map((_, i, parts) => parts.slice(0, i).join("."))))
 
 /** What the draft holds and the form does not show. It ends up in the invoice, so the user must see it. */
-export const extras = (value: unknown, path: Path = []): ReadonlyArray<{ readonly path: Path; readonly value: unknown }> => {
+export const extras = (draft: Draft): ReadonlyArray<Extra> => {
+  const shown = paymentFields[String(getAt(draft, ["payment", "method"]))] ?? []
+  return hidden(draft, []).filter(({ path }) => !(path[0] === "payment" && path.length === 2 && shown.includes(String(path[1]))))
+}
+
+interface Extra {
+  readonly path: Path
+  readonly value: unknown
+}
+
+const hidden = (value: unknown, path: Path): ReadonlyArray<Extra> => {
   const name = path.map((p, i) => (path[0] === "lines" && i === 1 ? "*" : p)).join(".")
   if (inForm.has(name)) return []
   if (!groups.has(name) || !isContainer(value)) return [{ path, value }]
-  return Object.entries(value).flatMap(([key, child]) => extras(child, [...path, Array.isArray(value) ? Number(key) : key]))
+  return Object.entries(value).flatMap(([key, child]) => hidden(child, [...path, Array.isArray(value) ? Number(key) : key]))
 }

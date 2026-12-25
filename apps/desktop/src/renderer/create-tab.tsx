@@ -233,10 +233,7 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
           <Button
             variant="ghost"
             disabled={saving}
-            onClick={() => {
-              setOutcome(undefined)
-              onReplace(newDraft(today(), draft), c.freshDone)
-            }}
+            onClick={() => onReplace(newDraft(today(), draft), c.freshDone)}
           >
             <FilePlusIcon /> {c.fresh}
           </Button>

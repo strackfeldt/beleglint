@@ -22,6 +22,8 @@ export function App() {
   const t = texts[locale]
   const [tab, setTab] = useState("check")
   const [draft, setDraft] = useStored<Draft>("draft", () => newDraft(today()), isDraft)
+  // Counts replaced drafts. A new Create tab for each one drops the messages, and late results, of the one before.
+  const [replaced, setReplaced] = useState(0)
   const [offer, setOffer] = useState<Draft | null>(null)
   const [update, setUpdate] = useState<Update | null>(null)
   const [dropped, setDropped] = useState<ReadonlyArray<string>>([])
@@ -43,8 +45,12 @@ export function App() {
   const replaceDraft = useCallback(
     (next: Draft, message: string) => {
       const previous = draft
-      setDraft(next)
-      toast(message, { action: { label: t.undo, onClick: () => setDraft(previous) } })
+      const show = (value: Draft) => {
+        setDraft(value)
+        setReplaced((n) => n + 1)
+      }
+      show(next)
+      toast(message, { action: { label: t.undo, onClick: () => show(previous) } })
     },
     [draft, setDraft, t],
   )
@@ -115,7 +121,7 @@ export function App() {
           <CheckTab dropped={dropped} />
         </TabsContent>
         <TabsContent value="create" keepMounted className="min-h-0">
-          <CreateTab draft={draft} onChange={setDraft} onReplace={replaceDraft} />
+          <CreateTab key={replaced} draft={draft} onChange={setDraft} onReplace={replaceDraft} />
         </TabsContent>
         <TabsContent value="mcp" keepMounted className="min-h-0 overflow-y-auto">
           <McpTab />

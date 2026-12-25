@@ -36,7 +36,28 @@ describe("setAt", () => {
   })
 })
 
+describe("newDraft", () => {
+  const seller = { name: "Seller" }
+  const next = (payment: unknown) => newDraft("2026-12-25", { number: "1", seller, buyer: { name: "First customer" }, payment })
+  it("keeps the seller and their account, but no reference", () => {
+    const draft = next({ method: "transfer", iban: "DE1", bic: "B", accountName: "Seller", reference: "Invoice 1" })
+    expect(draft).toMatchObject({ seller, payment: { method: "transfer", iban: "DE1", bic: "B", accountName: "Seller" } })
+    expect(draft.payment).not.toHaveProperty("reference")
+  })
+  it("keeps nothing of the previous customer's direct debit", () => {
+    const draft = next({ method: "sepa-direct-debit", mandateId: "M1", creditorId: "C1", debtorIban: "DE2", reference: "Invoice 1" })
+    expect(draft.payment).toEqual({ method: "sepa-direct-debit", creditorId: "C1" })
+    expect(JSON.stringify(draft)).not.toContain("First customer")
+  })
+})
+
 describe("extras", () => {
+  it("lists payment fields that the form hides for the chosen method", () => {
+    const paths = (payment: unknown) => extras({ payment }).map((e) => e.path.join("."))
+    expect(paths({ method: "transfer", iban: "x", bic: "x", accountName: "x", code: "30", debtorIban: "x" })).toEqual(["payment.code", "payment.debtorIban"])
+    expect(paths({ method: "sepa-direct-debit", mandateId: "x", creditorId: "x", debtorIban: "x", reference: "x" })).toEqual(["payment.reference"])
+    expect(paths({ method: "other", code: "10", text: "x" })).toEqual(["payment.text"])
+  })
   it("finds nothing in a new invoice", () => expect(extras(newDraft("2026-12-25"))).toEqual([]))
   it("finds what the form does not show", () => {
     const draft = {
