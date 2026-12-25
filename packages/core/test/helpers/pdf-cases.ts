@@ -1,5 +1,6 @@
 // Small PDFs that each break one rule of PDF/A-3, or come close to it. For every one of them holds:
 // either beleglint sees a problem, or veraPDF accepts the result (test/pdf-verapdf.test.ts).
+import { deflateSync } from "node:zlib"
 import { REGULAR } from "../../src/pdf/noto-sans.ts"
 
 /** A PDF with one page and any objects; object 4 is the content of the page. `page` adds entries to the page. */
@@ -56,6 +57,26 @@ const composite = ({ font = "/Type /Font", cid = "/Type /Font", map = "/CIDToGID
     NOTO,
     stream(`/Type /CMap /CMapName /Own /CIDSystemInfo << /Registry (Adobe) /Ordering (${ordering}) /Supplement 0 >> /WMode ${mode}`, `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (${ordering}) /Supplement 0 >> def /CMapName /Own def /CMapType 1 def /WMode 0 def 1 begincodespacerange <0000> <ffff> endcodespacerange 1 begincidrange <0000> <ffff> ${first} endcidrange endcmap CMapName currentdict /CMap defineresource pop end end`),
   ])
+
+/** The same file with something else in the place of a text. Only before the objects are looked up, as there is no table of them. */
+const changed = (pdf: Uint8Array, from: string, to: string) => {
+  const s = Buffer.from(pdf).toString("latin1")
+  if (!s.includes(from)) throw new Error(`${from} is not in the PDF`)
+  return new Uint8Array(Buffer.from(s.replace(from, () => to), "latin1"))
+}
+/** A page whose content stands below this many nodes of the list of pages. */
+export const nestedPages = (depth: number, content: string, resources = "") =>
+  changed(
+    pdfOf(content, resources, Array.from({ length: depth }, (_, i) => `<< /Type /Pages /Count 1 /Kids [${i === depth - 1 ? 3 : i + 6} 0 R] >>`)),
+    "/Kids [3 0 R]", "/Kids [5 0 R]") // prettier-ignore
+/** A value behind this many references. */
+const chain = (from: number, length: number, value: string) => [...Array.from({ length }, (_, i) => `${from + i + 1} 0 R`), value]
+/** Compressed content whose last part, in CMYK, is missing. */
+const CUT_OFF = deflateSync(`${Array.from({ length: 500 }, (_, i) => `${i} ${(i * 7919) % 997} 10 10 re f`).join("\n")}\n0 1 1 0 k ${draw}`).toString("latin1").slice(0, 2000)
+const HELVETICA = "/Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
+/** Two pages lists that both have the page, with other sizes. */
+const sharedPage = (second: string) =>
+  changed(pdfOf(draw, "", ["<< /Type /Pages /Kids [3 0 R] /Count 1 >>", `<< /Type /Pages /Kids [3 0 R] /Count 1 ${second} >>`]), "/Kids [3 0 R] /Count 1", "/Kids [5 0 R 6 0 R] /Count 2")
 
 export const CASES: Readonly<Record<string, Uint8Array>> = {
   // Operands of page content
@@ -225,7 +246,65 @@ export const CASES: Readonly<Record<string, Uint8Array>> = {
   "unfinished signature": pdfOf("", "", ["<< /FT /Sig /T (A) /V << /Type /Sig /Filter /Adobe.PPKLite /Contents <00> >> >>"], "/AcroForm << /Fields [5 0 R] >>"),
   "empty signature": pdfOf("", "", ["<< /FT /Sig /T (A) >>"], "/AcroForm << /Fields [5 0 R] >>"),
 
+  // Parts that are hard to reach
+  "page below 150 nodes": nestedPages(150, draw),
+  "page below 150 nodes with a font that is not embedded": nestedPages(150, text, HELVETICA),
+  "page in two places": sharedPage(""),
+  "page in two places that looks different there": sharedPage("/Rotate 90"),
+  "list of pages in itself": changed(pdfOf(draw), "/Kids [3 0 R]", "/Kids [3 0 R 2 0 R]"),
+  "list of pages with a number": changed(pdfOf(draw), "/Kids [3 0 R]", "/Kids [3 0 R 5]"),
+  "list of pages without a list": changed(pdfOf(draw, "", ["<< /Type /Pages /Count 0 >>"]), "/Kids [3 0 R]", "/Kids [3 0 R 5 0 R]"),
+  "content that is a number": changed(pdfOf(draw), "/Contents 4 0 R", "/Contents [4 0 R 5]"),
+  "content behind many references": changed(pdfOf("", "", chain(5, 40, stream("", "0 1 1 0 k 0 0 10 10 re f"))), "/Contents 4 0 R", "/Contents 5 0 R"),
+  "annotation behind many references": pdfOf("", "", chain(5, 40, "<< /Type /Annot /Subtype /Movie /Rect [0 0 10 10] /F 4 >>"), "", "/Annots [5 0 R]"),
+  "annotations that are no list": pdfOf("", "", ["<< /Type /Annot /Subtype /Movie /Rect [0 0 10 10] /F 4 >>"], "", "/Annots 5 0 R"),
+  "annotation that is a number": pdfOf("", "", [], "", "/Annots [5]"),
+  "button whose type stands far above": pdfOf("", "", ["<< /Type /Annot /Subtype /Widget /Parent 7 0 R /Rect [0 0 10 10] /F 4 /AP << /N 6 0 R >> >>", form(""), ...Array.from({ length: 30 }, (_, i) => `<< /Parent ${i + 8} 0 R >>`), "<< /FT /Btn /T (A) >>"], "", "/Annots [5 0 R]"),
+  "field that is a part of itself": pdfOf("", "", ["<< /Type /Annot /Subtype /Widget /FT /Tx /T (A) /Parent 7 0 R /Rect [0 0 10 10] /F 4 /AP << /N 6 0 R >> >>", form(""), "<< /Parent 5 0 R >>"], "", "/Annots [5 0 R]"),
+  "list of pages with a wrong number": changed(pdfOf(draw), "/Count 1", "/Count 5"),
+  "list of pages whose number is a word": changed(pdfOf(draw), "/Count 1", "/Count /A"),
+  "page that is its own list": changed(pdfOf(draw), "/Pages 2 0 R", "/Pages 3 0 R"),
+  "catalog without a type": changed(pdfOf(draw), "/Type /Catalog", ""),
+  "layers without settings": pdfOf("", "", ["<< /Type /OCG /Name (Plan) >>"], "/OCProperties << /OCGs [5 0 R] >>"),
+  "layer that is missing": pdfOf("", "", [], "/OCProperties << /OCGs [5 0 R] /D << /Name (A) /Order [5 0 R] >> >>"),
+  "layer whose name is a list": pdfOf("", "", ["<< /Type /OCG /Name [] >>"], "/OCProperties << /OCGs [5 0 R] /D << /Name (A) /Order [5 0 R] >> >>"),
+  "CMYK profile that is overprinted in an unknown way": pdfOf(`/G gs /C cs 0 0 0 0 scn ${draw}`, "/ColorSpace << /C [/ICCBased 5 0 R] >> /ExtGState << /G << /OP true /op true /OPM 10 >> >>", [profile("prtrCMYK", 2, 4)]),
+  "rectangle with a list in it": pdfOf("0 0 10 [null] re f"),
+  "rectangle with three numbers": pdfOf("0 0 10 re f"),
+  "drawn font with a glyph that is a number": changed(type3("/Encoding << /Differences [65 /a] >>"), "/.notdef 6 0 R", "/.notdef 5"),
+  "pattern that is a number": pdfOf(`/Pattern cs /P scn ${draw}`, "/Pattern << /P 5 >>"),
+  "shading pattern without a shading": pdfOf(`/Pattern cs /P scn ${draw}`, "/Pattern << /P << /PatternType 2 >> >>"),
+  "graphics state that is a number": pdfOf(`/G gs ${draw}`, "/ExtGState << /G 5 >>"),
+  "soft mask without a drawing": state("/SMask << /S /Luminosity >>"),
+  "spot colour that differs far below": pdfOf(`/C cs 0 scn /D cs 0 scn ${draw}`, "/ColorSpace << /C [/Separation /A /DeviceRGB 5 0 R] /D [/Separation /A /DeviceRGB 17 0 R] >>", [...Array.from({ length: 11 }, (_, i) => `[${i + 6} 0 R]`), FUNCTION, ...Array.from({ length: 11 }, (_, i) => `[${i + 18} 0 R]`), OTHER]),
+  "inline image with several spot colours": pdfOf("BI /W 1 /H 1 /BPC 8 /CS /C ID \x01 EI EI 0 0 10 10 re f", "/ColorSpace << /C [/DeviceN [/A /B /C /D] /DeviceRGB 5 0 R << /Colorants << /A [/Separation /A /DeviceRGB 5 0 R] /B [/Separation /B /DeviceRGB 5 0 R] /C [/Separation /C /DeviceRGB 5 0 R] /D [/Separation /D /DeviceRGB 5 0 R] >> >>] >>", [FUNCTION]),
+  "inline image whose end is not clear": pdfOf("BI /W 1 /H 1 /BPC 8 /CS /G /F /RL ID \x00x\x80 EI /\xc3\xa4 BMC 0 1 1 0 k 0 0 10 10 re f EMC BI /W 1 /H 1 /BPC 8 /CS /G /F /RL ID \x00x\x80 EI"),
+  "font with two files": simple(`/Type /Font /BaseFont /AAAAAA+Noto ${WIDTHS} ${ENCODING}`, "/FontFile3 4 0 R"),
+  "font with a damaged file and an empty text": pdfOf("BT /F 12 Tf () Tj ET", "/Font << /F 5 0 R >>", ["<< /Type /Font /Subtype /Type1 /BaseFont /AAAAAA+A /FirstChar 65 /LastChar 65 /Widths [500] /FontDescriptor 6 0 R >>", "<< /Type /FontDescriptor /FontName /AAAAAA+A /Flags 32 /FontBBox [0 0 1 1] /ItalicAngle 0 /Ascent 1 /Descent 0 /CapHeight 1 /StemV 1 /FontFile 7 0 R >>", stream("", "x")]),
+  "composite font with two parts": changed(composite(), ">>] >>", ">> << /Type /Font >>] >>"),
+  "composite font with a damaged list of widths": composite({ widths: "/W [36 36 (a)]" }),
+
+  "content that is cut off": changed(pdfOf("%"), stream("", "%"), stream("/Filter /FlateDecode", CUT_OFF)),
+  "content that is cut off within a row": changed(pdfOf("%"), stream("", "%"), stream("/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 20 >>", deflateSync(Buffer.from(`\0${draw.padEnd(20)}\x000 1 1 0 k`)).toString("latin1"))),
+  "compressed content with a line end after it": changed(pdfOf("%"), stream("", "%"), stream("/Filter /FlateDecode", `${deflateSync(draw).toString("latin1")}\r\n`)),
+  "font with other characters among its digits": changed(simple(`/Type /Font /BaseFont /AAAAAA+Noto ${WIDTHS} ${ENCODING}`), FILE.slice(0, 200), `${FILE.slice(0, 200)}[]`),
+
+  // What is copied from the input, or changed in it
+  "long identity of the file": changed(pdfOf(draw), "/Root 1 0 R", `/Root 1 0 R /ID [(${N(32768)}) (a)]`),
+  "identity of the file": changed(pdfOf(draw), "/Root 1 0 R", "/Root 1 0 R /ID [<00112233445566778899aabbccddeeff> (a)]"),
+  "description in the trailer": changed(pdfOf(draw), "/Root 1 0 R", "/Root 1 0 R /Info << /Title (A) >>"),
+  "long description": changed(pdfOf(draw), "/Root 1 0 R", `/Root 1 0 R /Info << /Title (${N(32768)}) >>`),
+  "layers that share their settings": pdfOf("", "", ["<< /Type /OCG /Name (Plan) >>", "<< /Order [5 0 R] >>"], "/OCProperties << /OCGs [5 0 R] /D 6 0 R /Configs [6 0 R] >>"),
+  "layers with the same settings twice": pdfOf("", "", ["<< /Type /OCG /Name (Plan) >>", "<< /Name (A) >>"], "/OCProperties << /OCGs [5 0 R] /D << /Name (B) >> /Configs [6 0 R 6 0 R] >>"),
+  "layer that is no object": pdfOf("", "", [], "/OCProperties << /OCGs [<< /Type /OCG /Name (Plan) >>] /D << /Name (B) /Order [] >> >>"),
+  "name that becomes too long as UTF-8": pdfOf("", "", [`<< /Type /StructElem /S /${"\xff".repeat(100)} /P 6 0 R >>`, "<< /Type /StructTreeRoot /K 5 0 R >>"], "/StructTreeRoot 6 0 R"),
+  "name of a file that becomes too long": pdfOf("", "", [`<< /Type /Filespec /F (${"\xe4".repeat(20_000)}) /EF << /F 6 0 R >> >>`, stream("", "x")], "/Names << /EmbeddedFiles << /Names [(a) 5 0 R] >> >>"),
+  "attached files with one key": pdfOf("", "", ["<< /Type /Filespec /F (a.txt) /EF << /F 7 0 R >> >>", "<< /Type /Filespec /F (b.txt) /EF << /F 7 0 R >> >>", stream("", "x")], "/Names << /EmbeddedFiles << /Names [(a) 5 0 R (a) 6 0 R] >> >>"),
+  "drawings named like parts of files and signatures": pdfOf("/EF Do /ByteRange Do /AF Do", "/XObject << /EF 5 0 R /ByteRange 5 0 R /AF 5 0 R >>", [form("")]),
+  "output intent that names a profile elsewhere": pdfOf(`0 0 0 rg ${draw}`, "", [profile("mntrRGB ", 4, 3)], "/OutputIntents [<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (x) /DestOutputProfile 5 0 R /DestOutputProfileRef << >> >>]"),
+
   // The document
+  "name in a list that is not UTF-8": pdfOf("", "", [], "/PieceInfo << /A << /LastModified (D:2026) /Private [/\xff] >> >>"),
   "long name in a list": pdfOf("", "", [], `/PieceInfo << /A << /LastModified (D:2026) /Private [/${N(128)}] >> >>`),
   "long text in a list": pdfOf("", "", [], `/PieceInfo << /A << /LastModified (D:2026) /Private [(${N(32768)})] >> >>`),
   "long name of its own": pdfOf("", "", [`/${N(128)}`], "/PieceInfo << /A << /LastModified (D:2026) /Private 5 0 R >> >>"),

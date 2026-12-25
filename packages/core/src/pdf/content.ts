@@ -21,11 +21,20 @@ export interface Usage {
   text: boolean
 }
 
-export type Report = (code: PdfProblemCode, message: string, page: number | undefined) => void
+/**
+ * How a check ended: it looked at everything, or it said what is wrong. Every check has to return one,
+ * so the compiler does not accept one that stops early and says nothing.
+ */
+export type Verdict = "checked" | "reported"
+export type Report = (code: PdfProblemCode, message: string, page: number | undefined) => Verdict
 
 const OPERATORS = new Set(
   "b B b* B* BDC BI BMC BT BX c cm CS cs d d0 d1 Do DP EMC ET EX f F f* G g gs h i j J K k l m M MP n q Q re RG rg ri s S SC sc SCN scn sh T* Tc Td TD Tf Tj TJ TL Tm Tr Ts Tw Tz v w W W* y ' \"".split(" "),
 )
+/** Operators that take nothing but numbers, and how many. */
+const NUMBERS: Readonly<Record<string, number>> = table({
+  c: 6, cm: 6, d0: 2, d1: 6, g: 1, G: 1, i: 1, j: 1, J: 1, k: 4, K: 4, l: 2, m: 2, M: 1, re: 4, rg: 3, RG: 3, Tc: 1, Td: 2, TD: 2, TL: 1, Tm: 6, Tr: 1, Ts: 1, Tw: 1, Tz: 1, v: 4, w: 1, y: 4,
+}) // prettier-ignore
 const INTENTS = new Set(["RelativeColorimetric", "AbsoluteColorimetric", "Perceptual", "Saturation"])
 const BLEND_MODES = new Set(
   "Normal Compatible Multiply Screen Overlay Darken Lighten ColorDodge ColorBurn HardLight SoftLight Difference Exclusion Hue Saturation Color Luminosity".split(" "),
@@ -82,8 +91,8 @@ export class ContentReader {
     this.report = report
   }
 
-  private problem(code: PdfProblemCode, message: string) {
-    this.report(code, message, this.page)
+  private problem(code: PdfProblemCode, message: string): Verdict {
+    return this.report(code, message, this.page)
   }
 
   private first(what: object, key = ""): boolean {
@@ -97,12 +106,12 @@ export class ContentReader {
   // -------------------------------------------------------------------------------------------
   // Colour
 
-  private device(space: DeviceSpace, resources: PdfDict, depth = 0): Promise<void> | undefined {
+  private device(space: DeviceSpace, resources: PdfDict, depth = 0): Promise<Verdict> | Verdict {
     // A default colour space of the resources takes the place of the device's.
     const own = this.look(resources, "ColorSpace", `Default${space}`)
     if (own !== undefined) return this.space(own, resources, false, depth + 1)
     this.usage.device[space].add(resources)
-    return undefined
+    return "checked"
   }
 
   private readonly profiles = new Map<PdfDict, IccHeader | undefined>()
@@ -111,7 +120,7 @@ export class ContentReader {
     return this.profiles.get(stream.dict)
   }
 
-  async space(v: Value | undefined, resources: PdfDict, inline = false, depth = 0): Promise<void> {
+  async space(v: Value | undefined, resources: PdfDict, inline = false, depth = 0): Promise<Verdict> {
     const { doc } = this
     if (depth > 8) return this.problem("color", "A colour space is defined by itself.")
     const s = doc.get(v)
@@ -120,23 +129,23 @@ export class ContentReader {
       if (inline) name = INLINE_SPACES[name] ?? name
       const device = DEVICE[name]
       if (device) return this.device(device, resources, depth)
-      if (name === "Pattern") return
+      if (name === "Pattern") return "checked"
       const named = this.look(resources, "ColorSpace", name)
       if (named === undefined || doc.name(named) === name) return this.problem("content", `The colour space ${name} is not defined.`)
       return this.space(named, resources, false, depth + 1)
     }
     if (!Array.isArray(s)) return this.problem("color", "A colour space could not be read.")
-    if (!inline && !this.first(s, String(this.resourceId(resources)))) return
+    if (!inline && !this.first(s, String(this.resourceId(resources)))) return "checked"
     const kind = doc.name(s[0])
     if (s.length === 1 && kind) return this.space(s[0], resources, false, depth + 1)
-    if (kind === "CalRGB" || kind === "CalGray" || kind === "Lab") return
+    if (kind === "CalRGB" || kind === "CalGray" || kind === "Lab") return "checked"
     if (kind === "Indexed" || (inline && kind === "I") || kind === "Pattern") return this.space(s[1], resources, inline, depth + 1)
     if (kind === "ICCBased") {
       const stream = doc.stream(s[1])
       const icc = stream && (await this.profile(stream))
       if (!icc || icc.components !== doc.number(stream!.dict.get("N"))) return this.problem("color", "An embedded colour profile is damaged or of a kind that PDF/A-3 does not allow.")
       if (icc.space === "CMYK") this.usage.iccCmyk = true
-      return
+      return "checked"
     }
     if (kind === "Separation" || kind === "DeviceN") {
       const names = kind === "Separation" ? [doc.name(s[1])] : (doc.array(s[1]) ?? []).map((n) => doc.name(n))
@@ -156,7 +165,7 @@ export class ContentReader {
       }
       return this.space(s[2], resources, false, depth + 1)
     }
-    this.problem("color", `The colour space ${kind ?? "without a name"} is not allowed.`)
+    return this.problem("color", `The colour space ${kind ?? "without a name"} is not allowed.`)
   }
 
   private readonly ids = new Map<object, number>()
@@ -168,7 +177,8 @@ export class ContentReader {
   /** The same text for the same definition, wherever its parts are stored. */
   private definition(v: Value, depth = 0): string {
     const out = writeValue(v, (r) => {
-      if (depth > 8) return "…"
+      // Then only the same object counts as the same.
+      if (depth > 8) return `… ${r.num}`
       const stream = this.doc.stream(r)
       if (stream) this.doc.work.object(stream.data.length)
       return this.definition(this.doc.get(r) ?? null, depth + 1) + (stream ? latin1(stream.data) : "")
@@ -181,10 +191,10 @@ export class ContentReader {
   // -------------------------------------------------------------------------------------------
   // Resources
 
-  async image(ref: Value, resources: PdfDict, isMask = false) {
+  async image(ref: Value, resources: PdfDict, isMask = false): Promise<Verdict> {
     const { doc } = this
     const { dict } = doc.stream(ref)!
-    if (!this.first(dict, `${this.resourceId(resources)} ${isMask}`)) return
+    if (!this.first(dict, `${this.resourceId(resources)} ${isMask}`)) return "checked"
     dict.delete("Alternates")
     dict.delete("OPI")
     if (doc.get(dict.get("Interpolate")) === true) dict.delete("Interpolate")
@@ -196,6 +206,7 @@ export class ContentReader {
     this.bits(doc.get(dict.get("BitsPerComponent")), mask)
     if (!mask && dict.has("ColorSpace")) await this.space(dict.get("ColorSpace"), resources)
     for (const key of ["SMask", "Mask"]) if (doc.stream(dict.get(key))) await this.image(dict.get(key)!, resources, key === "Mask")
+    return "checked"
   }
 
   private bits(bits: Value | undefined, mask: boolean) {
@@ -215,18 +226,18 @@ export class ContentReader {
     const blend = doc.get(state.get("BM"))
     if (blend !== undefined && (Array.isArray(blend) ? blend : [blend]).some((b) => !BLEND_MODES.has(doc.name(b) ?? ""))) this.problem("content", "The page content uses an unknown blend mode.")
     if (state.has("RI") && !INTENTS.has(doc.name(state.get("RI")) ?? "")) this.problem("content", "The page content uses an unknown rendering intent.")
-    if (doc.number(state.get("OPM")) === 1) this.usage.overprintMode1 = true
+    if (state.has("OPM") && doc.number(state.get("OPM")) !== 0) this.usage.overprintMode1 = true
     if (["OP", "op"].some((key) => doc.get(state.get(key)) === true)) this.usage.overprint = true
     const mask = doc.dict(state.get("SMask"))
-    if (mask && doc.stream(mask.get("G"))) await this.form(mask.get("G")!, resources, { font: undefined, mode: 0 })
+    if (mask) await this.form(mask.get("G"), resources, { font: undefined, mode: 0 })
     const font = doc.dict(doc.array(state.get("Font"))?.[0])
     return font ? { ...text, font } : text
   }
 
-  async form(ref: Value, resources: PdfDict, text: TextState): Promise<void> {
+  async form(ref: Value | undefined, resources: PdfDict, text: TextState): Promise<Verdict> {
     const { doc } = this
     const stream = doc.stream(ref)
-    if (!stream) return
+    if (!stream) return this.problem("content", "The page content uses a drawing that could not be read.")
     const { dict } = stream
     dict.delete("OPI")
     if (doc.name(dict.get("Subtype2")) === "PS" || dict.has("PS")) this.problem("content", "The page content contains PostScript.")
@@ -234,7 +245,7 @@ export class ContentReader {
     const group = doc.dict(dict.get("Group"))
     const own = this.resourcesOf(dict, resources)
     if (group?.has("CS")) await this.space(group.get("CS"), own)
-    await this.content(dict, [ref], own, text)
+    return this.content(dict, [ref!], own, text)
   }
 
   /** Find a named resource. */
@@ -273,7 +284,7 @@ export class ContentReader {
     }
   }
 
-  private useFont(text: TextState, strings: ReadonlyArray<Uint8Array>) {
+  private useFont(text: TextState, strings: ReadonlyArray<Uint8Array>): Verdict {
     const { font, mode } = text
     if (!font) return this.problem("content", "Text is shown without a font.")
     this.usage.text ||= strings.some((s) => s.length > 0)
@@ -288,10 +299,11 @@ export class ContentReader {
       this.doc.keep(200 + s.length)
       known.add(key)
     }
+    return "checked"
   }
 
   /** The glyphs of a Type 3 font are content of their own. */
-  async type3(font: PdfDict, resources: PdfDict, strings: ReadonlyArray<Uint8Array>, hidden: boolean) {
+  async type3(font: PdfDict, resources: PdfDict, strings: ReadonlyArray<Uint8Array>, hidden: boolean): Promise<Verdict> {
     const { doc } = this
     const own = this.resourcesOf(font, resources)
     const glyphs = doc.dict(font.get("CharProcs"))
@@ -299,6 +311,7 @@ export class ContentReader {
       for (const ref of glyphs?.values() ?? []) {
         const stream = doc.stream(ref)
         if (stream) await this.content(stream.dict, [ref], own, { font: undefined, mode: 0 })
+        else this.problem("font", "A Type 3 font has a glyph that could not be read.")
       }
     let known = this.type3Fonts.get(font)
     if (!known) this.type3Fonts.set(font, (known = { names: this.type3Names(font), checked: new Set() }))
@@ -318,8 +331,9 @@ export class ContentReader {
         const start = await doc.decode(stream).catch(() => new Uint8Array())
         const width = /^\s*([-+.\d]+)(?:\s+[-+.\d]+){1,5}\s+d[01]\b/.exec(latin1(start.subarray(0, 300)))?.[1]
         const stated = c >= first && c <= last ? doc.number(widths[c - first]) : 0
-        if (width === undefined || Math.abs(Number(width) - (stated ?? 0)) > 1) return this.problem("font", "The widths of a Type 3 font differ from its glyphs.")
+        if (width === undefined || !(Math.abs(Number(width) - (stated ?? 0)) <= 1)) return this.problem("font", "The widths of a Type 3 font differ from its glyphs.")
       }
+    return "checked"
   }
   private readonly type3Fonts = new Map<PdfDict, { readonly names: ReadonlyArray<string | undefined>; readonly checked: Set<number> }>()
   private type3Names(font: PdfDict) {
@@ -340,10 +354,10 @@ export class ContentReader {
     for (const fault of faultsOf(v)) this.problem("content", `The page content has ${fault}.`)
   }
 
-  async content(owner: PdfDict, streams: ReadonlyArray<Value>, resources: PdfDict, text: TextState): Promise<void> {
+  async content(owner: PdfDict, streams: ReadonlyArray<Value>, resources: PdfDict, text: TextState): Promise<Verdict> {
     const { doc } = this
     if (text.font && !this.fontIds.has(text.font)) this.fontIds.set(text.font, this.fontIds.size)
-    if (!this.first(owner, `${this.resourceId(resources)} ${text.mode} ${text.font ? this.fontIds.get(text.font) : ""}`)) return
+    if (!this.first(owner, `${this.resourceId(resources)} ${text.mode} ${text.font ? this.fontIds.get(text.font) : ""}`)) return "checked"
     let bytes: Uint8Array
     try {
       const parts: Uint8Array[] = []
@@ -370,7 +384,7 @@ export class ContentReader {
     }
     const stack: TextState[] = []
     let operands: Value[] = []
-    let pending: Promise<void> | undefined
+    let pending: Promise<Verdict> | Verdict | undefined
     const strings = (v: Value | undefined): Uint8Array[] => (v instanceof PdfString ? [v.bytes] : Array.isArray(v) ? v.flatMap(strings) : [])
     try {
       for (parser.skipWs(); parser.pos < bytes.length; parser.skipWs()) {
@@ -384,6 +398,8 @@ export class ContentReader {
         const last = operands.at(-1)
         if (!OPERATORS.has(op)) {
           this.problem("content", "The page content has an unknown operator.")
+        } else if ((NUMBERS[op] ?? 0) > operands.length || (op in NUMBERS && operands.some((v) => typeof v !== "number"))) {
+          this.problem("content", `The page content uses the operator ${op} without the numbers that it needs.`)
         } else if (op === "q") {
           if (stack.length < 1000) stack.push(text)
           if (stack.length > 28) this.problem("content", "The page content nests graphics states more than 28 deep.")
@@ -400,10 +416,15 @@ export class ContentReader {
         else if (op === "k" || op === "K") pending = this.device("CMYK", resources)
         else if (op === "cs" || op === "CS") await this.space(a, resources)
         else if ((op === "scn" || op === "SCN") && nameOf(last) !== undefined) await this.pattern(resource("Pattern", last), resources)
-        else if (op === "sh") await this.shading(resource("Shading", a), resources)
+        else if (op === "sh") {
+          const shading = resource("Shading", a)
+          if (doc.get(shading) !== undefined) await this.shading(shading, resources)
+        }
         else if (op === "gs") {
-          const state = doc.dict(resource("ExtGState", a))
+          const found = resource("ExtGState", a)
+          const state = doc.dict(found)
           if (state) text = await this.graphicsState(state, resources, text)
+          else if (doc.get(found) !== undefined) this.problem("content", "The page content uses a graphics state that could not be read.")
         } else if (op === "ri") {
           if (!INTENTS.has(nameOf(a) ?? "")) this.problem("content", "The page content uses an unknown rendering intent.")
         } else if (op === "Do") {
@@ -415,7 +436,7 @@ export class ContentReader {
         } else if ((op === "BDC" || op === "DP") && nameOf(last) !== undefined) resource("Properties", last)
         else if (op === "BI") await this.inlineImage(parser, resources)
         // Only then: a page can have a million of these operators.
-        if (pending) await pending
+        if (typeof pending === "object") await pending
         pending = undefined
         operands = []
         budget.release()
@@ -428,27 +449,30 @@ export class ContentReader {
     if (parser.badBracket) this.problem("content", "The page content has a bracket that closes nothing.")
     if (parser.badReference) this.problem("content", "The page content refers to an object of the PDF.")
     if (parser.badHex) this.problem("content", "The page content has a damaged hexadecimal string.")
+    return "checked"
   }
 
-  private async pattern(ref: Value | undefined, resources: PdfDict) {
+  private async pattern(ref: Value | undefined, resources: PdfDict): Promise<Verdict> {
     const { doc } = this
+    if (doc.get(ref) === undefined) return "reported" // as a name that is not defined
     const stream = doc.stream(ref)
     if (stream) {
       return this.content(stream.dict, [ref!], this.resourcesOf(stream.dict, resources), { font: undefined, mode: 0 })
     }
     const pattern = doc.dict(ref)
-    if (!pattern) return
+    if (!pattern) return this.problem("content", "The page content uses a pattern that could not be read.")
     await this.shading(pattern.get("Shading"), resources)
     const state = doc.dict(pattern.get("ExtGState"))
     if (state) await this.graphicsState(state, resources, { font: undefined, mode: 0 })
+    return "checked"
   }
 
-  private async shading(ref: Value | undefined, resources: PdfDict) {
+  private async shading(ref: Value | undefined, resources: PdfDict): Promise<Verdict> {
     const shading = this.doc.dict(ref)
-    if (shading) await this.space(shading.get("ColorSpace"), resources)
+    return shading ? this.space(shading.get("ColorSpace"), resources) : this.problem("content", "The page content uses a shading that could not be read.")
   }
 
-  private async inlineImage(parser: Parser, resources: PdfDict) {
+  private async inlineImage(parser: Parser, resources: PdfDict): Promise<Verdict> {
     const image: PdfDict = new Map()
     for (;;) {
       const key = parser.value()
@@ -483,11 +507,15 @@ export class ContentReader {
       if (!(parser.pos >= start)) throw new Error("inline image of a negative size")
     }
     const b = parser.b
-    for (let i = parser.pos; i < b.length - 1; i++) {
-      if (b[i] !== 0x45 || b[i + 1] !== 0x49 || (i > parser.pos && !isSpace(b[i - 1]!)) || (i + 2 < b.length && !isSpace(b[i + 2]!))) continue
-      if (b.subarray(i + 2, i + 12).some((c) => c > 126 || (c < 32 && !isSpace(c)))) continue
+    for (let i = start; i < b.length - 1; i++) {
+      if (b[i] !== 0x45 || b[i + 1] !== 0x49 || (i > start && i !== parser.pos && !isSpace(b[i - 1]!)) || (i + 2 < b.length && !isSpace(b[i + 2]!))) continue
+      if (i < parser.pos || b.subarray(i + 2, i + 12).some((c) => c > 126 || (c < 32 && !isSpace(c)))) {
+        // Probably part of the data. But if another program sees the end here, what follows is content that nobody looked at.
+        this.problem("image", "The page content has an image whose end is not clear.")
+        continue
+      }
       parser.pos = i + 2
-      return
+      return "checked"
     }
     throw new Error("inline image without an end")
   }
@@ -530,7 +558,7 @@ export const faultsOf = (v: Value, found = new Set<string>()): Set<string> => {
 }
 
 /** Numbers that PDF/A does not allow. */
-export const isOutOfRange = (n: number) => Math.abs(n) > 3.403e38 || (Number.isInteger(n) && (n > 2147483647 || n < -2147483648)) || (n !== 0 && Math.abs(n) < 1.175e-38)
+export const isOutOfRange = (n: number) => !Number.isFinite(n) || Math.abs(n) > 3.403e38 || (Number.isInteger(n) && (n > 2147483647 || n < -2147483648)) || (n !== 0 && Math.abs(n) < 1.175e-38)
 
 const isSpace = (c: number) => c === 32 || c === 10 || c === 13 || c === 9 || c === 0 || c === 12
 

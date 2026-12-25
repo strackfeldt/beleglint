@@ -408,13 +408,39 @@ const inflate = async (data: Uint8Array, budget: Budget): Promise<Decoded> => {
     out.set(c, o)
     o += c.length
   }
-  return { bytes: out, complete: result.complete }
+  // Often something follows the data, such as a line end. The checksum tells whether all of it was read.
+  if (!result.complete) budget.visit(out.length)
+  return { bytes: out, complete: result.complete || hasChecksum(data, out) }
 }
+
+/** Whether the checksum of the content (Adler-32) is at the end of the compressed data, or shortly before it. */
+const hasChecksum = (data: Uint8Array, content: Uint8Array) => {
+  let [a, b] = [1, 0]
+  for (let i = 0; i < content.length; ) {
+    // As many as fit in 32 bits before the next division.
+    for (const end = Math.min(i + 3800, content.length); i < end; i++) b += a += content[i]!
+    a %= 65521
+    b %= 65521
+  }
+  const sum = [b >> 8, b & 255, a >> 8, a & 255]
+  for (let at = data.length - 4; at >= Math.max(2, data.length - 36); at--) if (sum.every((x, i) => data[at + i] === x)) return true
+  return false
+}
+
+/** Whether the data consists of nothing but the characters of its encoding, and line ends and the like, up to the end mark. */
+const isClean = (data: Uint8Array, isPart: (c: number) => boolean, mark: number) => {
+  for (const c of data) {
+    if (c === mark) return true
+    if (!isPart(c) && !WS.has(c)) return false
+  }
+  return true
+}
+const isHex = (c: number) => (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x46) || (c >= 0x61 && c <= 0x66)
 
 const asciiHex = (data: Uint8Array, budget: Budget) => {
   budget.visit(data.length)
   let digits = 0
-  for (const c of data) if ((c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x46) || (c >= 0x61 && c <= 0x66)) digits++
+  for (const c of data) if (isHex(c)) digits++
   const size = Math.ceil(digits / 2)
   budget.unpack(size, size)
   return hexBytes(data)
@@ -470,9 +496,9 @@ const ascii85 = (data: Uint8Array, budget: Budget): Uint8Array => {
   return out
 }
 
-const unpredict = (data: Uint8Array, parms: PdfDict | undefined, budget: Budget): Uint8Array => {
+const unpredict = (data: Uint8Array, parms: PdfDict | undefined, budget: Budget): Decoded => {
   const predictor = num(parms?.get("Predictor")) ?? 1
-  if (predictor < 2) return data
+  if (predictor < 2) return { bytes: data, complete: true }
   budget.visit(data.length)
   const colors = int(parms?.get("Colors")) ?? 1
   const bpc = int(parms?.get("BitsPerComponent")) ?? 8
@@ -483,11 +509,11 @@ const unpredict = (data: Uint8Array, parms: PdfDict | undefined, budget: Budget)
   if (predictor === 2) {
     const out = Uint8Array.from(data)
     for (let r = 0; r < out.length; r += rowLen) for (let i = r + bpp; i < Math.min(r + rowLen, out.length); i++) out[i] = (out[i]! + out[i - bpp]!) & 255
-    return out
+    return { bytes: out, complete: true }
   }
   // PNG predictors: each row prefixed by a filter-type byte.
   const rows = Math.floor(data.length / (rowLen + 1))
-  if (rows === 0) return new Uint8Array() // the length of a row is not to be trusted
+  if (rows === 0) return { bytes: new Uint8Array(), complete: data.length === 0 } // the length of a row is not to be trusted
   const out = new Uint8Array(rows * rowLen)
   let prev = new Uint8Array(rowLen)
   for (let r = 0; r < rows; r++) {
@@ -513,7 +539,7 @@ const unpredict = (data: Uint8Array, parms: PdfDict | undefined, budget: Budget)
     out.set(cur, r * rowLen)
     prev = cur
   }
-  return out
+  return { bytes: out, complete: rows * (rowLen + 1) === data.length }
 }
 const paeth = (a: number, b: number, c: number) => {
   const p = a + b - c
@@ -548,11 +574,16 @@ const decode = async (dict: PdfDict, data: Uint8Array, resolve: (v: PdfValue | u
     const parm = own instanceof Map ? own : undefined
     if (filter === "FlateDecode" || filter === "Fl") {
       const inflated = await inflate(out, budget)
-      out = unpredict(inflated.bytes, parm, budget)
-      complete &&= inflated.complete
-    } else if (filter === "ASCIIHexDecode" || filter === "AHx") out = asciiHex(out, budget)
-    else if (filter === "ASCII85Decode" || filter === "A85") out = ascii85(out, budget)
-    else throw new UnsupportedFilter(filter ?? "an unknown filter")
+      const rows = unpredict(inflated.bytes, parm, budget)
+      out = rows.bytes
+      complete &&= inflated.complete && rows.complete
+    } else if (filter === "ASCIIHexDecode" || filter === "AHx") {
+      complete &&= isClean(out, isHex, 0x3e)
+      out = asciiHex(out, budget)
+    } else if (filter === "ASCII85Decode" || filter === "A85") {
+      complete &&= isClean(out, (c) => (c >= 0x21 && c <= 0x75) || c === 0x7a, 0x7e)
+      out = ascii85(out, budget)
+    } else throw new UnsupportedFilter(filter ?? "an unknown filter")
   }
   return { bytes: out, complete }
 }
@@ -1261,7 +1292,7 @@ const INVOICE = [
 ] as const
 
 /** Of any version: whether there are rules for it is decided later. */
-const isInvoice = (root: Root | undefined) => root !== undefined && INVOICE.some(([local, namespace]) => root.local === local && namespace.test(root.namespace))
+export const isInvoice = (root: Root | undefined) => root !== undefined && INVOICE.some(([local, namespace]) => root.local === local && namespace.test(root.namespace))
 
 /** Whether the last tag closes the root element. Comments and the like may contain anything, so they are skipped. */
 const isWhole = (b: Uint8Array, root: Root) => {
@@ -1295,7 +1326,8 @@ const listed = (names: ReadonlyArray<string>) => {
   return `${shown.join(", ")}${names.length > shown.length ? ` and ${names.length - shown.length} more` : ""}`
 }
 
-const extractInvoice = async (pdf: Uint8Array): Promise<ExtractResult> => {
+/** Like extractInvoiceFromPdf, but rejects with a `PdfLimitError` if the PDF takes up too much memory. */
+export const extractInvoice = async (pdf: Uint8Array): Promise<ExtractResult> => {
   // Encrypted PDFs (even with an empty user password) encrypt embedded streams too.
   const encrypted = /\/Encrypt\s/.test(latin1(pdf.subarray(Math.max(0, pdf.length - 4096))))
   let attachments: Attachment[]
@@ -1353,5 +1385,5 @@ const extractInvoice = async (pdf: Uint8Array): Promise<ExtractResult> => {
 }
 
 // For src/pdf/document.ts, which writes PDFs.
-export { PdfName, PdfObjects, PdfRef, PdfString, Parser, decodeStream, hexBytes, latin1, decodeText }
+export { PdfName, PdfObjects, PdfRef, PdfString, Parser, decode, decodeStream, hexBytes, latin1, decodeText }
 export type { PdfValue, PdfDict, PdfObject }
