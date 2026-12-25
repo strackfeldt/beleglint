@@ -6,16 +6,16 @@ import { createInvoice } from "../src/create.ts"
 import { CREDIT_NOTE_CODES, INVOICE_CODES } from "../src/create/codes.ts"
 import { validate } from "../src/index.ts"
 import { createInvoicePdf, embedInvoice, PdfConformanceError, PdfInputError } from "../src/pdf.ts"
-import { extractInvoiceFromPdf, listAttachments } from "../src/pdf/extract.ts"
+import { extractInvoiceFromPdf, listAttachments, PdfString } from "../src/pdf/extract.ts"
 import { checkTrueType, readTrueType } from "../src/pdf/font-programs.ts"
 import { LABELS } from "../src/pdf/labels.ts"
 import { BOLD, REGULAR } from "../src/pdf/noto-sans.ts"
 import { viewOf } from "../src/pdf/view.ts"
-import { PdfDocument } from "../src/pdf/document.ts"
+import { openPdf, PdfDocument } from "../src/pdf/document.ts"
 import { type Element, parseXmlDocument } from "../src/xml.ts"
 import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomInvoice } from "./helpers/invoices.ts"
-import { makePdf, shownText } from "./helpers/pdf.ts"
-import { CASES, pdfOf } from "./helpers/pdf-cases.ts"
+import { makePdf, type ShownText, shownText } from "./helpers/pdf.ts"
+import { CASES, nestedPages, pdfOf } from "./helpers/pdf-cases.ts"
 
 const fixture = (name: string) => new Uint8Array(readFileSync(new URL(`fixtures/${name}`, import.meta.url)))
 const cii = async (input = minimal) => (await createInvoice(input, { syntax: "cii", validate: false })).xml
@@ -124,6 +124,62 @@ describe("embedInvoice()", () => {
     expect(/\/FS (\d+ 0 R)/.exec(text(result.pdf))?.[1]).toBe(/\/AF ?\[(\d+ 0 R)/.exec(text(result.pdf))?.[1])
   })
 
+  /** The attached files with their content, and the names under which the document lists them. */
+  const filesOf = async (pdf: Uint8Array) => {
+    const { doc } = (await openPdf(pdf))!
+    const names = doc.array(doc.dict(doc.dict(doc.dict(doc.root)!.get("Names"))!.get("EmbeddedFiles"))!.get("Names"))!
+    return {
+      files: Object.fromEntries((await listAttachments(pdf)).map((f) => [f.name, new TextDecoder().decode(f.bytes)])),
+      keys: names.filter((_, i) => i % 2 === 0).map((key) => text((doc.get(key) as unknown as PdfString).bytes)),
+    }
+  }
+
+  it("does not lose a file that only has the name of an invoice", async () => {
+    const files = await makePdf([{ name: "factur-x.xml", bytes: new TextEncoder().encode("<order/>") }, { name: "xrechnung.xml", bytes: fixture("xrechnung.cii.xml") }, { name: "XRechnung.xml", bytes: new TextEncoder().encode("?") }]) // prettier-ignore
+    const xml = await cii()
+    const { pdf, pdfa, changes } = await embedInvoice(files, xml)
+    expect(pdfa).toBe("PDF/A-3b")
+    expect(await filesOf(pdf)).toEqual({ files: { "xrechnung.xml": xml, "factur-x (2).xml": "<order/>", "XRechnung (2).xml": "?" }, keys: ["XRechnung (2).xml", "factur-x (2).xml", "xrechnung.xml"] })
+    expect(changes).toEqual([
+      "Renamed the attached file factur-x.xml to factur-x (2).xml, as it is not an invoice.",
+      "Replaced the invoice that was already embedded.",
+      "Renamed the attached file XRechnung.xml to XRechnung (2).xml, as it is not an invoice.",
+    ])
+  })
+
+  it("lists every attached file under a key of its own", async () => {
+    const spec = (name: string, content: number) => `<< /Type /Filespec /F (${name}) /UF (${name}) /EF << /F ${content} 0 R >> >>`
+    const stream = (data: string) => `<< /Type /EmbeddedFile /Length ${data.length} >>\nstream\n${data}\nendstream`
+    const old = pdfOf("", "", [spec("details.xml", 8), spec("a.txt", 9), spec("b.txt", 10), stream("<details/>"), stream("a"), stream("b")], "/Names << /EmbeddedFiles << /Names [(k) 6 0 R (k) 7 0 R (xrechnung.xml) 5 0 R] >> >>")
+    const xml = await cii()
+    const { files, keys } = await filesOf((await embedInvoice(old, xml)).pdf)
+    expect(files).toEqual({ "xrechnung.xml": xml, "details.xml": "<details/>", "a.txt": "a", "b.txt": "b" })
+    expect(keys).toEqual([...new Set(keys)].sort())
+    expect(keys).toEqual(expect.arrayContaining(["details.xml", "k", "xrechnung.xml"]))
+  })
+
+  it("replaces an invoice of ZUGFeRD 1", async () => {
+    const bytes = new TextEncoder().encode('<rsm:CrossIndustryDocument xmlns:rsm="urn:ferd:CrossIndustryDocument:invoice:1p0"/>')
+    const { pdf } = await embedInvoice(await makePdf([{ name: "ZUGFeRD-invoice.xml", bytes }]), await cii())
+    expect(Object.keys((await filesOf(pdf)).files)).toEqual(["xrechnung.xml"])
+  })
+
+  it("keeps the names of attached files far down in their list", async () => {
+    const nodes = Array.from({ length: 40 }, (_, i) => `<< /Kids [${i + 8} 0 R] >>`)
+    const old = pdfOf("", "", ["<< /Type /Filespec /EF << /F 6 0 R >> >>", "<< /Length 1 >>\nstream\nx\nendstream", ...nodes, "<< /Names [(note.txt) 5 0 R] >>"], "/Names << /EmbeddedFiles 7 0 R >>")
+    expect((await filesOf((await embedInvoice(old, await cii())).pdf)).files).toHaveProperty(["note.txt"], "x")
+  })
+
+  it("does not take drawings for files or signatures", async () => {
+    const { pdf, pdfa } = await embedInvoice(CASES["drawings named like parts of files and signatures"]!, await cii())
+    expect(pdfa).toBe("PDF/A-3b")
+    expect(Object.keys((await filesOf(pdf)).files)).toEqual(["xrechnung.xml"])
+    // Nor do they lose one when an invoice is replaced.
+    const old = await embedInvoice(pdf, await cii())
+    expect(old.changes).toEqual(["Replaced the invoice that was already embedded."])
+    expect(text(old.pdf)).toMatch(/\/AF \d+ 0 R/)
+  })
+
   it("keeps an order that is attached", async () => {
     const { pdf } = await embedInvoice(await makePdf([{ name: "order-x.xml", bytes: new TextEncoder().encode("<order/>") }]), await cii())
     expect((await listAttachments(pdf)).map((f) => f.name).sort()).toEqual(["order-x.xml", "xrechnung.xml"])
@@ -168,6 +224,15 @@ describe("embedInvoice()", () => {
     const { pdf } = await embedInvoice(await files(999), xml, { allowNonConformant: true })
     expect((await validate(pdf)).document.attachment).toBe("xrechnung.xml")
     expect(await fail(embedInvoice(await files(1000), xml, { allowNonConformant: true }))).toMatchObject({ reason: "size", message: "The PDF has 1000 attached files. With the invoice, there may be 1000." })
+
+    // A file can have two contents, and then counts twice.
+    const twice = (same: boolean) => {
+      const stream = (data: string) => `<< /Length ${data.length} >>\nstream\n${data}\nendstream`
+      const specs = Array.from({ length: 500 }, (_, i) => [`<< /Type /Filespec /F (${i}.txt) /EF << /F ${i * 3 + 6} 0 R /UF ${i * 3 + 7} 0 R >> >>`, stream("a"), stream(same ? "a" : "b")]).flat()
+      return pdfOf("", "", specs, `/Names << /EmbeddedFiles << /Names [${Array.from({ length: 500 }, (_, i) => `(${String(i).padStart(3, "0")}) ${i * 3 + 5} 0 R`).join(" ")}] >> >>`)
+    }
+    expect((await validate((await embedInvoice(twice(true), xml)).pdf)).document.attachment).toBe("xrechnung.xml")
+    expect(await fail(embedInvoice(twice(false), xml))).toMatchObject({ reason: "size", message: "The PDF is too large: it has more than 1000 attached files." })
   })
 
   describe("never claims PDF/A-3 when it is not true", () => {
@@ -203,6 +268,22 @@ describe("embedInvoice()", () => {
         labels[name] = pdfa ?? problems.map((p) => p.code).join(", ")
       }
       expect(labels).toMatchSnapshot()
+    })
+
+    it("checks pages however deep they are nested", async () => {
+      const xml = await cii()
+      const helvetica = "/Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
+      for (const depth of [101, 10_000]) {
+        expect((await embedInvoice(nestedPages(depth, "0 0 10 10 re f"), xml)).pdfa).toBe("PDF/A-3b")
+        const { pdfa, problems } = await embedInvoice(nestedPages(depth, "BT /F 12 Tf (A) Tj ET", helvetica), xml, { allowNonConformant: true })
+        expect([pdfa, problems]).toEqual([undefined, [{ code: "font-not-embedded", message: "The font Helvetica is not embedded.", page: 1 }]])
+      }
+    })
+
+    it("keeps the identity of the file, unless it is too long", async () => {
+      const id = async (name: string) => /\/ID \[(<[^>]*>|\([^)]*\))/.exec(text((await embedInvoice(CASES[name]!, await cii())).pdf))![1]!
+      expect(await id("identity of the file")).toBe("<00112233445566778899aabbccddeeff>")
+      expect(await id("long identity of the file")).toHaveLength(34)
     })
 
     it("keeps drawings whose names mean something elsewhere", async () => {
@@ -349,14 +430,133 @@ describe("createInvoicePdf()", () => {
     expect(page.join()).not.toMatch(/Amount due|Invoice/)
   })
 
+  /** What stands beside each other on a page, from the left. */
+  const rowsOf = (page: ReadonlyArray<ShownText>) => {
+    const rows = new Map<number, ShownText[]>()
+    for (const p of page) rows.set(p.y, [...(rows.get(p.y) ?? []), p])
+    return [...rows.values()].map((row) => row.sort((a, b) => a.x - b.x).map((p) => p.text))
+  }
+  const drawn = async (xml: string, language: "de" | "en" = "en") => shownText((await createInvoicePdf(xml, { language })).pdf)
+
   it("never breaks an amount", async () => {
     const line = minimal.lines[0]!
-    for (const [quantity, unitPrice] of [["1", "12345678901234.56"], ["123456789.1234", "98765432109876.5432"], ["1", `${"9".repeat(60)}.99`]] as const) {
+    for (const [quantity, unitPrice] of [["1", "12345678901234.56"], ["123456789.1234", "98765432109876.5432"], ["1", `${"9".repeat(21)}.99`]] as const) {
       const xml = await cii({ ...minimal, lines: [{ ...line, quantity, unitPrice }], allowances: [{ reason: "Rabatt", percent: 5, baseAmount: "12345678901234.56", vat: { category: "S", rate: 19 } }] })
       const view = viewOf(parseXmlDocument(xml) as never, "en")
-      const shown = (await shownText((await createInvoicePdf(xml, { language: "en" })).pdf)).flat()
-      const amounts = [view.lines[0]!.price, view.lines[0]!.amount, view.lines[0]!.quantity.split(" ")[0]!, view.payable[1].split(" ")[0]!, ...view.totals.map(([, s]) => s), ...view.vat.flatMap((g) => [g.taxable, g.tax]), "12,345,678,901,234.56"]
-      for (const amount of amounts) expect(shown.some((p) => p.text.replace(/,$/, "").split(/,? /).includes(amount)), amount).toBe(true)
+      const shown = (await drawn(xml)).flat()
+      const amounts = [view.lines[0]!.price, view.lines[0]!.amount, view.lines[0]!.quantity.split(" ")[0]!, view.payable[1], ...view.totals.map(([, s]) => s), ...view.vat.flatMap((g) => [g.taxable, g.tax]), "12,345,678,901,234.56"]
+      for (const amount of amounts) {
+        const found = shown.filter((p) => p.text.includes(amount))
+        expect(found.length, amount).toBeGreaterThan(0)
+        for (const p of found) expect(p.size).toBeGreaterThanOrEqual(5)
+      }
+    }
+  })
+
+  it("leaves out zeros that say nothing, however many there are", async () => {
+    const xml = await cii(full)
+    const expected = await drawn(xml)
+    for (const count of [107, 200_000]) {
+      const zeros = "0".repeat(count)
+      const padded = xml.replace(/(<ram:\w*(?:Amount|Percent|Quantity)\b[^>]*>)(-?)(\d+)(\.\d+)?</g, (_, tag: string, sign: string, whole: string, rest = ".") => `${tag}${sign}${zeros}${whole}${rest}${zeros}<`)
+      expect(padded.length).toBeGreaterThan(xml.length + 20 * count)
+      expect(await drawn(padded)).toEqual(expected)
+    }
+    const due = (await cii()).replace(/(<ram:DuePayableAmount[^>]*>)[^<]*/, `$1${"0".repeat(107)}1356.60`)
+    expect((await drawn(due)).flat().map((p) => p.text)).toContain("1,356.60 EUR")
+    const signs = viewOf(parseXmlDocument(due.replace(/(<ram:DuePayableAmount[^>]*>)[^<]*/, "$1-0.00").replace(/(<ram:GrandTotalAmount[^>]*>)[^<]*/, "$1-.5")) as never, "en")
+    expect([signs.payable[1], signs.totals.at(-1)![1]]).toEqual(["0.00 EUR", "−0.50"])
+  })
+
+  it("rejects an amount that would not be legible on one line, but not other long numbers", async () => {
+    const digits = "9".repeat(107)
+    const xml = await cii()
+    for (const element of ["DuePayableAmount", "LineTotalAmount", "ChargeAmount", "BilledQuantity", "CalculatedAmount"]) {
+      const error = await fail(drawn(xml.replace(new RegExp(`(<ram:${element}[^>]*>)[^<]*`), `$1${digits}`)))
+      expect(error, element).toMatchObject({ name: "PdfInputError", reason: "size", message: expect.stringMatching(/^An amount of the invoice has too many digits to be legible on one line: 99,999/) })
+    }
+    const note = (await drawn(await cii({ ...minimal, notes: [digits, `3.${digits}`] }))).flat().map((p) => p.text).join("")
+    expect(note).toContain(`${digits}3.${digits}`)
+  })
+
+  it("puts the right label and sign next to every amount that decides about money", async () => {
+    const italian = { postalCode: "00184", city: "Roma", country: "IT" }
+    const split = { ...minimal, seller: { ...minimal.seller, address: italian }, buyer: { ...minimal.buyer, address: italian }, lines: [{ ...minimal.lines[0]!, vat: { category: "B", rate: 22 } }] } as unknown as typeof minimal
+    const adjusted = { ...minimal, allowances: [{ reason: "Rabatt", amount: "10.00", vat: { category: "S", rate: 19 } }], charges: [{ reason: "Fracht", amount: "7.50", vat: { category: "S", rate: 19 } }], prepaidAmount: "50.00", payee: { name: "Acme Factoring AG" } } as unknown as typeof minimal
+    const credit = async (input: typeof minimal) => (await cii(input)).replace(">380<", ">381<")
+    const random = await Promise.all(Array.from({ length: 40 }, async (_, i) => (await createInvoice(i % 2 ? randomInvoice(i) : (randomCoreInvoice(i) as typeof minimal), { syntax: "cii", validate: false, profile: "en16931" })).xml.replaceAll("数量", "Menge")))
+    const amount = (s: string) => Number(s.replace(/ [A-Z]{3}$/, "").replace("−", "-").replaceAll(".", "").replace(",", "."))
+    let [prepaid, splits, payees, credits, taken] = [0, 0, 0, 0, 0]
+    for (const [n, xml] of [await cii(adjusted), await credit(adjusted), await cii(full), await cii(split), await cii({ ...split, prepaidAmount: "50.00" }), ...random].entries()) {
+      const pages = await drawn(xml, "de")
+      const settlement = parseXmlDocument(xml).documentElement!.getElementsByTagNameNS("*", "ApplicableHeaderTradeSettlement")[0]! as unknown as Element
+      const child = (e: Element, path: string) => path.split("/").reduce<Element | undefined>((x, name) => x?.children.find((c) => c.localName === name) as Element | undefined, e)?.textContent
+      const sum = (name: string) => Number(child(settlement, `SpecifiedTradeSettlementHeaderMonetarySummation/${name}`) ?? 0)
+      const rows = pages.flatMap(rowsOf)
+      /** The amounts beside this label among the totals, where a long one goes on below. */
+      const beside = (label: string) => rows.filter((row) => row.length === 2 && label.startsWith(row[0]!) && row[0]!.length > 5 && /^−?[\d.]+,\d{2,}( [A-Z]{3})?$/.test(row[1]!) && (row[0] === label || label.length > 30)).map((row) => amount(row[1]!))
+      const at = `invoice ${n}`
+
+      const isCredit = CREDIT_NOTE_CODES.some((code) => code === /<ram:TypeCode>(\d+)/.exec(xml)![1]!)
+      if (isCredit) credits++
+      expect(beside(isCredit ? LABELS.de.credited : LABELS.de.payable), at).toEqual([sum("DuePayableAmount")])
+      expect(beside(isCredit ? LABELS.de.payable : LABELS.de.credited), at).toEqual([])
+      const all = settlement.children.filter((c) => c.localName === "ApplicableTradeTax" && child(c as Element, "CategoryCode") === "B")
+      const vat = all.reduce((total, c) => total + Math.round(Number(child(c as Element, "CalculatedAmount")) * 100), 0) / 100
+      const paid = Math.round((sum("TotalPrepaidAmount") - vat) * 100) / 100
+      expect(beside(LABELS.de.prepaid), at).toEqual(paid ? [-paid] : [])
+      expect(beside(LABELS.de.splitVat), at).toEqual(vat ? [-vat] : [])
+      if (paid) prepaid++
+      if (vat) splits++
+      for (const c of settlement.children.filter((e) => e.localName === "SpecifiedTradeAllowanceCharge") as Element[]) {
+        const charge = child(c, "ChargeIndicator/Indicator") === "true"
+        const [reason, code] = [child(c, "Reason"), child(c, "ReasonCode")]
+        const label = `${reason ?? (charge ? LABELS.de.charge : LABELS.de.allowance)}${code ? ` (${code})` : ""}`
+        const signed = Number(child(c, "ActualAmount")) * (charge ? 1 : -1)
+        // Long labels go on below, so by their beginning.
+        expect(rows.filter((row) => row.length === 2 && label.startsWith(row[0]!)).map((row) => amount(row[1]!)), `${at}, ${label}`).toContain(signed)
+        taken++
+      }
+      const payee = child(settlement, "PayeeTradeParty/Name")
+      if (payee) {
+        payees++
+        const page = pages.map(rowsOf).find((p) => p.some((row) => row[0] === LABELS.de.payee && row[1] === payee))!
+        const [start, name] = [page.findIndex((row) => row[0] === LABELS.de.payment), page.findIndex((row) => row[0] === LABELS.de.payee && row[1] === payee)]
+        expect(name, at).toBe(start + 1)
+        const iban = child(settlement, "SpecifiedTradeSettlementPaymentMeans/PayeePartyCreditorFinancialAccount/IBANID")
+        if (iban) expect(page.findIndex((row) => row[0] === "IBAN" && row[1]!.replaceAll(" ", "") === iban), at).toBeGreaterThan(name)
+      }
+    }
+    for (const count of [prepaid, splits, payees, credits, taken]) expect(count).toBeGreaterThan(1)
+  })
+
+  it("does not call an amount paid if it may be VAT for the tax office", async () => {
+    const italian = { postalCode: "00184", city: "Roma", country: "IT" }
+    const xml = await cii({ ...minimal, prepaidAmount: "50.00", seller: { ...minimal.seller, address: italian }, buyer: { ...minimal.buyer, address: italian }, lines: [{ ...minimal.lines[0]!, vat: { category: "B", rate: 22 } }] } as unknown as typeof minimal)
+    const totals = (s: string) => viewOf(parseXmlDocument(s) as never, "en").totals.slice(4)
+    expect(totals(xml)).toEqual([[LABELS.en.splitVat, "−250.80"], [LABELS.en.prepaid, "−50.00"]])
+    // The amount due contradicts it, or less was deducted than the VAT.
+    expect(totals(xml.replace(/(<ram:DuePayableAmount[^>]*>)[^<]*/, "$111.00"))).toEqual([[LABELS.en.prepaidOrSplitVat, "−300.80"]])
+    expect(totals(xml.replace(/(<ram:TotalPrepaidAmount[^>]*>)[^<]*/, "$150.00"))).toEqual([[LABELS.en.prepaidOrSplitVat, "−50.00"]])
+  })
+
+  it("keeps the payee and each account together on one page", async () => {
+    const accounts = [{ iban: "DE75512108001245126199", accountName: "Acme Factoring AG", bic: "SOLADEST600" }, { iban: "DE02120300000000202051", accountName: "Acme Factoring AG", bic: "BYLADEM1001" }]
+    for (let count = 1; count <= 30; count++) {
+      const xml = (await cii(minimal)).replace(/<ram:IncludedSupplyChainTradeLineItem>[^]*<\/ram:IncludedSupplyChainTradeLineItem>/, (line) => line.repeat(count))
+      const means = (account: (typeof accounts)[number]) => `<ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>58</ram:TypeCode><ram:PayeePartyCreditorFinancialAccount><ram:IBANID>${account.iban}</ram:IBANID><ram:AccountName>${account.accountName}</ram:AccountName></ram:PayeePartyCreditorFinancialAccount><ram:PayeeSpecifiedCreditorFinancialInstitution><ram:BICID>${account.bic}</ram:BICID></ram:PayeeSpecifiedCreditorFinancialInstitution></ram:SpecifiedTradeSettlementPaymentMeans>`
+      const both = xml.replace(/<ram:SpecifiedTradeSettlementPaymentMeans>[^]*<\/ram:SpecifiedTradeSettlementPaymentMeans>/, `<ram:PayeeTradeParty><ram:Name>Acme Factoring AG</ram:Name></ram:PayeeTradeParty>${accounts.map((a) => means(a)).join("")}`)
+      const pages = (await drawn(both)).map(rowsOf)
+      const has = (row: string[], label: string, value?: string) => row[0] === label && (value === undefined || row[1] === value)
+      const page = pages.find((p) => p.some((row) => has(row, "Payment")))!
+      const start = page.findIndex((row) => has(row, "Payment"))
+      expect(page.slice(start + 1, start + 6).map((row) => row[0]), `${count} lines`).toEqual(["Payee", "Payment method", "Account holder", "IBAN", "BIC"])
+      expect(page[start + 1]![1]).toBe("Acme Factoring AG")
+      const second = pages.find((p) => p.some((row) => has(row, "BIC", "BYLADEM1001")))!
+      const end = second.findIndex((row) => has(row, "BIC", "BYLADEM1001"))
+      expect(second.slice(end - 3, end + 1).map((row) => row[0]), `${count} lines`).toEqual(["Payment method", "Account holder", "IBAN", "BIC"])
+      // The name is there once, and never as an address.
+      expect(pages.flat().filter((row) => row[1] === "Acme Factoring AG").map((row) => row[0])).toEqual(["Payee", "Account holder", "Account holder"])
     }
   })
 
@@ -422,7 +622,7 @@ describe("createInvoicePdf()", () => {
     for (const input of [full, card, core, cash, directDebit]) {
       const { xml } = await createInvoice(input as typeof full, { syntax: "cii", validate: false, profile: "en16931" })
       const { lines, sections, labels } = viewOf(parseXmlDocument(xml) as never, "en")
-      const others = sections.find((s) => s.title === labels.other)?.pairs.map(([label]) => label) ?? []
+      const others = sections.find((s) => s.title === labels.other)?.groups.flat().map(([label]) => label) ?? []
       expect([...others.filter((l) => !/^VAT \([A-Z]{3}\)$/.test(l)), ...lines.flatMap((l) => l.details.filter((d) => / – [A-Z][\w ]+: /.test(d)))]).toEqual([])
     }
   })
@@ -431,7 +631,7 @@ describe("createInvoicePdf()", () => {
     const xml = (await cii()).replace("</ram:SpecifiedTradeProduct>", "<ram:BrandName>ACME</ram:BrandName></ram:SpecifiedTradeProduct>").replace("</ram:ApplicableHeaderTradeAgreement>", "<ram:SomethingNew><ram:Name>Seven</ram:Name></ram:SomethingNew></ram:ApplicableHeaderTradeAgreement>")
     const view = viewOf(parseXmlDocument(xml) as never, "en")
     expect(view.lines[0]!.details).toContain("Specified Trade Product – Brand Name: ACME")
-    expect(view.sections.at(-1)).toEqual({ title: "Further information", pairs: [["Something New – Name", "Seven"]] })
+    expect(view.sections.at(-1)).toEqual({ title: "Further information", groups: [[["Something New – Name", "Seven"]]] })
   })
 
   it("continues long texts and tables on further pages", async () => {

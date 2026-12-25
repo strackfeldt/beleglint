@@ -7,7 +7,7 @@ import { decodeStream, type PdfValue } from "./extract.ts"
 import { Budget } from "./limits.ts"
 import { Typeface } from "./typeface.ts"
 import type { CreatePdfOptions, InvoicePdf } from "./types.ts"
-import { type InvoiceView, type LineView, type Pairs, viewOf } from "./view.ts"
+import { type Groups, type InvoiceView, type LineView, viewOf } from "./view.ts"
 
 export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): Promise<InvoicePdf> => {
   if (options?.language !== "de" && options?.language !== "en") throw new TypeError('createInvoicePdf needs the option language: "de" or "en".')
@@ -15,7 +15,7 @@ export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): P
   const invoice = await readInvoice(xml)
   const view = viewOf(invoice.doc, options.language)
   const fonts = await loadFonts(options.fonts)
-  const canvas = new Canvas(fonts.regular, fonts.bold)
+  const canvas = new Canvas(fonts.regular, fonts.bold, view.amounts)
   draw(canvas, view)
 
   // The references of this small tree are filled in below.
@@ -69,8 +69,8 @@ interface Style {
   readonly bold?: boolean
   readonly grey?: boolean
   readonly align?: "right"
-  /** Not an amount, even if it looks like one: it may continue on the next line. */
-  readonly breaks?: boolean
+  /** An amount with its currency: all of it stays on one line. */
+  readonly whole?: boolean
 }
 interface Cell extends Style {
   readonly text: string
@@ -80,8 +80,8 @@ interface Cell extends Style {
 /** Each entry is a column: one cell, or several below each other. */
 type Cells = ReadonlyArray<Cell | ReadonlyArray<Cell>>
 
-/** A number as view.ts writes it, with a sign or bracket next to it. Amounts must never break. */
-const NUMBER = /(?<!\S)[(−]*\d{1,3}(?:[.,]\d{3})*(?:[.,]\d+)?[%),.]*(?!\S)/g
+/** Smaller amounts could not be read on paper. */
+const MIN_SIZE = 5
 
 const largest = (numbers: Iterable<number>) => {
   let max = 0
@@ -101,9 +101,23 @@ class Canvas {
   /** Drawn again at the top of every page that a table continues on. */
   header: (() => void) | undefined
 
-  constructor(regular: Typeface, bold: Typeface) {
+  /** Numbers that must not break, without a sign. */
+  private readonly amounts: ReadonlySet<string>
+
+  constructor(regular: Typeface, bold: Typeface, amounts: ReadonlySet<string>) {
     this.regular = regular
     this.bold = bold
+    this.amounts = amounts
+  }
+
+  /** The amounts in a text, with a sign or bracket next to them. Other long numbers in it, such as in a description, may break. */
+  amountsIn(text: string): string[] {
+    return text.split(/\s+/).filter((word) => {
+      let [from, to] = [0, word.length]
+      while ("(−".includes(word[from] ?? " ")) from++
+      while (to > from && "%),.".includes(word[to - 1]!)) to--
+      return this.amounts.has(word.slice(from, to))
+    })
   }
 
   private readonly missing = new Set<string>()
@@ -155,13 +169,17 @@ class Canvas {
     return lines
   }
 
-  /** The size at which no number in the text is wider than `width`. */
-  private fit({ text, width, size = 9, bold, breaks }: Cell): number {
-    if (breaks) return size
+  /** The size at which no amount in the text is wider than `width`. */
+  private fit({ text, width, size = 9, bold, whole }: Cell): number {
     const font = bold ? this.bold : this.regular
-    const widest = largest((text.match(NUMBER) ?? []).map((n) => font.width(n, size)))
-    // Rounded down, as page content has two decimals.
-    return widest > width ? Math.max(1, Math.floor(((size * width) / widest) * 100) / 100) : size
+    let fitting = size
+    for (const amount of whole ? [text] : this.amountsIn(text)) {
+      const wide = font.width(amount, size)
+      // Rounded down, as page content has two decimals.
+      if (wide > width) fitting = Math.min(fitting, Math.floor(((size * width) / wide) * 100) / 100)
+      if (fitting < MIN_SIZE) throw new PdfInputError("size", `An amount of the invoice has too many digits to be legible on one line: ${amount.length > 100 ? `${amount.slice(0, 100)}…` : amount}`)
+    }
+    return fitting
   }
 
   private op(s: string) {
@@ -301,14 +319,14 @@ const draw = (c: Canvas, v: InvoiceView) => {
   if (v.lines.length) drawLines(c, v)
   drawTotals(c, v)
   drawVat(c, v)
-  for (const section of v.sections) drawPairs(c, section.title, section.pairs)
+  for (const section of v.sections) drawGroups(c, section.title, section.groups)
 }
 
 /** How wide a column has to be: like its longest line up to `max`, or like its longest number. */
 const widest = (c: Canvas, label: string, values: ReadonlyArray<string>, max: number, size = 9) => {
   const width = (s: string) => c.regular.width(s, size)
   const longest = Math.max(c.bold.width(label, 7.5), largest(values.flatMap((s) => s.split("\n")).map(width)))
-  return Math.max(Math.min(max, longest), largest(values.flatMap((s) => s.match(NUMBER) ?? []).map(width))) + 1
+  return Math.max(Math.min(max, longest), largest(values.flatMap((s) => c.amountsIn(s)).map(width))) + 1
 }
 
 const drawLines = (c: Canvas, v: InvoiceView) => {
@@ -346,7 +364,7 @@ const drawLines = (c: Canvas, v: InvoiceView) => {
   c.header = header
   for (const line of v.lines) {
     c.row([
-      cell(0, line.position, { breaks: true }),
+      cell(0, line.position),
       [cell(1, line.name, { bold: true }), ...line.details.map((d) => cell(1, d, { size: 8, grey: true }))],
       cell(2, line.quantity),
       cell(3, line.price),
@@ -370,7 +388,7 @@ const drawTotals = (c: Canvas, v: InvoiceView) => {
   // What was added or taken off follows right after the sum of the lines.
   const [sum, ...rest] = v.totals.map(([label, value]) => row(label, value))
   const start = [...(sum ? [sum] : []), ...v.adjustments.map(([name, details, amount]) => row(name, amount, { size: 8, grey: true }, details))]
-  const payable = row(v.payable[0], v.payable[1], { bold: true, size: 11 })
+  const payable = row(v.payable[0], v.payable[1], { bold: true, size: 11, whole: true })
   // The amount to pay stays on one page with the sums it follows from, and with everything else if there is space.
   const height = (rows: ReadonlyArray<Cells>) => rows.reduce((h, cells) => h + c.height(cells), 0)
   const end = height([...rest, payable]) + 7
@@ -408,14 +426,26 @@ const drawVat = (c: Canvas, v: InvoiceView) => {
   c.y += 14
 }
 
-const drawPairs = (c: Canvas, heading: string, pairs: Pairs) => {
-  title(c, heading)
-  for (const [label, value] of pairs) c.row([{ text: label, x: LEFT, width: 145, grey: true }, { text: value, x: LEFT + 155, width: RIGHT - LEFT - 155 }])
+const drawGroups = (c: Canvas, heading: string, groups: Groups) => {
+  const several = groups.filter((g) => g.length > 1).length > 1
+  groups.forEach((pairs, i) => {
+    const rows = pairs.map(([label, value]): Cells => [{ text: label, x: LEFT, width: 145, grey: true }, { text: value, x: LEFT + 155, width: RIGHT - LEFT - 155 }])
+    // What belongs together stays on one page if it can. A single value, such as a long text, starts where there is space.
+    const height = rows.length > 1 ? rows.reduce((h, cells) => h + c.height(cells), 0) : 0
+    const keep = height <= BOTTOM - TOP - 20 ? height : 0
+    if (i === 0) title(c, heading, keep)
+    else {
+      if (several && groups[i - 1]!.length > 1) c.y += 5 // after each account
+      c.need(keep)
+    }
+    for (const cells of rows) c.row(cells)
+  })
   c.y += 14
 }
 
-const title = (c: Canvas, s: string) => {
-  c.need(48)
+/** A heading, on the page of what follows it. */
+const title = (c: Canvas, s: string, following = 0) => {
+  c.need(Math.max(48, following + 17))
   c.row([{ text: s, x: LEFT, width: RIGHT - LEFT, size: 10, bold: true }])
   c.y += 3
 }

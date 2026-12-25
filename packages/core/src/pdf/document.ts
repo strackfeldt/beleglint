@@ -1,7 +1,7 @@
 // A PDF as objects that can be changed and written again. Reading is that of extract.ts; writing
 // starts a new file with every object still in use, which also repairs what PDF/A forbids in the
 // file structure (offsets, line ends, stream lengths, LZW, leftovers of earlier versions).
-import { decodeStream, latin1, Parser, type PdfDict, PdfName, type PdfObject, PdfObjects, PdfRef, PdfString, type PdfValue } from "./extract.ts"
+import { decode, latin1, Parser, type PdfDict, PdfName, type PdfObject, PdfObjects, PdfRef, PdfString, type PdfValue } from "./extract.ts"
 import { Budget, MAX_WORK, type PdfLimitError } from "./limits.ts"
 
 export { PdfName, PdfRef, PdfString, Parser, latin1 }
@@ -77,7 +77,10 @@ export class PdfDocument {
   readonly objects: Map<number, { value: PdfValue | PdfString; stream?: { data: Uint8Array } }>
   readonly root: PdfRef
   readonly info: PdfValue | undefined
+  /** The part of the file's identity that stays the same when it changes. */
   readonly id: PdfString | undefined
+  /** Set when a chain of references was not followed to its end. What stands there was then not checked. */
+  unread = false
   private next: number
   private readonly budget: Budget
   /** For what is read again. */
@@ -90,13 +93,16 @@ export class PdfDocument {
     this.budget = budget
     this.objects = objects as PdfDocument["objects"]
     this.root = trailer.get("Root") as PdfRef
-    this.info = trailer.get("Info")
     const id = this.get(trailer.get("ID"))
     const first = Array.isArray(id) ? (this.get(id[0]) as Value) : undefined
-    this.id = first instanceof PdfString && first.bytes.length ? first : undefined
+    // Programs write 16 or 32 bytes. Anything much longer is no identity, and PDF/A limits texts.
+    this.id = first instanceof PdfString && first.bytes.length > 0 && first.bytes.length <= 255 ? first : undefined
     let last = 0
     for (const n of objects.keys()) if (n > last) last = n
     this.next = last + 1
+    // It has to be an object of its own.
+    const info = trailer.get("Info")
+    this.info = isDict(info) ? this.add(info) : this.dict(info) ? info : undefined
   }
 
   /** What a value stands for, following references. */
@@ -104,6 +110,7 @@ export class PdfDocument {
     for (let i = 0; i < 32 && v instanceof PdfRef; i++) v = this.objects.get(v.num)?.value
     // Any number of objects may share one long list, and whoever asks for it goes through it.
     if (Array.isArray(v)) this.work.visit(v.length)
+    if (v instanceof PdfRef) this.unread = true
     return v instanceof PdfRef || v === null ? undefined : v
   }
   dict(v: Value | undefined): PdfDict | undefined {
@@ -130,12 +137,16 @@ export class PdfDocument {
       }
       v = o?.value
     }
+    if (v instanceof PdfRef) this.unread = true
     return undefined
   }
-  decode(s: Stream): Promise<Uint8Array> {
+  /** Rejects if the content is damaged or cut off, as its rest would then not be checked. */
+  async decode(s: Stream): Promise<Uint8Array> {
     const budget = this.decoded.has(s.dict) ? this.work : this.budget
     this.decoded.add(s.dict)
-    return decodeStream(s.dict, s.data, (v) => this.get(v) as PdfValue | undefined, budget)
+    const { bytes, complete } = await decode(s.dict, s.data, (v) => this.get(v) as PdfValue | undefined, budget)
+    if (!complete) throw new Error("the content is damaged")
+    return bytes
   }
   /** Count something that stays in memory. */
   keep(bytes: number) {
@@ -146,6 +157,15 @@ export class PdfDocument {
     return this.budget.exceeded ?? this.work.exceeded
   }
 
+  /** A reference to the object that holds this value. A value that is written where it is used becomes an object of its own. */
+  refTo(v: Value): PdfRef {
+    for (let i = 0; i < 32 && v instanceof PdfRef; i++) {
+      const next = this.objects.get(v.num)?.value
+      if (!(next instanceof PdfRef)) return v
+      v = next
+    }
+    return v instanceof PdfRef ? v : this.add(v)
+  }
   add(value: Value, data?: Uint8Array): PdfRef {
     this.objects.set(this.next, { value, ...(data ? { stream: { data } } : {}) })
     return new PdfRef(this.next++, 0)
@@ -168,6 +188,11 @@ export class PdfDocument {
     if (this.info) visit(this.info)
     for (const n of found) visit(this.objects.get(n)!.value) // grows while it runs
     return [...found]
+  }
+
+  /** Where programs begin to read. */
+  trailer(size: number, id: PdfString): PdfDict {
+    return dict({ Size: size, Root: this.root, Info: this.info, ID: [this.id ?? id, id] as unknown as PdfValue })
   }
 
   write(): Uint8Array {
@@ -197,8 +222,7 @@ export class PdfDocument {
     const id = new PdfString(fingerprint(chunks))
     const start = at
     push(`xref\n0 ${order.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`)
-    const trailer = dict({ Size: order.length + 1, Root: this.root, Info: this.info, ID: [this.id ?? id, id] as unknown as PdfValue })
-    push(`trailer\n${writeValue(trailer, ref)}\nstartxref\n${start}\n%%EOF\n`)
+    push(`trailer\n${writeValue(this.trailer(order.length + 1, id), ref)}\nstartxref\n${start}\n%%EOF\n`)
     return concat(chunks)
   }
 }

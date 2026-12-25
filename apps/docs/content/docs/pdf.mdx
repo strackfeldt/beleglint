@@ -19,7 +19,7 @@ await writeFile("zugferd.pdf", pdf)
 console.log(pdfa, profile) // PDF/A-3b XRECHNUNG
 ```
 
-The PDF gets everything PDF/A-3 and ZUGFeRD need: the embedded XML, the metadata and a colour profile. If it already contains a ZUGFeRD invoice, that one is replaced. Other embedded files stay.
+The PDF gets everything PDF/A-3 and ZUGFeRD need: the embedded XML, the metadata and a colour profile. If it already contains a ZUGFeRD invoice, that one is replaced. Other embedded files stay. If one of them is not an invoice but has the name of one, such as `factur-x.xml`, it is renamed, so that programs do not take it for the invoice; `changes` says so.
 
 `embedInvoice` checks neither the invoice nor whether the pages show the same amounts. To check the XML, pass the result to [`validate`](/docs).
 
@@ -86,7 +86,7 @@ The files follow ZUGFeRD 2.6 / Factur-X 1.10, in force from 4 January 2027. The 
 | `pdf` | Not a PDF, or damaged |
 | `encrypted` | The PDF is encrypted, which PDF/A does not allow |
 | `signed` | The PDF is signed, and a change would break the signature. Sign after adding the invoice |
-| `size` | The PDF takes up too much memory or work: more than 100 MB for one part, 200 MB unpacked, too many objects or more than 1,000 attached files |
+| `size` | The PDF takes up too much memory or work: more than 100 MB for one part, 200 MB unpacked, too many objects or more than 1,000 attached files. Or an amount in the invoice has too many digits to be legible on one line |
 | `xml` | Not a CII invoice, or not a ZUGFeRD profile |
 | `characters` | The font lacks characters of the invoice |
 

@@ -1,12 +1,13 @@
 // embedInvoice: an existing PDF and a CII invoice become a hybrid invoice.
 import type { Document } from "../dom.ts"
+import { rootOf } from "../encoding.ts"
 import { decodeXml, parseInput, toBytes } from "../input.ts"
 import { withMissing } from "../lazy.ts"
 import type { Input } from "../types.ts"
-import { checkFilters, conform, replaceLzw } from "./conform.ts"
-import { dict, isDict, openPdf, pdfName, type PdfDict, type PdfDocument, PdfRef, PdfString, text, type Value } from "./document.ts"
+import { conform, conformObjects, filesOf, replaceLzw } from "./conform.ts"
+import { dict, isDict, latin1, openPdf, pdfName, type PdfDict, type PdfDocument, PdfRef, PdfString, text, type Value } from "./document.ts"
 import { PdfConformanceError, PdfInputError } from "./errors.ts"
-import { decodeText, INVOICE_NAMES, isPdf, type PdfValue } from "./extract.ts"
+import { decodeText, extractInvoice, INVOICE_NAMES, isInvoice, isPdf, type PdfValue } from "./extract.ts"
 import { MAX_FILES, PdfLimitError } from "./limits.ts"
 import { guidelineOf, profileOf, type ProfileInfo } from "./profile.ts"
 import type { EmbedOptions, InvoicePdf, PdfProblem } from "./types.ts"
@@ -69,8 +70,8 @@ export const finish = async (doc: PdfDocument, invoice: Invoice, options: EmbedO
   const changes: string[] = []
   const warnings: string[] = []
 
-  const { others, replaced, mentions } = existingFiles(doc)
-  if (replaced) changes.push("Replaced the invoice that was already embedded.")
+  const { others, mentions, changes: replaced } = await existingFiles(doc)
+  changes.push(...replaced)
   const conformance = await conform(doc, options.outputProfile)
   const problems: PdfProblem[] = [...conformance.problems]
   changes.push(...conformance.changes)
@@ -98,52 +99,80 @@ export const finish = async (doc: PdfDocument, invoice: Invoice, options: EmbedO
   if (others.length >= MAX_FILES) throw new PdfInputError("size", `The PDF has ${others.length} attached files. With the invoice, there may be ${MAX_FILES}.`)
   // Icons on a page that open the invoice now open the new one.
   for (const v of mentions) v.set("FS", spec)
-  attach(doc, root, [...others, { key: text(info.fileName), name: info.fileName, spec }])
+  attach(doc, root, [...others, { key: undefined, name: info.fileName, spec }])
 
-  for (const filter of new Set(checkFilters(doc))) problems.push({ code: "structure", message: `The PDF uses the compression ${filter}, which PDF/A-3 does not allow.` })
-  const old = await oldXmp(doc, root)
+  const described = { ...describe(doc, await oldXmp(doc, root), date), ...description }
+  root.delete("Metadata") // written anew below
+  // The last step before the label. Whatever changes the document after it was not checked.
+  const objects = conformObjects(doc)
+  problems.push(...objects.problems)
+  changes.push(...objects.changes)
   // Parts that were not read because of a limit look damaged so far.
   tooLarge(doc.exceeded)
   const pdfa = problems.length === 0
   if (!pdfa && !options.allowNonConformant) throw new PdfConformanceError(problems)
 
-  const described = { ...describe(doc, old, date), ...description }
   root.set("Metadata", doc.add(dict({ Type: pdfName("Metadata"), Subtype: pdfName("XML") }), new TextEncoder().encode(writeXmp(described, info, pdfa))))
-  return { pdf: doc.write(), pdfa: pdfa ? "PDF/A-3b" : undefined, problems, changes, warnings, profile: info.profile, fileName: info.fileName }
+  const pdf = doc.write()
+  // They are no longer needed, and reading the result takes up as much again.
+  doc.objects.clear()
+  const again = await extractInvoice(pdf)
+  if (!again.ok || !isEqual(again.value.bytes, invoice.bytes)) throw new PdfInputError("pdf", `The invoice could not be read from the finished PDF: ${again.ok ? "it is another one" : again.error}`)
+  return { pdf, pdfa: pdfa ? "PDF/A-3b" : undefined, problems, changes, warnings, profile: info.profile, fileName: info.fileName }
 }
 
-const isSigned = (doc: PdfDocument) => doc.used().some((n) => signature(doc.objects.get(n)!.value))
-const signature = (v: Value): boolean => (isDict(v) ? v.has("ByteRange") || [...v.values()].some(signature) : Array.isArray(v) && v.some(signature))
+const isEqual = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i])
+
+const isSigned = (doc: PdfDocument) => {
+  /** The bytes that a signature covers are a list of numbers. A drawing or the like can have the name ByteRange, too. */
+  const signature = (v: Value): boolean => {
+    if (Array.isArray(v)) return v.some(signature)
+    if (!isDict(v)) return false
+    const range = v.has("ByteRange") && doc.array(v.get("ByteRange"))
+    return (range && range.every((n) => doc.number(n) !== undefined)) || [...v.values()].some(signature)
+  }
+  return doc.used().some((n) => signature(doc.objects.get(n)!.value))
+}
 
 // ---------------------------------------------------------------------------------------------
 // Embedded files
 
 interface File {
-  readonly key: PdfString
+  /** In the list of attached files. */
+  readonly key: PdfString | undefined
   readonly name: string
   readonly spec: PdfRef
 }
 
-/** All embedded files, made to follow PDF/A-3. An invoice among them is taken out of the document. */
-const existingFiles = (doc: PdfDocument): { readonly others: File[]; readonly replaced: boolean; readonly mentions: PdfDict[] } => {
+const isReserved = (name: string | undefined) => name !== undefined && INVOICE_NAMES.includes(name.trim().toLowerCase())
+/** Also of ZUGFeRD 1. */
+const isOldInvoice = (bytes: Uint8Array) => {
+  const root = rootOf(bytes)
+  return isInvoice(root) || (root?.local === "CrossIndustryDocument" && /^urn:ferd:CrossIndustryDocument:/.test(root.namespace))
+}
+
+/** All embedded files, made to follow PDF/A-3. An invoice among them is taken out of the document; every other file stays. */
+const existingFiles = async (doc: PdfDocument): Promise<{ readonly others: File[]; readonly mentions: PdfDict[]; readonly changes: string[] }> => {
+  const changes = new Set<string>()
   const keys = new Map<PdfDict, PdfString>()
   const nodes = new Set<PdfDict>()
-  const visit = (v: Value | undefined, depth: number) => {
-    const node = doc.dict(v)
-    if (!node || depth > 30 || nodes.has(node)) return
+  const open: Array<Value | undefined> = [doc.dict(doc.dict(doc.root)!.get("Names"))?.get("EmbeddedFiles")]
+  while (open.length) {
+    const node = doc.dict(open.pop())
+    if (!node || nodes.has(node)) continue
     nodes.add(node)
     const names = doc.array(node.get("Names")) ?? []
     for (let i = 0; i + 1 < names.length; i += 2) {
       const key = doc.get(names[i])
       const spec = doc.dict(names[i + 1])
       if (key instanceof PdfString && spec) keys.set(spec, key)
+      if (!spec || !filesOf(doc, spec).length) changes.add("Removed entries of the list of attached files whose content is missing.")
     }
-    for (const kid of doc.array(node.get("Kids")) ?? []) visit(kid, depth + 1)
+    for (const kid of doc.array(node.get("Kids")) ?? []) open.push(kid)
   }
-  visit(doc.dict(doc.dict(doc.root)!.get("Names"))?.get("EmbeddedFiles"), 0)
 
   const numbers = new Map([...doc.objects].map(([n, o]) => [o.value, n]))
-  const others: File[] = []
+  const found: Array<{ readonly file: PdfDict; readonly name: string; readonly reserved: boolean; readonly spec: PdfRef }> = []
   const removed = new Set<PdfDict>()
   const seen = new Set<PdfDict>()
   /** A file written where it is used becomes an object of its own, so that the document can list the same one. */
@@ -156,31 +185,57 @@ const existingFiles = (doc: PdfDocument): { readonly others: File[]; readonly re
     if (Array.isArray(v)) return v.forEach((x, i) => (v[i] = place(x)))
     if (!isDict(v) || seen.has(v)) return
     seen.add(v)
-    const files = doc.dict(v.get("EF"))
-    if (!files) return v.forEach((x, key) => v.set(key, place(x)))
-    const name = (decodeText(doc.get(v.get("UF"))) ?? decodeText(doc.get(v.get("F"))) ?? decodeText(keys.get(v)) ?? "attachment").trim() || "attachment"
-    if (INVOICE_NAMES.includes(name.toLowerCase())) return void removed.add(v)
-    v.set("F", text(name) as unknown as PdfValue)
-    v.set("UF", text(name) as unknown as PdfValue)
-    if (!v.has("Type")) v.set("Type", pdfName("Filespec"))
+    const files = filesOf(doc, v)
+    if (!files.length) return v.forEach((x, key) => v.set(key, place(x)))
+    const [uf, f] = [decodeText(doc.get(v.get("UF"))), decodeText(doc.get(v.get("F")))]
+    const name = (uf ?? f ?? decodeText(keys.get(v)) ?? "attachment").trim() || "attachment"
+    v.set("Type", pdfName("Filespec"))
     if (doc.name(v.get("AFRelationship")) === undefined) v.set("AFRelationship", pdfName("Unspecified"))
-    for (const file of files.values()) {
-      const entries = doc.stream(file)?.dict
-      if (entries && !/^[-\w+.]+\/[-\w+.]+$/.test(doc.name(entries.get("Subtype")) ?? "")) entries.set("Subtype", pdfName(TYPES[/\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? ""] ?? "application/octet-stream"))
+    for (const { dict: entries } of files) {
+      if (!/^[-\w+.]+\/[-\w+.]+$/.test(doc.name(entries.get("Subtype")) ?? "")) entries.set("Subtype", pdfName(TYPES[/\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? ""] ?? "application/octet-stream"))
     }
     const number = numbers.get(v)
     const spec = number === undefined ? doc.add(v) : new PdfRef(number, 0)
     if (number === undefined) placed.set(v, spec)
-    others.push({ key: keys.get(v) ?? text(name), name, spec })
+    found.push({ file: v, name, reserved: isReserved(name) || isReserved(f), spec })
   }
   for (const n of doc.used()) collect(doc.objects.get(n)!.value)
+
+  const names = new Set(found.map(({ name }) => name.toLowerCase()))
+  /** A name that no other file has: "a (2).xml". */
+  const another = (name: string) => {
+    const [, base, ending] = /^(.*?)(\.[^.]*)?$/s.exec(name)!
+    let n = 2
+    while (names.has(`${base} (${n})${ending ?? ""}`.toLowerCase())) n++
+    const free = `${base} (${n})${ending ?? ""}`
+    names.add(free.toLowerCase())
+    return free
+  }
+  const others: File[] = []
+  for (const { file, name: given, reserved, spec } of found) {
+    if (reserved) {
+      const contents = await Promise.all(filesOf(doc, file).map((s) => doc.decode(s).then(isOldInvoice, () => false)))
+      if (contents.every((is) => is)) {
+        removed.add(file)
+        changes.add("Replaced the invoice that was already embedded.")
+        continue
+      }
+    }
+    // Programs take a file with this name for the invoice.
+    const name = isReserved(given) ? another(given) : given
+    if (name !== given) changes.add(`Renamed the attached file ${given} to ${name}, as it is not an invoice.`)
+    file.set("F", text(name) as unknown as PdfValue)
+    file.set("UF", text(name) as unknown as PdfValue)
+    others.push({ key: keys.get(file), name, spec })
+  }
   const mentions: PdfDict[] = []
   if (removed.size)
     for (const v of seen) {
-      if (v.has("AF")) v.set("AF", (doc.array(v.get("AF")) ?? []).filter((x) => !removed.has(doc.dict(x)!)))
+      const associated = v.has("AF") && doc.array(v.get("AF"))
+      if (associated) v.set("AF", associated.filter((x) => !removed.has(doc.dict(x)!)))
       if (removed.has(doc.dict(v.get("FS"))!)) mentions.push(v)
     }
-  return { others, replaced: removed.size > 0, mentions }
+  return { others, mentions, changes: [...changes] }
 }
 
 const TYPES: Readonly<Record<string, string>> = table({
@@ -193,8 +248,16 @@ const attach = (doc: PdfDocument, root: PdfDict, files: ReadonlyArray<File>) => 
     for (let i = 0; i < Math.min(a.bytes.length, b.bytes.length); i++) if (a.bytes[i] !== b.bytes[i]) return a.bytes[i]! - b.bytes[i]!
     return a.bytes.length - b.bytes.length
   }
+  // Each key may be there once. Those with a reserved name belong to the invoice, whatever they stood for.
+  const taken = new Set<string>()
+  const entries = [...files].reverse().map(({ key, name, spec }) => {
+    let own = key && !isReserved(decodeText(key)) && key.bytes.length <= 1000 ? key : text(name)
+    for (let n = 2; taken.has(latin1(own.bytes)); n++) own = text(`${name} (${n})`)
+    taken.add(latin1(own.bytes))
+    return { key: own, spec }
+  })
   const names: PdfDict = new Map(doc.dict(root.get("Names")))
-  names.set("EmbeddedFiles", dict({ Names: [...files].sort((a, b) => order(a.key, b.key)).flatMap((f) => [f.key as unknown as PdfValue, f.spec]) }))
+  names.set("EmbeddedFiles", dict({ Names: entries.sort((a, b) => order(a.key, b.key)).flatMap(({ key, spec }) => [key as unknown as PdfValue, spec]) }))
   root.set("Names", names)
   // The invoice comes first, for readers that only look at the first file.
   root.set("AF", [...files].reverse().map((f) => f.spec))
