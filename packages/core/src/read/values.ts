@@ -197,8 +197,8 @@ const ofKind = (at: At, kind: "IBAN" | "BIC") => {
 }
 
 // Codes of UNTDID 4461.
-/** A credit transfer, or a payment to a bank account if the document has its IBAN. */
-const isTransfer = (code: string | undefined, account: At) => code === "30" || code === "58" || (code === "42" && iban(account.peek ?? "") !== undefined)
+/** Credit transfers, and 42, a payment to a bank account, which only is one with an IBAN. */
+const TRANSFER = new Set(["30", "42", "58"])
 /** Cash, cheques and drafts, cards, bills and promissory notes, clearing: an account contradicts them. */
 const NO_ACCOUNT = new Set("10 20 21 22 23 24 25 26 44 48 54 55 60 61 62 63 64 65 66 67 70 74 75 76 77 78 91 92 97".split(" "))
 
@@ -230,13 +230,13 @@ export const payment = (at: PaymentAt): ReceivedPayment | undefined => {
     at.code.token()
     return { method: "sepa-direct-debit", ...fields({ mandateId: at.mandateId.token(), creditorId: creditor(at.creditorId), debtorIban: ofKind(at.debtorIban, "IBAN"), reference: at.reference.token() }) }
   }
-  if (isTransfer(code, at.iban)) {
-    const account = ofKind(at.iban, "IBAN")
+  const account = code !== undefined && TRANSFER.has(code) ? ofKind(at.iban, "IBAN") : undefined
+  if (code === "30" || code === "58" || account !== undefined) {
     const isBic = account !== undefined || at.bicIsNamed || at.bic.look("@schemeID").peek !== undefined
     if (!isBic) at.bic.note("unsupported-value")
     return { method: "transfer", ...fields({ code: at.code.token(), iban: account, bic: isBic ? ofKind(at.bic, "BIC") : undefined, accountName: at.accountName.text(), reference: at.reference.token() }) }
   }
-  if (code !== undefined && NO_ACCOUNT.has(code)) for (const account of [at.iban, at.bic, at.accountName]) account.note("conflict")
+  if (code !== undefined && NO_ACCOUNT.has(code)) for (const detail of [at.iban, at.bic, at.accountName]) detail.note("conflict")
   const other = fields({ code: at.code.token(), text: at.text.text(), reference: at.reference.token() })
   return other && { method: "other", ...other }
 }

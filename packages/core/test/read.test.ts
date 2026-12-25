@@ -478,6 +478,16 @@ describe("received invoices", () => {
     }
   })
 
+  it("takes code 42 for a transfer only with an account that is read as an IBAN", async () => {
+    const read = (account: string) => changed(PAYEE, "ubl", [">30<", ' name="Konto">42<'], [/<cbc:ID>DE0212[^<]*/, account])
+    expect((await read('<cbc:ID schemeID="IBAN">DE02120300000000202051')).invoice.payment).toMatchObject({ method: "transfer", code: "42", iban: "DE02120300000000202051" })
+    for (const [account, reason] of [['<cbc:ID schemeID="BBAN">DE02120300000000202051', "conflict"], ["<cbc:ID>1234567", "unsupported-value"]] as const) {
+      const { invoice, unmapped } = await read(account)
+      expect(invoice.payment).toEqual({ method: "other", code: "42", text: "Konto" })
+      expect(unmapped.map((u) => [u.reason, u.term])).toEqual([[reason, "BT-84"], ["no-field", "BT-85"], ["no-field", "BT-86"]])
+    }
+  })
+
   it("does not guess the method of payment", async () => {
     for (const syntax of SYNTAXES) {
       const code = syntax === "ubl" ? /<cbc:PaymentMeansCode>.*/ : /<ram:TypeCode>5[89]<.*/
