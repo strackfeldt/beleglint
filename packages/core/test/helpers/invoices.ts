@@ -81,7 +81,7 @@ export const full: InvoiceInput = {
   period: { start: "2026-12-01", end: "2026-12-31" },
   payment: {
     method: "transfer", code: "30", iban: "DE02120300000000202051", bic: "BYLADEM1001", accountName: "Muster GmbH", text: "Überweisung", reference: "RE-2026-0043",
-    furtherAccounts: [{ iban: "DE98ZZZ09999999999", bic: "MARKDEF1100", accountName: "Zweitkonto" }, { accountId: "0532013000", bic: "COBADEFFXXX" }],
+    furtherAccounts: [{ iban: "DE21301204000000015228", bic: "MARKDEF1100", accountName: "Zweitkonto" }, { accountId: "0532013000", bic: "COBADEFFXXX" }],
   },
   lines: [
     {

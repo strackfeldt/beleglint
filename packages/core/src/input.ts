@@ -40,18 +40,25 @@ export const decodeXml = (bytes: Uint8Array): string => {
 
 export const declareUtf8 = (xml: string) => xml.replace(/^(<\?xml[^>]*?\sencoding\s*=\s*)(?:"[^"]*"|'[^']*')/, '$1"UTF-8"')
 
+/** What begins like XML is XML, even if it mentions "%PDF-" where a PDF may have it. */
+export const isPdfInput = (bytes: Uint8Array): boolean => {
+  let i = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0
+  while (bytes[i] === 32 || bytes[i] === 9 || bytes[i] === 10 || bytes[i] === 13) i++
+  return bytes[i] !== 60 && isPdf(bytes)
+}
+
 /** Parse user input. PDF extraction is asynchronous (DecompressionStream), hence a Promise. */
 export const parseInputAsync = async (input: Input): Promise<ParseResult> => {
   const bytes = toBytes(input)
-  if (!isPdf(bytes)) return parseXml(bytes, "xml", undefined, typeof input === "string" ? input : undefined)
+  if (!isPdfInput(bytes)) return parseXml(bytes, "xml", undefined, typeof input === "string" ? input : undefined)
   const r = await extractInvoiceFromPdf(bytes)
   if (!r.ok) return r
   return parseXml(r.value.bytes, "pdf", r.value.name)
 }
 
-const toBytes = (input: Input) => (typeof input === "string" ? new TextEncoder().encode(input) : input instanceof Uint8Array ? input : new Uint8Array(input))
+export const toBytes = (input: Input) => (typeof input === "string" ? new TextEncoder().encode(input) : input instanceof Uint8Array ? input : new Uint8Array(input))
 
-const parseXml = (bytes: Uint8Array, source: "xml" | "pdf", attachment?: string, text?: string): ParseResult => {
+export const parseXml = (bytes: Uint8Array, source: "xml" | "pdf", attachment?: string, text?: string): ParseResult => {
   let t: string
   try {
     t = text?.replace(/^\ufeff/, "") ?? decodeXml(bytes)
@@ -81,6 +88,6 @@ const parseXml = (bytes: Uint8Array, source: "xml" | "pdf", attachment?: string,
 /** Parse XML input synchronously (PDFs are rejected; use parseInputAsync). */
 export const parseInput = (input: Input): ParseResult => {
   const bytes = toBytes(input)
-  if (isPdf(bytes)) return { ok: false, error: "PDF input needs parseInputAsync" }
+  if (isPdfInput(bytes)) return { ok: false, error: "PDF input needs parseInputAsync" }
   return parseXml(bytes, "xml", undefined, typeof input === "string" ? input : undefined)
 }

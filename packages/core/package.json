@@ -55,6 +55,12 @@
       "workerd": "./dist/workerd/create.js",
       "default": "./dist/create.js"
     },
+    "./read": {
+      "source": "./src/read.ts",
+      "types": "./dist/read.d.ts",
+      "workerd": "./dist/workerd/read.js",
+      "default": "./dist/read.js"
+    },
     "./effect": {
       "source": "./src/effect.ts",
       "types": "./dist/effect.d.ts",
