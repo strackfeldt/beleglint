@@ -494,35 +494,57 @@ describe("createInvoicePdf()", () => {
     const credit = async (input: typeof minimal) => (await cii(input)).replace(">380<", ">381<")
     const random = await Promise.all(Array.from({ length: 40 }, async (_, i) => (await createInvoice(i % 2 ? randomInvoice(i) : (randomCoreInvoice(i) as typeof minimal), { syntax: "cii", validate: false, profile: "en16931" })).xml.replaceAll("数量", "Menge")))
     const amount = (s: string) => Number(s.replace(/ [A-Z]{3}$/, "").replace("−", "-").replaceAll(".", "").replace(",", "."))
-    let [prepaid, splits, payees, credits, taken] = [0, 0, 0, 0, 0]
-    for (const [n, xml] of [await cii(adjusted), await credit(adjusted), await cii(full), await cii(split), await cii({ ...split, prepaidAmount: "50.00" }), ...random].entries()) {
+    const german = (n: number) => n.toLocaleString("de", { minimumFractionDigits: 2 }).replace("-", "−")
+    /** What is taken off, but negative, is added. It says so, as it would look like a positive amount otherwise. */
+    const takenOff = (label: string, n: number) => (n < 0 ? `${label} (negativ: ${german(n)})` : label)
+    const reversed = (s: string, ...names: string[]) => names.reduce((x, name) => x.replaceAll(new RegExp(`(<ram:${name}(?: [^>]*)?>)(?=\\d)`, "g"), "$1-"), s)
+    const [plain, credited] = [await cii(adjusted), await credit(adjusted)]
+    const negatives = ["TotalPrepaidAmount", "ActualAmount", "AllowanceTotalAmount", "ChargeTotalAmount"]
+    const signs = [reversed(plain, ...negatives), reversed(credited, ...negatives), reversed(plain, "DuePayableAmount"), reversed(credited, "DuePayableAmount"), plain.replace(/(<ram:DuePayableAmount[^>]*>)[^<]*/, "$10.00")]
+    let [prepaid, splits, payees, credits, taken, added] = [0, 0, 0, 0, 0, 0]
+    const directions = new Set<string>()
+    for (const [n, xml] of [...signs, await cii(adjusted), await credit(adjusted), await cii(full), await cii(split), await cii({ ...split, prepaidAmount: "50.00" }), ...random].entries()) {
       const pages = await drawn(xml, "de")
       const settlement = parseXmlDocument(xml).documentElement!.getElementsByTagNameNS("*", "ApplicableHeaderTradeSettlement")[0]! as unknown as Element
       const child = (e: Element, path: string) => path.split("/").reduce<Element | undefined>((x, name) => x?.children.find((c) => c.localName === name) as Element | undefined, e)?.textContent
       const sum = (name: string) => Number(child(settlement, `SpecifiedTradeSettlementHeaderMonetarySummation/${name}`) ?? 0)
       const rows = pages.flatMap(rowsOf)
       /** The amounts beside this label among the totals, where a long one goes on below. */
-      const beside = (label: string) => rows.filter((row) => row.length === 2 && label.startsWith(row[0]!) && row[0]!.length > 5 && /^−?[\d.]+,\d{2,}( [A-Z]{3})?$/.test(row[1]!) && (row[0] === label || label.length > 30)).map((row) => amount(row[1]!))
+      const beside = (label: string) => rows.filter((row) => row.length === 2 && label.startsWith(row[0]!) && row[0]!.length > 5 && /^[−+]?[\d.]+,\d{2,}( [A-Z]{3})?$/.test(row[1]!) && (row[0] === label || label.length > 30)).map((row) => amount(row[1]!))
       const at = `invoice ${n}`
 
       const isCredit = CREDIT_NOTE_CODES.some((code) => code === /<ram:TypeCode>(\d+)/.exec(xml)![1]!)
       if (isCredit) credits++
       expect(beside(isCredit ? LABELS.de.credited : LABELS.de.payable), at).toEqual([sum("DuePayableAmount")])
       expect(beside(isCredit ? LABELS.de.payable : LABELS.de.credited), at).toEqual([])
+      const due = sum("DuePayableAmount")
+      const [debtor, creditor] = isCredit === due > 0 ? ["Verkäufer", "Käufer"] : ["Käufer", "Verkäufer"]
+      const words = pages.flat().map((p) => p.text).join(" ")
+      const currency = child(settlement, "InvoiceCurrencyCode")
+      const kind = isCredit ? "Gutschrift" : "Rechnung"
+      const sentence = due > 0 ? `Diesen Betrag schuldet der ${debtor} dem ${creditor}.` : due < 0 ? `Der Betrag dieser ${kind} ist negativ: Der ${debtor} schuldet dem ${creditor} ${german(-due)} ${currency}.` : ""
+      expect(words, at).toContain(sentence)
+      expect(words.split("schuldet").length - 1, at).toBe(sentence ? 1 : 0)
+      if (due) directions.add(`${kind} ${Math.sign(due)}`)
       const all = settlement.children.filter((c) => c.localName === "ApplicableTradeTax" && child(c as Element, "CategoryCode") === "B")
       const vat = all.reduce((total, c) => total + Math.round(Number(child(c as Element, "CalculatedAmount")) * 100), 0) / 100
       const paid = Math.round((sum("TotalPrepaidAmount") - vat) * 100) / 100
-      expect(beside(LABELS.de.prepaid), at).toEqual(paid ? [-paid] : [])
-      expect(beside(LABELS.de.splitVat), at).toEqual(vat ? [-vat] : [])
+      expect(beside(takenOff(LABELS.de.prepaid, paid)), at).toEqual(paid ? [-paid] : [])
+      expect(beside(takenOff(LABELS.de.splitVat, vat)), at).toEqual(vat ? [-vat] : [])
       if (paid) prepaid++
       if (vat) splits++
       for (const c of settlement.children.filter((e) => e.localName === "SpecifiedTradeAllowanceCharge") as Element[]) {
         const charge = child(c, "ChargeIndicator/Indicator") === "true"
         const [reason, code] = [child(c, "Reason"), child(c, "ReasonCode")]
-        const label = `${reason ?? (charge ? LABELS.de.charge : LABELS.de.allowance)}${code ? ` (${code})` : ""}`
-        const signed = Number(child(c, "ActualAmount")) * (charge ? 1 : -1)
+        const stated = Number(child(c, "ActualAmount"))
+        const name = `${reason ?? (charge ? LABELS.de.charge : LABELS.de.allowance)}${code ? ` (${code})` : ""}`
+        const label = charge ? name : takenOff(name, stated)
         // Long labels go on below, so by their beginning.
-        expect(rows.filter((row) => row.length === 2 && label.startsWith(row[0]!)).map((row) => amount(row[1]!)), `${at}, ${label}`).toContain(signed)
+        expect(rows.filter((row) => row.length === 2 && label.startsWith(row[0]!)).map((row) => row[1]), `${at}, ${label}`).toContain(`${!charge && stated < 0 ? "+" : ""}${german(charge ? stated : -stated)}`)
+        if (stated < 0) {
+          added++
+          if (!charge) expect(words, at).toContain(`(negativ: ${german(stated)})`)
+        }
         taken++
       }
       const payee = child(settlement, "PayeeTradeParty/Name")
@@ -535,7 +557,32 @@ describe("createInvoicePdf()", () => {
         if (iban) expect(page.findIndex((row) => row[0] === "IBAN" && row[1]!.replaceAll(" ", "") === iban), at).toBeGreaterThan(name)
       }
     }
-    for (const count of [prepaid, splits, payees, credits, taken]) expect(count).toBeGreaterThan(1)
+    for (const count of [prepaid, splits, payees, credits, taken, added]) expect(count).toBeGreaterThan(1)
+    expect([...directions].sort()).toEqual(["Gutschrift -1", "Gutschrift 1", "Rechnung -1", "Rechnung 1"])
+  })
+
+  it("never lets a negative amount look like a positive one", async () => {
+    const xml = await cii({ ...minimal, prepaidAmount: "100.00", allowances: [{ reason: "Rebate", amount: "10.00", vat: { category: "S", rate: 19 } }], charges: [{ reason: "Freight", amount: "7.50", vat: { category: "S", rate: 19 } }] } as unknown as typeof minimal)
+    const lineDiscount = "<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>false</udt:Indicator></ram:ChargeIndicator><ram:ActualAmount>3.00</ram:ActualAmount></ram:SpecifiedTradeAllowanceCharge>"
+    const positive = xml.replace("<ram:SpecifiedTradeSettlementLineMonetarySummation>", `${lineDiscount}$&`)
+    const rowsIn = async (s: string) => (await drawn(s)).flatMap(rowsOf).map((row) => row.join(" | "))
+    expect(await rowsIn(positive)).toEqual(expect.arrayContaining(["Already paid | −100.00", "Rebate | −10.00", "Freight | 7.50", "Allowances | −10.00", "Charges | 7.50", "Allowance: −3.00"]))
+    const negative = positive.replace(/(<ram:(?:TotalPrepaid|Actual|AllowanceTotal|ChargeTotal)Amount[^>]*>)/g, "$1-")
+    expect(await rowsIn(negative)).toEqual(expect.arrayContaining(["Already paid (negative: −100.00) | +100.00", "Rebate (negative: −10.00) | +10.00", "Freight | −7.50", "Allowances (negative: −10.00) | +10.00", "Charges | −7.50", "Allowance (negative: −3.00): +3.00"]))
+  })
+
+  it("says who owes whom, unless the type of the document is unknown", async () => {
+    const xml = await cii()
+    const owed = (type: string, due: string) => {
+      const view = viewOf(parseXmlDocument(xml.replace(">380<", `>${type}<`).replace(/(<ram:DuePayableAmount[^>]*>)[^<]*/, `$1${due}`)) as never, "en")
+      return [...view.payable, view.owed]
+    }
+    expect(owed("380", "100")).toEqual(["Amount due", "100.00 EUR", "The buyer owes the seller this amount."])
+    expect(owed("380", "-100")).toEqual(["Amount due", "−100.00 EUR", "The amount of this invoice is negative: the seller owes the buyer 100.00 EUR."])
+    expect(owed("381", "100")).toEqual(["Amount credited", "100.00 EUR", "The seller owes the buyer this amount."])
+    expect(owed("381", "-100")).toEqual(["Amount credited", "−100.00 EUR", "The amount of this credit note is negative: the buyer owes the seller 100.00 EUR."])
+    expect(owed("380", "-0.00")).toEqual(["Amount due", "0.00 EUR", ""])
+    expect(owed("999", "-100")).toEqual(["Amount due", "−100.00 EUR", ""])
   })
 
   it("does not call an amount paid if it may be VAT for the tax office", async () => {
