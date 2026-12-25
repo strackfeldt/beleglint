@@ -1196,29 +1196,39 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
     return same
   }
 
-  const out: Attachment[] = []
-  const seen = new Set<string>()
-  for (const fs of findFiles(objects, budget)) {
-    const ef = resolve(fs.get("EF")) as PdfDict
-    // Many files may share one long name.
-    budget.visit(2 * MAX_FILE_NAME)
-    const [uf, f] = [fs.get("UF"), fs.get("F")].map((v) => decodeText(objects.resolve(v), true))
-    const rel = name(resolve(fs.get("AFRelationship")))
-    // Programs differ in which of the two they open.
-    const refs = [ef.get("UF"), ef.get("F")].filter((v) => v !== undefined)
-    let first: { readonly num: number; readonly content: Content } | undefined
-    for (const ref of refs.length ? refs : [undefined]) {
-      const streamNum = ref instanceof PdfRef ? ref.num : -1
-      const fileName = uf ?? f ?? `attachment-${streamNum}`
-      const key = `${streamNum} ${fileName}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      const content = await contentOf(ref)
-      if (first && isSameContent(first.num, streamNum, first.content, content)) continue
-      first ??= { num: streamNum, content }
-      budget.file(out.length + 1)
-      out.push({ name: fileName, ...(f !== undefined && f !== fileName ? { otherName: f } : {}), ...content, ...(rel ? { relationship: rel } : {}) })
+  const list = async () => {
+    const out: Attachment[] = []
+    const seen = new Set<string>()
+    for (const fs of findFiles(objects, budget)) {
+      const ef = resolve(fs.get("EF")) as PdfDict
+      // Many files may share one long name.
+      budget.visit(2 * MAX_FILE_NAME)
+      const [uf, f] = [fs.get("UF"), fs.get("F")].map((v) => decodeText(objects.resolve(v), true))
+      const rel = name(resolve(fs.get("AFRelationship")))
+      // Programs differ in which of the two they open.
+      const refs = [ef.get("UF"), ef.get("F")].filter((v) => v !== undefined)
+      let first: { readonly num: number; readonly content: Content } | undefined
+      for (const ref of refs.length ? refs : [undefined]) {
+        const streamNum = ref instanceof PdfRef ? ref.num : -1
+        const fileName = uf ?? f ?? `attachment-${streamNum}`
+        const key = `${streamNum} ${fileName}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        const content = await contentOf(ref)
+        if (first && isSameContent(first.num, streamNum, first.content, content)) continue
+        first ??= { num: streamNum, content }
+        budget.file(out.length + 1)
+        out.push({ name: fileName, ...(f !== undefined && f !== fileName ? { otherName: f } : {}), ...content, ...(rel ? { relationship: rel } : {}) })
+      }
     }
+    return out
+  }
+  let out = await list()
+  if (await objects.findEarlier()) {
+    // What was whole stays, so that it is not unpacked twice.
+    for (const [n, content] of contents) if (content.incomplete) contents.delete(n)
+    compared.clear()
+    out = await list()
   }
   if (budget.exceeded) throw budget.exceeded
   return out

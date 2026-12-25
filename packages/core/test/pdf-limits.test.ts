@@ -173,7 +173,7 @@ describe("large but real", () => {
     const xml = readFileSync(new URL("fixtures/xrechnung.cii.xml", import.meta.url))
     const element = (i: number) => [`<< /Type /StructElem /S /P /P ${i} 0 R /Pg 3 0 R /K [<< /Type /MCR /MCID ${i} /Pg 3 0 R >>] /ID (node${i}) /A << /O /Layout /Placement /Block >> >>`]
     const files = [["<< /Type /Filespec /F (xrechnung.xml) /EF << /F 3 0 R >> >>"], stream("/Type /EmbeddedFile", xml)]
-    return extractInvoiceFromPdf(pdf([["<< /Type /Catalog /AF [2 0 R] /Names << /EmbeddedFiles << /Names [(xrechnung.xml) 2 0 R] >> >> >>"], ...files, ...Array.from({ length: count }, (_, i) => element(i))], end))
+    return extractInvoiceFromPdf(pdf([["<< /Type /Catalog /Pages 4 0 R /AF [2 0 R] /Names << /EmbeddedFiles << /Names [(xrechnung.xml) 2 0 R] >> >> >>"], ...files, ...Array.from({ length: count }, (_, i) => element(i))], end))
   }
   const table = (offsets: number[]) => `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(0, -1).map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Root 1 0 R >>\nstartxref\n${offsets.at(-1)}\n%%EOF\n`
 
@@ -222,7 +222,7 @@ describe("large but real", () => {
     expect(await read(updated([catalog, [spec(3).replace("(factur-x.xml)", "4 0 R")], stream("", xml(1)), ["(factur-x.xml)"]], [[4, "<< /Bad 1 2 >>"]]))).toEqual(first)
     // Another name for the same file does not replace the first one.
     const copy = spec(3).replace("(factur-x.xml)", "(copy.dat)").replace("<< /F 3 0 R >>", "5 0 R")
-    expect(await read(updated([...objects, [copy], ["<< /F 3 0 R >>"]], [[2, spec(3)], [4, copy], [5, "<< /Bad 1 2 >>"]]))).toEqual(first) // prettier-ignore
+    expect(await read(updated([...objects, [copy], ["<< /F 3 0 R >>"]], [[2, spec(3)], [4, copy], [5, "<< /Bad 1 2 >>"]]))).toEqual([...first, ["copy.dat", first[0]![1]]]) // prettier-ignore
     // An object with the same number in an attached PDF is not an earlier version.
     expect(await read(updated([...objects, stream("", inner)], [[2, bad]]))).toEqual(first)
     // In an object stream: the object, or the whole stream.
