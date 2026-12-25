@@ -69,3 +69,19 @@ export const collect = async (sources: ReadonlyArray<Source>, signal: AbortSigna
   signal.throwIfAborted()
   return { files: files.sort((a, b) => byPath.compare(a.path, b.path)), skipped }
 }
+
+/** Unlike `file.arrayBuffer()`, this can be ended: a read from a network drive may never finish. */
+export const readBytes = (file: File, signal: AbortSignal) =>
+  new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
+    signal.throwIfAborted()
+    const reader = new FileReader()
+    const stop = () => {
+      reject(signal.reason)
+      reader.abort()
+    }
+    signal.addEventListener("abort", stop)
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer))
+    reader.onerror = () => reject(reader.error)
+    reader.onloadend = () => signal.removeEventListener("abort", stop)
+    reader.readAsArrayBuffer(file)
+  })

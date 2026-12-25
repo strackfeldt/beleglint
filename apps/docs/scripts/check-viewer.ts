@@ -120,6 +120,26 @@ const html = render({ result: hostile, name: "x", locale: "en" })
 assert.ok(!/<(img|script|i)\b/.test(html))
 assert.deepEqual([...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]).filter((href) => href !== "#viewer-rest"), ["https://good.test/a"])
 render({ result: { document: { source: "xml", syntax: "cii" }, invoice: { lines: [] }, totals: { lines: [], vatBreakdown: [] }, unmapped: [] }, name: "empty", locale: "de" })
+
+// What there is to do depends on who owes the money, and a negative allowance has only one sign.
+const payment = (typeCode: string, due: string) =>
+  textOf(render({
+    result: {
+      document: { source: "xml", syntax: "cii" },
+      invoice: { typeCode, currency: "EUR", payee: { name: "Factor" }, payment: { method: "sepa-direct-debit" }, lines: [{ allowances: [{ amount: "-10" }] }] },
+      totals: { lines: [{}], vatBreakdown: [], due },
+      unmapped: [],
+    },
+    name: "x",
+    locale: "en",
+  }))
+for (const [typeCode, due, owes] of [["380", "5", true], ["380", "0.00", false], ["380", "-5", false], ["381", "5", false], ["381", "-5", true]] as const) {
+  const page = payment(typeCode, due)
+  assert.ok(page.includes("Factor"))
+  assert.equal(page.includes(text.en.otherPayee), owes, `${typeCode} ${due}`)
+  assert.equal(page.includes(text.en.collected), owes, `${typeCode} ${due}`)
+  assert.ok(page.includes("−€10.00") && !page.includes("−−"))
+}
 assert.deepEqual(hidden, [], "Not shown")
 console.log(`Viewer: ${count} invoices, ${seen.size} different fields`)
 

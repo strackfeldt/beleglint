@@ -19,6 +19,7 @@ const en = {
   errors: (error: ReadError): string => {
     if (error.kind === "size") return "The file is larger than 50 MB."
     if (error.kind === "unreadable") return "The browser could not read the file. It may have been moved or deleted. Choose it again."
+    if (error.kind === "stalled") return "The file did not load in time. If it is on a network or cloud drive, check the connection and open it again."
     if (error.kind === "start") return "The part of this page that reads invoices could not be loaded. Check your connection and open the file again."
     if (error.kind === "timeout") return "Reading took too long and was stopped. The file is probably damaged."
     if (error.kind === "input") return `The file is neither an XML invoice nor a PDF with one inside. An ordinary PDF or a scan has no invoice data to show. Technical message: ${error.message}`
@@ -190,6 +191,7 @@ export const text: Localized<ViewerText> = {
     errors: (error) => {
       if (error.kind === "size") return "Die Datei ist größer als 50 MB."
       if (error.kind === "unreadable") return "Der Browser konnte die Datei nicht lesen. Vielleicht wurde sie verschoben oder gelöscht. Wähl sie noch einmal aus."
+      if (error.kind === "stalled") return "Die Datei wurde nicht rechtzeitig geladen. Wenn sie auf einem Netz- oder Cloud-Laufwerk liegt, prüf die Verbindung und öffne sie noch einmal."
       if (error.kind === "start") return "Der Teil dieser Seite, der Rechnungen liest, konnte nicht geladen werden. Prüf deine Verbindung und öffne die Datei noch einmal."
       if (error.kind === "timeout") return "Das Lesen hat zu lange gedauert und wurde beendet. Wahrscheinlich ist die Datei beschädigt."
       if (error.kind === "input") return `Die Datei ist weder eine XML-Rechnung noch ein PDF, in dem eine steckt. Ein gewöhnliches PDF oder ein Scan enthält keine Rechnungsdaten. Technische Meldung: ${error.message}`

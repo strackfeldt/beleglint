@@ -178,6 +178,8 @@ function Payment({ result: { document, invoice, totals, unmapped }, words }: { r
   const credit = isCreditNote(invoice.typeCode, document.syntax)
   const inFavour = credit ? isPositive(due) : isNegative(due)
   const sum = due === undefined ? undefined : f.money(due, invoice.currency)
+  /** Whether the buyer has anything to pay. If the file does not say, better assume so. */
+  const owes = due === undefined || (!inFavour && (isPositive(due) || isNegative(due)))
   const isDebit = payment?.method === "sepa-direct-debit"
   const unclear = unmapped.filter((u) => u.term !== undefined && PAYMENT_TERMS.includes(u.term))
   return (
@@ -195,8 +197,8 @@ function Payment({ result: { document, invoice, totals, unmapped }, words }: { r
         {due !== undefined && !isPositive(due) && !isNegative(due) && <p className="aside">{t.nothingDue}</p>}
       </div>
       <div className="how-to-pay">
-        {isDebit && !inFavour && <p className="strong">{t.collected}</p>}
-        {payee && (
+        {isDebit && owes && <p className="strong">{t.collected}</p>}
+        {payee && owes && (
           <div className="payee">
             <p className="strong">{t.otherPayee}</p>
             <p className="name">{payee.name ?? missing}</p>
@@ -204,7 +206,8 @@ function Payment({ result: { document, invoice, totals, unmapped }, words }: { r
             <p>{t.otherPayeeHint(invoice.seller?.name ?? t.seller)}</p>
           </div>
         )}
-        {payment ? <Facts items={waysToPay(payment, payee || inFavour ? undefined : invoice.seller?.name, words)} /> : <p>{t.noPayment}</p>}
+        {payee && !owes && <Facts items={[[t.payee, payee.name ?? missing], [t.identifier, identifier(payee.identifier, t)], [t.registration, identifier(payee.registrationId, t)]]} />}
+        {payment ? <Facts items={waysToPay(payment, payee || !owes ? undefined : invoice.seller?.name, words)} /> : <p>{t.noPayment}</p>}
         <Facts
           items={[
             [t.terms, invoice.paymentTerms && <span className="text">{invoice.paymentTerms}</span>],
@@ -283,6 +286,9 @@ const adjustmentOf = (a: ReceivedAdjustment, currency: string | undefined, { t, 
   }
 }
 
+/** Only a positive amount gets the sign; a negative one has its own. */
+const signed = (sign: string, amount: string, currency: string | undefined, f: Formats) => `${isPositive(amount) ? sign : ""}${f.money(amount, currency)}`
+
 function Lines({ result, words }: { result: ReadResult; words: Words }) {
   const { invoice, totals } = result
   const { t, f, missing, locale } = words
@@ -346,7 +352,7 @@ const lineFacts = (line: ReceivedLine, { invoice: { currency }, totals }: ReadRe
   const adjustments = (list: ReadonlyArray<ReceivedAdjustment> | undefined, label: string, sign: string) =>
     (list ?? []).map((a): Fact => {
       const { reason, basis, amount } = adjustmentOf(a, currency, words)
-      return [label, joined(reason, basis, amount !== undefined && `${sign}${f.money(amount, currency)}`)]
+      return [label, joined(reason, basis, amount !== undefined && signed(sign, amount, currency, f))]
     })
   return [
     [t.period, periodOf(line.period, words)],
@@ -382,12 +388,11 @@ function Totals({ result: { invoice, totals }, words }: { result: ReadResult; wo
     const amount = list?.length === 1 ? adjustmentOf(list[0]!, currency, words).amount : undefined
     return amount !== undefined && total !== undefined && sameNumber(amount, total)
   }
-  /** `sign` is only added to a positive amount. */
   const row = (label: string, value: string | undefined, { sign = "", isNeeded = false, className }: { sign?: string; isNeeded?: boolean; className?: string } = {}) =>
     (value !== undefined || isNeeded) && (
       <div className={className}>
         <dt>{label}</dt>
-        <dd>{value === undefined ? missing : `${isPositive(value) ? sign : ""}${f.money(value, currency)}`}</dd>
+        <dd>{value === undefined ? missing : signed(sign, value, currency, f)}</dd>
       </div>
     )
   return (
@@ -403,7 +408,7 @@ function Totals({ result: { invoice, totals }, words }: { result: ReadResult; wo
                 {label}
                 <span className="hint"> {joined(reason, basis, vat && `${t.vat} ${vat}`, exemptionOf(a.vat, totals))}</span>
               </dt>
-              <dd>{amount !== undefined && `${isPositive(amount) ? sign : ""}${f.money(amount, currency)}`}</dd>
+              <dd>{amount !== undefined && signed(sign, amount, currency, f)}</dd>
             </div>
           )
         })}

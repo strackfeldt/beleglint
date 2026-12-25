@@ -460,7 +460,7 @@
     }
     .lines tbody tr {
       display: grid;
-      grid-template-columns: auto auto minmax(0, 1fr) auto;
+      grid-template-columns: fit-content(5rem) auto auto minmax(0, 1fr) auto;
       gap: 2px 8px;
       padding-block: 12px;
     }
@@ -470,13 +470,14 @@
       padding: 0;
     }
     .lines td.position {
-      display: none;
+      grid-area: 1 / 1 / 3;
+      width: auto;
     }
     .lines td.item {
-      grid-column: 1 / 4;
+      grid-column: 2 / 5;
     }
     .lines td.net {
-      grid-area: 1 / 4;
+      grid-area: 1 / 5;
     }
     .lines td:is(.quantity, .price, .vat) {
       grid-row: 2;
@@ -488,7 +489,7 @@
       text-align: start;
     }
     .lines td.vat {
-      grid-column: 3 / 5;
+      grid-column: 4 / 6;
       text-align: end;
     }
     .times {
