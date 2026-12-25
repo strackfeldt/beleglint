@@ -97,6 +97,9 @@ const multiply = (x: Decimal, y: Decimal): Decimal => (float ? floating((a, b) =
 const divide = (x: Decimal, y: Decimal, xInteger: boolean, yInteger: boolean): Decimal => {
   if (float) return floating((a, b) => a / b, x, y)
   if (isZero(y)) return zero()
+  // Of two integers, Saxon counts zeros at the end as decimals unless both are short and positive.
+  const short = (v: Decimal) => typeof v === "number" && v >= 0 && v < 2 ** 31
+  if (xInteger && yInteger && !(short(x) && short(y))) xInteger = yInteger = false
   const parts = (v: Decimal, integer: boolean): Parts => {
     const [digits, scale] = strip(partsFrom(v))
     return integer ? [digits * 10n ** BigInt(-scale), 0] : [digits, scale]
@@ -181,36 +184,33 @@ const binaryText = (x: number, bits: 53 | 24): string => {
     e--
   }
   const power = 2n ** BigInt(Math.abs(e))
-  // The remainder r / s, and half the distance to the neighbours below and above.
-  const wide = m === 2 ** (bits - 1) && e > least ? 2n : 1n
-  let r = BigInt(m) * (e > 0 ? power : 1n) * 2n * wide
-  let s = (e > 0 ? 1n : power) * 2n * wide
-  let below = e > 0 ? power : 1n
-  let above = below * wide
+  // The remainder r / s, and half the distance to the next number. Below a power of two it is half as
+  // much, but not for Saxon.
+  let r = BigInt(m) * (e > 0 ? power : 1n) * 2n
+  let s = (e > 0 ? 1n : power) * 2n
+  let near = e > 0 ? power : 1n
   let exponent = Math.floor(Math.log10(size))
   if (exponent >= 0) s *= 10n ** BigInt(exponent)
   else {
     const f = 10n ** BigInt(-exponent)
     r *= f
-    below *= f
-    above *= f
+    near *= f
   }
-  if (r + above >= s * 10n) {
+  if (r + near >= s * 10n) {
     s *= 10n
     exponent++
   }
-  if (r + above < s) {
+  if (r + near < s) {
     r *= 10n
-    below *= 10n
-    above *= 10n
+    near *= 10n
     exponent--
   }
   let digits = ""
   for (;;) {
     let digit = r / s
     r %= s
-    const low = r < below
-    const high = r + above > s
+    const low = r < near
+    const high = r + near > s
     if (low || high) {
       if (high && (!low || r * 2n > s)) digit++
       digits += digit
@@ -218,8 +218,7 @@ const binaryText = (x: number, bits: 53 | 24): string => {
     }
     digits += digit
     r *= 10n
-    below *= 10n
-    above *= 10n
+    near *= 10n
   }
   const plain = size < 1e6 && size >= (bits === 53 ? 1e-6 : Math.fround(1e-6))
   const number = !plain
@@ -273,9 +272,11 @@ const calculate = (op: Operator, a: Numeric, b: Numeric): Numeric => {
   if (op === "idivOp") {
     if (y === 0) return zero()
     if (Number.isNaN(x) || Number.isNaN(y) || !Number.isFinite(x)) throw new NumberError("FOAR0002: One of the operands of idiv is NaN or the first operand is (-)INF")
-    const q = Number.isFinite(y) ? x / y : 0
-    // Of large doubles, Saxon takes the digits that it would write.
-    return { type: 5, value: truncate(q < 2 ** 63 && q > -(2 ** 63) ? fromDouble(q) : make(partsOf(q))) }
+    const quotient = Number.isFinite(y) ? x / y : 0
+    const q = type === 6 ? Math.fround(quotient) : quotient
+    if (q === 2 ** 63) return { type: 5, value: make([9223372036854775807n, 0]) }
+    // Of larger doubles, Saxon takes the digits that it would write.
+    return { type: 5, value: truncate(q < 2 ** 63 && q >= -(2 ** 63) ? fromDouble(q) : make(partsOf(q))) }
   }
   const value = BINARY[op](x, y)
   return { type, value: type === 6 ? Math.fround(value) : value }

@@ -209,6 +209,20 @@ describe("custom rule sets", () => {
       }
     })
 
+    it("prefers it for the invoices that it matches, and by its ID, also over later versions", async () => {
+      const mine = new TextDecoder().decode(en).replace(/<cbc:ID>[^<]*/, "<cbc:ID>mine")
+      const match = { xpath: "/*[cbc:ID = 'mine']", namespaces: official.match.namespaces }
+      const custom = customRuleSet({ id: official.id, version: official.version, syntax: "ubl-invoice", match, schematron: { "own.sch": own("false()") } })
+      const v = createValidator({ customRuleSets: [custom] })
+      for (const options of [{}, { date: "2020-01-01" }, { date: official.validFrom }, { date: "2030-01-01" }, { ruleSet: official.id }, { ruleSet: key }]) {
+        expect((await v.validate(mine, options)).findings.map((f) => f.ruleId)).toContain("OWN")
+        if (!("ruleSet" in options)) expect((await v.validate(en, options)).findings).toEqual([])
+      }
+      // One with an end leaves the time after it to the official ones.
+      const ended = createValidator({ customRuleSets: [{ ...custom, ruleSet: { ...custom.ruleSet, validUntil: official.validFrom } }] })
+      expect((await ended.validate(mine, { date: official.validFrom })).findings).toEqual([])
+    })
+
     it("checks the schema that an official one leads to", async () => {
       const xsd = official.steps.find((s) => s.kind === "xsd")!
       const at = (name: string) => xsd.files.find((f) => f.endsWith(name))!

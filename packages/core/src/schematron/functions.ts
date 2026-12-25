@@ -154,7 +154,7 @@ export const translateFunctions = (
   const fns = [...fnElements]
   if (fns.length === 0) return { namespaces: {}, moduleImports: {}, native: [], definitions: new Map(), register: () => {} }
   // fontoxpath knows functions by name only, for all schemas. Included files may differ, too.
-  const suffix = `#beleglint-${fingerprint([schemaKey, ...fns.map((f) => paramsAndBodyText(f) + (f.textContent ?? "")), ...globals.map((g) => `${g.name}=${g.value}`)].join("|"))}`
+  const suffix = `#beleglint-${fingerprint([schemaKey, JSON.stringify(Object.entries(schemaNamespaces).sort(([a], [b]) => (a < b ? -1 : 1))), ...fns.map((f) => paramsAndBodyText(f) + (f.textContent ?? "")), ...globals.map((g) => `${g.name}=${g.value}`)].join("|"))}`
   // Constant globals referenced from function bodies: bound inside the function (no context item).
   const fnScope = (params: ReadonlySet<string>) => new Scope(globals, [], (l) => l.value, params)
   const globalValue = (name: string) => {

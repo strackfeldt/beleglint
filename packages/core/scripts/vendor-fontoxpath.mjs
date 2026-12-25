@@ -92,6 +92,8 @@ const patches = [
   ],
   ["integer literals", `c=g(parseInt(a,10),b.type)`, `c=g(__bl.readDecimal(a),b.type)`],
   ["decimal and double literals", `case 4:case 3:c=g(parseFloat(a),b.type)`, `case 4:c=g(__bl.readDecimal(a),b.type);break;case 3:c=g(parseFloat(a),b.type)`],
+  ["types in fn:sum", `a=Xq(d.N());a=Oi(a);if(!a)throw Error("FORG0006: Incompatible types to be converted to a common type");if(!a.every(f=>v(f.type,2)))`, `a=Xq(d.N());if(!a.every(f=>v(f.type,2)))`],
+  ["types in fn:avg", `a=Xq(d.N());a=Oi(a);if(!a)throw Error("FORG0006: Incompatible types to be converted to a common type");if(!a.every(e=>v(e.type,2)))`, `a=Xq(d.N());if(!a.every(e=>v(e.type,2)))`],
   [
     "fn:sum",
     `b=a.reduce((f,h)=>f+h.value,0);return a.every(f=>v(f.type,5))?w.m(g(b,5)):a.every(f=>v(f.type,3))?w.m(g(b,3)):a.every(f=>v(f.type,4))?w.m(g(b,4)):w.m(g(b,6))`,

@@ -109,8 +109,14 @@ export const pickVersion = (versions: ReadonlyArray<RuleSet>, date: string): { r
 
 const keys = new WeakMap<RuleSet["match"], string>()
 
+/** A rule set of the user's may have the ID of an official one. It takes its place, except on dates that it is not for. */
+export const preferOwn = (versions: ReadonlyArray<RuleSet>, date: string, isOwn: (rs: RuleSet) => boolean): ReadonlyArray<RuleSet> => {
+  const own = versions.filter((v) => isOwn(v) && v.validFrom <= date && (v.validUntil === undefined || date < v.validUntil))
+  return own.length > 0 ? own : versions
+}
+
 /** Auto-selection: every rule set whose KoSIT-style match XPath holds; then the version valid on the date. */
-export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, date: string, dateSource: string): Selection => {
+export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, date: string, dateSource: string, isOwn: (rs: RuleSet) => boolean = () => false): Selection => {
   const matching = new Map<string, RuleSet[]>()
   const cache = new Map<string, boolean>()
   for (const rs of ruleSets) {
@@ -138,6 +144,6 @@ export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, d
     ([a, av], [b, bv]) => Number(!av.some((r) => r.origin.kind === "kosit-scenario")) - Number(!bv.some((r) => r.origin.kind === "kosit-scenario")) || a.localeCompare(b),
   )
   const [id, versions] = families[0]!
-  const picked = pickVersion(versions, date)!
+  const picked = pickVersion(preferOwn(versions, date, isOwn), date)!
   return { kind: "selected", ruleSet: picked.ruleSet, reason: `matched ${id}; version ${picked.ruleSet.version} ${picked.note} (${dateSource})` }
 }

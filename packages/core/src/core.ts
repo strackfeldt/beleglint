@@ -8,7 +8,7 @@ import { parseInputAsync } from "./input.ts"
 import { fontoxpath, libxml2, Missing, withMissing, xmlParser } from "./lazy.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
 import { isShippedStep } from "./shipped.ts"
-import { inspect, pickVersion, ruleSetKey, selectRuleSet } from "./select.ts"
+import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet } from "./select.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, Severity, ValidateOptions } from "./types.ts"
 
 /** An expected failure, to be thrown as the error class of that name. */
@@ -52,6 +52,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
 
   /** Its files may differ from others of the same path, and it may be named like an official one. */
   const customOf = (rs: RuleSet) => custom.find((c) => c.ruleSet === rs)
+  const isOwn = (rs: RuleSet) => customOf(rs) !== undefined
   /** To choose from: of two with the same name and version, the user's own comes first. */
   const candidates = async () => [...custom.map((c) => c.ruleSet), ...(await getManifest()).ruleSets]
   const loadFile = async (rs: RuleSet, path: string): Promise<Uint8Array> => {
@@ -154,7 +155,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
   const resolveRequested = (requested: string, all: ReadonlyArray<RuleSet>, date: string) => {
     const exact = all.find((r) => ruleSetKey(r) === requested)
     if (exact) return { ruleSet: exact, reason: `requested ${requested}` }
-    const picked = pickVersion(all.filter((r) => r.id === requested), date)
+    const picked = pickVersion(preferOwn(all.filter((r) => r.id === requested), date, isOwn), date)
     if (picked) return { ruleSet: picked.ruleSet, reason: `requested ${requested}; version ${picked.ruleSet.version} ${picked.note}` }
     throw new Failure("RuleSetNotFound", `unknown rule set "${requested}"`, { requested })
   }
@@ -176,7 +177,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     if (opts.ruleSet) {
       chosen = { ...resolveRequested(opts.ruleSet, all, date), selection: "manual" }
     } else {
-      const sel = await withMissing(() => selectRuleSet(all, doc, date, dateSource))
+      const sel = await withMissing(() => selectRuleSet(all, doc, date, dateSource, isOwn))
       if (sel.kind === "none") {
         const hint = info.profile
           ? ` Detected profile: ${info.profile}; no shipped rule set covers it.`

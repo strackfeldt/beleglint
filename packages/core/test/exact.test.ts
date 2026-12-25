@@ -52,6 +52,13 @@ describe("decimals are exact", () => {
     ["xs:decimal(v[1]) = xs:decimal(v[2])", ["9007199254740993", "9007199254740992"], "false"],
     ["max(v/xs:decimal(.))", ["9007199254740992", "9007199254740993"], "9007199254740993"],
     ["round(xs:decimal(v) * 100) div 100", ["1.0049999999999999"], "1"],
+    ["string(1 div 30)", [""], "0.033333333333333333"],
+    ["string(-1 div 30)", [""], "-0.0333333333333333333"],
+    ["string(1 div 10000000000000000000)", [""], "0.0000000000000000001"],
+    ["sum((0.1, 0.2, 0e0)) = 0.3", [""], "true"],
+    ["string(avg((0.1, 0.2, 0e0)))", [""], "0.09999999999999999"],
+    ["1 idiv xs:float('0.1')", [""], "10"],
+    ["string(xs:double(v))", ["18446744073709551616"], "1.844674407370955E19"],
     ["xs:decimal(v[1]) - xs:decimal(v[2])", ["119.00", "1000000000000000.00"], "-999999999999881"],
     ["xs:decimal(v) div 3", ["1"], "0.333333333333333333"],
     ["xs:decimal(v) * xs:decimal(v)", ["123456789012345678901234567890"], "15241578753238836750495351562536198787501905199875019052100"],
@@ -137,4 +144,33 @@ it("uses the functions of the file that it includes, not those of another one wi
     const r = await createValidator({ customRuleSets: [own] }).validate(ubl, { ruleSet: "own" })
     expect(r.findings).toHaveLength(count)
   }
+})
+
+it("resolves the prefixes in a function as the schema that includes it does", async () => {
+  const sch = `<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+    <ns prefix="u" uri="urn:u"/><include href="names.sch"/><include href="functions.sch"/>
+    <pattern><rule context="/*"><assert id="OWN" test="u:ok(.)">not ok</assert></rule></pattern></schema>`
+  const names = (cbc: string) => `<ns xmlns="http://purl.oclc.org/dsdl/schematron" prefix="cbc" uri="${cbc}"/>`
+  const functions = '<xsl:function xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" name="u:ok" as="xs:boolean"><xsl:param name="x"/><xsl:sequence select="exists($x/cbc:ID)"/></xsl:function>'
+  const ubl = readFileSync(new URL("./fixtures/en16931.ubl.xml", import.meta.url), "utf8")
+  const right = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
+  for (const cbc of [right, "urn:other", right]) {
+    const { ruleSet, files } = customRuleSet({ id: "own", syntax: "ubl-invoice", schematron: { "own.sch": sch, "names.sch": names(cbc), "functions.sch": functions } })
+    const r = await createValidator({ customRuleSets: [{ ruleSet: { ...ruleSet, steps: ruleSet.steps.slice(0, 1) }, files }] }).validate(ubl, { ruleSet: "own" })
+    expect(r.findings).toHaveLength(cbc === right ? 0 : 1)
+  }
+})
+
+it.each(["%zz", " a  %zz\n", "%'&amp;z' is not", `%${"z".repeat(5000)}`])("reports a wrong URI once for each place: %j", async (uri) => {
+  const ubl = readFileSync(new URL("./fixtures/en16931.ubl.xml", import.meta.url), "utf8")
+  const reference = `<cac:AdditionalDocumentReference><cbc:ID schemeURI="${uri}">1</cbc:ID></cac:AdditionalDocumentReference>`
+  const r = await createValidator().validate(ubl.replace("<cac:AccountingSupplierParty>", `${reference}${reference}$&`))
+  expect(r.findings.map((f) => f.ruleId)).toEqual(["XSD", "XSD"])
+})
+
+it("reports wrong base64 once, whoever finds it", async () => {
+  const ubl = readFileSync(new URL("./fixtures/en16931.ubl.xml", import.meta.url), "utf8")
+  const reference = (data: string) => `<cac:AdditionalDocumentReference><cbc:ID>1</cbc:ID><cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="application/pdf" filename="a.pdf">${data}</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>`
+  const r = await createValidator().validate(ubl.replace("<cac:AccountingSupplierParty>", `${reference("ab$$c")}${reference("QUJD\u00a0")}$&`))
+  expect(r.findings.map((f) => f.ruleId)).toEqual(["XSD", "XSD"])
 })

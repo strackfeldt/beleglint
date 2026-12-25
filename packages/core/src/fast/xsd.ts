@@ -430,8 +430,11 @@ export interface FastSchema {
   /** Whether a document is certainly valid. */
   readonly isValid: (tree: Tree) => boolean
   /** Values that libxml2 accepts and XML Schema, as KoSIT's validator reads it, does not: of xs:base64Binary and xs:anyURI. */
-  readonly errors: (tree: Tree) => ReadonlyArray<{ readonly message: string; readonly line?: number }>
+  readonly errors: (tree: Tree) => ReadonlyArray<{ readonly message: string; readonly line?: number; /** How libxml2's error for the same value begins, without white space. */ readonly same: string }>
 }
+
+/** libxml2 may write the white space in a value differently. */
+export const withoutSpace = (s: string) => s.replace(/[ \t\r\n]+/g, "")
 
 const checkOf = ({ type, facets, fixed }: CheckInfo): Check => {
   let check = BUILT_IN[type]!
@@ -515,7 +518,7 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
     return found
   }
   const errors = (t: Tree) => {
-    const found: Array<{ message: string; line?: number }> = []
+    const found: Array<{ message: string; line?: number; same: string }> = []
     const check = (row: number, element: number, check: Check | undefined) => {
       if (check !== isBase64 && check !== isAnyURI) return
       const value = t.value(row)
@@ -525,7 +528,7 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
       const line = t.nodes ? undefined : t.source.slice(0, t.from[element]).split("\n").length
       const where = `Element '${namespace ? `{${namespace}}` : ""}${local}'${row === element ? "" : `, attribute '${t.nameOf(t.name[row]!).local}'`}`
       const what = other === undefined ? `'${value}' is not a valid value of the atomic type 'xs:anyURI'.` : `The value contains '${other}', which is not allowed in the atomic type 'xs:base64Binary'.`
-      found.push({ message: `${where}: ${what}`, ...(line ? { line } : {}) })
+      found.push({ message: `${where}: ${what}`, same: withoutSpace(`${where}: '${value}'`), ...(line ? { line } : {}) })
     }
     const visit = (row: number, type: Type | undefined) => {
       if (!type) return
