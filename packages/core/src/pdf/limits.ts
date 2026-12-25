@@ -9,7 +9,7 @@ export const MAX_STREAM = 100 * MB
 export const MAX_UNPACKED = 200 * MB
 /** Estimated size of the objects in memory. */
 export const MAX_OBJECTS = 300 * MB
-/** Tags and attributes of the invoice. With 4 million, it has around 15,000 lines. */
+/** Tags and attributes of the invoice, estimated. With 4 million, it has around 15,000 lines. */
 export const MAX_MARKUP = 4_000_000
 
 export class PdfLimitError extends Error {

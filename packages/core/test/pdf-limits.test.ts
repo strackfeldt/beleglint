@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import { deflateRawSync, deflateSync } from "node:zlib"
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
-import { listAttachments } from "../src/pdf/extract.ts"
+import { extractInvoiceFromPdf, listAttachments } from "../src/pdf/extract.ts"
 import { makePdf } from "./helpers/pdf.ts"
 
 const MB = 1024 * 1024
@@ -75,7 +75,7 @@ describe("a small PDF cannot use up the memory", () => {
     ["a cross-reference table", () => pdf([["<< /Type /Catalog >>"]], (o) => `xref\n0 900000000000\ntrailer\n<< /Root 1 0 R >>\nstartxref\n${o[1]}\n%%EOF\n`), OBJECTS],
     ["a predictor with long rows", () => attached("/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4000000000 >>", zeros(1)), "none"],
     ["a predictor without columns", () => attached("/Filter /FlateDecode /DecodeParms << /Predictor 2 /Columns 0 >>", zeros(1)), "none"],
-    ["an invoice of many elements", () => attached("/Filter /FlateDecode", deflateSync(invoice("<a>1</a>".repeat(10_000_000)))), "more than 4 million tags"],
+    ["an invoice of many elements", () => attached("/Filter /FlateDecode", deflateSync(invoice("<a>1</a>".repeat(10_000_000)))), "it has too many tags and attributes"],
   ])("%s", async (name, make, expected) => {
     const { error, mb } = await read(make(), name)
     if (expected === "none") expect(error).toMatch(/^beleglint\/InputError: .*(no embedded files|no invoice XML)/)
@@ -119,6 +119,27 @@ describe("text filters", () => {
     expect((await listAttachments(hex)).map((f) => f.bytes.length)).toEqual([25 * MB, 25 * MB])
     const ascii85 = attached("/Filter /ASCII85Decode", Buffer.from("<~z 87cURD]i,\"Ebo80 z~ >"))
     expect(Buffer.from((await listAttachments(ascii85))[0]!.bytes).toString("latin1")).toBe("\0\0\0\0Hello World!\0\0\0\0")
+  })
+})
+
+describe("a cut-off invoice", () => {
+  const xml = readFileSync(new URL("fixtures/xrechnung.cii.xml", import.meta.url))
+  const cut = (bytes: number, more = "") => attached("/Filter /FlateDecode", deflateSync(Buffer.concat([xml, Buffer.from(more)])).subarray(0, -bytes))
+
+  it("is read if only the checksum is missing", async () => {
+    for (const more of ["", "\n<!-- end --><?end?>\n"]) {
+      const result = await extractInvoiceFromPdf(cut(2, more))
+      expect(result.ok && result.value.bytes.length).toBe(xml.length + more.length)
+    }
+  })
+
+  it("is an error if XML is missing", async () => {
+    const many = "<!-->>>>>>>>>".repeat(200) // must not take long
+    expect((await extractInvoiceFromPdf(cut(2, `${many}<a`))).ok).toBe(false)
+    for (const bytes of [10, 1000]) {
+      expect((await listAttachments(cut(bytes)))[0]!.incomplete).toBe(true)
+      expect(await extractInvoiceFromPdf(cut(bytes))).toEqual({ ok: false, error: "the invoice in the PDF is cut off or damaged (0.xml)" })
+    }
   })
 })
 

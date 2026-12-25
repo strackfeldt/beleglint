@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-/** The input is neither well-formed XML nor a PDF with an embedded invoice. */
+/** The input is neither well-formed XML nor a PDF with an embedded invoice, or the PDF takes up too much memory. */
 export class InputError extends Schema.TaggedError<InputError>()("beleglint/InputError", {
   message: Schema.String,
 }) {}

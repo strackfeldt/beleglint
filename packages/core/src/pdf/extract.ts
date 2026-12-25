@@ -243,20 +243,27 @@ const hexBytes = (digits: Uint8Array): Uint8Array => {
 /** Browsers may unpack all of one write before they hand over its first byte. Deflate grows up to 1032 times, so this is 16 MB. */
 const WRITE_SIZE = 16 * 1024
 
-/** Decompress until the end, the first error or a limit. */
-const decompress = async (data: Uint8Array, format: "deflate" | "deflate-raw", budget: Budget): Promise<{ readonly chunks: Uint8Array[]; readonly size: number; readonly complete: boolean }> => {
+/**
+ * Decompress until the end, the first error or a limit. If the data is cut off, Cloudflare Workers drop
+ * what they have not handed over yet; `drain` waits for that first.
+ */
+const decompress = async (data: Uint8Array, format: "deflate" | "deflate-raw", budget: Budget, drain = false): Promise<{ readonly chunks: Uint8Array[]; readonly size: number; readonly complete: boolean }> => {
   const ds = new DecompressionStream(format)
   const writer = ds.writable.getWriter()
   const reader = ds.readable.getReader()
   let stopped = false
   const feed = async () => {
     for (let at = 0; at < data.length && !stopped; at += WRITE_SIZE) await writer.write(data.subarray(at, at + WRITE_SIZE) as Uint8Array<ArrayBuffer>)
+    for (let seen = -1; drain && seen !== size; ) {
+      seen = size
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
     if (!stopped) await writer.close()
   }
-  // The reader gets the same error.
-  feed().catch(() => undefined)
   const chunks: Uint8Array[] = []
   let size = 0
+  // The reader gets the same error.
+  feed().catch(() => undefined)
   for (;;) {
     let value: Uint8Array | undefined
     try {
@@ -278,14 +285,23 @@ const decompress = async (data: Uint8Array, format: "deflate" | "deflate-raw", b
   }
 }
 
-const inflate = async (data: Uint8Array, budget: Budget): Promise<Uint8Array> => {
+interface Decoded {
+  readonly bytes: Uint8Array
+  /** False if the data is cut off or damaged, and `bytes` is what could be read. */
+  readonly complete: boolean
+}
+
+const inflate = async (data: Uint8Array, budget: Budget): Promise<Decoded> => {
   // zlib ("deflate") first; some writers emit raw deflate.
   let result = await decompress(data, "deflate", budget)
   if (!result.complete) {
     const raw = await decompress(data, "deflate-raw", budget)
     if (raw.complete) result = raw
-    // Else truncated or slightly corrupt zlib data: keep what could be read.
-    else if (result.size === 0) throw new Error("FlateDecode failed")
+    else {
+      // Truncated or slightly corrupt zlib data: keep what could be read.
+      result = await decompress(data, "deflate", budget, true)
+      if (result.size === 0) throw new Error("FlateDecode failed")
+    }
   }
   const out = new Uint8Array(result.size)
   let o = 0
@@ -293,7 +309,7 @@ const inflate = async (data: Uint8Array, budget: Budget): Promise<Uint8Array> =>
     out.set(c, o)
     o += c.length
   }
-  return out
+  return { bytes: out, complete: result.complete }
 }
 
 const asciiHex = (data: Uint8Array, budget: Budget) => {
@@ -408,21 +424,27 @@ const paeth = (a: number, b: number, c: number) => {
 const num = (v: PdfValue | undefined) => (typeof v === "number" ? v : undefined)
 const name = (v: PdfValue | undefined) => (v instanceof PdfName ? v.name : undefined)
 
-const decodeStream = async (dict: PdfDict, data: Uint8Array, resolve: (v: PdfValue | undefined) => PdfValue | undefined, budget: Budget): Promise<Uint8Array> => {
+const decode = async (dict: PdfDict, data: Uint8Array, resolve: (v: PdfValue | undefined) => PdfValue | undefined, budget: Budget): Promise<Decoded> => {
   const f = resolve(dict.get("Filter"))
   const filters = Array.isArray(f) ? f.map((x) => name(resolve(x))) : f ? [name(f)] : []
   const p = resolve(dict.get("DecodeParms"))
   const parms = Array.isArray(p) ? p.map((x) => resolve(x)) : [p]
   let out = data
+  let complete = true
   for (const [i, filter] of filters.entries()) {
     const parm = parms[i] instanceof Map ? (parms[i] as PdfDict) : undefined
-    if (filter === "FlateDecode" || filter === "Fl") out = unpredict(await inflate(out, budget), parm)
-    else if (filter === "ASCIIHexDecode" || filter === "AHx") out = asciiHex(out, budget)
+    if (filter === "FlateDecode" || filter === "Fl") {
+      const inflated = await inflate(out, budget)
+      out = unpredict(inflated.bytes, parm)
+      complete &&= inflated.complete
+    } else if (filter === "ASCIIHexDecode" || filter === "AHx") out = asciiHex(out, budget)
     else if (filter === "ASCII85Decode" || filter === "A85") out = ascii85(out, budget)
     else throw new Error(`unsupported stream filter ${filter}`)
   }
-  return out
+  return { bytes: out, complete }
 }
+/** The content of a stream, or what can be read of it. */
+const decodeStream = async (...args: Parameters<typeof decode>): Promise<Uint8Array> => (await decode(...args)).bytes
 
 // ---------------------------------------------------------------------------------------------
 // Document
@@ -726,8 +748,11 @@ export interface Attachment {
   readonly name: string
   readonly bytes: Uint8Array
   readonly relationship?: string
+  /** The file is cut off or damaged, and `bytes` is only what could be read. */
+  readonly incomplete?: true
 }
 
+/** Rejects with an error named `PdfLimitError` if the PDF takes up too much memory. */
 export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> => {
   const budget = new Budget()
   const objects = await readObjects(pdf, budget)
@@ -751,9 +776,9 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
     const nameRaw = fs.get("UF") ?? fs.get("F")
     const fileName = decodeText(nameRaw instanceof PdfRef ? objects.get(nameRaw.num)?.value : nameRaw) ?? `attachment-${streamNum}`
     try {
-      const bytes = await decodeStream(stream.value, stream.stream.data, resolve, budget)
+      const { bytes, complete } = await decode(stream.value, stream.stream.data, resolve, budget)
       const rel = name(resolve(fs.get("AFRelationship")))
-      out.push({ name: fileName, bytes, ...(rel ? { relationship: rel } : {}) })
+      out.push({ name: fileName, bytes, ...(rel ? { relationship: rel } : {}), ...(complete ? {} : { incomplete: true }) })
     } catch (e) {
       passLimit(e) // undecodable attachment: skip
     }
@@ -763,6 +788,9 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
 }
 
 const looksLikeInvoice = (b: Uint8Array) => /<(\w+:)?(CrossIndustryInvoice|Invoice|CreditNote)\b/.test(latin1(b.subarray(0, 4096)))
+
+/** Whether the root element is closed. */
+const isWholeInvoice = (b: Uint8Array) => /<\/(\w+:)?(CrossIndustryInvoice|Invoice|CreditNote)\s*>[^<]*(<(!--|\?)[^<]*)*$/.test(latin1(b.subarray(-4096)))
 
 export const extractInvoiceFromPdf = async (pdf: Uint8Array): Promise<ExtractResult> => {
   // Encrypted PDFs (even with an empty user password) encrypt embedded streams too.
@@ -783,9 +811,10 @@ export const extractInvoiceFromPdf = async (pdf: Uint8Array): Promise<ExtractRes
       ok: false,
       error: attachments.length ? `no invoice XML among the PDF's attachments (${names.join(", ")})` : "the PDF has no embedded files; it is not a ZUGFeRD / Factur-X invoice",
     }
+  if (chosen.incomplete && !isWholeInvoice(chosen.bytes)) return { ok: false, error: `the invoice in the PDF is cut off or damaged (${chosen.name})` }
   // Parsed, an element takes up many times the space of its tags.
   let markup = 0
   for (const c of chosen.bytes) if (c === 0x3c /* < */ || c === 0x3d /* = */) markup++
-  if (markup > MAX_MARKUP) return { ok: false, error: `the invoice in the PDF is too large: it has more than ${MAX_MARKUP / 1e6} million tags and attributes` }
+  if (markup > MAX_MARKUP) return { ok: false, error: `the invoice in the PDF is too large: it has too many tags and attributes` }
   return { ok: true, value: { name: chosen.name, bytes: chosen.bytes, attachments: names } }
 }

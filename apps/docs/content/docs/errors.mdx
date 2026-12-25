@@ -7,7 +7,7 @@ An invalid invoice is a result, not an error. `validate` rejects only if it coul
 
 | Error | Cause | What to do |
 | --- | --- | --- |
-| `InputError` | Not well-formed XML, or a PDF without an embedded invoice | Reject the file |
+| `InputError` | Not well-formed XML, a PDF without a readable invoice, or a PDF that [takes up too much memory](#large-pdfs) | Reject the file |
 | `NoMatchingRuleSet` | Unknown specification identifier, or a ZUGFeRD profile beleglint has no rules for | Reject the file, or choose a [rule set](/docs/rule-sets) |
 | `RuleSetNotFound` | The `ruleSet` you passed does not exist | Fix the ID or version |
 | `RuleFileError` | A rule file could not be loaded | Check the URL in `error.path`; try again |
@@ -28,3 +28,7 @@ try {
 ```
 
 If `instanceof` does not work, for example across a worker boundary, compare `error._tag`: `"beleglint/InputError"` and so on.
+
+## Large PDFs
+
+A small PDF can unpack to gigabytes. beleglint therefore stops at 100 MB for one embedded file and 200 MB for the whole PDF, and also limits the number of objects and the size of the invoice itself. A PDF beyond these limits is an `InputError` whose message says which limit was reached, even if the invoice in it is valid.

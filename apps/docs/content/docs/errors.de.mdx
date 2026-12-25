@@ -7,7 +7,7 @@ Eine ungültige Rechnung ist ein Ergebnis, kein Fehler. `validate` schlägt nur 
 
 | Fehler | Ursache | Was tun? |
 | --- | --- | --- |
-| `InputError` | Kein wohlgeformtes XML oder ein PDF ohne eingebettete Rechnung | Datei ablehnen |
+| `InputError` | Kein wohlgeformtes XML, ein PDF ohne lesbare Rechnung oder ein PDF, das [zu viel Speicher belegt](#große-pdfs) | Datei ablehnen |
 | `NoMatchingRuleSet` | Unbekannte Spezifikationskennung oder ein ZUGFeRD-Profil, für das beleglint keine Regeln hat | Datei ablehnen oder einen [Regelsatz](/de/docs/rule-sets) wählen |
 | `RuleSetNotFound` | Den übergebenen `ruleSet` gibt es nicht | ID oder Version korrigieren |
 | `RuleFileError` | Eine Regeldatei konnte nicht geladen werden | URL in `error.path` prüfen, noch einmal versuchen |
@@ -28,3 +28,7 @@ try {
 ```
 
 Falls `instanceof` nicht funktioniert, zum Beispiel über eine Worker-Grenze hinweg, vergleiche `error._tag`: `"beleglint/InputError"` und so weiter.
+
+## Große PDFs
+
+Ein kleines PDF kann entpackt Gigabytes groß sein. beleglint hört deshalb bei 100 MB für eine eingebettete Datei und bei 200 MB für das ganze PDF auf und begrenzt auch die Zahl der Objekte und die Größe der Rechnung selbst. Ein PDF jenseits dieser Grenzen ist ein `InputError`, dessen Meldung die erreichte Grenze nennt, auch wenn die Rechnung darin gültig ist.

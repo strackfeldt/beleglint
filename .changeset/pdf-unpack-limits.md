@@ -2,4 +2,4 @@
 "beleglint": patch
 ---
 
-**A small PDF can no longer use up the memory.** Security fix: PDFs were unpacked without a limit, so a manipulated file of a few kilobytes could take up gigabytes and stop the process. Update if you check PDFs from others. beleglint now stops while unpacking and rejects the file with an `InputError` that names the limit: 100 MB for one embedded file, 200 MB for the whole PDF, and 4 million tags and attributes in its invoice.
+**Safer PDF processing.** beleglint now limits how much data it unpacks while reading ZUGFeRD and Factur-X PDFs. Validation rejects files beyond these limits with an `InputError` that says why. Update if you check PDFs from others. An invoice that is cut off inside its PDF is now reported as such.
