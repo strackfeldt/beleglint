@@ -10,9 +10,12 @@ const AMOUNT_FIELDS: ReadonlyArray<string> = ["quantity", "unitPrice", "grossPri
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 const list = (value: unknown): ReadonlyArray<unknown> => (Array.isArray(value) ? value : [])
 
-/** A missing exemption reason does not change an amount either. */
-const withReason = (item: Record<string, unknown>) =>
-  isObject(item.vat) && item.vat.category === "E" ? { ...item, vat: { exemptionReason: "-", ...item.vat } } : item
+/** Exemption reasons do not change an amount either, whether they are missing or differ. */
+const withoutReason = (item: unknown) => {
+  if (!isObject(item) || !isObject(item.vat)) return item
+  const { exemptionReason: _, exemptionCode: __, ...vat } = item.vat
+  return { ...item, vat: vat.category === "E" ? { ...vat, exemptionReason: "-" } : vat }
+}
 
 const total = (draft: Draft, lines: ReadonlyArray<Record<string, unknown>>): InvoiceTotals | null => {
   const has = (category: string) => [...lines, ...list(draft.allowances), ...list(draft.charges)].some((item) => isObject(item) && isObject(item.vat) && item.vat.category === category)
@@ -28,12 +31,12 @@ const total = (draft: Draft, lines: ReadonlyArray<Record<string, unknown>>): Inv
     buyer: { ...party, address, ...vatId },
     delivery: { date: "2000-01-01", address },
     payment: { method: "other", code: "10" },
-    lines,
+    lines: lines.map(withoutReason),
     ...(currency === undefined ? {} : { currency }),
     ...(prepaidAmount === undefined ? {} : { prepaidAmount }),
     ...(roundingAmount === undefined ? {} : { roundingAmount }),
-    ...(draft.allowances === undefined ? {} : { allowances: draft.allowances }),
-    ...(draft.charges === undefined ? {} : { charges: draft.charges }),
+    ...(draft.allowances === undefined ? {} : { allowances: list(draft.allowances).map(withoutReason) }),
+    ...(draft.charges === undefined ? {} : { charges: list(draft.charges).map(withoutReason) }),
   }
   try {
     return calculateTotals(input as unknown as InvoiceInput)
@@ -46,7 +49,7 @@ export const preview = (draft: Draft): Preview => {
   const lines = list(draft.lines).map((value, index) => {
     if (!isObject(value)) return null
     const line = Object.fromEntries(Object.entries(value).filter(([field]) => AMOUNT_FIELDS.includes(field)))
-    const stub = withReason({ ...line, name: "-", unit: "C62", id: String(index) })
+    const stub = { ...line, name: "-", unit: "C62", id: String(index) }
     const net = total({}, [stub])?.lines[0]?.net
     return net === undefined ? null : { stub, net }
   })

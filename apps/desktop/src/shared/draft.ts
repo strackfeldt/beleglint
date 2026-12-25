@@ -65,6 +65,16 @@ export const newDraft = (today: string, previous: Draft = {}): Draft => ({
   lines: [newLine()],
 })
 
+/**
+ * The draft an assistant offers. The user's own company and payment details stay unless it has others. If it names
+ * a payee, the user's account would be the wrong one, so the account stays empty.
+ */
+export const offeredDraft = (today: string, previous: Draft, offer: Draft): Draft => ({
+  ...newDraft(today, previous),
+  ...(isEmpty(offer.payee) ? {} : { payment: { method: "transfer" } }),
+  ...offer,
+})
+
 /** Adds the objects a missing field belongs to, so that the message is about the field and not the whole group. */
 export const withGroups = (draft: Draft): Draft => {
   const object = (value: unknown) => (isContainer(value) ? value : {}) as Container

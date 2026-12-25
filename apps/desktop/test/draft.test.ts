@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { parseDecimal, showDecimal } from "../src/shared/decimal.ts"
-import { extras, newDraft, setAt, withGroups } from "../src/shared/draft.ts"
+import { extras, newDraft, offeredDraft, setAt, withGroups } from "../src/shared/draft.ts"
+import type { Draft } from "../src/shared/types.ts"
 
 describe("decimals", () => {
   it.each([
@@ -33,6 +34,20 @@ describe("setAt", () => {
   })
   it("keeps a line whose last field is cleared", () => {
     expect(setAt({ lines: [{ name: "a" }, { name: "b" }] }, ["lines", 0, "name"], "")).toEqual({ lines: [{}, { name: "b" }] })
+  })
+})
+
+describe("offeredDraft", () => {
+  const previous = { seller: { name: "Seller" }, payment: { method: "transfer", iban: "DE1" } }
+  const open = (offer: Draft) => offeredDraft("2026-12-25", previous, offer)
+  it("fills in the seller and their account", () => expect(open({ number: "2" })).toMatchObject({ number: "2", ...previous }))
+  it("does not give the seller's account to a payee", () => {
+    expect(open({ payee: { name: "Factor" } })).toMatchObject({ seller: previous.seller, payment: { method: "transfer" } })
+    expect(open({ payee: { name: "Factor" } }).payment).not.toHaveProperty("iban")
+  })
+  it("keeps the payment of the offer", () => {
+    const payment = { method: "transfer", iban: "DE2" }
+    expect(open({ payee: { name: "Factor" }, payment }).payment).toEqual(payment)
   })
 })
 

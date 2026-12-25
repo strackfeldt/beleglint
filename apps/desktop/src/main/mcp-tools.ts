@@ -79,7 +79,7 @@ export const createMcpServer = ({ version, engine, openDraft, onCall }: McpHost)
     "open_draft",
     {
       title: "Open a draft in the app",
-      description: "Offer the user an invoice in the Create tab of the beleglint app, where they complete, check and save it. Any field may be missing; without seller or payment the app fills in the user's own. Nothing is saved, and the user decides whether to open it.",
+      description: "Offer the user an invoice in the Create tab of the beleglint app, where they complete, check and save it. Any field may be missing; without seller or payment the app fills in the user's own. With a payee, also give the payee's account as payment; otherwise the user has to enter it. Nothing is saved, and the user decides whether to open it.",
       inputSchema: { invoice: draftSchema },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },

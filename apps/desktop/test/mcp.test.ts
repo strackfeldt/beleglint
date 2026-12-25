@@ -211,6 +211,11 @@ describe("preview", () => {
   it.each([["L", "5.50"], ["M", "5.50"], ["B", "5.00"]])("works with VAT category %s, which has a rate", (category, due) => {
     expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category, rate: "10" } }] }).totals?.due).toBe(due)
   })
+  it("needs no exemption reasons, and none that agree", () => {
+    const line = (vat: object) => ({ quantity: "1", unitPrice: "5", vat: { category: "E", ...vat } })
+    const lines = [line({ exemptionCode: "VATEX-EU-132" }), line({ exemptionReason: "x" }), line({ exemptionReason: "y" }), line({})]
+    expect(preview({ lines, charges: [{ reason: "x", amount: "1", vat: { category: "E" } }] }).totals?.due).toBe("21.00")
+  })
   it("counts split payment of an allowance", () => {
     const vat = { category: "B", rate: "22" }
     expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category: "Z" } }], charges: [{ reason: "x", amount: "1", vat }] }).totals).toMatchObject({ gross: "6.22", due: "6.00" })
