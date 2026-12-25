@@ -229,8 +229,6 @@ const showUnmapped = ({ term, location, value, reason }: UnmappedContent) => `${
 const showDifference = ({ path, before, after }: Difference) =>
   path[0] === "unmapped" ? `${before === undefined ? "only in the result" : "not in the result"}: ${showUnmapped((before ?? after) as UnmappedContent)}` : `${bold(clean(formatPath(path)))}: ${show(before)} → ${show(after)}`
 
-/** "read" lists all of it in its output, so here the beginning is enough. */
-const SHOWN = 20
 const format = (file: string, { title, error, issues = [], differences = [], specificationId, unmapped = [] }: Outcome) =>
   [
     `${bold(file === "-" ? "standard input" : clean(file))}: ${(error ? red : yellow)(clean(title ?? "failed"))}`,
@@ -238,8 +236,7 @@ const format = (file: string, { title, error, issues = [], differences = [], spe
     ...issues.map((i) => `  ${(i.severity === "error" ? red : i.severity === "warning" ? yellow : dim)(i.severity)}${i.path.length ? ` ${bold(clean(formatPath(i.path)))}` : ""}: ${clean(i.message)}${i.ruleId ? dim(` [${clean(i.ruleId)}]`) : ""}`),
     ...differences.map((d) => `  ${yellow("difference")} ${showDifference(d)}`),
     ...(specificationId ? [`  ${dim("specification")} ${show(specificationId.before)} → ${show(specificationId.after)}`] : []),
-    ...unmapped.slice(0, SHOWN).map((u) => `  ${yellow("unmapped")} ${showUnmapped(u)}`),
-    ...(unmapped.length > SHOWN ? [`  and ${unmapped.length - SHOWN} more`] : []),
+    ...unmapped.map((u) => `  ${yellow("unmapped")} ${showUnmapped(u)}`),
     "",
   ].join("\n")
 

@@ -21,9 +21,11 @@ beforeEach(() => mkdirSync((dir = join(root, String(n++)))))
 const save = (name: string, content: string | Uint8Array) => writeFileSync(join(dir, name), content)
 const load = (name: string) => readFileSync(join(dir, name), "utf8")
 
-const run = (args: string[], stdin: string | Uint8Array = "") =>
+/** @param setup code that runs before the command, to stop it at a certain step */
+const start = (args: string[], setup = "") => spawn(process.execPath, ["--conditions=source", `--import=data:text/javascript,${encodeURIComponent(setup)}`, cli, ...args], { cwd: dir })
+const run = (args: string[], stdin: string | Uint8Array = "", setup = "") =>
   new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-    const child = spawn(process.execPath, ["--conditions=source", cli, ...args], { cwd: dir })
+    const child = start(args, setup)
     let [stdout, stderr] = ["", ""]
     child.stdout.setEncoding("utf8").on("data", (d) => (stdout += d))
     child.stderr.setEncoding("utf8").on("data", (d) => (stderr += d))
@@ -62,6 +64,15 @@ describe("read", () => {
     expect(quiet).toMatchObject({ code: 1, stdout: "" })
     expect(JSON.parse(quiet.stderr)).toEqual({ file: "a.xml", written: true, unmapped: 1 })
     expect(load("a.json")).toBe(stdout)
+  })
+
+  it("shows everything that is in unmapped, without invisible characters", async () => {
+    const notes = Array.from({ length: 25 }, (_, i) => `<cbc:UUID>N${i}\u061c\u200e\u200f\u2066.</cbc:UUID>`).join("")
+    const { code, stdout, stderr } = await run(["read", "-"], ubl.replace("<cbc:BuyerReference>", `${notes}<cbc:BuyerReference>`))
+    expect(code).toBe(1)
+    for (let i = 0; i < 25; i++) expect(stderr).toContain(`  unmapped "N${i}." at `)
+    expect(stdout + stderr).not.toMatch(/\p{Bidi_Control}/u)
+    expect(JSON.parse(stdout).unmapped[24].value).toBe("N24\u061c\u200e\u200f\u2066.")
   })
 
   it("ends with 2 if there is no invoice to read", async () => {
@@ -259,6 +270,56 @@ describe("output", () => {
     expect(load("real.json")).toContain(minimal.number)
     expect(statSync(join(dir, "real.json")).mode & 0o777).toBe(0o640)
     expect((await run(["read", "-", "-o", "/dev/null"], ubl)).code).toBe(0)
+  })
+
+  const replace = (name: string, code: string) => `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module"; fs.promises.${name} = async () => { ${code} }; syncBuiltinESMExports();`
+  const kill = 'process.kill(process.pid, "SIGKILL"); await new Promise(() => {})'
+
+  it.skipIf(process.platform === "win32")("lets nobody else read an unfinished file", async () => {
+    save("keep", "mine")
+    for (const [mode, args] of [[0o600, ["-o", "keep", "--force"]], [0o644, ["-o", "new"]]] as const) {
+      chmodSync(join(dir, "keep"), mode)
+      await run(["read", "-", ...args], ubl, replace("chmod", kill))
+      const [temporary, ...others] = readdirSync(dir).filter((name) => name !== "keep")
+      expect(others).toEqual([])
+      expect(load(temporary!)).toContain(minimal.number)
+      expect(statSync(join(dir, temporary!)).mode & 0o777).toBe(0o600)
+      expect(load("keep")).toBe("mine")
+      rmSync(join(dir, temporary!))
+    }
+    // A new file gets what the umask leaves.
+    expect((await run(["read", "-", "-o", "new"], ubl, "process.umask(0o027)")).code).toBe(0)
+    expect(statSync(join(dir, "new")).mode & 0o777).toBe(0o640)
+  })
+
+  it.skipIf(process.platform === "win32")("removes the unfinished file when it is interrupted", async () => {
+    save("keep", "mine")
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      const child = start(["read", "-", "-o", "keep", "--force"], replace("rename", 'console.log("ready"); await new Promise((r) => setTimeout(r, 60_000))'))
+      const ended = new Promise((resolve) => child.on("close", (_, by) => resolve(by)))
+      child.stdin.end(ubl)
+      await new Promise((resolve) => child.stdout.once("data", resolve))
+      expect(readdirSync(dir)).toHaveLength(2)
+      child.kill(signal)
+      expect(await ended).toBe(signal)
+      expect(readdirSync(dir)).toEqual(["keep"])
+      expect(load("keep")).toBe("mine")
+    }
+  })
+
+  it("writes completely or not at all where there are no hard links", async () => {
+    const noLinks = replace("link", 'throw Object.assign(new Error("EPERM"), { code: "EPERM" })')
+    await run(["read", "-", "-o", "a.json"], ubl, noLinks + replace("rename", kill).replace(/^.*?; .*?; /, ""))
+    expect(existsSync(join(dir, "a.json"))).toBe(false)
+    for (const name of readdirSync(dir)) rmSync(join(dir, name))
+    expect(await run(["read", "-", "-o", "a.json"], ubl, noLinks)).toEqual({ code: 0, stdout: "", stderr: "" })
+    expect(JSON.parse(load("a.json")).invoice.number).toBe(minimal.number)
+    expect(readdirSync(dir)).toEqual(["a.json"])
+    // Another program creates the file in the meantime.
+    const late = replace("link", 'fs.writeFileSync("b.json", "theirs"); throw Object.assign(new Error("EPERM"), { code: "EPERM" })')
+    expect(await run(["read", "-", "-o", "b.json"], ubl, late)).toMatchObject({ code: 2, stderr: expect.stringContaining("already exists") })
+    expect(load("b.json")).toBe("theirs")
+    expect(readdirSync(dir).sort()).toEqual(["a.json", "b.json"])
   })
 
   it.skipIf(process.platform !== "linux")("leaves nothing behind if the disk is full", async () => {

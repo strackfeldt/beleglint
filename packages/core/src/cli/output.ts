@@ -1,15 +1,16 @@
 // What all commands share: untrusted text for the terminal, colours, errors, and files that are written
 // completely or not at all.
 import { randomUUID } from "node:crypto"
-import { access, chmod, constants, link, open, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
+import { rmSync } from "node:fs"
+import { access, chmod, constants, link, lstat, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, join, sep } from "node:path"
 
 /** Invoices and file names are untrusted: keep them on one line, without terminal control or bidi characters. */
-export const clean = (text: string) => text.replace(/[\t\n\r\u2028\u2029]\s*/g, " ").replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "")
+export const clean = (text: string) => text.replace(/[\t\n\r\u2028\u2029]\s*/g, " ").replace(/[\p{Cc}\p{Bidi_Control}]/gu, "")
 
 /** The same characters written as references of the format, where the text must stay as it is. */
 export const escape = (text: string, reference: (hex: string) => string) =>
-  text.replace(/[\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, (c) => reference(c.charCodeAt(0).toString(16).padStart(4, "0")))
+  text.replace(/[\x7f-\x9f\u2028\u2029\p{Bidi_Control}]/gu, (c) => reference(c.charCodeAt(0).toString(16).padStart(4, "0")))
 
 // Node's own check covers NO_COLOR and TERM=dumb.
 export const colorsFor = (stream: NodeJS.WriteStream) => {
@@ -63,28 +64,37 @@ export const writeTarget = async (path: string, content: string, force: boolean)
   // The file that a symbolic link leads to is replaced, not the link.
   const target = kind === "file" ? await realpath(path) : path
   const temporary = child(dirname(target), `.beleglint-${randomUUID()}.tmp`)
+  const signals = ["SIGINT", "SIGTERM"] as const
+  const interrupted = (signal: NodeJS.Signals) => {
+    try {
+      rmSync(temporary, { force: true })
+    } finally {
+      for (const s of signals) process.off(s, interrupted)
+      process.kill(process.pid, signal) // now it ends the run, as it would have without us
+    }
+  }
+  for (const s of signals) process.on(s, interrupted)
   try {
-    await writeFile(temporary, content, { flag: "wx", flush: true })
+    // Nobody else may read it before it has the permissions of the result.
+    await writeFile(temporary, content, { flag: "wx", mode: 0o600, flush: true })
     if (kind === "file") {
       await chmod(temporary, (await stat(target)).mode)
       return await rename(temporary, target)
     }
+    await chmod(temporary, 0o666 & ~process.umask()).catch(() => {}) // not every file system has permissions
     try {
       await link(temporary, target)
     } catch (e) {
       if (codeOf(e) === "EEXIST") throw exists()
-      // Not every file system has links. Take the name first, so that no other file is replaced.
-      await (
-        await open(target, "wx").catch((e: unknown) => {
-          throw codeOf(e) === "EEXIST" ? exists() : e
-        })
-      ).close()
-      await rename(temporary, target).catch(async (e: unknown) => {
-        await rm(target, { force: true })
-        throw e
+      // Not every file system has links. A file that another program creates between these two steps is replaced.
+      const found = await lstat(target).catch((e: unknown) => {
+        if (codeOf(e) !== "ENOENT") throw e
       })
+      if (found) throw exists()
+      await rename(temporary, target)
     }
   } finally {
     await rm(temporary, { force: true })
+    for (const s of signals) process.off(s, interrupted)
   }
 }
