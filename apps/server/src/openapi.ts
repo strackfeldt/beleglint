@@ -2,7 +2,11 @@
 // the types of beleglint keep the schemas complete (`object` below), and the tests compare both with
 // real answers.
 import type { Report } from "beleglint"
-import type { Address, Adjustment, Attachment, Buyer, Contact, CreatedInvoice, Identifier, InvoiceInput, InvoiceIssue, InvoiceTotals, Line, Payment, Period, Seller, Vat } from "beleglint/create"
+import { TRANSFER_CODES } from "beleglint/create"
+import type {
+  Address, Adjustment, Attachment, AttachmentReference, Buyer, Classification, Contact, CoreAddress, CreatedInvoice, Delivery, IbanAccount, IbanTransfer, Identifier, InvoiceInput,
+  InvoiceIssue, InvoiceNote, InvoiceTotals, Line, OtherAccount, OtherTransfer, Payee, Payment, Period, Seller, TaxCurrency, TaxRepresentative, Vat,
+} from "beleglint/create"
 import type { Config } from "./config.ts"
 import { errorCodes, type ErrorBody, type ErrorCode } from "./errors.ts"
 import { maxHeaderSize } from "node:http"
@@ -15,7 +19,12 @@ interface Required {
 interface Optional {
   readonly optional: Schema
 }
-type Fields<T> = { readonly [K in keyof T]-?: object extends Pick<T, K> ? Optional : Required }
+type IsNever<T> = [Exclude<T, undefined>] extends [never] ? true : false
+/** The fields that can have a value, in any member of a union. */
+type Keys<T> = T extends unknown ? { [K in keyof T]-?: IsNever<T[K]> extends true ? never : K }[keyof T] : never
+/** Whether each member of a union needs the field. */
+type Needs<T, K extends PropertyKey> = T extends unknown ? (K extends keyof T ? (object extends Pick<T, K> ? false : IsNever<T[K]> extends true ? false : true) : false) : never
+type Fields<T> = { readonly [K in Keys<T>]: [Needs<T, K>] extends [true] ? Required : Optional }
 
 const must = (schema: Schema): Required => ({ required: schema })
 const may = (schema: Schema): Optional => ({ optional: schema })
@@ -166,15 +175,13 @@ const error = object<ErrorBody>({
 // ---------------------------------------------------------------------------------------------
 // The input of /v1/create
 
-const address = input<Address>({
-  line1: may(text()),
-  line2: may(text()),
-  line3: may(text()),
-  postalCode: must(text()),
-  city: must(text()),
-  subdivision: may(text()),
-  country: must({ ...text('ISO 3166-1 alpha-2, for example "DE".'), pattern: "^[A-Z]{2}$" }),
-})
+/** At least one of these fields. */
+const anyOf = (...names: string[]) => ({ anyOf: names.map((name) => ({ required: [name] })) })
+const country = { ...text('ISO 3166-1 alpha-2, for example "DE".'), pattern: "^[A-Z]{2}$" }
+const currency = { ...text("ISO 4217."), pattern: "^[A-Z]{3}$" }
+
+const addressLines = { line1: may(text()), line2: may(text()), line3: may(text()), subdivision: may(text()), country: must(country) }
+const address = input<Address>({ ...addressLines, postalCode: must(text()), city: must(text()) })
 const identifier = input<Identifier>({ value: must(text()), scheme: may(text('ISO 6523 code, for example "0088" for a GLN.')) })
 const party = {
   name: must(text("Legal name (BT-27, BT-44).")),
@@ -197,24 +204,36 @@ const buyer = input<Buyer>({
   contact: may(input<Contact>({ name: may(text()), phone: may(text()), email: may(text()) }, { minProperties: 1 })),
 })
 
+const invoicedObject = input<Identifier>({ value: must(text()), scheme: may(text("UNTDID 1153 code.")) }, { description: "For example a meter or subscription number." })
+const payee = input<Payee>(
+  { name: must(text("Must differ from the name of the seller (BT-59).")), identifier: may(ref("Identifier")), registrationId: may(ref("Identifier")) },
+  { description: "Who receives the payment, if it is not the seller (BG-10)." },
+)
+const taxRepresentative = input<TaxRepresentative>(
+  { name: must(text()), vatId: must(text("With country prefix (BT-63).")), address: must(input<CoreAddress>({ ...addressLines, postalCode: may(text()), city: may(text()) })) },
+  { description: "Who pays the VAT for the seller (BG-11)." },
+)
+
 type VatOf<C> = Extract<Vat, { category: C }>
 const exemption = { exemptionReason: may(text()), exemptionCode: may(text("VATEX code.")) }
 const vat: Schema = {
   description: "VAT category and what goes with it. The category is a tax decision; it is never derived.",
   oneOf: [
     input<VatOf<"S">>({ category: must(only("S")), rate: must(about(decimal, "Percent, above 0.")) }, { title: "Standard or reduced rate" }),
+    input<VatOf<"L" | "M" | "B">>({ category: must(oneOf(["L", "M", "B"])), rate: must(about(decimal, "Percent.")) }, { title: "IGIC on the Canary Islands (L), IPSI in Ceuta and Melilla (M), Italian split payment (B)" }),
     input<VatOf<"Z">>({ category: must(only("Z")) }, { title: "Zero rated" }),
-    input<VatOf<"E">>({ ...exemption, category: must(only("E")), exemptionReason: must(text()) }, { title: "Exempt" }),
+    input<VatOf<"E">>({ ...exemption, category: must(only("E")) }, { title: "Exempt", ...anyOf("exemptionReason", "exemptionCode") }),
     input<VatOf<"AE" | "K" | "G" | "O">>({ ...exemption, category: must(oneOf(["AE", "K", "G", "O"])) }, { title: "Reverse charge (AE), intra-community supply (K), export (G), not subject to VAT (O)" }),
   ],
 }
 
 type AdjustmentOf<K extends string> = Extract<Adjustment, Record<K, unknown>>
-const adjustment = { reason: must(text()), reasonCode: may(text("UNTDID 5189 or 7161.")) }
+const adjustment = { reason: may(text()), reasonCode: may(text("UNTDID 5189 or 7161.")) }
 const fixed = { ...adjustment, amount: must(decimal) }
 const percentage = { ...adjustment, percent: must(decimal), baseAmount: must(decimal) }
-const ofFixed = { title: "Fixed amount" }
-const ofPercentage = { title: "Percentage of a base amount" }
+const needsReason = anyOf("reason", "reasonCode")
+const ofFixed = { title: "Fixed amount", ...needsReason }
+const ofPercentage = { title: "Percentage of a base amount", ...needsReason }
 const lineAdjustments = list({ oneOf: [input<AdjustmentOf<"amount">>(fixed, ofFixed), input<AdjustmentOf<"percent">>(percentage, ofPercentage)] })
 const withVat = { vat: must(ref("Vat")) }
 const documentAdjustments = list({
@@ -222,17 +241,45 @@ const documentAdjustments = list({
 })
 
 type PaymentOf<M> = Extract<Payment, { method: M }>
+const anyPayment = { text: may(text("The payment means in words (BT-82).")), reference: may(text("For the bank statement (BT-83).")) }
+const bank = { bic: may(text()), accountName: may(text()) }
+const accountId = must(text("Number of an account without an IBAN."))
+const furtherAccounts = may(
+  list({ oneOf: [input<IbanAccount>({ iban: must(text()), ...bank }), input<OtherAccount>({ accountId, ...bank })] }, { description: "More accounts to choose from. With code 58, all of them need an IBAN." }),
+)
 const payment: Schema = {
   oneOf: [
-    input<PaymentOf<"transfer">>(
-      { method: must(only("transfer")), code: may(oneOf(["30", "58"], "58 (default) is a SEPA credit transfer, 30 any other.")), iban: must(text()), bic: may(text()), accountName: may(text()), reference: may(text()) },
-      { title: "Credit transfer" },
+    input<IbanTransfer>(
+      { method: must(only("transfer")), code: may(oneOf(TRANSFER_CODES, "58 (default) is a SEPA credit transfer, 30 any other.")), iban: must(text()), ...bank, furtherAccounts, ...anyPayment },
+      { title: "Credit transfer to an IBAN" },
+    ),
+    input<OtherTransfer>(
+      { method: must(only("transfer")), code: may(oneOf(TRANSFER_CODES.filter((code) => code !== "58"), "Default 30, any credit transfer.")), accountId, ...bank, furtherAccounts, ...anyPayment },
+      { title: "Credit transfer to another account" },
+    ),
+    input<PaymentOf<"card">>(
+      {
+        method: must(only("card")),
+        code: may(oneOf(["48", "54", "55"], "48 (default) is any card, 54 a credit card, 55 a debit card.")),
+        cardNumber: must({ ...text("Only the last 4 to 6 digits, never the full number (BT-87)."), pattern: "^[0-9]{4,6}$" }),
+        cardholder: may(text()),
+        ...anyPayment,
+      },
+      { title: "Card" },
     ),
     input<PaymentOf<"sepa-direct-debit">>(
-      { method: must(only("sepa-direct-debit")), mandateId: must(text()), creditorId: must(text()), debtorIban: must(text()), reference: may(text()) },
-      { title: "SEPA direct debit" },
+      {
+        method: must(only("sepa-direct-debit")),
+        code: may(oneOf(["49", "59"], "59 (default) is a SEPA direct debit, 49 any other.")),
+        mandateId: must(text()),
+        creditorId: must(text()),
+        creditorIdOwner: may(oneOf(["seller", "payee"], "Whose creditor identifier it is, default `seller`. CII has no place for this.")),
+        debtorIban: must(text()),
+        ...anyPayment,
+      },
+      { title: "Direct debit" },
     ),
-    input<PaymentOf<"other">>({ method: must(only("other")), code: must(text('UNTDID 4461 code, for example "10" for cash.')), text: may(text()), reference: may(text()) }, { title: "Other" }),
+    input<PaymentOf<"other">>({ method: must(only("other")), code: must(text('UNTDID 4461 code, for example "10" for cash.')), ...anyPayment }, { title: "Other" }),
   ],
 }
 const period = input<Period>({ start: may(date()), end: may(date()) }, { minProperties: 1 })
@@ -244,6 +291,8 @@ const line = input<Line>({
   quantity: must(about(decimal, "Negative for a correction (BT-129).")),
   unit: must(text('UN/ECE code, for example "HUR" (hour) or "C62" (piece) (BT-130).')),
   unitPrice: must(about(decimal, "Net price without VAT, not negative (BT-146).")),
+  grossPrice: may(about(decimal, "Price before `priceDiscount`. `unitPrice` must be exactly the difference (BT-148).")),
+  priceDiscount: may(about(decimal, "Discount on the price; needs `grossPrice` (BT-147).")),
   priceBaseQuantity: may(about(decimal, "The price is for this many units, default 1 (BT-149).")),
   vat: must(ref("Vat")),
   allowances: may(lineAdjustments),
@@ -252,19 +301,43 @@ const line = input<Line>({
   note: may(text()),
   sellerItemId: may(text()),
   buyerItemId: may(text()),
+  standardItemId: may(input<NonNullable<Line["standardItemId"]>>({ value: must(text()), scheme: must(text('For example "0160" for a GTIN.')) }, { description: "Number from a common scheme (BT-157)." })),
+  classifications: may(
+    list(input<Classification>({ code: must(text()), list: must(text('UNTDID 7143 code, for example "STI" for CPV or "HS" for the customs tariff.')), listVersion: may(text()) }), { description: "BT-158" }),
+  ),
+  originCountry: may(country),
+  attributes: may(list(input<NonNullable<Line["attributes"]>[number]>({ name: must(text()), value: must(text()) }), { description: "Properties of the item, for example its color (BG-32)." })),
+  invoicedObject: may(ref("InvoicedObject")),
+  accountingReference: may(text("Where the buyer books the line (BT-133).")),
   orderLineId: may(text("Line of the buyer's order (BT-132).")),
 })
 
+const document = { id: must(text()), description: may(text()), url: may(text("Where the document is (BT-124).")) }
 const invoice = input<InvoiceInput>({
   number: must(text("BT-1")),
   issueDate: must(date("BT-2")),
   typeCode: may(oneOf(["326", "380", "381", "384", "389", "875", "876", "877"], "380 invoice (default), 381 credit note, 384 corrected invoice (BT-3).")),
-  currency: may({ ...text('ISO 4217, default "EUR".'), pattern: "^[A-Z]{3}$" }),
+  businessProcess: may(text("Has a default (BT-23).")),
+  currency: may(about(currency, 'ISO 4217, default "EUR".')),
+  taxCurrency: may(
+    input<TaxCurrency>(
+      { currency: must(currency), vat: must(about(decimal, "Total VAT in this currency. Never calculated: which exchange rate applies is a tax decision.")) },
+      { description: "If VAT is declared in another currency than that of the invoice (BT-6, BT-111)." },
+    ),
+  ),
   buyerReference: must(text("For German authorities the Leitweg-ID (BT-10).")),
   dueDate: may(date()),
   paymentTerms: may(text()),
-  notes: may(list(text())),
-  orderReference: may(text()),
+  notes: may(list({ anyOf: [text(), input<InvoiceNote>({ text: must(text()), subjectCode: may(text('UNTDID 4451 code, for example "REG" (BT-21).')) })] })),
+  orderReference: may(text("Number of the buyer's order (BT-13).")),
+  salesOrderReference: may(text("Number the seller gave the order (BT-14).")),
+  despatchAdviceReference: may(text("BT-16")),
+  receivingAdviceReference: may(text("BT-15")),
+  tenderReference: may(text("Tender or lot (BT-17).")),
+  invoicedObject: may(ref("InvoicedObject")),
+  accountingReference: may(text("Where the buyer books the invoice (BT-19).")),
+  taxPointDate: may(date("When the VAT becomes due. Give this or `taxPointEvent` (BT-7).")),
+  taxPointEvent: may(oneOf(["issue", "delivery", "payment"], "The event that makes the VAT due, if its date is not known yet (BT-8).")),
   contractReference: may(text()),
   projectReference: may(text()),
   precedingInvoices: may(
@@ -272,18 +345,23 @@ const invoice = input<InvoiceInput>({
   ),
   seller: must(ref("Seller")),
   buyer: must(ref("Buyer")),
-  delivery: may(input<NonNullable<InvoiceInput["delivery"]>>({ date: may(date()), name: may(text()), address: may(ref("Address")) }, { minProperties: 1 })),
+  payee: may(payee),
+  taxRepresentative: may(taxRepresentative),
+  delivery: may(input<Delivery>({ date: may(date()), name: may(text()), locationId: may(about(ref("Identifier"), "Where the delivery went, for example a GLN (BT-71).")), address: may(ref("Address")) }, { minProperties: 1 })),
   period: may(ref("Period")),
   payment: must(ref("Payment")),
   lines: must(list(ref("Line"), { minItems: 1 })),
   allowances: may(documentAdjustments),
   charges: may(documentAdjustments),
-  prepaidAmount: may(about(decimal, "Already paid, including VAT (BT-113).")),
+  prepaidAmount: may(about(decimal, "Already paid, including VAT (BT-113). The VAT of category B is added to it.")),
   roundingAmount: may(about(decimal, "BT-114")),
   attachments: may(
-    list(
-      input<Attachment>({ id: must(text()), description: may(text()), filename: must(text()), mimeType: must(text()), content: must({ ...text("The file as Base64."), contentEncoding: "base64" }) }),
-    ),
+    list({
+      oneOf: [
+        input<Attachment>({ ...document, filename: must(text()), mimeType: must(text()), content: must({ ...text("The file as Base64."), contentEncoding: "base64" }) }, { title: "File in the invoice" }),
+        input<AttachmentReference>(document, { title: "Link or reference only" }),
+      ],
+    }),
   ),
   expectedTotals: may(
     input<NonNullable<InvoiceInput["expectedTotals"]>>(
@@ -312,9 +390,10 @@ const schemas = {
   Buyer: buyer,
   Address: address,
   Identifier: identifier,
+  InvoicedObject: invoicedObject,
   Line: line,
   Vat: vat,
-  VatCategory: oneOf(["S", "Z", "E", "AE", "K", "G", "O"]),
+  VatCategory: oneOf(["S", "Z", "E", "AE", "K", "G", "O", "L", "M", "B"]),
   Payment: payment,
   Period: period,
   Decimal: { type: ["string", "number"], description: 'An exact decimal, preferably a string such as "95.00". A number with more digits than a double can hold is refused.' },

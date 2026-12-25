@@ -1,7 +1,7 @@
 // The API as its description promises it: every answer is compared with /openapi.json.
 import { Ajv2020 } from "ajv/dist/2020.js"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { full } from "../../../packages/core/test/helpers/invoices.ts"
+import { card, cash, directDebit, full, randomInvoice } from "../../../packages/core/test/helpers/invoices.ts"
 import { makePdf } from "../../../packages/core/test/helpers/pdf.ts"
 import { errorCodes } from "../src/errors.ts"
 import { describe as describeApi } from "../src/openapi.ts"
@@ -107,7 +107,7 @@ describe("/v1/validate", () => {
 
 describe("/v1/create", () => {
   const { attachments, ...rest } = full
-  const complete = { ...rest, attachments: attachments!.map((a) => ({ ...a, content: Buffer.from(a.content).toString("base64") })) }
+  const complete = { ...rest, attachments: attachments!.map((a) => (a.content ? { ...a, content: Buffer.from(a.content).toString("base64") } : a)) }
   const described = (request: unknown) => check("/components/schemas/CreateRequest", request)
 
   it("creates a valid invoice in both syntaxes, with every field there is", async () => {
@@ -120,6 +120,27 @@ describe("/v1/create", () => {
         expect(report.valid).toBe(true)
         expect(await body(await server.validate(xml))).toMatchObject({ valid: true })
         if (input === complete) expect(xml).toContain(complete.attachments[0]!.content)
+      }
+  })
+
+  it("takes every way to pay and every kind of VAT, reason and note", async () => {
+    const [line] = invoice.lines
+    const others = [directDebit, card, cash, { ...invoice, payment: { method: "transfer", accountId: "0532013000", furtherAccounts: [{ iban: "DE02120300000000202051" }] } }]
+    for (const vat of [{ category: "Z" }, { category: "E", exemptionCode: "VATEX-EU-132" }, { category: "L", rate: 7 }, { category: "M", rate: "4" }]) others.push({ ...invoice, lines: [{ ...line, vat }] } as never)
+    others.push({ ...invoice, lines: [{ ...line, charges: [{ reasonCode: "FC", amount: "1.00" }] }], notes: ["a", { text: "b" }] } as never)
+    for (const other of others) {
+      const request = { syntax: "ubl", invoice: other }
+      expect(described(request), JSON.stringify(other)).toEqual([])
+      expect((await body(await server.create(request))).report?.valid, JSON.stringify(other)).toBe(true)
+    }
+  })
+
+  // The tests of beleglint make sure that createInvoice takes all of these.
+  it("describes everything that createInvoice takes", () => {
+    for (let seed = 0; seed < 600; seed++)
+      for (const syntax of ["ubl", "cii"] as const) {
+        const request = JSON.parse(JSON.stringify({ syntax, invoice: { ...randomInvoice(seed, syntax), attachments: undefined } }))
+        expect(described(request), `seed ${seed}: ${JSON.stringify(request)}`).toEqual([])
       }
   })
 
@@ -158,6 +179,10 @@ describe("/v1/create", () => {
       [{ lines: [] }, ["lines"]],
       [{ lines: [{ ...line, vat: { category: "Z", rate: 0 } }] }, ["lines", 0, "vat", "rate"]],
       [{ payment: { method: "transfer" } }, ["payment", "iban"]],
+      [{ payment: { method: "card", cardNumber: "4111111111111111" } }, ["payment", "cardNumber"]],
+      [{ lines: [{ ...line, charges: [{ amount: "1.00" }] }] }, ["lines", 0, "charges", 0, "reason"]],
+      [{ lines: [{ ...line, vat: { category: "E" } }] }, ["lines", 0, "vat", "exemptionReason"]],
+      [{ attachments: [{ id: "A", filename: "a.pdf", content: "QQ==" }] }, ["attachments", 0, "mimeType"]],
     ]
     for (const [change, path] of wrong) {
       const request = JSON.parse(JSON.stringify({ syntax: "ubl", invoice: { ...invoice, ...change } }))
