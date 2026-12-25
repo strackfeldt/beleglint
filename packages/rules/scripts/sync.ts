@@ -85,9 +85,22 @@ const releases = async (repo: string) =>
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex")
 
 const download = async (url: string, expectedDigest: string | null): Promise<{ bytes: Uint8Array; sha256: string; verified: boolean }> => {
-  const res = await fetch(url, { headers: { "user-agent": "beleglint-rules-sync" } })
-  if (!res.ok) throw new Error(`download ${url}: ${res.status}`)
-  const bytes = new Uint8Array(await res.arrayBuffer())
+  const get = async (retries: number): Promise<Uint8Array> => {
+    let problem: unknown
+    try {
+      const res = await fetch(url, { headers: { "user-agent": "beleglint-rules-sync" } })
+      if (res.ok) return new Uint8Array(await res.arrayBuffer())
+      problem = res.status
+      // What is not there will not be there later.
+      if (res.status < 500 && res.status !== 429) retries = 0
+    } catch (e) {
+      problem = e
+    }
+    if (retries === 0) throw new Error(`download ${url}: ${problem}`)
+    await new Promise((r) => setTimeout(r, 16_000 / 2 ** retries))
+    return get(retries - 1)
+  }
+  const bytes = await get(4)
   const hash = sha256(bytes)
   if (expectedDigest) {
     const [algo, want] = expectedDigest.split(":")
@@ -432,7 +445,12 @@ const syncZugferdSamples = async ({ repo, tag, version }: Source): Promise<void>
   const { tree, truncated } = await gh<{ tree: Array<{ path: string }>; truncated: boolean }>(`repos/${repo}/git/trees/${tag}?recursive=1`)
   const samples = tree.map((f) => /^library\/src\/test\/resources\/(ZF\d+_Beispiele)\/(.+\.xml)$/.exec(f.path)).filter((m) => m !== null)
   if (truncated || !samples.some(([, dir]) => dir === `${mustangDir(version).replace("_", "")}_Beispiele`)) throw new Error(`${repo}@${tag}: no samples of ZUGFeRD ${version} found`)
-  await Promise.all(samples.map(async ([path, dir, name]) => writeCorpus(`zugferd/${dir}/${name}`, (await raw(repo, tag, encodeURI(path))).bytes)))
+  // There are more than a hundred; GitHub refuses some if all are asked for at once.
+  const left = samples.values()
+  const worker = async () => {
+    for (const [path, dir, name] of left) writeCorpus(`zugferd/${dir}/${name}`, (await raw(repo, tag, encodeURI(path))).bytes)
+  }
+  await Promise.all(Array.from({ length: 8 }, worker))
 }
 
 // ---------------------------------------------------------------------------------------------
