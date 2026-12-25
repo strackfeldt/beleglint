@@ -1,5 +1,6 @@
 // What the comparison must have done before its result counts. That nothing differs is also true if
 // nothing was compared, so what is expected is written down here and not derived from what was there.
+import { createHash } from "node:crypto"
 
 /** How far the documents of a group get in the reference. */
 export interface Group {
@@ -80,10 +81,13 @@ export const assertUnique = (names: ReadonlyArray<string>): void => {
   if (twice.length) throw new Error(`${twice.length} names are used more than once: ${twice.slice(0, 5).join(", ")}`)
 }
 
-/** `--part 2/4`: every fourth document, from the second. */
-export const partOf = <A>(items: ReadonlyArray<A>, part: string | undefined): A[] => {
+/**
+ * `--part 2/4`: about a quarter of the documents. The name of a document decides, so that one that is compared
+ * with both references is in the same part for both.
+ */
+export const partOf = <A extends { readonly name: string }>(items: ReadonlyArray<A>, part: string | undefined): A[] => {
   if (part === undefined) return [...items]
   const [, i, n] = /^(\d+)\/(\d+)$/.exec(part) ?? []
   if (!i || Number(i) < 1 || Number(i) > Number(n)) throw new Error(`--part ${part}: expected for example 2/4`)
-  return items.filter((_, at) => at % Number(n) === Number(i) - 1)
+  return items.filter(({ name }) => createHash("sha256").update(name).digest().readUInt32BE() % Number(n) === Number(i) - 1)
 }

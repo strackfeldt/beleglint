@@ -4,7 +4,7 @@
 //   node --conditions=source src/cli.ts [--no-calibration] [--no-shrink] [--limit N] [--filter substr] [--part 1/4] [--unusual N|all]
 //
 // --unusual: how many unusual values each place of an invoice gets by turns (gen/unusual.ts), or all there are.
-// --part: only every fourth document, from the first. Parts can run side by side, each with a KOSIT_BASE_PORT and --results of its own.
+// --part: only a quarter of the documents, chosen by their names. Parts can run side by side, each with a KOSIT_BASE_PORT and --results of its own.
 //
 // Gates (exit code 1 if any fails):
 //   parity       0 differences (scenario, XSD validity, findings per step, rule and level, accept/reject)
@@ -197,7 +197,7 @@ const program = Effect.gen(function* () {
 
   // Which rule set beleglint chooses from all of them, which neither comparison above looks at.
   const selection = yield* Effect.promise(() => selectionDifferences(manifest, pairs.filter(({ cfg }) => cfg === configs[0]).map(({ item, key }) => ({ item, kosit: kosit.get(key)! })), zfCorpus.map((item) => ({ item, published: zf.expected.get(`${zfConfig}|${item.name}`)! }))))
-  yield* Effect.log(`selection: ${selection.compared - selection.differences.length}/${selection.compared} as expected; ${selection.stricter} that KoSIT takes for another specification are left to the publisher's rules or to none${selection.differences.length ? `; differences: ${selection.differences.slice(0, 20).join("; ")}` : ""}`)
+  yield* Effect.log(`selection: ${selection.compared - selection.differences.length}/${selection.compared} as expected; ${selection.stricter} that KoSIT takes for another specification are left to the publisher's rules or to none; ${selection.skipped} left out, because only one of the references was asked${selection.differences.length ? `; differences: ${selection.differences.slice(0, 20).join("; ")}` : ""}`)
 
   // Parity only says that both agree. Invoices from createInvoice must also be accepted.
   const created = pairs.filter(({ item }) => item.origin === "created")

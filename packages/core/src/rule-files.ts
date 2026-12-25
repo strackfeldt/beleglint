@@ -2,7 +2,6 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import { defaultRuleSource } from "#default-rules"
 import { RuleFileError } from "./errors.ts"
-import { knownRuleSets } from "./manifest.ts"
 import { Manifest } from "./model.ts"
 import * as Source from "./rule-source.ts"
 import type { RuleSource } from "./rule-source.ts"
@@ -22,7 +21,7 @@ const fail = (path: string) => (e: unknown) => new RuleFileError({ message: e in
 export const fromSource = (source: RuleSource): Interface => ({
   manifest: Effect.tryPromise({ try: () => source.manifest(), catch: fail("manifest.json") }).pipe(
     Effect.flatMap((raw) =>
-      Schema.decodeUnknownEffect(Manifest)(knownRuleSets(raw)).pipe(
+      Schema.decodeUnknownEffect(Manifest)(raw).pipe(
         Effect.mapError((e) => new RuleFileError({ message: `invalid manifest: ${e.message}`, path: "manifest.json" })),
       ),
     ),

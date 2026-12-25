@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { createRequire } from "node:module"
+import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { createValidator, customRuleSet, rulesFromMemory, validate } from "../src/index.ts"
 import { extractInvoiceFromPdf } from "../src/pdf/extract.ts"
@@ -8,7 +9,7 @@ import { evaluateXPath } from "../src/xpath.ts"
 import { compileSchematron } from "../src/schematron/compile.ts"
 import { ERRATA } from "../src/schematron/errata.ts"
 import { readManifest } from "../src/manifest.ts"
-import { decodeManifest } from "../src/model.ts"
+import { decodeManifest, Manifest as ManifestSchema } from "../src/model.ts"
 import type { Manifest } from "../src/types.ts"
 import { makePdf } from "./helpers/pdf.ts"
 
@@ -349,7 +350,7 @@ describe("manifest.json", () => {
     const raw = read()
     expect(new Set(raw.ruleSets.map((r: Manifest["ruleSets"][number]) => r.origin.kind))).toEqual(new Set(["kosit-scenario", "en16931-standalone"]))
     expect(raw.publisherRuleSets.map((r: Manifest["ruleSets"][number]) => r.origin.kind)).toEqual(Array(4).fill("publisher"))
-    for (const manifest of [readManifest(raw)!, decodeManifest(raw)]) {
+    for (const manifest of [readManifest(raw)!, decodeManifest(raw), Schema.decodeUnknownSync(ManifestSchema)(raw)]) {
       expect(manifest.ruleSets.length).toBe(raw.ruleSets.length + 4)
       // What a validator returns can be given to another one.
       expect(readManifest(manifest)).toEqual(manifest)

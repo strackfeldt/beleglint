@@ -7,13 +7,13 @@ import { BAIL, begin, compileXPath, enterRule, finish } from "../src/fast/xpath.
 import { parseInput } from "../src/input.ts"
 import { schemaErrors } from "../src/libxml2.ts"
 import { programOf, namesOf } from "../src/schematron/program.ts"
-import type { Manifest } from "../src/types.ts"
+import { readManifest } from "../src/manifest.ts"
 import { parseXmlDocument } from "../src/xml.ts"
 import { evaluateXPath, evaluateXPathToBoolean, evaluateXPathToString } from "../src/xpath.ts"
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")
 const rules = new URL("../../rules/", import.meta.url)
-const { ruleSets } = JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")) as Manifest
+const { ruleSets } = readManifest(JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")))!
 const compiled = new Map<string, CompiledRuleSet>()
 const compile = (id: string) => {
   const ruleSet = ruleSets.find((r) => r.id === id)!

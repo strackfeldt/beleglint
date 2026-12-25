@@ -57,15 +57,20 @@ export const selectionDifferences = async (manifest: Manifest, byKosit: Readonly
   const idOf = (rs: RuleSet) => /'(urn:[^']+)'/.exec(rs.match.xpath)![1]!
   const validator = createValidator({ rules: { manifest: async () => manifest, file: async (path) => new Uint8Array(readFileSync(join(RULES_DIR, "data", path))) } })
 
+  const profileIds = PROFILES.flatMap((p) => p.guidelines)
   const differences: string[] = []
-  let [compared, stricter] = [0, 0]
+  let [compared, stricter, skipped] = [0, 0, 0]
   for (const [name, { item, kosit, published }] of all) {
     const parsed = parseInput(item.bytes)
     if (!parsed.ok) continue
     const matched = kosit?.scenario === undefined ? undefined : scenarios.get(kosit.scenario)!
     const isWhole = matched !== undefined && isNamed(item.bytes, idOf(matched))
-    // Only one of the two was asked, and the other could know the document.
-    if (!isWhole && published?.scenario === undefined && !(kosit && published) && inspect(parsed.value.doc).profile) continue
+    // Only one of the two was asked, and the other could know the document. The publisher's profiles are all for CII.
+    const couldKnow = () => (!published ? profileIds.some((id) => isNamed(item.bytes, id)) : !kosit && inspect(parsed.value.doc).profile !== undefined)
+    if (!isWhole && published?.scenario === undefined && couldKnow()) {
+      skipped++
+      continue
+    }
     compared++
     if (matched && !isWhole) stricter++
     const expected = isWhole ? matched.id : published?.scenario
@@ -79,5 +84,5 @@ export const selectionDifferences = async (manifest: Manifest, byKosit: Readonly
     if (report?.ruleSet?.id !== expected || (report?.valid ?? false) !== accepts) differences.push(`${name}: validate() says ${report ? `${report.ruleSet?.id}, ${report.valid ? "valid" : "invalid"}` : "no rule set"}; expected ${expected ?? "no rule set"}, ${accepts ? "valid" : "invalid"}`)
   }
   await validator.dispose()
-  return { compared, stricter, differences }
+  return { compared, stricter, skipped, differences }
 }

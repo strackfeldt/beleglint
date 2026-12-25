@@ -61,8 +61,14 @@ describe("gates", () => {
   })
 
   it("divide the documents into parts that are all of them", () => {
-    assert.deepEqual([1, 2, 3].flatMap((i) => partOf([1, 2, 3, 4, 5], `${i}/3`)).sort(), [1, 2, 3, 4, 5])
-    for (const wrong of ["0/3", "4/3", "2", "a/b"]) assert.throws(() => partOf([1], wrong))
+    const items = Array.from({ length: 300 }, (_, i) => ({ name: `${i}.xml` }))
+    const parts = [1, 2, 3].map((i) => partOf(items, `${i}/3`))
+    assert.deepEqual(new Set(parts.flat()), new Set(items))
+    assert.equal(parts.flat().length, items.length)
+    for (const part of parts) assert.ok(part.length > 70, `only ${part.length}`)
+    // A document of both comparisons is in the same part of each, whatever else they have.
+    assert.deepEqual(partOf(items.slice(17), "2/3"), parts[1]!.filter((i) => items.indexOf(i) >= 17))
+    for (const wrong of ["0/3", "4/3", "2", "a/b"]) assert.throws(() => partOf(items, wrong))
   })
 })
 

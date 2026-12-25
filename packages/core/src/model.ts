@@ -1,6 +1,6 @@
 // Schemas for the rule-set and manifest contracts (decoded at the boundary). Their TypeScript types
 // are declared in types.ts; the assertions at the end keep both in sync.
-import { Schema } from "effect"
+import { Schema, SchemaTransformation } from "effect"
 import { knownRuleSets } from "./manifest.ts"
 import type * as T from "./types.ts"
 
@@ -63,17 +63,23 @@ export const Source = Schema.Struct({
   licence: Schema.String,
 })
 
-export const Manifest = Schema.Struct({
+const ManifestFields = Schema.Struct({
   syncedAt: Schema.String,
   sources: Schema.Array(Source),
   ruleSets: Schema.Array(RuleSet),
   files: Schema.Array(Schema.Struct({ path: Schema.String, sha256: Schema.String, bytes: Schema.Number })),
 })
 
+/** manifest.json, or a manifest that was read before. Its lists of rule sets become one; see knownRuleSets. */
+export const Manifest = Object.assign(
+  Schema.Unknown.pipe(Schema.decodeTo(ManifestFields, SchemaTransformation.transform({ decode: (raw) => knownRuleSets(raw) as typeof ManifestFields.Encoded, encode: (manifest): unknown => manifest }))),
+  { fields: ManifestFields.fields },
+)
+
 /** Check the shape of a manifest; throws an error saying what is wrong with it. */
 export const decodeManifest = (raw: unknown): T.Manifest => {
   try {
-    return Schema.decodeUnknownSync(Manifest)(knownRuleSets(raw))
+    return Schema.decodeUnknownSync(Manifest)(raw)
   } catch (e) {
     throw new Error(`invalid manifest: ${(e as Error).message}`)
   }
