@@ -4,18 +4,19 @@ import { checkInput } from "./check.ts"
 import { toCii } from "./cii.ts"
 import { InvoiceInputError, InvoiceRejectedError } from "./errors.ts"
 import { issuesOf } from "./findings.ts"
+import { profileOf } from "./profiles.ts"
 import type { Document } from "./shared.ts"
+import { checkSyntax } from "./syntax.ts"
 import { calculate, type Calculated } from "./totals.ts"
 import { type Serialised, serialise } from "./tree.ts"
-import type { CreatedInvoice, CreateOptions, InvoiceInput, InvoiceTotals } from "./types.ts"
+import type { CoreInvoiceInput, CreatedInvoice, CreateOptions, InputFor, InvoiceInput, InvoiceTotals, Profile, ProfileOption } from "./types.ts"
 import { toUbl } from "./ubl.ts"
 
-const checked = (input: InvoiceInput, syntax?: CreateOptions["syntax"]): Calculated => {
-  const issues = checkInput(input)
+const checked = (input: CoreInvoiceInput, profile: Profile | undefined, syntax?: CreateOptions["syntax"]): Calculated => {
+  const issues = checkInput(input, profileOf(profile))
   if (issues.list.length) throw new InvoiceInputError(issues.list)
-  if (syntax === "cii" && (input.precedingInvoices?.length ?? 0) > 1)
-    issues.add(["precedingInvoices", 1], "CII holds one preceding invoice. Use UBL to refer to several.")
   const calculated = calculate(input, issues)
+  if (syntax) checkSyntax(input, calculated, syntax, issues)
   if (issues.list.length) throw new InvoiceInputError(issues.list)
   return calculated
 }
@@ -25,7 +26,12 @@ const checked = (input: InvoiceInput, syntax?: CreateOptions["syntax"]): Calcula
  * example in a form.
  * @throws {InvoiceInputError}
  */
-export const calculateTotals = (input: InvoiceInput): InvoiceTotals => checked(input).totals
+export function calculateTotals<P extends Profile = "xrechnung">(input: InputFor<P>, ...[options]: "xrechnung" extends P ? [options?: ProfileOption<P>] : [options: ProfileOption<P>]): InvoiceTotals
+/** For `invoices.map(calculateTotals)`. */
+export function calculateTotals(input: InvoiceInput): InvoiceTotals
+export function calculateTotals(input: CoreInvoiceInput, options?: ProfileOption): InvoiceTotals {
+  return checked(input, options?.profile).totals
+}
 
 export interface Built {
   readonly xml: string
@@ -34,10 +40,11 @@ export interface Built {
   readonly finish: (report: Report) => CreatedInvoice
 }
 
-export const build = (input: InvoiceInput, syntax: CreateOptions["syntax"]): Built => {
+export const build = (input: CoreInvoiceInput, options: { readonly syntax: CreateOptions["syntax"]; readonly profile?: Profile } | undefined): Built => {
+  const syntax = options?.syntax
   if (syntax !== "ubl" && syntax !== "cii") throw new TypeError('createInvoice needs the option syntax: "ubl" or "cii".')
-  const calculated = checked(input, syntax)
-  const document: Document = syntax === "ubl" ? toUbl(input, calculated) : toCii(input, calculated)
+  const calculated = checked(input, options?.profile, syntax)
+  const document: Document = (syntax === "ubl" ? toUbl : toCii)(input, calculated, profileOf(options?.profile))
   const serialised: Serialised = serialise(document.root, document.namespaces)
   const { xml } = serialised
   return {

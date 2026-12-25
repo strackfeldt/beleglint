@@ -40,6 +40,10 @@ try {
   visit("create.d.ts")
   visit("read.d.ts")
 
+  // Calls of users in TypeScript, against the packed types.
+  copyFileSync(join(core, "scripts/consumer.ts"), join(dir, "consumer.mts"))
+  run("node", [join(core, "node_modules/typescript/bin/tsc"), "--noEmit", "--strict", "--target", "es2022", "--module", "nodenext", "--types", "", "--ignoreConfig", "consumer.mts"])
+
   // Creating an invoice, as in the README.
   const create = /```js\n([^`]*createInvoice\([^`]*)```/.exec(readFileSync(join(core, "README.md"), "utf8"))?.[1]
   assert.ok(create, "no createInvoice example in README.md")

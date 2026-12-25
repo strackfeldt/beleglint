@@ -16,7 +16,7 @@ export { extractInvoiceFromPdf, listAttachments, isPdf, type Attachment } from "
 export { createInvoice } from "./create/effect.ts"
 export { calculateTotals } from "./create/build.ts"
 export { formatPath, InvoiceInputError, InvoiceRejectedError } from "./create/errors.ts"
-export type { CreatedInvoice, InvoiceInput, InvoiceIssue, InvoiceTotals } from "./create/types.ts"
+export type { CoreInvoiceInput, CreatedInvoice, InvoiceInput, InvoiceIssue, InvoiceTotals } from "./create/types.ts"
 // Reading invoices. The types are those of beleglint/read.
 export { readInvoice } from "./read/effect.ts"
 export type { ReadResult, ReceivedInvoice, StatedTotals, UnmappedContent } from "./read/types.ts"

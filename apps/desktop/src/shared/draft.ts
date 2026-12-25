@@ -1,5 +1,6 @@
 // Editing an invoice that is still incomplete. The form changes single fields by path and leaves
 // the rest alone, so fields without an input, for example from an assistant, are not lost.
+import { afterChange, isSameRecipient, methodOf, type RemovedDetails, withoutRecipient } from "./recipient.ts"
 import type { Draft } from "./types.ts"
 
 export type Path = ReadonlyArray<string | number>
@@ -27,22 +28,37 @@ const put = (container: unknown, [key, ...rest]: Path, value: unknown, keepItems
 }
 
 /** Sets a field. An empty value removes it and every object that is empty then; an invoice must not hold empty fields. */
-export const setAt = (draft: Draft, path: Path, value: unknown): Draft => {
-  if (path[0] !== "lines") return put(draft, path, value, false) as Draft
+export const setAt = (draft: Draft, path: Path, value: unknown): Draft => change(draft, path, value).draft
+
+/** `setAt` that also tells which payment details went with the payee. */
+export const change = (draft: Draft, path: Path, value: unknown): { readonly draft: Draft; readonly removed?: RemovedDetails } => {
+  if (path[0] !== "lines") return afterChange(draft, put(draft, path, value, false) as Draft)
   // A line stays when its last field is cleared: the user is still writing it.
   const lines = put(draft.lines, path.slice(1), value, true)
-  return { ...draft, lines }
+  return { draft: { ...draft, lines } }
 }
+
+/** The VAT categories that have a rate; the others may need a reason. */
+export const hasRate = (category: unknown): boolean => ["S", "L", "M", "B"].includes(String(category))
 
 export const newLine = () => ({ unit: "C62", vat: { category: "S", rate: "19" } })
 
-/** The payment details that belong to the seller. The debtor's account, the mandate and references belong to one customer or invoice. */
+/** The payment fields that can belong to the seller, for each method the form can edit. */
+const SELLER_PAYMENT: Record<string, ReadonlyArray<string> | undefined> = {
+  transfer: ["code", "iban", "accountId", "bic", "accountName", "furtherAccounts"],
+  "sepa-direct-debit": ["code", "creditorId"],
+  other: ["code"],
+}
+
+/**
+ * What a new invoice of the same seller keeps of the payment. The debtor's account, the mandate and references belong
+ * to one customer or invoice. So does a card, which the form cannot edit either; a transfer takes its place.
+ */
 const sellerPayment = (payment: unknown): Container => {
-  const own = ["method", "code", "iban", "bic", "accountName", "creditorId"].flatMap((key) => {
-    const value = getAt(payment, [key])
-    return value === undefined ? [] : [[key, value] as const]
-  })
-  return { method: "transfer", ...Object.fromEntries(own) }
+  const method = methodOf(payment)
+  const kept = (SELLER_PAYMENT[method] ?? []).map((field) => [field, getAt(payment, [field])] as const)
+  const isTheirs = (field: string) => field === "creditorId" && getAt(payment, ["creditorIdOwner"]) === "payee"
+  return { method: SELLER_PAYMENT[method] ? method : "transfer", ...Object.fromEntries(kept.filter(([field, value]) => value !== undefined && !isTheirs(field))) }
 }
 
 /** A new invoice for the same seller; nothing about the previous customer stays. */
@@ -51,9 +67,24 @@ export const newDraft = (today: string, previous: Draft = {}): Draft => ({
   issueDate: today,
   seller: previous.seller ?? { address: { country: "DE" }, electronicAddress: { scheme: "EM" } },
   buyer: { address: { country: "DE" }, electronicAddress: { scheme: "EM" } },
-  payment: sellerPayment(previous.payment),
+  payment: sellerPayment(isSameRecipient(previous, {}) ? previous.payment : withoutRecipient(previous.payment)),
   lines: [newLine()],
 })
+
+/**
+ * The draft an assistant offers. The user's own company and payment details stay unless it has others. Whole groups
+ * are replaced, never single fields, so that nothing of two sellers or two accounts is mixed.
+ */
+export const offeredDraft = (today: string, previous: Draft, offer: Draft): Draft => {
+  const { seller, ...rest } = offer
+  const payment = offer.payment
+  // Without a method the form would not show the account.
+  const named = isContainer(payment) && payment.method === undefined && ["iban", "accountId", "furtherAccounts"].some((key) => payment[key] !== undefined) ? { payment: { method: "transfer", ...payment } } : {}
+  const own = newDraft(today, previous)
+  // How the user is paid, and their creditor identifier, say nothing about another seller or a payee.
+  const start = isSameRecipient({ seller: own.seller }, offer) ? own : { ...own, payment: { method: "transfer" } }
+  return { ...start, ...rest, ...(isEmpty(seller) ? {} : { seller }), ...named }
+}
 
 /** Adds the objects a missing field belongs to, so that the message is about the field and not the whole group. */
 export const withGroups = (draft: Draft): Draft => {

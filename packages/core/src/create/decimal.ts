@@ -35,6 +35,12 @@ const pow10 = (n: number) => 10n ** BigInt(n)
 export const cents = (a: Exact, b: Exact = { units: 1n, scale: 0 }, divisor: Exact = { units: 1n, scale: 0 }): bigint =>
   divide(a.units * b.units * pow10(divisor.scale + 2), divisor.units * pow10(a.scale + b.scale))
 
+/** a − b, without rounding. */
+export const minus = (a: Exact, b: Exact): Exact => {
+  const scale = Math.max(a.scale, b.scale)
+  return { units: a.units * pow10(scale - a.scale) - b.units * pow10(scale - b.scale), scale }
+}
+
 export const fromCents = (amount: bigint): Exact => ({ units: amount, scale: 2 })
 
 export const formatCents = (amount: bigint): string => {
@@ -46,8 +52,9 @@ export const formatCents = (amount: bigint): string => {
 export const money = (value: Decimal): string => formatCents(cents(exact(value)))
 
 /** Without trailing zeros, so that 19, "19.0" and "19.00" are one VAT rate. */
-export const normalise = (value: Decimal): string => {
-  let { units, scale } = exact(value)
+export const normalise = (value: Decimal): string => format(exact(value))
+
+export const format = ({ units, scale }: Exact): string => {
   while (scale > 0 && units % 10n === 0n) [units, scale] = [units / 10n, scale - 1]
   const digits = String(units < 0n ? -units : units).padStart(scale + 1, "0")
   const cut = digits.length - scale

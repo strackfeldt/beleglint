@@ -1,7 +1,9 @@
 import type { Localized } from "@/lib/i18n"
 import type { CheckError } from "./validator.worker.ts"
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+type NoRuleSet = Extract<CheckError, { kind: "NoMatchingRuleSet" }>
+
+export const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 const en = {
   drop: "Drop your invoice to check it",
@@ -39,10 +41,15 @@ const en = {
   auto: "The rules the invoice names",
   byDate: "version by date",
   date: "Rules valid on (default: issue date)",
+  noRuleSet: (e: NoRuleSet): string => `No rule set matches this document${e.specificationId ? ` (specification identifier “${e.specificationId}”${e.profile ? `, ${e.profile}` : ""})` : ""}.`,
   error: (e: CheckError): string => {
     if (e.kind === "start") return "The checker could not start. Reload the page and try again."
-    if (e.kind === "NoMatchingRuleSet")
-      return `No rule set matches this document${e.specificationId ? ` (specification identifier “${e.specificationId}”${e.profile ? `, ${e.profile}` : ""})` : ""}. Choose one manually.`
+    if (e.kind === "crash") return "The check stopped unexpectedly. The file may be too large for this browser. Reload the page before you try again."
+    if (e.kind === "cancelled") return "The check was stopped. Try again."
+    if (e.kind === "insecure") return "This page needs a secure connection to check invoices. Open it with https:// at the start of the address."
+    if (e.kind === "outdated") return "There is a newer version of this page. Reload it to check with the current rules."
+    if (e.kind === "rules") return `The rules could not be loaded. Check your connection, then reload the page and try again. (${e.message})`
+    if (e.kind === "NoMatchingRuleSet") return `${en.noRuleSet(e)} Choose one manually.`
     if (e.kind === "RuleSetNotFound") return `Unknown rule set “${e.requested}”.`
     return e.message
   },
@@ -87,10 +94,15 @@ export const text: Localized<CheckerText> = {
     auto: "Regeln laut Rechnung",
     byDate: "Version nach Datum",
     date: "Regeln gültig am (sonst: Rechnungsdatum)",
+    noRuleSet: (e) => `Zu diesem Dokument passt kein Regelsatz${e.specificationId ? ` (Spezifikationskennung „${e.specificationId}“${e.profile ? `, ${e.profile}` : ""})` : ""}.`,
     error: (e) => {
       if (e.kind === "start") return "Die Prüfung konnte nicht starten. Lade die Seite neu und versuch es noch einmal."
-      if (e.kind === "NoMatchingRuleSet")
-        return `Zu diesem Dokument passt kein Regelsatz${e.specificationId ? ` (Spezifikationskennung „${e.specificationId}“${e.profile ? `, ${e.profile}` : ""})` : ""}. Wähle selbst einen aus.`
+      if (e.kind === "crash") return "Die Prüfung wurde unerwartet beendet. Vielleicht ist die Datei zu groß für diesen Browser. Lade die Seite neu, bevor du es noch einmal versuchst."
+      if (e.kind === "cancelled") return "Die Prüfung wurde beendet. Versuch es noch einmal."
+      if (e.kind === "insecure") return "Diese Seite braucht eine sichere Verbindung, um Rechnungen zu prüfen. Öffne sie mit https:// am Anfang der Adresse."
+      if (e.kind === "outdated") return "Es gibt eine neuere Version dieser Seite. Lade sie neu, um mit den aktuellen Regeln zu prüfen."
+      if (e.kind === "rules") return `Die Regeln konnten nicht geladen werden. Prüf deine Verbindung, lade dann die Seite neu und versuch es noch einmal. (${e.message})`
+      if (e.kind === "NoMatchingRuleSet") return `${text.de.noRuleSet(e)} Wähle selbst einen aus.`
       if (e.kind === "RuleSetNotFound") return `Unbekannter Regelsatz „${e.requested}“.`
       if (e.kind === "InputError") return `Die Datei ist weder lesbares XML noch ein PDF mit eingebetteter Rechnung. Technische Meldung: ${e.message}`
       return e.message
