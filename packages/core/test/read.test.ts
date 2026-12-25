@@ -372,6 +372,11 @@ describe("received invoices", () => {
         expect(invoice).not.toHaveProperty("prepaidAmount")
         expect(totals.prepaid).toBe(to === "$150.00" ? "50.00" : "300.80")
       }
+      // The VAT would be taken off twice.
+      const twice = await changed(split, syntax, [syntax === "ubl" ? /<cac:TaxSubtotal>[^]*<\/cac:TaxSubtotal>/ : /<ram:ApplicableTradeTax>(?:(?!<\/ram:ApplicableTradeTax>)[^])*<ram:BasisAmount>[^]*?<\/ram:ApplicableTradeTax>/, "$&$&"])
+      expect(twice.totals.vatBreakdown).toHaveLength(2)
+      expect(twice.invoice).not.toHaveProperty("prepaidAmount")
+      expect(twice.totals.prepaid).toBe("300.80")
     }
   })
 
@@ -384,6 +389,11 @@ describe("received invoices", () => {
       expect(new Set(unmapped.map((u) => u.reason))).toEqual(new Set(["repeated"]))
       expect(unmapped).toHaveLength(3)
     }
+    // Neither says which reference is right, so they do not say that it is the same.
+    const id = (reference: string) => `<cbc:PaymentID>${reference}</cbc:PaymentID>`
+    const unclear = await changed(input, "ubl", [id("R-1"), id("A") + id("B")], [id("R-1"), id("C") + id("D")])
+    expect(unclear.invoice.payment).toEqual({ method: "transfer", code: "58", iban: "DE02120300000000202051" })
+    expect(unclear.unmapped.map((u) => u.value)).toEqual(["A", "B", "58", "C", "D", "DE21301204000000015228"])
   })
 
   it("does not say whose creditor identifier it is if the document does not", async () => {

@@ -178,11 +178,11 @@ export const adjustment = (at: { readonly amount: At; readonly percent: At; read
 
 /**
  * What was paid before. With split payment (category B), the stated amount includes the VAT that the
- * buyer pays to the tax office, while InvoiceInput has the rest. That is only read if the VAT and the
- * amount due confirm it, and without split payment only if the categories say that there is none. The
+ * buyer pays to the tax office, while InvoiceInput has the rest. That is only read if the VAT total and
+ * the amount due confirm it, and without split payment only if the categories say that there is none. The
  * stated amount is in the totals in any case. `parts` are all lines, allowances and charges.
  */
-export const prepaidAmount = ({ prepaid, gross, rounding, due }: Omit<StatedTotals, "lines" | "vatBreakdown">, breakdown: StatedTotals["vatBreakdown"], parts: ReadonlyArray<{ readonly vat?: ReceivedVat | undefined }>): string | undefined => {
+export const prepaidAmount = ({ prepaid, vat: total, gross, rounding, due }: Omit<StatedTotals, "lines" | "vatBreakdown">, breakdown: StatedTotals["vatBreakdown"], parts: ReadonlyArray<{ readonly vat?: ReceivedVat | undefined }>): string | undefined => {
   const split = breakdown.filter((entry) => entry.category === "B")
   if (prepaid === undefined) return undefined
   if (!split.length) {
@@ -190,6 +190,9 @@ export const prepaidAmount = ({ prepaid, gross, rounding, due }: Omit<StatedTota
     return isKnown && !parts.some(({ vat }) => vat?.category === "B") ? prepaid : undefined
   }
   if (gross === undefined || due === undefined || [prepaid, gross, due, rounding ?? ""].some((n) => n.length > MAX_DIGITS)) return undefined
+  // An entry that is missing or stated twice would be missing or counted twice here, too.
+  if (total === undefined || total.length > MAX_DIGITS || breakdown.some(({ tax }) => tax === undefined || tax.length > MAX_DIGITS)) return undefined
+  if (breakdown.reduce((left, { tax }) => minus(left, exact(tax!)), exact(total)).units !== 0n) return undefined
   let rest = exact(prepaid)
   for (const { rate, taxable, tax } of split) {
     if (rate === undefined || taxable === undefined || tax === undefined || !givesAmount(rate, taxable, tax)) return undefined
@@ -368,8 +371,9 @@ export const payment = (first: At, others: ReadonlyArray<At>, read: (means: At) 
   if (stated === "30" || isSepa || kind) {
     const further = kind && others.flatMap((means) => {
       const next = read(means)
-      // Another code or reference is another way to pay, not another account.
-      if (next.code.peek !== stated || next.reference.peek !== reference.peek || !kindOf(next.account, isSepa)) return []
+      // Another code or reference is another way to pay, not another account. Two unclear references are not the same.
+      const isSameReference = next.reference.peek === reference.peek && (reference.peek === undefined || reference.isClear)
+      if (next.code.peek !== stated || !isSameReference || !kindOf(next.account, isSepa)) return []
       means.enter()
       next.code.token()
       next.reference.token()
