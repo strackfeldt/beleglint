@@ -4,5 +4,6 @@ packages:
   - examples/*
 # These only check that their prebuilt binary matches the platform; the binaries come as packages.
 allowBuilds:
+  electron-winstaller: false
   esbuild: false
   workerd: false

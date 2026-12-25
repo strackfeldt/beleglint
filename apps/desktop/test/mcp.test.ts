@@ -1,0 +1,149 @@
+// The MCP server as a client sees it, with the real engine.
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { request, type Server } from "node:http"
+import type { AddressInfo } from "node:net"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
+import type { InvoiceInput } from "beleglint/create"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { startMcp } from "../src/main/mcp-http.ts"
+import { preview } from "../src/main/preview.ts"
+import { work } from "../src/main/work.ts"
+import type { Draft } from "../src/shared/types.ts"
+
+const TOKEN = "test-token"
+const invoice = {
+  number: "RE-1",
+  issueDate: "2026-12-22",
+  buyerReference: "04011000-12345-34",
+  seller: {
+    name: "Muster GmbH",
+    vatId: "DE123456789",
+    address: { line1: "Hauptstraße 1", postalCode: "10115", city: "Berlin", country: "DE" },
+    electronicAddress: { scheme: "EM", value: "rechnung@example.com" },
+    contact: { name: "Erika Musterfrau", phone: "+49 30 1234567", email: "rechnung@example.com" },
+  },
+  buyer: { name: "Beispiel AG", address: { postalCode: "20095", city: "Hamburg", country: "DE" }, electronicAddress: { scheme: "EM", value: "einkauf@example.com" } },
+  delivery: { date: "2026-12-18" },
+  payment: { method: "transfer", iban: "DE02120300000000202051" },
+  lines: [{ name: "Beratung", quantity: 12, unit: "HUR", unitPrice: "95.00", vat: { category: "S", rate: 19 } }],
+} satisfies InvoiceInput
+
+let dir: string
+let http: Server
+let url: URL
+let client: Client
+const drafts: Draft[] = []
+const calls: Array<[string, boolean]> = []
+
+const call = async (name: string, args: Record<string, unknown>) => {
+  const result = await client.callTool({ name, arguments: args })
+  const [content] = result.content as Array<{ text: string }>
+  return { isError: result.isError === true, text: content!.text }
+}
+
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "beleglint-"))
+  http = await startMcp({ version: "0", engine: work, openDraft: (d) => drafts.push(d), onCall: (tool, ok) => calls.push([tool, ok]) }, 0, TOKEN)
+  url = new URL(`http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`)
+  client = new Client({ name: "test", version: "0" })
+  await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } } }))
+})
+afterAll(async () => {
+  await client.close()
+  http.closeAllConnections()
+  http.close()
+  await rm(dir, { recursive: true })
+})
+
+describe("access", () => {
+  const status = (headers: Record<string, string>) =>
+    new Promise<number>((resolve, reject) => {
+      const req = request(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...headers } }, (res) => (res.resume(), resolve(res.statusCode!)))
+      req.on("error", reject)
+      req.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }))
+    })
+  const Authorization = `Bearer ${TOKEN}`
+  it("needs the token", async () => {
+    expect(await status({ Authorization })).toBe(200)
+    expect(await status({})).toBe(401)
+    expect(await status({ Authorization: "Bearer wrong" })).toBe(401)
+  })
+  it("turns away web pages", async () => {
+    expect(await status({ Authorization, Origin: "https://example.com" })).toBe(403)
+    expect(await status({ Authorization, Host: "example.com" })).toBe(403)
+  })
+})
+
+describe("tools", () => {
+  it("lists them with their fields", async () => {
+    const { tools } = await client.listTools()
+    expect(tools.map((t) => t.name)).toEqual(["check_invoice", "create_invoice", "open_draft"])
+    expect(JSON.stringify(tools[1]!.inputSchema)).toContain("unitPrice")
+  })
+
+  it("creates an invoice in a new file and checks it", async () => {
+    const saveTo = join(dir, "RE-1.xml")
+    const created = await call("create_invoice", { invoice, saveTo })
+    expect(created.isError, created.text).toBe(false)
+    expect(JSON.parse(created.text)).toMatchObject({ savedTo: saveTo, totals: { due: "1356.60" } })
+    expect(JSON.parse((await call("check_invoice", { path: saveTo })).text)).toMatchObject({ valid: true, complete: true })
+
+    const before = await readFile(saveTo, "utf8")
+    const again = await call("create_invoice", { invoice: { ...invoice, number: "RE-2" }, saveTo })
+    expect(again.isError).toBe(true)
+    expect(await readFile(saveTo, "utf8")).toBe(before)
+  })
+
+  it("reports the findings of an invalid invoice", async () => {
+    const { xml } = JSON.parse((await call("create_invoice", { invoice })).text) as { xml: string }
+    const report = JSON.parse((await call("check_invoice", { xml: xml.replaceAll("1356.60", "1356.61") })).text)
+    expect(report.valid).toBe(false)
+    expect(report.findings.map((f: { ruleId: string }) => f.ruleId)).toContain("BR-CO-15")
+  })
+
+  it("names the wrong field", async () => {
+    const result = await call("create_invoice", { invoice: { ...invoice, lines: [{ ...invoice.lines[0], quantity: "many" }] } })
+    expect(result.isError).toBe(true)
+    expect(JSON.parse(result.text).issues[0].path).toEqual(["lines", 0, "quantity"])
+  })
+
+  it("reads invoices only", async () => {
+    const secret = join(dir, "secret.txt")
+    await writeFile(secret, "secret")
+    for (const path of [secret, "relative.xml", join(dir, "missing.xml")]) expect((await call("check_invoice", { path })).isError).toBe(true)
+    expect((await call("create_invoice", { invoice, saveTo: join(dir, "run.sh") })).isError).toBe(true)
+    expect((await call("check_invoice", {})).isError).toBe(true)
+  })
+
+  it("hands over an incomplete draft, but no unknown fields", async () => {
+    const draft = { number: "RE-3", buyer: { name: "Beispiel AG" }, lines: [{ name: "Beratung", vat: {} }] }
+    expect((await call("open_draft", { invoice: draft })).isError).toBe(false)
+    expect(drafts).toEqual([draft])
+    expect((await call("open_draft", { invoice: { nummer: "RE-3" } })).isError).toBe(true)
+    expect(drafts).toHaveLength(1)
+  })
+
+  it("logs the calls", () => expect(calls).toContainEqual(["open_draft", true]))
+})
+
+describe("preview", () => {
+  it("adds up the complete lines of an incomplete invoice", () => {
+    const { lines, totals } = preview({ lines: [{ quantity: "2", unitPrice: "10.00", vat: { category: "S", rate: "19" } }, { name: "x" }] })
+    expect(lines).toEqual(["20.00", null])
+    expect(totals).toMatchObject({ net: "20.00", vat: "3.80", due: "23.80" })
+  })
+  it.each(["Z", "E", "AE", "K", "G", "O"])("works with VAT category %s", (category) => {
+    expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category } }] }).totals?.due).toBe("5.00")
+  })
+  it("gives the totals of the invoice itself", async () => {
+    const created = await work.create(invoice, "cii")
+    expect(created.status).toBe("created")
+    expect(preview(invoice).totals).toMatchObject({ net: "1140.00", vat: "216.60", due: "1356.60" })
+  })
+  it("survives anything", () => {
+    for (const draft of [{}, { lines: "x" }, { lines: [null, 1, []] }]) expect(preview(draft as Draft).totals).toBeNull()
+  })
+})

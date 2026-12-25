@@ -1,0 +1,27 @@
+appId: app.beleglint.desktop
+productName: beleglint
+# No version: an AppImage is updated in place and keeps its name, and so do shortcuts to it.
+artifactName: beleglint-${os}-${arch}.${ext}
+# Makes electron-builder write the updater's latest*.yml. Where updates come from is in src/main/releases.ts;
+# .github/workflows/desktop-release.yml publishes them.
+publish:
+  provider: generic
+  url: https://github.com/strackfeldt/beleglint/releases
+directories:
+  output: release
+files:
+  - out/**
+  - build/icon.png
+  - package.json
+linux:
+  executableName: beleglint
+  target: AppImage
+  category: Office
+mac:
+  category: public.app-category.business
+  target: { target: dmg, arch: [arm64, x64] }
+win:
+  target: { target: nsis, arch: x64 }
+# The default AppImage runtime needs FUSE 2, which current Ubuntu does not install.
+toolsets:
+  appimage: 1.0.3

@@ -1,0 +1,3 @@
+# Check every file out byte for byte. On Windows git would otherwise turn LF into CRLF, and the pinned rule
+# files must stay exactly as published.
+* -text

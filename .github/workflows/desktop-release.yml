@@ -1,0 +1,79 @@
+# The desktop app: when its version on main has no GitHub release yet, build the installers and publish
+# them as desktop-v<version>. The version changes when the "Version packages" PR is merged (release.yml).
+# Installed apps look for these releases (apps/desktop/src/main/releases.ts), so publishing one updates them.
+# Pull requests that change the packaging build the installers without publishing. If a release fails, run
+# the workflow again; it does nothing once the release exists.
+name: desktop-release
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/desktop-release.yml
+      - apps/desktop/electron-builder.yml
+      - apps/desktop/package.json
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: desktop-release-${{ github.ref }}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        run: |
+          version=$(jq -r .version apps/desktop/package.json)
+          tag="desktop-v$version"
+          release=false
+          # 0.0.0: the first version is still waiting in the "Version packages" PR.
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$version" != 0.0.0 ] && ! gh release view "$tag" --json tagName; then release=true; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "release=$release" | tee -a "$GITHUB_OUTPUT"
+        env: { GH_TOKEN: "${{ github.token }}" }
+  build:
+    needs: check
+    if: needs.check.outputs.release == 'true' || github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false # show the result for every system
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter beleglint build
+      - run: pnpm --filter @beleglint/desktop test
+      - run: pnpm --filter @beleglint/desktop package
+        env: { GH_TOKEN: "${{ github.token }}" } # electron-builder downloads its tools from GitHub
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            apps/desktop/release/beleglint-*
+            apps/desktop/release/latest*.yml
+  publish:
+    needs: [check, build]
+    if: needs.check.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      # The release stays a draft until every file is uploaded. "Latest" is left to the npm package.
+      - run: |
+          awk '/^## /{n++; next} n==1' apps/desktop/CHANGELOG.md > notes.md
+          gh release create "$TAG" files/* --title "beleglint desktop ${TAG#desktop-v}" --notes-file notes.md --target "$GITHUB_SHA" --latest=false
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
