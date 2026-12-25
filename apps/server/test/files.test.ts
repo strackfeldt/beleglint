@@ -116,14 +116,19 @@ const meant = (node: Node, file: string, segments: readonly string[], links: rea
         return depth ? into(name, next, segments, [...links, next.link.path], depth - 1) : []
       }),
     ]
-  return deeper.flatMap(([name, next]) => (name === segment || fits(name, segment) ? into(name, next, rest, links, depth) : []))
+  return deeper.flatMap(([name, next]) => {
+    if (name !== segment && !fits(name, segment)) return []
+    // The action does not see this name if it is behind a link that was not followed, so either link may be in a warning.
+    const more = links.length && typeof next === "object" && "link" in next ? [...links, next.link.path] : links
+    return into(name, next, rest, more, depth)
+  })
 }
 
 /** A line made from a path that exists, with some of its names turned into patterns. */
 const randomLine = (random: Random, root: Directory): string => {
   const segments: string[] = []
   let place: Directory | undefined = root
-  while (place && random.below(5)) {
+  while (place && segments.length < 12 && random.below(5)) {
     if (!place.entries.size) break
     const [name, node]: [string, Node] = random.pick([...place.entries])
     const at = random.below(name.length)
@@ -139,6 +144,15 @@ const randomLine = (random: Random, root: Directory): string => {
   return segments.join("/")
 }
 
+/** Lines that meet at a link: one searches above it, the other where it leads. */
+const linesAtLink = (random: Random, root: Directory, all: readonly Directory[]): string[] => {
+  const links = all.flatMap((directory) => [...directory.entries.values()].flatMap((node) => (typeof node === "object" && "link" in node && node.link !== root ? [[directory.path, node.link.path]] : [])))
+  if (!links.length) return []
+  const [above, target] = random.pick(links).map((path) => path.slice(root.path.length + 1))
+  const rest = () => random.pick(["", "/*.xml", "/**/*.xml", "/**/../*.xml", "/**/../*/*.xml"])
+  return [`${above}${rest()}`, `${target}${rest()}`]
+}
+
 describe.skipIf(process.platform === "win32")("the files that the action checks", () => {
   it("are all that a simple reference finds, or a warning names the link", () => {
     let compared = 0
@@ -146,8 +160,10 @@ describe.skipIf(process.platform === "win32")("the files that the action checks"
     for (let seed = 1; seed <= 2000; seed++) {
       const random = randomOf(seed)
       const root: Directory = { entries: new Map(), path: `${base}/${seed}` }
-      grow(random, root, [], 0)
-      const lines = Array.from({ length: 1 + random.below(3) }, () => randomLine(random, root))
+      const all: Directory[] = []
+      grow(random, root, all, 0)
+      const lines = random.below(3) ? [] : linesAtLink(random, root, all)
+      if (!lines.length) lines.push(...Array.from({ length: 1 + random.below(3) }, () => randomLine(random, root)))
       const about = `seed ${seed}: ${JSON.stringify(lines)}`
       let wanted: Wanted[][]
       try {
@@ -198,5 +214,11 @@ describe.skipIf(process.platform === "win32")("the files that the action checks"
     const link = [`${base}/warn/invoices/link`]
     for (const lines of [["invoices/"], ["invoices/", "archive/*.xml"], ["invoices/", "archive/**/a.xml"], ["invoices/**/*.xml", "archive/*.xml"]]) expect(links(...lines), String(lines)).toEqual(link)
     for (const lines of [["invoices/", "archive"], ["invoices/link", "invoices/"], ["invoices/**/*.xml", "invoices/link"], ["invoices/**/*.xml", "archive/**/*.xml"]]) expect(links(...lines), String(lines)).toEqual([])
+    // Behind the link, ".." leads to files that a search of the directory itself does not find.
+    mkdirSync(join(base, "warn/upwards"))
+    for (const name of ["upwards/c.xml", "d.xml"]) writeFileSync(`${base}/warn/${name}`, "")
+    symlinkSync("../archive/deep", `${base}/warn/upwards/link`)
+    expect(links("upwards/**/../*.xml", "upwards/", "archive/deep")).toEqual([`${base}/warn/upwards/link`])
+    expect(links("upwards/**/../*.xml", "upwards/", "archive/deep", "archive/deep/**/../*.xml")).toEqual([])
   })
 })

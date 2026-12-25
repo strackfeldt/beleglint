@@ -152,8 +152,24 @@ it.skipIf(process.platform === "win32")("takes the image from its own line only"
   await release("0.3.0")
   failAt("")
   github.releases.at(-1)!.body += "\nThanks to everyone!"
-  expect(await run()).toMatchObject({ code: 1, output: expect.stringContaining("does not name its image") })
+  expect(await run()).toMatchObject({ code: 1, output: expect.stringContaining("Delete the draft to build the version again") })
   expect(registry().tags).not.toHaveProperty("0.3.0")
+})
+
+it.skipIf(process.platform === "win32")("says how to repair an edited draft whose image has its tag", async () => {
+  github.fail = "PATCH"
+  expect((await release("0.1.0")).code).toBe(1)
+  github.fail = ""
+  const draft = github.releases.at(-1)!
+  draft.body += "\nThanks to everyone!"
+  const { code, output } = await run()
+  expect(code).toBe(1)
+  // Deleted, it would be built again, and the new image would not get the tag.
+  expect(output).not.toContain("Delete")
+  draft.body += `\n\n${/^Image: .*$/m.exec(output)![0]}`
+  expect((await run()).code).toBe(0)
+  expect(published()).toEqual(["server-v0.1.0"])
+  expect(registry()).toMatchObject({ builds: 1, tags: { "0.1.0": digest(1), latest: digest(1) } })
 })
 
 it.skipIf(process.platform === "win32")("changes no image that exists, and builds nothing if it cannot tell", async () => {

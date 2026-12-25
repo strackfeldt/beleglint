@@ -132,8 +132,12 @@ if (version !== "0.0.0" && !all.some((r) => r.version === version)) {
 const newest = all.at(-1)?.version
 for (const release of all.filter((r) => r.draft)) {
   const digest = digestIn(release.notes, release.version)
-  if (!digest) throw new Error(`The last line of the draft of ${release.version} does not name its image. Delete it to build the version again.`)
   const existing = await digestOf(release.version)
+  if (!digest) {
+    // A new build would be another image, which cannot have a tag that exists.
+    const repair = existing ? `End it with this line again:\n${imageLine(release.version, existing)}` : "Delete the draft to build the version again."
+    throw new Error(`The last line of the draft of ${release.version} does not name its image. ${repair}`)
+  }
   if (existing === undefined) await setTag(release.version, digest)
   else if (existing !== digest) throw new Error(`${IMAGE}:${release.version} exists already and is another image (${existing}). It was not changed.`)
   if (release.version === newest) await setTag("latest", digest)

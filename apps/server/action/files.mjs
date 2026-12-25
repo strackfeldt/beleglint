@@ -135,6 +135,8 @@ export const findFiles = (lines) => {
       files.add(realPath(path))
     }
   }
-  const isSearched = ([same, { path, wanted }]) => searched.has(same) || (/\.(xml|pdf)$/i.test(wanted) && searched.has(key(path, everything)))
+  // A search for everything also finds what is wanted, unless that is no invoice or ".." leads out of the directory.
+  const isWithin = (wanted) => /\.(xml|pdf)$/i.test(wanted) && !wanted.split("/").includes("..")
+  const isSearched = ([same, { path, wanted }]) => searched.has(same) || (isWithin(wanted) && searched.has(key(path, everything)))
   return { files: [...files], links: [...links].filter((link) => !isSearched(link)).map(([, { path }]) => path) }
 }
