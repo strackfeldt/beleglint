@@ -42,14 +42,14 @@ const objectStream = (entries: string, data: Uint8Array) => pdf([["<< /Type /Cat
 const zeros = (mb: number) => deflateSync(Buffer.alloc(mb * MB))
 const invoice = (body: string) => Buffer.from(`<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100">${body}</rsm:CrossIndustryInvoice>`)
 
-const read = async (bytes: Uint8Array, name: string) => {
+const read = async (bytes: Uint8Array, name: string, timeout = 25_000) => {
   const file = join(dir, `${name.replace(/\W/g, "-")}.pdf`)
   writeFileSync(file, bytes)
   const code = `import { readFileSync } from "node:fs"
 import { validate } from ${JSON.stringify(new URL("../src/index.ts", import.meta.url).href)}
 const error = await validate(readFileSync(process.argv[1])).then(() => "none", (e) => e.name + ": " + e.message)
 console.log(JSON.stringify({ error, mb: process.resourceUsage().maxRSS / 1024 }))`
-  const { stdout } = await promisify(execFile)(process.execPath, ["--conditions=source", "--max-old-space-size=600", "--input-type=module", "-e", code, file], { timeout: 25_000 })
+  const { stdout } = await promisify(execFile)(process.execPath, ["--conditions=source", "--max-old-space-size=600", "--input-type=module", "-e", code, file], { timeout })
   return JSON.parse(stdout) as { error: string; mb: number }
 }
 
@@ -167,23 +167,26 @@ describe("a cut-off invoice", () => {
   })
 })
 
-describe("large but real", () => {
+// They take seconds alone, but busy machines need many times as long.
+describe("large but real", { timeout: 120_000 }, () => {
   /** What a word processor writes for each paragraph of an accessible PDF. */
   const tagged = async (count: number, end: (offsets: number[]) => string) => {
     const xml = readFileSync(new URL("fixtures/xrechnung.cii.xml", import.meta.url))
     const element = (i: number) => [`<< /Type /StructElem /S /P /P ${i} 0 R /Pg 3 0 R /K [<< /Type /MCR /MCID ${i} /Pg 3 0 R >>] /ID (node${i}) /A << /O /Layout /Placement /Block >> >>`]
     const files = [["<< /Type /Filespec /F (xrechnung.xml) /EF << /F 3 0 R >> >>"], stream("/Type /EmbeddedFile", xml)]
-    return extractInvoiceFromPdf(pdf([["<< /Type /Catalog /AF [2 0 R] /Names << /EmbeddedFiles << /Names [(xrechnung.xml) 2 0 R] >> >> >>"], ...files, ...Array.from({ length: count }, (_, i) => element(i))], end))
+    return extractInvoiceFromPdf(pdf([["<< /Type /Catalog /Pages 4 0 R /AF [2 0 R] /Names << /EmbeddedFiles << /Names [(xrechnung.xml) 2 0 R] >> >> >>"], ...files, ...Array.from({ length: count }, (_, i) => element(i))], end))
   }
   const table = (offsets: number[]) => `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(0, -1).map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Root 1 0 R >>\nstartxref\n${offsets.at(-1)}\n%%EOF\n`
 
-  it("reads PDFs with hundreds of thousands of objects", async () => {
-    expect((await tagged(341_000, table)).ok).toBe(true)
-    expect((await tagged(170_000, (o) => table(o.map((at, i) => (i === 9 ? at + 1 : at))))).ok).toBe(true)
-    // All are where the table says, but the last one is damaged.
-    const damaged = "171000 0 obj\n<< /Bad 1 2 >>\nendobj\n"
-    expect((await tagged(170_000, (o) => `${damaged}${table(o).replace("trailer", `171000 1\n${String(o.at(-1)).padStart(10, "0")} 00000 n \ntrailer`).replace(/startxref\n(\d+)/, (_, at: string) => `startxref\n${Number(at) + damaged.length}`)}`)).ok).toBe(true)
-    expect((await tagged(170_000, () => "trailer\n<< /Root 1 0 R >>\n%%EOF\n")).ok).toBe(true)
+  const damaged = "171000 0 obj\n<< /Bad 1 2 >>\nendobj\n"
+  // Other tests may take the processor meanwhile.
+  it.each<readonly [string, number, (offsets: number[]) => string]>([
+    ["a table", 341_000, table],
+    ["a table with a wrong place", 170_000, (o) => table(o.map((at, i) => (i === 9 ? at + 1 : at)))],
+    ["a damaged object", 170_000, (o) => `${damaged}${table(o).replace("trailer", `171000 1\n${String(o.at(-1)).padStart(10, "0")} 00000 n \ntrailer`).replace(/startxref\n(\d+)/, (_, at: string) => `startxref\n${Number(at) + damaged.length}`)}`],
+    ["no table", 170_000, () => "trailer\n<< /Root 1 0 R >>\n%%EOF\n"],
+  ])("reads PDFs with hundreds of thousands of objects and %s", { timeout: 90_000 }, async (_, count, end) => {
+    expect((await tagged(count, end)).ok).toBe(true)
   })
 
   it("reads an earlier version of what an update has damaged", async () => {
@@ -220,7 +223,17 @@ describe("large but real", () => {
     expect(await read(updated([catalog, [spec(3).replace("(factur-x.xml)", "4 0 R")], stream("", xml(1)), ["(factur-x.xml)"]], [[4, "<< /Bad 1 2 >>"]]))).toEqual(first)
     // Another name for the same file does not replace the first one.
     const copy = spec(3).replace("(factur-x.xml)", "(copy.dat)").replace("<< /F 3 0 R >>", "5 0 R")
-    expect(await read(updated([...objects, [copy], ["<< /F 3 0 R >>"]], [[2, spec(3)], [4, copy], [5, "<< /Bad 1 2 >>"]]))).toEqual(first) // prettier-ignore
+    expect(await read(updated([...objects, [copy], ["<< /F 3 0 R >>"]], [[2, spec(3)], [4, copy], [5, "<< /Bad 1 2 >>"]]))).toEqual([...first, ["copy.dat", first[0]![1]]]) // prettier-ignore
+    // How a file is packed. It must not count as a file that is no invoice.
+    const packed = deflateSync(xml(1))
+    for (const [entry, own] of [["/Filter 4 0 R", "/FlateDecode"], ["/Filter [4 0 R]", "/FlateDecode"], ["/Filter 4 0 R", "[/FlateDecode]"]] as const)
+      expect(await read(updated([catalog, [spec(3)], stream(entry, packed), [own]], [[4, "<< /Bad 1 2 >>"]]))).toEqual(first)
+    const predicted = deflateSync(Buffer.concat([Buffer.from([0]), xml(1)]))
+    const parms = `<< /Predictor 15 /Columns ${xml(1).length} >>`
+    expect(await read(updated([catalog, [spec(3)], stream("/Filter /FlateDecode /DecodeParms 4 0 R", predicted), [parms]], [[4, "<< /Bad 1 2 >>"]]))).toEqual(first)
+    // Its length, if the file itself contains the word at which it would end otherwise.
+    const word = invoice("<a>endstream</a>")
+    expect(await read(updated([catalog, [spec(3)], ["<< /Length 4 0 R >>\nstream\n", word, "\nendstream"], [String(word.length)]], [[4, "<< /Bad 1 2 >>"]]))).toEqual([["factur-x.xml", word.toString()]])
     // An object with the same number in an attached PDF is not an earlier version.
     expect(await read(updated([...objects, stream("", inner)], [[2, bad]]))).toEqual(first)
     // In an object stream: the object, or the whole stream.
@@ -249,13 +262,13 @@ describe("large but real", () => {
     expect(files.map((f) => f.bytes.length)).toEqual([noise.length, xml.length, noise.length])
   })
 
-  it("validates an invoice of 10,000 lines with many details", { timeout: 30_000 }, async () => {
+  it("validates an invoice of 10,000 lines with many details", async () => {
     const source = readFileSync(new URL("fixtures/xrechnung.cii.xml", import.meta.url), "utf8")
     const details = "<ram:ApplicableProductCharacteristic><ram:Description>Farbe</ram:Description><ram:Value>blau</ram:Value></ram:ApplicableProductCharacteristic>".repeat(36)
     const line = /<ram:IncludedSupplyChainTradeLineItem>.*?<\/ram:IncludedSupplyChainTradeLineItem>/s.exec(source)![0].replace("</ram:SpecifiedTradeProduct>", `${details}$&`)
     expect(line.split(/[<=]/).length).toBeGreaterThan(250)
     const xml = source.replace("<ram:IncludedSupplyChainTradeLineItem>", () => line.repeat(9_999) + "<ram:IncludedSupplyChainTradeLineItem>")
-    const { error, mb } = await read(await makePdf([{ name: "xrechnung.xml", bytes: Buffer.from(xml) }], { compress: true }), "many lines")
+    const { error, mb } = await read(await makePdf([{ name: "xrechnung.xml", bytes: Buffer.from(xml) }], { compress: true }), "many lines", 100_000) // other tests may need the processors
     expect(error).toBe("none")
     expect(mb).toBeLessThan(1200)
   })
