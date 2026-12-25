@@ -236,7 +236,16 @@ const en = {
     keep: (format: string) => `The file you received remains the original. Keep it: the ${format} file is only a copy.`,
     contradictory: "The original is not clear about the payment",
     contradictoryText: "The new file cannot say that. It would look clear, although it is not. Ask the seller for a correct invoice instead.",
-    accept: "I know that the new file hides this",
+    changes: "The new file says something else about the payment",
+    changesText: "Whoever pays by the new file may pay wrongly. Pay by the original.",
+    changed: {
+      kind: "An invoice would become a credit note, or a credit note an invoice. That reverses who owes whom.",
+      amount: "The amount due would be different.",
+      due: "The due date would be different or missing.",
+      payee: "The payee would be different or missing. Without one, the seller is to be paid.",
+      account: "The way to pay or the account would be different or missing.",
+    } as Readonly<Record<Topic, string>>,
+    accept: "I know this and want to save the copy anyway",
   },
 }
 export type ViewerText = typeof en
@@ -475,7 +484,16 @@ export const text: Localized<ViewerText> = {
       keep: (format) => `Das Original bleibt die Datei, die du bekommen hast. Bewahre sie auf: Die ${format}-Datei ist nur eine Kopie.`,
       contradictory: "Das Original ist bei der Zahlung nicht eindeutig",
       contradictoryText: "Das kann die neue Datei nicht wiedergeben. Sie sähe eindeutig aus, obwohl sie es nicht ist. Bitte den Verkäufer besser um eine richtige Rechnung.",
-      accept: "Mir ist klar, dass die neue Datei das verdeckt",
+      changes: "Die neue Datei sagt etwas anderes über die Zahlung",
+      changesText: "Wer nach der neuen Datei zahlt, zahlt vielleicht falsch. Richte dich beim Zahlen nach dem Original.",
+      changed: {
+        kind: "Aus einer Rechnung würde eine Gutschrift oder umgekehrt. Damit kehrt sich um, wer wem etwas schuldet.",
+        amount: "Der fällige Betrag wäre ein anderer.",
+        due: "Das Fälligkeitsdatum wäre ein anderes oder würde fehlen.",
+        payee: "Der Zahlungsempfänger wäre ein anderer oder würde fehlen. Ohne ihn gilt der Verkäufer als Empfänger.",
+        account: "Der Zahlungsweg oder das Konto wäre anders oder würde fehlen.",
+      },
+      accept: "Das ist mir klar, ich möchte die Kopie trotzdem sichern",
     },
   },
 }

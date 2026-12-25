@@ -193,6 +193,30 @@ for (const [what, count] of Object.entries(survived)) assert.ok(count >= 3, `too
       if (report.valid) assert.match(html, /<button[^>]* disabled=""/, topic)
     }
   }
+  // The original is clear, but the new file says something else about the payment.
+  const changes = {
+    amount: change(sample, [/(<cbc:PayableAmount[^>]*>)1297.00/, "$1-1297.00"]),
+    kind: change(sample, [/<cbc:DueDate>.*?<\/cbc:DueDate>/, ""], [/<cbc:InvoiceTypeCode>.*?<\/cbc:InvoiceTypeCode>/, ""], [/Invoice-2/g, "CreditNote-2"], [/(<\/?)Invoice\b/g, "$1CreditNote"], [/InvoiceLine/g, "CreditNoteLine"], [/InvoicedQuantity/g, "CreditedQuantity"]),
+    payee: change(sample, ["<cac:PaymentMeans>", "<cac:PayeeParty><cac:PartyLegalEntity><cbc:RegistrationName>Alpha</cbc:RegistrationName></cac:PartyLegalEntity></cac:PayeeParty>$&"]),
+  }
+  for (const [topic, xml] of Object.entries(changes)) {
+    const original = await readInvoice(xml)
+    const converted = await convertInvoice(Buffer.from(xml), "cii")
+    assert.ok(converted.xml !== undefined, topic)
+    assert.deepEqual(converted.changed, [topic])
+    const report = await validate(converted.xml)
+    assert.ok(report.valid, topic)
+    for (const locale of ["en", "de"] as const) {
+      const html = render({ converted, original, report, locale })
+      const warning = html.indexOf(text[locale].convert.changed[topic as "payee"])
+      assert.ok(warning > 0 && warning < html.indexOf("<table"), `${topic}: not said before the differences`)
+      assert.ok(!html.includes(text[locale].convert.contradictory), topic)
+      assert.match(html, /<button[^>]* disabled=""/, topic)
+    }
+  }
+  // Two amounts that differ only in the currency
+  const currencies = change(sample, [/<cbc:PayableAmount.*?<\/cbc:PayableAmount>/, '$&<cbc:PayableAmount currencyID="USD">1297.00</cbc:PayableAmount>'])
+  assert.match(render({ converted: await convertInvoice(Buffer.from(currencies), "cii"), original: await readInvoice(currencies), locale: "en" }), /1297\.00 \(currencyID USD\)/)
   // Only listed: a bank that is not in the expected form.
   const typo = change(sample, [/(<cbc:ID>DE02120300000000202051<\/cbc:ID>)/, "$1<cac:FinancialInstitutionBranch><cbc:ID>[BIC]</cbc:ID></cac:FinancialInstitutionBranch>"])
   const listed = await convertInvoice(Buffer.from(typo), "cii")
@@ -208,10 +232,10 @@ console.log("Contradictions: ok")
 // What no sample has.
 const original = await readInvoice(readFileSync(join(root, "public/samples/valid.xml")))
 const report = await validate((await convertInvoice(readFileSync(join(root, "public/samples/valid.xml")), "cii")).xml!)
-const many: Converted = { xml: "<x/>", differences: Array.from({ length: 1001 }, (_, i) => ({ path: ["invoice", "notes", i], before: "<img src=x>" })) }
+const many: Converted = { xml: "<x/>", changed: [], differences: Array.from({ length: 1001 }, (_, i) => ({ path: ["invoice", "notes", i], before: "<img src=x>" })) }
 const html = render({ converted: many, original, report, locale: "en" })
 assert.ok(html.includes(text.en.convert.showAll(1001)) && !html.includes(text.en.convert.saveDifferent) && !html.includes("<img"))
-const one: Converted = { xml: "<x/>", differences: many.differences.slice(0, 1) }
+const one: Converted = { xml: "<x/>", changed: [], differences: many.differences.slice(0, 1) }
 assert.ok(render({ converted: one, original, report, locale: "en" }).includes(text.en.convert.saveDifferent))
 assert.ok(!render({ converted: one, original, report: { ...report, valid: false }, locale: "en" }).includes("<button"))
 assert.ok(!render({ converted: one, original, report: { ...report, complete: false }, locale: "en" }).includes("<button"))

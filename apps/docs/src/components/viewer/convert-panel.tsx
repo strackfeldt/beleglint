@@ -115,18 +115,32 @@ export function Convert({ bytes, original, name, locale }: { bytes: Uint8Array; 
   )
 }
 
+const TOPICS: ReadonlyArray<Topic> = ["payee", "amount", "kind", "account", "due"]
+
+type Question = readonly [Topic, "conflict" | "invalid" | "unknown"]
+
 /** What the original leaves open about the payment. The new file would look certain, so nobody may miss this. */
-const openQuestions = (original: ReadResult, locale: Locale): ReadonlyArray<string> => {
-  const t = text[locale]
+const openQuestions = (original: ReadResult): ReadonlyArray<Question> => {
   const { doubts, direction } = paymentFacts(original)
-  const topics: ReadonlyArray<Topic> = ["payee", "amount", "kind", "account", "due"]
-  const found = topics.flatMap((topic) => {
+  return TOPICS.flatMap((topic): ReadonlyArray<Question> => {
+    if (topic === "kind" && direction === undefined && !doubts.kind) return [[topic, "unknown"]]
     const kind = doubts[topic]?.kind
     // An IBAN or a date in a wrong form is only left out, and listed as such. Without an amount or a payee, there would be another one.
-    return kind === "conflict" || (kind === "invalid" && (topic === "amount" || topic === "payee")) ? [t[kind][topic]!] : []
+    return kind === "conflict" || (kind === "invalid" && (topic === "amount" || topic === "payee")) ? [[topic, kind]] : []
   })
-  return direction === undefined && !doubts.kind ? [t.directionUnknown, ...found] : found
 }
+
+const Warning = ({ title, items, advice }: { title: string; items: ReadonlyArray<string>; advice: string }) => (
+  <div className="payee">
+    <p className="strong">{title}</p>
+    <ul>
+      {items.map((item) => (
+        <li key={item}>{item}</li>
+      ))}
+    </ul>
+    <p>{advice}</p>
+  </div>
+)
 
 export function Result({ converted, report, original, heading, closing, name, format, locale }: { converted: Converted; report?: Report; original: ReadResult; heading: (title: string) => ReactNode; closing?: ReactNode; name: string; format: string; locale: Locale }) {
   const t = text[locale].convert
@@ -188,7 +202,10 @@ export function Result({ converted, report, original, heading, closing, name, fo
 
   const isAllowed = report !== undefined && report.valid && report.complete
   const { xml, specification } = converted
-  const questions = openQuestions(original, locale)
+  const open = openQuestions(original)
+  const questions = open.map(([topic, kind]) => (kind === "unknown" ? text[locale].directionUnknown : text[locale][kind][topic]))
+  const changes = TOPICS.filter((topic) => converted.changed.includes(topic) && !open.some(([other]) => other === topic)).map((topic) => t.changed[topic])
+  const mustAccept = questions.length > 0 || changes.length > 0
   return (
     <>
       {heading(!isAllowed ? t.invalid(format) : count ? t.differs(count) : t.same)}
@@ -199,17 +216,8 @@ export function Result({ converted, report, original, heading, closing, name, fo
           </span>
         </p>
       )}
-      {questions.length > 0 && (
-        <div className="payee">
-          <p className="strong">{t.contradictory}</p>
-          <ul>
-            {questions.map((question) => (
-              <li key={question}>{question}</li>
-            ))}
-          </ul>
-          <p>{t.contradictoryText}</p>
-        </div>
-      )}
+      {questions.length > 0 && <Warning title={t.contradictory} items={questions} advice={t.contradictoryText} />}
+      {changes.length > 0 && <Warning title={t.changes} items={changes} advice={t.changesText} />}
       {specification && (
         <p>
           {t.specification} <bdi>{specification.after ?? t.nothing}</bdi>. {t.instead} <bdi>{specification.before ?? t.nothing}</bdi>.
@@ -225,7 +233,7 @@ export function Result({ converted, report, original, heading, closing, name, fo
         </details>
       )}
       {/* Only once every difference is on the page. */}
-      {isAllowed && !isHidden && questions.length > 0 && (
+      {isAllowed && !isHidden && mustAccept && (
         <label className="accept">
           <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
           {t.accept}
@@ -234,7 +242,7 @@ export function Result({ converted, report, original, heading, closing, name, fo
       {isAllowed && <p>{t.keep(format)}</p>}
       <p className="actions">
         {isAllowed && !isHidden && (
-          <button type="button" className={`button ${count ? "outline" : "primary"}`} disabled={questions.length > 0 && !accepted} onClick={() => save(name, new TextEncoder().encode(xml))}>
+          <button type="button" className={`button ${count ? "outline" : "primary"}`} disabled={mustAccept && !accepted} onClick={() => save(name, new TextEncoder().encode(xml))}>
             {count ? t.saveDifferent : t.save(format)}
           </button>
         )}

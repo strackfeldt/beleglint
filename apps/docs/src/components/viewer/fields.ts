@@ -60,14 +60,18 @@ export const fieldOf = (path: Difference["path"], locale: Locale): string => {
   )
 }
 
-const isUnmapped = (value: unknown): value is { readonly location: string; readonly value: string; readonly term?: string } => typeof value === "object" && value !== null && "location" in value && "value" in value
+const isUnmapped = (value: unknown): value is { readonly location: string; readonly value: string; readonly term?: string; readonly attributes?: Readonly<Record<string, string>> } => typeof value === "object" && value !== null && "location" in value && "value" in value
 
 /** Where a difference is, and both values; undefined if a document has none. */
 export const describe = ({ path, before, after }: Difference, locale: Locale) => {
   const names = labels(locale)
   const valueOf = (value: unknown): string | undefined => {
     if (value === undefined) return undefined
-    if (isUnmapped(value)) return value.value
+    if (isUnmapped(value)) {
+      // Two amounts may only differ in the currency.
+      const attributes = Object.entries(value.attributes ?? {}).map(([name, item]) => `${name} ${item}`)
+      return attributes.length ? `${value.value} (${attributes.join(", ")})` : value.value
+    }
     if (value instanceof Uint8Array) return formats(locale).bytes(value.length)
     if (Array.isArray(value)) return value.map(valueOf).join("; ")
     if (typeof value === "object" && value !== null) return Object.entries(value).map(([key, item]) => `${own(names, key) ?? key}: ${valueOf(item)}`).join(", ")
