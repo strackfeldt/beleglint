@@ -38,6 +38,7 @@ jobs:
     needs: check
     if: needs.check.outputs.release == 'true' || github.event_name == 'pull_request'
     strategy:
+      fail-fast: false # show the result for every system
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
