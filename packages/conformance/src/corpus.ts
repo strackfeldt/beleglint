@@ -6,7 +6,7 @@ import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { RuleSet } from "beleglint"
 import { createInvoice } from "beleglint/create"
-import { randomInvoice } from "../../core/test/helpers/invoices.ts"
+import { randomCoreInvoice, randomInvoice } from "../../core/test/helpers/invoices.ts"
 
 export const CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), "../corpus")
 
@@ -89,13 +89,15 @@ export const retargetedVariants = (items: ReadonlyArray<CorpusItem>, ruleSets: R
   return out
 }
 
-/** Invoices written by createInvoice from random input. All must be accepted, also by KoSIT. */
+/** Invoices written by createInvoice from random input, `count` for each profile and syntax. All must be accepted, also by KoSIT. */
 export const createdInvoices = async (count: number): Promise<CorpusItem[]> => {
   const items: CorpusItem[] = []
   for (let seed = 1; seed <= count; seed++)
     for (const syntax of ["ubl", "cii"] as const) {
-      const { xml } = await createInvoice(randomInvoice(seed), { syntax, validate: false })
-      items.push({ name: `created/${String(seed).padStart(4, "0")}.${syntax}.xml`, origin: "created", bytes: enc.encode(xml) })
+      const name = `created/${String(seed).padStart(4, "0")}`
+      const { xml } = await createInvoice(randomInvoice(seed, syntax), { syntax, validate: false })
+      const core = await createInvoice(randomCoreInvoice(seed, syntax), { syntax, profile: "en16931", validate: false })
+      items.push({ name: `${name}.${syntax}.xml`, origin: "created", bytes: enc.encode(xml) }, { name: `${name}.en16931.${syntax}.xml`, origin: "created", bytes: enc.encode(core.xml) })
     }
   return items
 }

@@ -1,6 +1,6 @@
 // What the engine process does. Apart from engine.ts so that tests can run it without Electron.
 import { createValidator, InputError, NoMatchingRuleSet, RuleSetNotFound, type RuleSet, type ValidateOptions } from "beleglint"
-import { createInvoice, InvoiceInputError, InvoiceRejectedError, type InvoiceInput } from "beleglint/create"
+import { createInvoice, InvoiceInputError, InvoiceRejectedError, type InvoiceInput, type Profile } from "beleglint/create"
 import type { CheckError, CheckResult, CreateResult, Draft, Syntax } from "../shared/types.ts"
 
 const validator = createValidator()
@@ -18,10 +18,10 @@ export const work = {
       (report) => ({ ok: true, report }),
       (e) => ({ ok: false, error: describe(e) }),
     ),
-  create: async (draft: Draft, syntax: Syntax): Promise<CreateResult> => {
+  create: async (draft: Draft, syntax: Syntax, profile: Profile = "xrechnung"): Promise<CreateResult> => {
     try {
       // createInvoice checks the shape itself, so an incomplete draft is fine here.
-      const { xml, totals, issues } = await createInvoice(draft as unknown as InvoiceInput, { syntax, validator })
+      const { xml, totals, issues } = await createInvoice(draft as unknown as InvoiceInput, { syntax, profile, validator })
       return { status: "created", xml, totals, issues }
     } catch (e) {
       if (e instanceof InvoiceInputError || e instanceof InvoiceRejectedError) return { status: "rejected", message: e.message, issues: e.issues }

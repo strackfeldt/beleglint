@@ -34,7 +34,8 @@ export const group = (name: string, children: ReadonlyArray<Child>, path?: Path)
 export const attr = (value: string | undefined, path?: Path): Attribute | undefined => (value === undefined ? undefined : { value, ...(path ? { path } : {}) })
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "\t": "&#9;", "\n": "&#10;" }
-const lines = (text: string) => text.replace(/\r\n?/g, "\n")
+/** Line endings as in the XML. */
+export const lines = (text: string) => text.replace(/\r\n?/g, "\n")
 const escapeText = (text: string) => lines(text).replace(/[&<>]/g, (c) => ESCAPES[c]!)
 const escapeAttribute = (text: string) => lines(text).replace(/[&<>"\t\n]/g, (c) => ESCAPES[c]!)
 
