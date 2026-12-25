@@ -35,32 +35,32 @@ const URI_ERROR = /^Element '[^']*'(?:, attribute '[^']*')?: '([^]*)' is not a v
 // libxml2 rejects dates and times with white space around them, which XML Schema allows.
 const DATE_ERROR = /^Element '[^']*'(?:, attribute '[^']*')?: '([^']*)' is not a valid value of the atomic type 'xs:(date|time|dateTime|gYear|gYearMonth|gMonth|gMonthDay|gDay|duration)'\.$/
 const dateTypes = new Map<string, XsdValidator>()
-/** Whether KoSIT's validator accepts the value that an error is about. */
-const isMistaken = (message: string): boolean => {
+const withDocument = <A>(xml: string, f: (doc: XmlDocument) => A): A => {
+  const doc = XmlDocument.fromString(xml)
+  try {
+    return f(doc)
+  } finally {
+    doc.dispose()
+  }
+}
+const isDateOfType = (value: string, type: string): boolean => {
+  let validator = dateTypes.get(type)
+  if (!validator) dateTypes.set(type, (validator = withDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="v" type="xs:${type}"/></xs:schema>`, (doc) => XsdValidator.fromDoc(doc))))
+  const v = validator
+  return withDocument(`<v>${value.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)}</v>`, (doc) => validateDocument(v, doc, () => {}))
+}
+/** Whether KoSIT's validator accepts the value that an error is about. `known` has the dates of the document so far. */
+const isMistaken = (message: string, known: Map<string, boolean>): boolean => {
   const uri = URI_ERROR.exec(message)
   if (uri) return isAnyURI(uri[1]!)
   const [, value, type] = DATE_ERROR.exec(message) ?? []
-  if (value === undefined || !type || trim(value) === value) return false
-  const xml = <A>(text: string, f: (doc: XmlDocument) => A): A => {
-    const doc = XmlDocument.fromString(text)
-    try {
-      return f(doc)
-    } finally {
-      doc.dispose()
-    }
-  }
-  let validator = dateTypes.get(type)
-  if (!validator) dateTypes.set(type, (validator = xml(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="v" type="xs:${type}"/></xs:schema>`, (doc) => XsdValidator.fromDoc(doc))))
-  const v = validator
-  return xml(`<v>${trim(value).replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)}</v>`, (doc) => {
-    try {
-      v.validate(doc)
-      return true
-    } catch (e) {
-      if (!(e instanceof XmlValidateError)) throw e
-      return false
-    }
-  })
+  if (value === undefined || !type) return false
+  const date = trim(value)
+  if (date === value) return false
+  const key = `${type} ${date}`
+  let mistaken = known.get(key)
+  if (mistaken === undefined) known.set(key, (mistaken = isDateOfType(date, type)))
+  return mistaken
 }
 
 /**
@@ -73,13 +73,19 @@ const OPTIONS = { option: ParseOption.XML_PARSE_SKIP_IDS | ParseOption.XML_PARSE
 const parse = (xml: Uint8Array) => XmlDocument.fromBuffer(xml, OPTIONS)
 const unreadable = (e: unknown) => (e instanceof XmlParseError ? new UnreadableError(e.message.trim().split("\n")[0], { cause: e }) : e)
 
+/** libxml2-wasm passes on no more errors than this. */
+const MAX_ERRORS = 100
+/** What is certainly a URI for libxml2. */
+const PLAIN_URI = /^[A-Za-z][\w+.-]*:[\w.:/~-]*(?:#[\w.:/~-]*)?$/
 /**
  * Any text can be the name of a namespace, but libxml2 wants a URI. For a document with others, what our
  * own parser read is written anew, with the names that libxml2 rejects as URIs that no schema has.
  */
 const rewritten = (doc: Document, e: unknown): Uint8Array => {
-  const rejected = new Set(e instanceof XmlParseError ? e.details.flatMap((d) => /^xmlns[^']*: '([^]*)' is not a valid URI\s*$/.exec(d.message)?.[1] ?? []) : [])
+  const details = e instanceof XmlParseError ? e.details : []
+  const rejected = new Set(details.flatMap((d) => /^xmlns[^']*: '([^]*)' is not a valid URI\s*$/.exec(d.message)?.[1] ?? []))
   if (rejected.size === 0) throw unreadable(e)
+  const isRejected = (uri: string) => rejected.has(uri) || (details.length >= MAX_ERRORS && !PLAIN_URI.test(uri))
   const escaped = (s: string) => s.replace(/[&<>"\t\n\r]/g, (c) => `&#${c.charCodeAt(0)};`)
   const out: string[] = []
   // Without recursion, for deep documents.
@@ -88,7 +94,7 @@ const rewritten = (doc: Document, e: unknown): Uint8Array => {
     if (typeof n === "string") out.push(n)
     else if (n.nodeType === 3) out.push(escaped(n.nodeValue!))
     else if (n.nodeType === 1) {
-      const attributes = (n as Element).attributes.map(({ name, value }) => ` ${name}="${escaped(/^xmlns(?::|$)/.test(name) && rejected.has(value) ? `urn:x:${encodeURIComponent(value)}` : value)}"`)
+      const attributes = (n as Element).attributes.map(({ name, value }) => ` ${name}="${escaped(/^xmlns(?::|$)/.test(name) && isRejected(value) ? `urn:x:${encodeURIComponent(value)}` : value)}"`)
       out.push(`<${n.nodeName}${attributes.join("")}>`)
       todo.push(`</${n.nodeName}>`)
       for (let c = n.lastChild; c; c = c.previousSibling) todo.push(c)
@@ -99,26 +105,40 @@ const rewritten = (doc: Document, e: unknown): Uint8Array => {
 
 // The types leave out addFunction.
 const { addFunction, error, XmlErrorStruct } = internals as typeof internals & { readonly addFunction: (f: (index: number, e: number) => void, signature: string) => number }
+type OnError = (message: string, line: number) => void
+let report: OnError = () => {}
 /**
- * Collects errors as libxml2-wasm does, but without the path to the element. To find it, libxml2 counts all
- * elements before it, for each error, which takes minutes if very many next to each other are wrong.
+ * Passes each error on at once: libxml2-wasm would collect and join them all, which can take gigabytes. It also asks
+ * for the path to the element, for which libxml2 counts all elements before it; that takes minutes if very many next
+ * to each other are wrong.
  */
-const collect: number = addFunction((index, e) => {
-  error.storage.get(index).push({ message: XmlErrorStruct.message(e), level: XmlErrorStruct.level(e), line: XmlErrorStruct.line(e), col: XmlErrorStruct.col(e) })
-}, "vii")
-const validateDocument = (validator: XsdValidator, doc: XmlDocument) => {
-  const { errorCollector } = error
+const collect: number = addFunction((_, e) => report(XmlErrorStruct.message(e), XmlErrorStruct.line(e)), "vii")
+/** Whether the document is valid. `onError` may validate another one meanwhile. */
+const validateDocument = (validator: XsdValidator, doc: XmlDocument, onError: OnError): boolean => {
+  const before = { errorCollector: error.errorCollector, report }
+  report = (message, line) => {
+    // For whoever uses libxml2-wasm meanwhile.
+    error.errorCollector = before.errorCollector
+    onError(message, line)
+  }
   error.errorCollector = collect
   try {
     validator.validate(doc)
+    return true
+  } catch (e) {
+    if (!(e instanceof XmlValidateError)) throw e
+    return false
   } finally {
-    // Others may use libxml2-wasm, too.
-    error.errorCollector = errorCollector
+    error.errorCollector = before.errorCollector
+    report = before.report
   }
 }
 
-/** @param corrected whether to leave out errors that are mistaken; for shipped schemas */
-export const schemaErrors = (validator: XsdValidator, bytes: Uint8Array, doc: Document, corrected: boolean): Array<{ message: string; line?: number }> => {
+/**
+ * Reports what is wrong with a document.
+ * @param corrected whether to leave out errors that are mistaken; for shipped schemas
+ */
+export const schemaErrors = (validator: XsdValidator, bytes: Uint8Array, doc: Document, corrected: boolean, onError: (message: string, line?: number) => void): void => {
   let xdoc: XmlDocument
   let hasLines = true
   try {
@@ -132,12 +152,13 @@ export const schemaErrors = (validator: XsdValidator, bytes: Uint8Array, doc: Do
       throw unreadable(e)
     }
   }
+  const dates = new Map<string, boolean>()
   try {
-    validateDocument(validator, xdoc)
-    return []
-  } catch (e) {
-    if (!(e instanceof XmlValidateError)) throw e
-    return e.details.map((d) => ({ message: d.message.trim(), ...(d.line && hasLines ? { line: d.line } : {}) })).filter((d) => !corrected || !isMistaken(d.message))
+    validateDocument(validator, xdoc, (text, line) => {
+      const message = text.trim()
+      if (corrected && isMistaken(message, dates)) return
+      onError(message, line && hasLines ? line : undefined)
+    })
   } finally {
     xdoc.dispose()
   }

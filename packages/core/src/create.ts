@@ -1,6 +1,6 @@
 // beleglint/create: write XRechnung and EN 16931 invoices from plain objects. Does not load the rules or the
 // engine until an invoice is validated.
-import { build } from "./create/build.ts"
+import { build, NO_LIMIT } from "./create/build.ts"
 import type { CreatedInvoice, CreateOptions, InputFor, Profile } from "./create/types.ts"
 
 export type * from "./create/types.ts"
@@ -19,5 +19,5 @@ export const createInvoice = async <P extends Profile = "xrechnung">(input: Inpu
   const { xml, totals, finish } = build(input, options)
   if (options.validate === false) return { xml, totals, issues: [] }
   const validator = options.validator ?? (await import("./index.ts"))
-  return finish(await validator.validate(xml))
+  return finish(await validator.validate(xml, NO_LIMIT))
 }

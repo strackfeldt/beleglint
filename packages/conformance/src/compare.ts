@@ -71,6 +71,8 @@ export const runOurs = (bytes: Uint8Array, config: string, manifest: Manifest, h
   // Coverage is keyed "<syntax>:<assert id>": the same rule ID in the UBL and CII Schematron are different asserts.
   const local = hooks?.coverage ? new Map<string, { pass: number; fail: number }>() : undefined
   const run = runRuleSet(compiled(rs), parsed.value.bytes, parsed.value.doc, hooks ? { hooks: { ...hooks, ...(local ? { coverage: local } : {}) } } : {})
+  // A shortened report would agree with KoSIT's by mistake, or differ from it.
+  if (run.omittedFindings || run.omittedProblems) throw new Error(`the report leaves out ${run.omittedFindings} findings and ${run.omittedProblems} problems, so it cannot be compared`)
   if (local && hooks?.coverage)
     for (const [id, c] of local) {
       const k = coverageKey(rs, id)

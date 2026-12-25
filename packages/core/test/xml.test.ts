@@ -46,8 +46,8 @@ describe("XML input", () => {
   })
 
   it("says that the option maxTags is wrong, not the invoice", async () => {
-    for (const maxTags of [NaN, -1, 0, null, "5000", {}] as number[]) {
-      expect(() => parseInput("<a/>", { maxTags })).toThrow(new TypeError(`The option maxTags must be a number of at least 1, not ${typeof maxTags === "string" ? '"5000"' : String(maxTags)}.`))
+    for (const maxTags of [NaN, -1, 0, 1.5, null, "5000", {}] as number[]) {
+      expect(() => parseInput("<a/>", { maxTags })).toThrow(new TypeError(`The option maxTags must be a whole number of at least 1, not ${typeof maxTags === "string" ? '"5000"' : String(maxTags)}.`))
       await expect(validate("<a/>", { maxTags })).rejects.toThrow(TypeError)
     }
     expect(parseInput("<a/>", { maxTags: Infinity }).ok).toBe(true)

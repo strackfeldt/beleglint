@@ -57,14 +57,18 @@ export function Findings(props: FindingsProps) {
   )
 }
 
+/** More than anyone reads, and few enough to show at once. */
+const MAX_SHOWN = 1000
+
 export function FindingList({ report, locale, titles, active, onActive }: FindingsProps) {
   const t = text[locale]
-  const findings = report.findings.toSorted(bySeverity)
+  const findings = report.findings.toSorted(bySeverity).slice(0, MAX_SHOWN)
+  const more = report.findings.length + (report.omittedFindings ?? 0) - findings.length
   return (
     <>
       {report.problems.length > 0 && (
         <ul className="problems">
-          {report.problems.map((p, i) => (
+          {report.problems.slice(0, MAX_SHOWN).map((p, i) => (
             <li key={i}>
               {p.ruleId && <code>{p.ruleId}</code>} {t.problem} {p.error}
             </li>
@@ -98,6 +102,7 @@ export function FindingList({ report, locale, titles, active, onActive }: Findin
           })}
         </ol>
       )}
+      {more > 0 && <p className="muted">{t.more(more)}</p>}
     </>
   )
 }

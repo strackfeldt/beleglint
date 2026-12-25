@@ -40,10 +40,15 @@ export const findingsOf = (result, lineOf) => {
 
 const localName = (name) => name.slice(name.indexOf(":") + 1)
 
-/** Finds the line of an element from an XPath such as /ubl:Invoice[1]/cac:TaxTotal[1]/@currencyID. */
+/**
+ * Finds the line of an element from an XPath such as /ubl:Invoice[1]/cac:TaxTotal[1]/@currencyID.
+ * Keeps no paths: those of many deep elements would take gigabytes.
+ */
 export const lineFinder = (xml) => {
-  const lines = new Map()
-  const stack = [{ path: "", counts: new Map() }]
+  /** @typedef {{ line: number, children?: Map<string, Element[]> }} Element */
+  /** @type {Element} */
+  const document = { line: 0 }
+  const stack = [document]
   let line = 1
   let counted = 0
   // Comments, CDATA and processing instructions first: they may contain what looks like a tag.
@@ -60,15 +65,21 @@ export const lineFinder = (xml) => {
     }
     const parent = stack.at(-1)
     const local = localName(name)
-    const count = (parent.counts.get(local) ?? 0) + 1
-    parent.counts.set(local, count)
-    const path = `${parent.path}/${local}[${count}]`
-    lines.set(path, line)
-    if (!empty) stack.push({ path, counts: new Map() })
+    const element = { line }
+    parent.children ??= new Map()
+    const same = parent.children.get(local)
+    if (same) same.push(element)
+    else parent.children.set(local, [element])
+    if (!empty) stack.push(element)
   }
   return (location) => {
     const steps = location.replace(/Q\{[^}]*\}/g, "").split("/").slice(1).filter((step) => !step.startsWith("@"))
-    return lines.get(steps.map((step) => `/${localName(step)}${step.endsWith("]") ? "" : "[1]"}`).join(""))
+    let element = document
+    for (const step of steps) {
+      const [, name, position = "1"] = /^(.*?)(?:\[(\d+)\])?$/s.exec(localName(step))
+      element = element?.children?.get(name)?.[position - 1]
+    }
+    return steps.length ? element?.line : undefined
   }
 }
 
@@ -81,7 +92,7 @@ const MAX_ROWS = 100
 /** In bytes. GitHub drops a summary of more than 1 MiB; the rest is room for the lines that say what is missing. */
 const MAX_SIZE = 1_000_000
 
-/** @param {ReadonlyArray<{ file: string, status: keyof typeof labels, findings: Shown[] }>} files */
+/** @param {ReadonlyArray<{ file: string, status: keyof typeof labels, findings: Shown[], omitted?: number }>} files `omitted`: findings that the report leaves out */
 export const summaryOf = (files) => {
   let text = ""
   let size = 0
@@ -94,7 +105,7 @@ export const summaryOf = (files) => {
   add(`## Invoices\n\n${files.filter((f) => f.status === "valid").length} of ${files.length} valid\n\n`)
   let left = 0
   // Whatever needs attention comes first and is never cut off by a long list of valid files.
-  for (const { file, status, findings } of files.toSorted((a, b) => Number(a.status === "valid") - Number(b.status === "valid"))) {
+  for (const { file, status, findings, omitted = 0 } of files.toSorted((a, b) => Number(a.status === "valid") - Number(b.status === "valid"))) {
     const heading = `**${cell(file)}**: ${labels[status]}\n\n`
     if (!fits(heading)) {
       left++
@@ -111,7 +122,8 @@ export const summaryOf = (files) => {
       add(row)
       shown++
     }
-    add(shown < findings.length ? `\n${findings.length - shown} more\n\n` : "\n")
+    const more = findings.length - shown + omitted
+    add(more ? `\n${more} more\n\n` : "\n")
   }
   return left ? `${text}${left} more files are not shown.\n` : text
 }

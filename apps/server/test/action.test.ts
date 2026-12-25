@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { command, summaryOf } from "../action/output.mjs"
+import { command, lineFinder, summaryOf } from "../action/output.mjs"
 import { ubl, wrongTotal } from "./helpers/server.ts"
 
 const windows = process.platform === "win32"
@@ -196,6 +196,20 @@ describe("the action", () => {
     expect(command("error", { file: "a,b:c\n.xml" }, "x\n::set-env::100%")).toBe("::error file=a%2Cb%3Ac%0A.xml::x%0A::set-env::100%25")
     const summary = summaryOf([{ file: "<img>|`x`", status: "invalid", findings: [{ severity: "error", title: "](x)", message: "a | b\n\n# <b>[c](http://d)</b>" }] }])
     expect(summary).not.toMatch(/<|`|\]\(|\n# /)
+  })
+
+  it("finds the line of an element, however deep and many there are", () => {
+    const line = lineFinder('<a:r>\n<b/>\n<b\n c="1">\n<!-- <b> --><c/></b>\n</a:r>')
+    expect(["/x:r[1]", "/r[1]/b[1]", "/r[1]/y:b[2]/@c", "/r/Q{urn:a/b}b[2]/c[1]", "/r[1]/b[3]", "/…/c[1]", "/"].map(line)).toEqual([1, 2, 3, 5, undefined, undefined, undefined])
+    const before = process.memoryUsage().heapUsed
+    const deep = lineFinder(`${"<a>".repeat(200)}${"<b/>\n".repeat(500_000)}${"</a>".repeat(200)}`)
+    expect(process.memoryUsage().heapUsed - before).toBeLessThan(300_000_000)
+    expect(deep(`${"/a[1]".repeat(200)}/b[500000]`)).toBe(500_000)
+  })
+
+  it("says how many findings the report leaves out", () => {
+    const summary = summaryOf([{ file: "a.xml", status: "invalid", findings: Array.from({ length: 150 }, () => ({ severity: "error", title: "X", message: "m" })), omitted: 7 }])
+    expect(summary).toMatch(/^57 more$/m)
   })
 
   it("keeps the summary below GitHub's limit, problems first", () => {

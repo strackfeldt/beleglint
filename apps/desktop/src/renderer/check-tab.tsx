@@ -208,15 +208,20 @@ const severityStyle = {
 /** Most messages repeat the rule ID, as "[BR-01]-An Invoice shall …". */
 const withoutId = (message: string) => message.replace(/^\[[^\]]+\]\s*-?\s*/, "")
 
+/** More than anyone reads, and few enough to show at once. */
+const MAX_SHOWN = 1000
+
 function Findings({ report }: { report: Report }) {
   const { t, locale } = useText()
-  const findings = useMemo(() => report.findings.toSorted((a, b) => ORDER[a.severity] - ORDER[b.severity]), [report])
+  const findings = useMemo(() => report.findings.toSorted((a, b) => ORDER[a.severity] - ORDER[b.severity]).slice(0, MAX_SHOWN), [report])
+  const { error, warning, information } = report.counts
+  const more = error + warning + information - findings.length
   const schematron = new Set(report.steps.filter((s) => s.kind === "schematron").map((s) => s.name))
   return (
     <>
       {report.problems.length > 0 && (
         <ul className="flex flex-col gap-1 select-text">
-          {report.problems.map((p, i) => (
+          {report.problems.slice(0, MAX_SHOWN).map((p, i) => (
             <li key={i}>
               {p.ruleId} {t.check.problem} {p.error}
             </li>
@@ -250,6 +255,7 @@ function Findings({ report }: { report: Report }) {
           })}
         </ol>
       )}
+      {more > 0 && <p className="text-muted-foreground">{t.check.more(more)}</p>}
     </>
   )
 }

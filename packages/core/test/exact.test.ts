@@ -450,6 +450,14 @@ it("reads a long declaration", async () => {
   expect(decodeXml(bytes)).toContain("<cbc:Note>ä</cbc:Note>")
 })
 
+it("accepts any number of namespaces that are no URIs", async () => {
+  const many = (count: number) => Array.from({ length: count }, (_, i) => `xmlns:p${i}="a b ${i}"`).join(" ")
+  const v = createValidator()
+  for (const count of [100, 101, 5000]) {
+    const { findings } = await v.validate(fixture("en16931.ubl.xml").replace(/<\/(\w+:)?Invoice>\s*$/, (end) => `<x ${many(count)}/>${end}`))
+    expect(findings.map((f) => f.message)).toEqual([expect.stringMatching(/x': This element is not expected/)])
+  }
+})
 it.each(["a b", "http://foo#b#c", "%zz", "it&apos;s &quot;&lt;&amp;"])("accepts the namespace %j that is no URI", async (uri) => {
   const v = createValidator()
   const xml = fixture("en16931.ubl.xml").replace(/<(?:\w+:)?Invoice\b/, `$& xmlns:p="${uri}"`)

@@ -1,0 +1,201 @@
+// What a report has room for. xml-odd.test.ts says that it is enough for files made to break it.
+import { Effect } from "effect"
+import { describe, expect, it } from "vitest"
+import { chunks, jsonOf } from "../src/cli/output.ts"
+import { createInvoice } from "../src/create.ts"
+import * as Beleglint from "../src/effect.ts"
+import { parseDocument, treeOfDocument } from "../src/fast/documents.ts"
+import { createValidator, customRuleSet, InputError, validate } from "../src/index.ts"
+import { Kept, MAX_FINDINGS, MAX_LENGTH, Places, shorten } from "../src/limited.ts"
+import { readInvoice } from "../src/read.ts"
+import { minimal } from "./helpers/invoices.ts"
+import { makePdf } from "./helpers/pdf.ts"
+import { fixture } from "./helpers/read.ts"
+
+const ubl = fixture("en16931.ubl.xml")
+const cii = fixture("xrechnung.cii.xml")
+const LONG = `urn:${"x".repeat(9000)}`
+
+describe("shorten", () => {
+  it("cuts only what is too long, and no character in half", () => {
+    expect(shorten("a".repeat(1000))).toBe("a".repeat(1000))
+    expect(shorten("a".repeat(1001))).toBe(`${"a".repeat(1000)}…`)
+    expect(shorten("ab😀c", 3)).toBe("ab…")
+    expect(shorten("ab😀c", 4)).toBe("ab😀…")
+  })
+})
+
+describe("what is kept", () => {
+  const add = (kept: Kept<string>, severity: "error" | "warning" | "information", count: number, text: string = severity) => {
+    for (let i = 0; i < count; i++) kept.add(severity, () => text)
+  }
+
+  it("is everything, in its order, if there is room", () => {
+    const kept = new Kept<string>((s) => s.length)
+    for (const s of ["warning", "error", "information", "error"] as const) add(kept, s, 1)
+    expect(kept.items()).toEqual(["warning", "error", "information", "error"])
+    expect(kept.counts).toEqual({ error: 2, warning: 1, information: 1 })
+  })
+
+  it("is errors before warnings before others, and everything is counted", () => {
+    const kept = new Kept<string>((s) => s.length)
+    add(kept, "information", 10)
+    add(kept, "warning", MAX_FINDINGS)
+    add(kept, "error", 5)
+    add(kept, "information", 1)
+    const items = kept.items()
+    expect(items.length).toBe(MAX_FINDINGS)
+    expect(items.filter((s) => s === "error").length).toBe(5)
+    expect(items.includes("information")).toBe(false)
+    expect(kept.counts).toEqual({ error: 5, warning: MAX_FINDINGS, information: 11 })
+  })
+
+  it("is not longer than allowed", () => {
+    const kept = new Kept<string>((s) => s.length)
+    const text = "x".repeat(1_000_000)
+    add(kept, "warning", 10, text)
+    add(kept, "error", 100, text)
+    expect(kept.items().length).toBe(MAX_LENGTH / 1_000_000)
+    expect(kept.counts).toEqual({ error: 100, warning: 10, information: 0 })
+  })
+})
+
+describe("places", () => {
+  const placesOf = (xml: string) => {
+    const tree = treeOfDocument(parseDocument(xml))
+    return { places: new Places(tree, new Map([["urn:a", "a"]])), last: tree.size - 1 }
+  }
+
+  it("are written out with our prefixes", () => {
+    const { places, last } = placesOf('<x:r xmlns:x="urn:a"><b/><b><c xmlns="urn:other" d="1"/></b></x:r>')
+    expect(places.location(0)).toBe("/")
+    expect(places.location(last)).toBe("/a:r[1]/b[2]/Q{urn:other}c[1]/@d")
+    expect(places.lastStep(last)).toBe("/…/@d")
+  })
+
+  it("stay different when they are shortened", () => {
+    const { places } = placesOf(`<r><b xmlns="${LONG}1"/><b xmlns="${LONG}2"/><${"n".repeat(500)}1/><${"n".repeat(500)}2/></r>`)
+    const names = [2, 3, 4, 5].map((row) => places.name(row))
+    expect(new Set(names).size).toBe(4)
+    for (const name of names) expect(name.length).toBeLessThan(320)
+  })
+
+  it("leave out the outer elements if they are very deep", () => {
+    const { places, last } = placesOf(`<r>${`<${"n".repeat(200)}>`.repeat(200)}<b/>${`</${"n".repeat(200)}>`.repeat(200)}</r>`)
+    expect(places.location(last)).toMatch(/^\/…\/n{200}\[1\]\/.*\/b\[1\]$/)
+    expect(places.location(last).length).toBeLessThan(4500)
+  })
+})
+
+describe("a report", () => {
+  const rules = (asserts: string) =>
+    createValidator({
+      customRuleSets: [
+        customRuleSet({
+          id: "own",
+          syntax: "ubl-invoice",
+          schematron: { "own.sch": `<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2"><ns prefix="x" uri="urn:x"/><pattern>${asserts}</pattern></schema>` },
+        }),
+      ],
+    })
+  const inside = (xml: string) => ubl.replace(/<\/(\w+:)?Invoice>\s*$/, (end) => xml + end)
+
+  it("says how many findings it leaves out, and still knows about the last error", async () => {
+    const validator = rules('<rule context="x:w"><assert id="W" flag="warning" test="false()">w</assert></rule><rule context="x:e"><assert id="E" flag="fatal" test="false()">e</assert></rule>')
+    const report = await validator.validate(inside(`<a xmlns="urn:x">${"<w/>".repeat(100_005)}<e/></a>`), { ruleSet: "own" })
+    expect(report).toMatchObject({ valid: false, complete: true, counts: { error: 1, warning: 100_005 }, omittedFindings: 6 })
+    expect(report.findings.length).toBe(100_000)
+    expect(report.findings.at(-1)).toMatchObject({ ruleId: "E", location: "/Q{urn:oasis:names:specification:ubl:schema:xsd:Invoice-2}Invoice[1]/x:a[1]/x:e[1]" })
+    expect(report.steps).toMatchObject([{ status: "failed" }])
+  })
+
+  it("is valid with any number of warnings", async () => {
+    const validator = rules('<rule context="x:w"><assert id="W" flag="warning" test="false()">w</assert></rule>')
+    const report = await validator.validate(inside(`<a xmlns="urn:x">${"<w/>".repeat(100_005)}</a>`), { ruleSet: "own" })
+    expect(report).toMatchObject({ valid: true, complete: true, omittedFindings: 5 })
+  })
+
+  it("says how many rules could not be evaluated", async () => {
+    const validator = rules(`<rule context="x:w"><assert id="W" flag="warning" test="matches('a{', 'a{')">w</assert></rule>`)
+    const report = await validator.validate(inside(`<a xmlns="urn:x">${"<w/>".repeat(10_005)}</a>`), { ruleSet: "own" })
+    expect(report).toMatchObject({ valid: false, complete: false, omittedProblems: 5 })
+    expect(report.problems.length).toBe(10_000)
+  })
+
+  it("shortens long values, visibly", async () => {
+    const validator = rules('<rule context="x:w"><assert id="W" flag="warning" test="false()">it is <value-of select="."/>!</assert></rule>')
+    const message = async (value: string) => (await validator.validate(inside(`<w xmlns="urn:x">${value}</w>`), { ruleSet: "own" })).findings[0]!.message
+    expect(await message("y".repeat(1000))).toBe(`it is ${"y".repeat(1000)}!`)
+    expect(await message("y".repeat(5000))).toBe(`it is ${"y".repeat(1000)}…!`)
+  })
+
+  it("has neither field if nothing is left out", async () => {
+    const report = await validate(inside("<x/>"))
+    expect(report.findings.length).toBe(1)
+    expect(Object.keys(report)).not.toContain("omittedFindings")
+    expect(Object.keys(report)).not.toContain("omittedProblems")
+  })
+
+  it("counts all schema errors", async () => {
+    const report = await validate(ubl.replace(/<cac:InvoiceLine>[^]*<\/cac:InvoiceLine>/, "<cac:InvoiceLine/>".repeat(100_005)))
+    expect(report.findings.length).toBe(100_000)
+    expect(report.omittedFindings).toBe(report.counts.error - 100_000)
+    expect(report.omittedFindings).toBeGreaterThanOrEqual(5)
+  })
+
+  it("shortens a long specification identifier, also in the error", async () => {
+    const xml = ubl.replace(/(<cbc:CustomizationID[^>]*>)[^<]*/, `$1${"i".repeat(5_000_000)}`)
+    const error = (await validate(xml).catch((e: unknown) => e)) as Error & { specificationId: string }
+    expect(error.name).toContain("NoMatchingRuleSet")
+    expect(error.specificationId).toBe(`${"i".repeat(1000)}…`)
+    expect(error.message.length).toBeLessThan(1500)
+  })
+})
+
+describe("the limit of tags", () => {
+  const files = async () => [ubl, cii, await makePdf([{ name: "factur-x.xml", bytes: new TextEncoder().encode(cii) }])]
+
+  it("also applies to readInvoice, which can raise it", async () => {
+    for (const file of await files()) {
+      await expect(readInvoice(file, { maxTags: 10 })).rejects.toThrow(/the invoice is too large.*more than 10 tags and attributes.*maxTags/)
+      await expect(readInvoice(file, { maxTags: 10 })).rejects.toBeInstanceOf(InputError)
+      expect((await readInvoice(file, { maxTags: 1e6 })).invoice.number).toBeDefined()
+    }
+    const many = ubl.replace(/<\/(\w+:)?Invoice>\s*$/, (end) => `<x>${"<a/>".repeat(1_500_000)}</x>${end}`)
+    await expect(readInvoice(many)).rejects.toThrow("more than 1,500,000 tags")
+    expect((await readInvoice(many, { maxTags: 2_000_000 })).unmapped).toEqual([])
+    for (const maxTags of [0, 1.5, NaN, "5"] as number[]) await expect(readInvoice(ubl, { maxTags })).rejects.toThrow(TypeError)
+    expect(await Effect.runPromise(Effect.flip(Beleglint.readInvoice(ubl, { maxTags: 10 })))).toMatchObject({ message: expect.stringContaining("more than 10 tags") })
+  })
+
+  it("does not apply to what createInvoice has written", async () => {
+    let maxTags
+    const { report } = await createInvoice(minimal, { syntax: "ubl" })
+    await createInvoice(minimal, { syntax: "ubl", validator: { validate: async (_, options) => ((maxTags = options?.maxTags), report!) } })
+    expect(maxTags).toBe(Infinity)
+  })
+})
+
+describe("readInvoice", () => {
+  it("leaves out nothing, only says less exactly where it was", async () => {
+    const depth = 100
+    const xml = ubl.replace(/<\/(\w+:)?Invoice>\s*$/, (end) => `${`<${"n".repeat(200)}>`.repeat(depth)}${"<b>1</b>".repeat(20_000)}${`</${"n".repeat(200)}>`.repeat(depth)}${end}`)
+    const { unmapped } = await readInvoice(xml)
+    expect(unmapped.filter((u) => u.location.includes("b[")).length).toBe(20_000)
+    expect(unmapped[0]!.location).toMatch(/^\/…\/ubl:n{200}\[1\]\//)
+    expect(unmapped.at(-1)!.location).toBe("/…/ubl:b[20000]")
+  })
+})
+
+describe("JSON in pieces", () => {
+  it("is what JSON.stringify writes", () => {
+    const values = [1, null, "a\n\"", [], {}, [[]], { a: undefined }, [undefined, 1], { a: [], b: {}, c: [1, { d: "x", e: undefined, f: [2] }], "g\"": true }]
+    for (const value of [...values, values]) expect([...jsonOf(value)].join("")).toBe(JSON.stringify(value, null, 2))
+  })
+
+  it("comes in pieces of a useful size", () => {
+    const pieces = Array.from({ length: 3000 }, () => "x".repeat(1000))
+    expect([...chunks(pieces)].map((c) => c.length)).toEqual([1_000_000, 1_000_000, 1_000_000])
+    expect([...chunks([])]).toEqual([])
+  })
+})

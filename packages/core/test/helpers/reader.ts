@@ -6,9 +6,12 @@ import { fileURLToPath } from "node:url"
 const MAX_MS = 25_000
 /** For a file that waits instead of working. Other tests may take the processor meanwhile. */
 const MAX_WAIT = 60_000
-/** An invoice within the limits needs more than reading a PDF. */
-const MAX_MB = { pdf: 700, xml: 1700 }
-export type Mode = keyof typeof MAX_MB
+/**
+ * `heap` is that of JavaScript, `mb` all memory of the process. An invoice within the limits needs more than reading
+ * a PDF. "small" validates and "read" reads with the heap of a small server.
+ */
+const LIMITS = { pdf: { heap: 600, mb: 700 }, xml: { heap: 1600, mb: 1700 }, small: { heap: 600, mb: 900 }, read: { heap: 600, mb: 900 } }
+export type Mode = keyof typeof LIMITS
 
 interface Outcome {
   readonly result: string
@@ -21,7 +24,7 @@ export const reader = (mode: Mode) => {
   let child: ChildProcess | undefined
   const start = () =>
     new Promise<ChildProcess>((resolve) => {
-      const c = fork(fileURLToPath(new URL("read-odd.ts", import.meta.url)), [mode], { execArgv: ["--conditions=source", `--max-old-space-size=${MAX_MB[mode] - 100}`, "--expose-gc"], stdio: "ignore", serialization: "advanced" })
+      const c = fork(fileURLToPath(new URL("read-odd.ts", import.meta.url)), [mode], { execArgv: ["--conditions=source", `--max-old-space-size=${LIMITS[mode].heap}`, "--expose-gc"], stdio: "ignore", serialization: "advanced" })
       c.once("message", () => resolve(c))
     })
   return {
@@ -51,7 +54,7 @@ export const reader = (mode: Mode) => {
   }
 }
 
-export const problem = (mode: Mode, { result, ms, mb }: Outcome) => (mb === 0 || mb > MAX_MB[mode] || ms > MAX_MS || result.length > 1500 ? `${result.slice(0, 200)} (${Math.round(ms)} ms, ${Math.round(mb)} MB)` : undefined)
+export const problem = (mode: Mode, { result, ms, mb }: Outcome) => (mb === 0 || mb > LIMITS[mode].mb || ms > MAX_MS || result.length > 1500 ? `${result.slice(0, 200)} (${Math.round(ms)} ms, ${Math.round(mb)} MB)` : undefined)
 
 export const SECONDS = Number(process.env["FUZZ_SECONDS"] ?? 15)
 /** Enough for a last file that does not end, twice, so that the test can still name its seed. */

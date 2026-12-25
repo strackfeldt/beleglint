@@ -6,7 +6,7 @@
 // read with certainty (malformed input, DOCTYPE, unusual names) yields undefined
 // and is left to the full parser in xml.ts, whose result treeOf turns into the same table.
 import type { Attr, Document, Element, Node } from "../dom.ts"
-import { checkName, checkTags, countInText } from "../xml-limits.ts"
+import { checkAttributes, checkName, checkTags, countInText } from "../xml-limits.ts"
 
 /** Text directly inside an element: one run, several runs (split by elements or comments), not blank. */
 export const TEXT = 1
@@ -493,6 +493,7 @@ export const parseTree = (xml: string, maxTags = Infinity): Tree | undefined => 
     raws.length = 0
     declarations = undefined
     let empty = false
+    const first = tags
     for (;;) {
       c = s.charCodeAt(k)
       if (c === 62) break
@@ -511,6 +512,7 @@ export const parseTree = (xml: string, maxTags = Infinity): Tree | undefined => 
       if (s.charCodeAt(k) === 58 && (k = ncname(s, k + 1)) < 0) return undefined
       checkName(k - start)
       checkTags(++tags, maxTags)
+      checkAttributes(tags - first)
       const attribute = s.slice(start, k)
       c = s.charCodeAt(k)
       while (c === 32 || c === 10 || c === 9) c = s.charCodeAt(++k)

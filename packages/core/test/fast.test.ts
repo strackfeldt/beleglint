@@ -149,6 +149,11 @@ describe("shipped rule sets", () => {
 })
 
 describe("compiled XML Schemas", () => {
+  const countErrors = (validator: Parameters<typeof schemaErrors>[0], bytes: Uint8Array, doc: ReturnType<typeof parseDocument>) => {
+    let n = 0
+    schemaErrors(validator, bytes, doc, true, () => n++)
+    return n
+  }
   const xsdOf = (id: string) => {
     const step = compile(id).steps.find((s) => s.kind === "xsd")
     if (step?.kind !== "xsd") throw new Error("no schema")
@@ -161,7 +166,7 @@ describe("compiled XML Schemas", () => {
     const step = xsdOf(id)
     const check = (s: string) => {
       const bytes = new TextEncoder().encode(s)
-      return { fast: step.isValid!(treeOfDocument(parseDocument(s, bytes))), errors: schemaErrors(step.validator, bytes, parseDocument(s), true).length }
+      return { fast: step.isValid!(treeOfDocument(parseDocument(s, bytes))), errors: countErrors(step.validator, bytes, parseDocument(s)) }
     }
     expect(check(xml)).toEqual({ fast: true, errors: 0 })
 
@@ -206,7 +211,7 @@ describe("compiled XML Schemas", () => {
       }
       let readable = true
       try {
-        readable = schemaErrors(step.validator, bytes, doc, true).length === 0
+        readable = countErrors(step.validator, bytes, doc) === 0
       } catch {
         readable = false
       }

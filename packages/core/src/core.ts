@@ -5,11 +5,12 @@ import { checksum } from "./checksum.ts"
 import { schemaLocations } from "./fast/xsd.ts"
 import { readImage, type Image } from "./image/image.ts"
 import { parseInputAsync, UnreadableError } from "./input.ts"
+import { shorten } from "./limited.ts"
 import { fontoxpath, libxml2, Missing, withMissing, xmlParser } from "./lazy.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
 import { isShippedStep } from "./shipped.ts"
 import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet, type UnclearMatch } from "./select.ts"
-import type { CustomRuleSet, Input, Manifest, Report, RuleSet, Severity, ValidateOptions } from "./types.ts"
+import type { CustomRuleSet, Input, Manifest, Report, RuleSet, ValidateOptions } from "./types.ts"
 
 /** An expected failure, to be thrown as the error class of that name. */
 export class Failure extends Error {
@@ -165,7 +166,8 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     const parsed = await withMissing(() => parseInputAsync(input, opts))
     if (!parsed.ok) throw new Failure("InputError", parsed.error)
     const { doc, bytes, source, attachment } = parsed.value
-    const info = await withMissing(() => inspect(doc))
+    const found = await withMissing(() => inspect(doc))
+    const info = found.specificationId ? { ...found, specificationId: shorten(found.specificationId) } : found
     const document = { source, ...(attachment ? { attachment } : {}), ...info }
 
     const today = new Date(started).toISOString().slice(0, 10)
@@ -201,8 +203,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       if (!(e instanceof UnreadableError)) throw e
       throw new Failure("InputError", `the XML cannot be checked: ${e.message}`)
     })
-    const counts: Record<Severity, number> = { error: 0, warning: 0, information: 0 }
-    for (const f of run.findings) counts[f.severity]++
+    const { counts, omittedFindings, omittedProblems } = run
     const problems = [...unclear.map((u) => ({ step: "selection", ruleId: undefined, expr: u.expr, error: `it is not known whether ${u.ruleSet} is for this document: ${u.error}` })), ...run.problems]
     const complete = problems.length === 0 && run.steps.every((s) => s.status !== "skipped")
     return {
@@ -212,8 +213,10 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       document,
       findings: run.findings,
       counts,
+      ...(omittedFindings ? { omittedFindings } : {}),
       steps: run.steps,
       problems,
+      ...(omittedProblems ? { omittedProblems } : {}),
       durationMs: now() - started,
     }
   }

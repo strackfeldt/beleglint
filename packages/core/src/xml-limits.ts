@@ -19,6 +19,12 @@ export const MAX_TAGS = 1_500_000
  */
 const MAX_NAME = 10_000
 
+/** In one tag. The full parser takes 0.2 seconds for so many, and 11 for 700,000. */
+const MAX_ATTRIBUTES = 50_000
+export const checkAttributes = (count: number) => {
+  if (count > MAX_ATTRIBUTES) throw new XmlLimitError(`an element has more than ${MAX_ATTRIBUTES.toLocaleString("en")} attributes`)
+}
+
 /** libxml2 stops one level later. */
 export const MAX_DEPTH = 256
 
@@ -49,26 +55,47 @@ const MAX_JOINED = 3e10
 
 /**
  * Comments and processing instructions cut a text into pieces. The schema check of libxml2 joins them one by
- * one, and goes through all it has so far each time. What looks like a comment in a CDATA section counts, too.
+ * one, and goes through all it has so far each time. CDATA sections are part of the text around them.
  */
 const checkPieces = (xml: string) => {
   let joined = 0
-  /** Where the text began, and where its last piece did. */
+  /** Where the text began, and how far it was looked at. */
   let start = 0
-  let piece = 0
+  let at = 0
   let [comment, instruction] = [xml.indexOf("<!--"), xml.indexOf("<?", 1)]
   while (comment >= 0 || instruction >= 0) {
     const isComment = comment >= 0 && (instruction < 0 || comment < instruction)
-    const at = isComment ? comment : instruction
-    if (xml.indexOf("<", piece) < at) start = xml.lastIndexOf(">", at) + 1
-    joined += at - start
-    if (joined > MAX_JOINED) throw new XmlLimitError("a long text has very many comments or processing instructions inside")
-    const end = xml.indexOf(isComment ? "-->" : "?>", at + 2)
-    if (end < 0) return
-    piece = end + (isComment ? 3 : 2)
-    if (comment >= 0 && comment < piece) comment = xml.indexOf("<!--", piece)
-    if (instruction >= 0 && instruction < piece) instruction = xml.indexOf("<?", piece)
+    const next = isComment ? comment : instruction
+    for (let lt = xml.indexOf("<", at); lt < next; lt = xml.indexOf("<", at)) {
+      if (xml.startsWith("<![CDATA[", lt)) at = xml.indexOf("]]>", lt) + 3
+      else at = start = tagEnd(xml, lt)
+      // Not well-formed.
+      if (at <= lt) return
+    }
+    // Otherwise it only looks like one, in a CDATA section or an attribute.
+    if (at <= next) {
+      joined += next - start
+      if (joined > MAX_JOINED) throw new XmlLimitError("a long text has very many comments or processing instructions inside")
+      const end = xml.indexOf(isComment ? "-->" : "?>", next + 2)
+      if (end < 0) return
+      at = end + (isComment ? 3 : 2)
+    }
+    if (comment >= 0 && comment < at) comment = xml.indexOf("<!--", at)
+    if (instruction >= 0 && instruction < at) instruction = xml.indexOf("<?", at)
   }
+}
+
+/** Behind the tag that begins here; 0 if it never ends. */
+const tagEnd = (xml: string, at: number): number => {
+  for (; at < xml.length; at++) {
+    const c = xml.charCodeAt(at)
+    if (c === 62 /* > */) return at + 1
+    if (c === 34 || c === 39) {
+      at = xml.indexOf(c === 34 ? '"' : "'", at + 1)
+      if (at < 0) return 0
+    }
+  }
+  return 0
 }
 
 /**
@@ -88,7 +115,7 @@ const checkDepth = (depth: number) => {
 /** What the caller has set, or else the default. */
 export const maxTagsOf = ({ maxTags }: { readonly maxTags?: number | undefined }): number => {
   if (maxTags === undefined) return MAX_TAGS
-  if (typeof maxTags !== "number" || !(maxTags >= 1)) throw new TypeError(`The option maxTags must be a number of at least 1, not ${typeof maxTags === "string" ? JSON.stringify(maxTags) : String(maxTags)}.`)
+  if (typeof maxTags !== "number" || !(maxTags >= 1 && (Number.isInteger(maxTags) || maxTags === Infinity))) throw new TypeError(`The option maxTags must be a whole number of at least 1, not ${typeof maxTags === "string" ? JSON.stringify(maxTags) : String(maxTags)}.`)
   return maxTags
 }
 
@@ -132,6 +159,7 @@ export const checkLimits = (xml: string, maxTags: number) => {
     /** Where the last name began. */
     let name = i + 1
     let inName = true
+    let attributes = 0
     let at = name
     for (; ; at++) {
       const c = xml.charCodeAt(at)
@@ -143,7 +171,10 @@ export const checkLimits = (xml: string, maxTags: number) => {
         at = end
         inName = false
       } else if (c === 32 || c === 9 || c === 10 || c === 13 || c === 47 || c === 61 /* = */) {
-        if (c === 61) checkTags(++tags, maxTags)
+        if (c === 61) {
+          checkTags(++tags, maxTags)
+          checkAttributes(++attributes)
+        }
         inName = false
       } else if (c !== c) return // the end
       else if (!inName) {

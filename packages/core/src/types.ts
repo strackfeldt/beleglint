@@ -104,7 +104,7 @@ export interface Finding {
   /** Severity as declared by the rule (Schematron flag; XSD errors are "error"). */
   readonly declared: Flag
   readonly message: string
-  /** XPath of the offending node (Schematron), if known. */
+  /** XPath of the offending node (Schematron), if known. "…" stands for parts that are unusually long. */
   readonly location?: string
   /** Line number (XSD), if known. */
   readonly line?: number
@@ -153,9 +153,15 @@ export interface Report {
     readonly reason: string
   }
   readonly document: DocumentInfo
+  /** At most 100,000, with 50 million characters in all; errors are kept before warnings. */
   readonly findings: ReadonlyArray<Finding>
+  /** Of all findings, also of those that are left out. */
   readonly counts: Readonly<Record<Severity, number>>
+  /** How many findings are left out, if any. */
+  readonly omittedFindings?: number
   readonly steps: ReadonlyArray<StepReport>
   readonly problems: ReadonlyArray<EngineProblem>
+  /** How many problems are left out after the first 10,000, if any. */
+  readonly omittedProblems?: number
   readonly durationMs: number
 }

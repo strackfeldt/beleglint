@@ -430,7 +430,7 @@ export interface FastSchema {
   /** Whether a document is certainly valid. */
   readonly isValid: (tree: Tree) => boolean
   /** Values that libxml2 accepts and XML Schema, as KoSIT's validator reads it, does not: of xs:base64Binary and xs:anyURI. */
-  readonly errors: (tree: Tree) => ReadonlyArray<{ readonly message: string; readonly line?: number; /** The place and value, as valueOfError gives them for libxml2's error. */ readonly same: string }>
+  readonly errors: (tree: Tree, report: (error: { readonly message: string; readonly line?: number; /** The place and value, as valueOfError gives them for libxml2's error. */ readonly same: string }) => void) => void
 }
 
 /** The element or attribute and the value that an error of libxml2 is about. Messages differ in the white space of values. */
@@ -520,8 +520,7 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
     }
     return found
   }
-  const errors = (t: Tree) => {
-    const found: Array<{ message: string; line?: number; same: string }> = []
+  const errors: FastSchema["errors"] = (t, report) => {
     // Elements come in the order of the document, so each line is only counted once.
     let line = 1
     let next = t.source.indexOf("\n")
@@ -538,7 +537,7 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
       const line = t.nodes ? undefined : lineOf(element)
       const where = `Element '${namespace ? `{${namespace}}` : ""}${local}'${row === element ? "" : `, attribute '${t.nameOf(t.name[row]!).local}'`}`
       const what = other === undefined ? `'${value}' is not a valid value of the atomic type 'xs:anyURI'.` : `The value contains '${other}', which is not allowed in the atomic type 'xs:base64Binary'.`
-      found.push({ message: `${where}: ${what}`, same: `${where}: ${normalizeSpace(value)}`, ...(line ? { line } : {}) })
+      report({ message: `${where}: ${what}`, same: `${where}: ${normalizeSpace(value)}`, ...(line ? { line } : {}) })
     }
     const visit = (row: number, type: Type | undefined) => {
       if (!type) return
@@ -550,11 +549,10 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
     }
     workOn(t)
     try {
-      if (t.size < 2) return found
+      if (t.size < 2) return
       const { namespace, local } = t.nameOf(t.name[1]!)
       const root = source.root(namespace, local)
       if (root !== undefined) visit(1, typeOf(root))
-      return found
     } finally {
       workOn(undefined)
     }

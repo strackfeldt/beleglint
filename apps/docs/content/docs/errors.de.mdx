@@ -62,9 +62,18 @@ Erwartest du größere Rechnungen, erhöhe die Grenze:
 await validate(invoice, { maxTags: 5_000_000 })
 ```
 
-`embedInvoice` und `createInvoicePdf` haben dieselbe Option, die Kommandozeile hat `--max-tags 5000000`. Rechne mit etwa 1 GB Speicher je Million, und starte Node bei Bedarf mit mehr Speicher, zum Beispiel `node --max-old-space-size=8000`. Erhöhe die Grenze nicht für Dateien von Fremden: Eine kleine Datei mit sehr vielen Tags könnte dann den Speicher aufbrauchen.
+[`readInvoice`](/de/docs/read) hat dieselbe Option, die Kommandozeile hat `--max-tags 5000000`. Rechne mit etwa 1 GB Speicher je Million, und starte Node bei Bedarf mit mehr Speicher, zum Beispiel `node --max-old-space-size=8000`. Ein Prozess, der weiterläuft, behält einen Teil des Speichers: Nach einer sehr großen Datei bleibt der Verbrauch höher als vorher. Erhöhe die Grenze nicht für Dateien von Fremden: Eine kleine Datei mit sehr vielen Tags könnte dann den Speicher aufbrauchen.
 
-Zwei weitere Grenzen sind fest: Namen von Elementen, Attributen und Namensräumen dürfen 10.000 Zeichen lang sein, und Elemente dürfen 256 Ebenen tief verschachtelt sein. Rechnungen brauchen weniger als 100 Zeichen und 20 Ebenen.
+Weitere Grenzen sind fest und liegen weit über dem, was Rechnungen brauchen:
+
+| | Grenze |
+| --- | --- |
+| Name eines Elements, Attributs oder Namensraums | 10.000 Zeichen |
+| Verschachtelte Elemente | 256 Ebenen |
+| Attribute eines Elements | 50.000 |
+| Kommentare und Verarbeitungsanweisungen in einem Text | viele Tausend in einem kurzen Text, weniger in einem langen |
+
+Eine Rechnung kann auch mehr Fehler haben, als in einen Prüfbericht passen. Dann [sagt der Prüfbericht, wie viele fehlen](/de/docs/report#sehr-viele-befunde).
 
 ## Große Anhänge
 

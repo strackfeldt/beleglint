@@ -50,7 +50,7 @@ const validator = createValidator({
 })
 
 /** Keeps the most severe findings, so that hundreds of reports fit into memory. `counts` still has all of them. */
-const trim = (report: Report, max: number): Report => ({
+const trim = ({ omittedFindings: _, ...report }: Report, max: number): Report => ({
   ...report,
   problems: report.problems.slice(0, max),
   findings: report.findings

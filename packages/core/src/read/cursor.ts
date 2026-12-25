@@ -4,6 +4,7 @@
 import type { Document } from "../dom.ts"
 import { nodeAt, treeOfDocument } from "../fast/documents.ts"
 import { NOT_BLANK, type Tree } from "../fast/tree.ts"
+import { MAX_LENGTH, Places } from "../limited.ts"
 import type { UnmappedContent, UnmappedReason } from "./types.ts"
 
 const PREFIXES: ReadonlyMap<string, string> = new Map([
@@ -46,24 +47,17 @@ class Tracker {
   /** Elements of which there may be one, but there are several that differ. */
   readonly ambiguous = new Set<number>()
   readonly notes = new Map<number, Note>()
-  private readonly names = new Map<number, string>()
+  readonly places: Places
   private readonly children = new Map<number, ReadonlyMap<string, ReadonlyArray<number>>>()
 
   constructor(tree: Tree) {
     this.tree = tree
+    this.places = new Places(tree, PREFIXES)
   }
 
   /** The name with our prefix, whatever prefix the document uses. Attributes start with "@". */
   name(row: number): string {
-    const id = this.tree.name[row]!
-    let name = this.names.get(id)
-    if (name === undefined) {
-      const { namespace, local, attribute } = this.tree.nameOf(id)
-      const prefix = namespace && PREFIXES.get(namespace)
-      name = `${attribute ? "@" : ""}${!namespace ? local : prefix ? `${prefix}:${local}` : `Q{${namespace}}${local}`}`
-      this.names.set(id, name)
-    }
-    return name
+    return this.places.name(row)
   }
 
   attributes(row: number): number[] {
@@ -278,9 +272,17 @@ export const track = (doc: Document): Reading => {
 
   const rest = (terms: Readonly<Record<string, string>>) => {
     const found: UnmappedContent[] = []
-    const report = (row: number, location: string, path: string | undefined, repeated: boolean, attributes: ReadonlyArray<number> = []) => {
+    /** Characters of all locations. */
+    let length = 0
+    const longest = Math.max(...Object.keys(terms).map((path) => path.length))
+    /** Undefined if it cannot have a term, so that the paths of deep elements are not all built. */
+    const below = (path: string | undefined, name: string) => (path === undefined || path.length + name.length > longest ? undefined : path ? `${path}/${name}` : name)
+    const report = (row: number, path: string | undefined, repeated: boolean, attributes: ReadonlyArray<number> = []) => {
       const note = notes.get(row)
       const term = note?.term ?? (path !== undefined && Object.hasOwn(terms, path) ? terms[path] : undefined)
+      // Everything is reported, however much there is; only where it is gets less exact.
+      const location = length > MAX_LENGTH ? tracker.places.lastStep(row) : tracker.places.location(row)
+      length += location.length
       found.push({
         location,
         value: tracker.text(row),
@@ -296,24 +298,20 @@ export const track = (doc: Document): Reading => {
       return name === "@xsi:nil" && (tracker.isNil(row) ? tracker.isEmpty(row) : /^\s*(?:false|0)\s*$/.test(tree.value(a)))
     }
     // `path` is undefined in what was skipped. The parsers limit how deep elements are nested, so recursion is safe.
-    const visit = (row: number, location: string, path: string | undefined, repeated: boolean) => {
+    const visit = (row: number, path: string | undefined, repeated: boolean) => {
       const attributes = tracker.attributes(row).filter((a) => trim(tree.value(a)) && !isIdle(row, a))
-      if (!taken.has(row) && trim(tracker.text(row))) report(row, location, path, repeated, attributes)
-      else for (const a of attributes) if (!taken.has(a)) report(a, `${location}/${tracker.name(a)}`, path === undefined ? undefined : `${path}/${tracker.name(a)}`, repeated)
+      if (!taken.has(row) && trim(tracker.text(row))) report(row, path, repeated, attributes)
+      else for (const a of attributes) if (!taken.has(a)) report(a, below(path, tracker.name(a)), repeated)
 
       const children = tracker.elements(row)
       const used = new Set(children.filter((c) => entered.has(c)).map((c) => tracker.name(c)))
-      const positions = new Map<string, number>()
       for (const child of children) {
         const name = tracker.name(child)
-        const position = (positions.get(name) ?? 0) + 1
-        positions.set(name, position)
         const skip = skipped.has(child)
-        const childPath = skip || path === undefined ? undefined : path ? `${path}/${name}` : name
-        visit(child, `${location}/${name}[${position}]`, childPath, repeated || ambiguous.has(child) || (!skip && used.has(name) && !entered.has(child)))
+        visit(child, skip ? undefined : below(path, name), repeated || ambiguous.has(child) || (!skip && used.has(name) && !entered.has(child)))
       }
     }
-    visit(1, `/${tracker.name(1)}[1]`, "", false)
+    visit(1, "", false)
     return found
   }
   return { root: new At(tracker, 1), name: tracker.name(1), rest }

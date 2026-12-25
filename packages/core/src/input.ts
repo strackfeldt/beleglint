@@ -3,6 +3,7 @@ import type { Document } from "./dom.ts"
 import { parseDocument } from "./fast/documents.ts"
 import { declaredEncoding, decodeXml, isUtf8 } from "./encoding.ts"
 import { Missing, xmlParser } from "./lazy.ts"
+import { shorten } from "./limited.ts"
 import { MAX_XML, maxTagsOf, TooManyTags, XmlLimitError } from "./xml-limits.ts"
 import type { Input } from "./types.ts"
 import { extractInvoiceFromPdf, isPdf } from "./pdf/extract.ts"
@@ -78,7 +79,7 @@ export const parseXml = (bytes: Uint8Array, source: "xml" | "pdf", attachment?: 
     if (e instanceof XmlLimitError) return { ok: false, error: `XML limit exceeded${named}: ${e.message}`, tooLarge: true }
     const kind = xmlParser.get().errorKind(e)
     const reason = kind === "Unsupported" ? "unsupported XML" : kind === "Limit" ? "XML limit exceeded" : "not well-formed XML"
-    return { ok: false, error: `${reason}${named}: ${(e as Error).message.split("\n")[0]}` }
+    return { ok: false, error: `${reason}${named}: ${shorten((e as Error).message.split("\n")[0]!)}` }
   }
 }
 

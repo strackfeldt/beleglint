@@ -96,7 +96,8 @@ const report = object<Report>(
         }),
       ),
     ),
-    counts: must(about(object<Report["counts"]>({ error: must(integer()), warning: must(integer()), information: must(integer()) }), "Number of findings by severity.")),
+    counts: must(about(object<Report["counts"]>({ error: must(integer()), warning: must(integer()), information: must(integer()) }), "Number of all findings by severity.")),
+    omittedFindings: may(integer("How many findings are missing in `findings`, only for a report with more than 100,000 or very long ones. Errors are kept before warnings, and `counts` has all.")),
     steps: must(
       list(
         object<Report["steps"][number]>({
@@ -118,6 +119,7 @@ const report = object<Report>(
         "Rules that could not be evaluated.",
       ),
     ),
+    omittedProblems: may(integer("How many problems are missing in `problems`, if there are more than 10,000.")),
     durationMs: must({ type: "number" }),
   },
   { description: "The result of checking an invoice against the official rules." },

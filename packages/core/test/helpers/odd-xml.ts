@@ -11,6 +11,13 @@ const many = (count: number, f: (i: number) => string) => Array.from({ length: c
 /** An invoice with this before its end, so that it is also checked by the rules. */
 const inUbl = (xml: string) => ubl.replace(/<\/(\w+:)?Invoice>\s*$/, (end) => xml + end)
 const inCii = (xml: string) => cii.replace(/<\/(\w+:)?CrossIndustryInvoice>\s*$/, (end) => xml + end)
+/** libxml2 joins the pieces of a text only in elements that it knows. The wrong element at the end makes it look. */
+const inNote = (text: string) => inUbl("<x/>").replace("<cbc:DocumentCurrencyCode", (tag) => `<cbc:Note>${text}</cbc:Note>${tag}`)
+/** The rules of XRechnung reject empty elements, also in extensions, where the schema allows anything. */
+const inXRechnung = (xml: string) =>
+  ubl
+    .replace(/(<cbc:CustomizationID[^>]*>)[^<]*/, "$1urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0")
+    .replace(/<(?:\w+:)?Invoice\b[^>]*>/, (tag) => `${tag}<e:UBLExtensions xmlns:e="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2"><e:UBLExtension><e:ExtensionContent>${xml}</e:ExtensionContent></e:UBLExtension></e:UBLExtensions>`)
 /** Texts of the same length that differ only at their end. */
 const long = (length: number, i: number) => "n".repeat(length) + String(i).padStart(6, "0")
 
@@ -29,8 +36,8 @@ export const known: Readonly<Record<string, readonly [() => string, string]>> = 
   "declarations on every level": [() => inUbl(`<é>${many(200, (i) => `<b ${many(50, (k) => `xmlns:p${i}x${k}="urn:p" `)}>`)}${"<c/>".repeat(200_000)}${"</b>".repeat(200)}</é>`), "ok"],
   "deep nesting": [() => "<a>".repeat(300) + "</a>".repeat(300), "nested more than 256 levels"],
   "deep nesting that never ends": [() => "<a>".repeat(5_000_000), "nested more than 256 levels"],
-  "one tag with very many attributes": [() => `<a${' a=""'.repeat(18_000_000)}/>`, "more than 1,500,000 tags and attributes"],
-  "one tag with very many attributes, for the full parser": [() => `<é${' a=""'.repeat(18_000_000)}/>`, "more than 1,500,000 tags and attributes"],
+  "one tag with very many attributes": [() => `<a${' a=""'.repeat(18_000_000)}/>`, "more than 50,000 attributes"],
+  "one tag with very many attributes, for the full parser": [() => `<é${' a=""'.repeat(18_000_000)}/>`, "more than 50,000 attributes"],
   "very many elements": [() => `<é>${"<a/>".repeat(20_000_000)}</é>`, "more than 1,500,000 tags and attributes"],
   "long values that a code list does not have": [() => ubl.replace(LINE, () => many(1500, (i) => LINE.replace(/currencyID="[^"]*/g, `currencyID="${long(18_000, i)}`))), "ok"],
   "long values that are compared with each other": [() => ubl.replace(SUBTOTAL, () => many(1500, (i) => SUBTOTAL.replace(/(<cac:TaxCategory>\s*<cbc:ID>)[^<]*/, `$1${long(18_000, i)}`))), "ok"],
@@ -42,7 +49,36 @@ export const known: Readonly<Record<string, readonly [() => string, string]>> = 
   "a text with very many comments": [() => inUbl(`<x>${"a<!---->".repeat(1_400_000)}</x>`), "very many comments"],
   "a long text with many instructions": [() => inUbl(`<x>${"a".repeat(100_000_000)}${"a<?b?>".repeat(2000)}</x>`), "very many comments"],
   "a tag that never ends": [() => `<a ${" ".repeat(50_000_000)}`, "not well-formed"],
-  "quotes that never end": [() => `<é ${`a="' `.repeat(5_000_000)}`, "not well-formed|tags and attributes"],
+  "quotes that never end": [() => `<é ${`a="' `.repeat(5_000_000)}`, "not well-formed|more than 50,000 attributes"],
+  "a note with comments before CDATA sections": [() => inNote("a".repeat(5_000_000) + "<!----><![CDATA[a>]]>".repeat(100_000)), "very many comments"],
+  "a short note with very many comments": [() => inNote("a".repeat(200_000) + "<!---->a".repeat(70_000)), "very many comments"],
+  "a note with as many comments as it may have": [() => inNote("a".repeat(5_000_000) + "<!---->a".repeat(5900)), "ok"],
+  "a note of CDATA sections": [() => inNote("a".repeat(5_000_000) + "<![CDATA[a]]>b".repeat(20_000)), "ok"],
+}
+
+const NS = `xmlns:p="urn:${"x".repeat(9900)}"`
+const DEEP = 190
+const empty = (count: number, ns: string) => inXRechnung(`<a xmlns="${ns}">${"<a>".repeat(DEEP)}${"<b/>".repeat(count)}${"</a>".repeat(DEEP + 1)}`)
+const references = (count: number, f: (i: number) => string, root = "") =>
+  ubl.replace("<cac:AccountingSupplierParty>", (tag) => many(count, (i) => `<cac:AdditionalDocumentReference>${f(i)}</cac:AdditionalDocumentReference>`) + tag).replace(/<(?:\w+:)?Invoice\b/, (tag) => `${tag} ${root}`)
+
+/** Very many findings or much unmapped content, each with something long. They may not take more than the heap of a small server. */
+export const crowded: Readonly<Record<string, () => string>> = {
+  "few deep elements in a long namespace": () => empty(200, `urn:${"x".repeat(9900)}`),
+  "many deep elements in a long namespace": () => empty(5000, `urn:${"x".repeat(9900)}`),
+  "very many deep elements": () => empty(1_000_000, "urn:x"),
+  "very many empty elements": () => inXRechnung(`<a xmlns="urn:x">${"<b/>".repeat(1_000_000)}</a>`),
+  "very many texts": () => inUbl(`<a xmlns="urn:x">${"<b>1</b>".repeat(700_000)}</a>`),
+  "deep texts in a long namespace": () => inUbl(`<a xmlns="urn:${"x".repeat(9900)}">${"<a>".repeat(DEEP)}${"<b>1</b>".repeat(100_000)}${"</a>".repeat(DEEP + 1)}`),
+  "wrong attributes in a long namespace": () => references(1, () => `<cbc:ID ${NS} ${many(40_000, (i) => `p:a${i}="1" `)}>1</cbc:ID>`),
+  "wrong attributes in a long namespace, in CII": () => cii.replace(/<ram:ID\b/, (tag) => `${tag} ${NS} ${many(40_000, (i) => `p:a${i}="1" `)}`),
+  "attributes of many elements in a long namespace": () => inUbl(`<a ${NS}>${many(400_000, (i) => `<b p:a${i}="1"/>`)}</a>`),
+  "wrong elements in the long namespace of the root": () => references(50_000, () => "<p:a/>", NS),
+  "wrong attributes in the long namespace of the root": () => references(50_000, () => '<cbc:ID p:a="1">1</cbc:ID>', NS),
+  "very many lines without content": () => ubl.replace(LINE, () => "<cac:InvoiceLine/>".repeat(700_000)),
+  "values that a list does not have": () => references(200_000, () => '<cbc:ID>1</cbc:ID><cbc:DocumentTypeCode languageID="1 2 3">1</cbc:DocumentTypeCode>'),
+  "very many wrong dates": () => references(200_000, () => "<cbc:ID>1</cbc:ID><cbc:IssueDate> x </cbc:IssueDate>"),
+  "very many different wrong dates": () => references(100_000, (i) => `<cbc:ID>1</cbc:ID><cbc:IssueDate> 2026-02-30${i} </cbc:IssueDate>`),
 }
 
 /** Random XML from the same parts. The same seed gives the same one. */
@@ -73,7 +109,7 @@ export const oddXml = (seed: number): string => {
   const value = () => pick("", "1", "19.00", "&lt;", " x ", "9".repeat(size(5000)), "n".repeat(size(30_000)))
   const attributes = () => {
     const [n, v] = [name(), value()]
-    const own = pick("", "", 'xmlns:p="urn:p"', 'xmlns:ram="urn:p"', `xmlns="urn:${"x".repeat(size(20_000))}"`)
+    const own = pick("", "", 'xmlns:p="urn:p"', 'xmlns:ram="urn:p"', `xmlns="urn:${"x".repeat(size(20_000))}"`, `xmlns:p="urn:${"x".repeat(size(9900))}"`)
     const list = several(pick(1, 3, 30_000), (i) => pick(` ${n(i)}="${v}"`, ` xmlns:p${i}="urn:${i}" p${i}:a="${v}"`))
     return pick(`${list} ${own}`, ` ${own}${list}`)
   }
@@ -92,6 +128,6 @@ export const oddXml = (seed: number): string => {
       () => several(pick(3, 2000), (i) => pick(LINE, LINE, SUBTOTAL).replace(/>[^<>]*<\/cbc:(ID|Percent|Name)>/g, (_, tag: string) => `>${v}${i}</cbc:${tag}>`)),
     )()
   }
-  const xml = pick(inUbl, inUbl, inCii, (x: string) => `<a>${x}</a>`, (x: string) => `<é>${x}</é>`)(several(4, () => content(0)))
+  const xml = pick(inUbl, inUbl, inCii, inXRechnung, inNote, (x: string) => `<a>${x}</a>`, (x: string) => `<é>${x}</é>`)(several(4, () => content(0)))
   return r() < 0.1 ? xml.slice(0, Math.floor(r() * xml.length)) : xml
 }
