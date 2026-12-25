@@ -1,0 +1,84 @@
+// What all commands share: untrusted text for the terminal, colours, errors, and files that are written
+// completely or not at all.
+import { randomUUID } from "node:crypto"
+import { access, chmod, constants, link, open, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
+
+/** Invoices and file names are untrusted: keep them on one line, without terminal control or bidi characters. */
+export const clean = (text: string) => text.replace(/[\t\n\r\u2028\u2029]\s*/g, " ").replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "")
+
+/** The same characters written as references of the format, where the text must stay as it is. */
+export const escape = (text: string, reference: (hex: string) => string) =>
+  text.replace(/[\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, (c) => reference(c.charCodeAt(0).toString(16).padStart(4, "0")))
+
+// Node's own check covers NO_COLOR and TERM=dumb.
+export const colorsFor = (stream: NodeJS.WriteStream) => {
+  const color = stream.isTTY && stream.hasColors()
+  const paint = (code: number) => (text: string) => (color ? `\x1b[${code}m${text}\x1b[0m` : text)
+  return { bold: paint(1), dim: paint(2), red: paint(31), green: paint(32), yellow: paint(33) }
+}
+
+export const usageError = (message: string, command = "") => {
+  process.stderr.write(`beleglint: ${clean(message)}\nRun "beleglint ${command && `${command} `}--help" for usage.\n`)
+  return 2
+}
+
+/** @param fileError what to call an error of the file system */
+export const errorOf = (e: unknown, fileError = "ReadError"): { readonly name: string; readonly message: string } => {
+  const { _tag, code, name, message } = (e instanceof Error ? e : new Error(String(e))) as NodeJS.ErrnoException & { _tag?: string }
+  // Node ends file errors with the system call and the path, which is printed already.
+  if (code && !_tag) return { name: fileError, message: message.replace(/, \w+(?: '.*')?$/s, "") }
+  return { name: _tag?.replace("beleglint/", "") ?? name, message }
+}
+
+const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code
+const exists = () => Object.assign(new Error("the file already exists; use --force to replace it"), { code: "EEXIST" })
+
+/** Fails if `path` cannot be written, so that nobody waits for a result that has no place. */
+export const checkTarget = async (path: string, force: boolean): Promise<"new" | "file" | "special"> => {
+  const found = await stat(path).catch((e: unknown) => {
+    if (codeOf(e) !== "ENOENT") throw e
+  })
+  if (!found) {
+    await access(dirname(path), constants.W_OK)
+    return "new"
+  }
+  if (found.isDirectory()) throw Object.assign(new Error("this is a directory"), { code: "EISDIR" })
+  if (!found.isFile()) return "special" // a pipe or a device such as /dev/null has nothing to lose
+  if (!force) throw exists()
+  await access(path, constants.W_OK) // replacing the file would not ask for it
+  return "file"
+}
+
+/** Writes the whole file or leaves everything as it was. */
+export const writeTarget = async (path: string, content: string, force: boolean): Promise<void> => {
+  const kind = await checkTarget(path, force)
+  if (kind === "special") return writeFile(path, content)
+  // The file that a symbolic link leads to is replaced, not the link.
+  const target = kind === "file" ? await realpath(path) : path
+  const temporary = join(dirname(target), `.beleglint-${randomUUID()}.tmp`)
+  try {
+    await writeFile(temporary, content, { flag: "wx", flush: true })
+    if (kind === "file") {
+      await chmod(temporary, (await stat(target)).mode)
+      return await rename(temporary, target)
+    }
+    try {
+      await link(temporary, target)
+    } catch (e) {
+      if (codeOf(e) === "EEXIST") throw exists()
+      // Not every file system has links. Take the name first, so that no other file is replaced.
+      await (
+        await open(target, "wx").catch((e: unknown) => {
+          throw codeOf(e) === "EEXIST" ? exists() : e
+        })
+      ).close()
+      await rename(temporary, target).catch(async (e: unknown) => {
+        await rm(target, { force: true })
+        throw e
+      })
+    }
+  } finally {
+    await rm(temporary, { force: true })
+  }
+}

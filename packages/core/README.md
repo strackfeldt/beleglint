@@ -25,7 +25,7 @@ invoice.xml: invalid
     https://beleglint.vercel.app/rules/BR-CO-16
 ```
 
-It exits with 0 if all invoices are valid, 1 if one is invalid or not fully checked, and 2 if a file could not be checked at all. `--json` prints the full reports. [All options and a GitHub Actions example](https://beleglint.vercel.app/docs/cli)
+It exits with 0 if all invoices are valid, 1 if one is invalid or not fully checked, and 2 if a file could not be checked at all. `--json` prints the full reports. `beleglint read`, `create` and `convert` turn an invoice into JSON, JSON into an invoice, and UBL into CII or back. [All options and a GitHub Actions example](https://beleglint.vercel.app/docs/cli)
 
 ## Quick start
 

@@ -5,12 +5,20 @@ import { readdir, readFile, stat } from "node:fs/promises"
 import { join, sep } from "node:path"
 import { buffer } from "node:stream/consumers"
 import { parseArgs } from "node:util"
+import { clean, colorsFor, errorOf, usageError } from "./cli/output.ts"
 import type { BeleglintValidator } from "./index.ts"
 import type { Report, Severity, ValidateOptions } from "./types.ts"
 
 const help = `Check e-invoices (XRechnung, ZUGFeRD, Factur-X, EN 16931) with the official rules.
 
 Usage: beleglint [options] <file or directory>...
+       beleglint read|create|convert [options] <file>
+
+Commands ("beleglint <command> --help" shows their options):
+  read      Read an invoice into JSON
+  create    Create an invoice from JSON
+  convert   Convert an invoice to UBL or CII
+A file or directory with the name of a command is checked as ./read
 
 Takes XML and PDF files. Directories are searched for .xml and .pdf files,
 including subdirectories. Use - to read one invoice from standard input.
@@ -40,22 +48,11 @@ type Result = { readonly file: string } & (
 
 const labels: Record<Status, string> = { valid: "valid", invalid: "invalid", incomplete: "not fully checked", error: "could not be checked" }
 
-// Node's own check covers NO_COLOR and TERM=dumb.
-const color = process.stdout.isTTY && process.stdout.hasColors()
-const paint = (code: number) => (text: string) => (color ? `\x1b[${code}m${text}\x1b[0m` : text)
-const [bold, dim, red, green, yellow] = [paint(1), paint(2), paint(31), paint(32), paint(33)]
+const { bold, dim, red, green, yellow } = colorsFor(process.stdout)
 const statusColor: Record<Status, (text: string) => string> = { valid: green, invalid: red, incomplete: yellow, error: red }
 const severityColor: Record<Severity, (text: string) => string> = { error: red, warning: yellow, information: dim }
 
-/** Invoices and file names are untrusted: keep them on one line, without terminal control or bidi characters. */
-const clean = (text: string) => text.replace(/[\t\n\r\u2028\u2029]\s*/g, " ").replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "")
-
-const failure = (file: string, e: unknown): Result => {
-  const { _tag, code, name, message } = (e instanceof Error ? e : new Error(String(e))) as NodeJS.ErrnoException & { _tag?: string }
-  // Node ends file errors with the system call and the path, which is printed already.
-  if (code && !_tag) return { file, status: "error", error: { name: "ReadError", message: message.replace(/, \w+(?: '.*')?$/s, "") } }
-  return { file, status: "error", error: { name: _tag?.replace("beleglint/", "") ?? name, message } }
-}
+const failure = (file: string, e: unknown): Result => ({ file, status: "error", error: errorOf(e) })
 
 /** The files to check. Whatever cannot be listed is passed on as a result, so nothing is left out silently. */
 async function* expand(path: string): AsyncGenerator<string | Result> {
@@ -128,14 +125,12 @@ const format = (result: Result): string => {
   return [...lines, ""].join("\n")
 }
 
-const usageError = (message: string) => {
-  process.stderr.write(`beleglint: ${clean(message)}\nRun "beleglint --help" for usage.\n`)
-  return 2
-}
-
 const isDate = (text: string) => /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().startsWith(text)
 
 const main = async (): Promise<number> => {
+  // Only as the first word: everything else is a file, as it was before there were commands.
+  const [command, ...rest] = process.argv.slice(2)
+  if (command === "read" || command === "create" || command === "convert") return (await import("./cli/commands.ts")).runCommand(command, rest)
   let args
   try {
     args = parseArgs({
