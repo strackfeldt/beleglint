@@ -1,5 +1,5 @@
-// How much a PDF may take up in memory. A few kilobytes can describe gigabytes, so everything that a
-// PDF unpacks or describes is counted while it grows. The limits are far above real invoices: the
+// How much memory and time a PDF may take. A few kilobytes can describe gigabytes or endless work, so
+// everything that a PDF unpacks, describes or has read again is counted on the way. The limits are far above real invoices: the
 // largest attachments that invoice portals and Peppol accept are around 100 MB for a whole message.
 
 const MB = 1024 * 1024
@@ -9,8 +9,20 @@ export const MAX_STREAM = 100 * MB
 export const MAX_UNPACKED = 200 * MB
 /** Estimated size of the objects in memory. */
 export const MAX_OBJECTS = 300 * MB
-/** Tags and attributes of the invoice, estimated. With 4 million, it has around 15,000 lines. */
-export const MAX_MARKUP = 4_000_000
+/**
+ * Tags and attributes of the invoice, estimated by counting "<" and "=". A line usually has 50 to 100, and very
+ * detailed ones 270, so 10,000 lines always fit. Validating an invoice of this size takes about 1 GB.
+ */
+export const MAX_MARKUP = 3_000_000
+
+/** Bytes and values that reading may look at: a fixed amount, and more for each byte of the file and of what it unpacks to. Real PDFs need up to 5 for each byte. */
+const VISITS = 100 * MB
+const VISITS_PER_BYTE = 10
+const VISITS_PER_UNPACKED_BYTE = 5
+/** Filters of one part. Real PDFs have one or two. */
+export const MAX_FILTERS = 16
+/** Attached files. */
+export const MAX_FILES = 1000
 
 export class PdfLimitError extends Error {
   override readonly name = "PdfLimitError"
@@ -20,11 +32,14 @@ export class PdfLimitError extends Error {
 export class Budget {
   private unpackedBytes = 0
   private objectBytes = 0
+  private visits = 0
   /** Set when a limit was reached. Code that ignores damaged parts must look here at the end. */
   exceeded: PdfLimitError | undefined
+  private readonly fileSize: number
   private readonly maxUnpacked: number
 
-  constructor(maxUnpacked = MAX_UNPACKED) {
+  constructor(fileSize: number, maxUnpacked = MAX_UNPACKED) {
+    this.fileSize = fileSize
     this.maxUnpacked = maxUnpacked
   }
 
@@ -39,6 +54,23 @@ export class Budget {
   object(bytes: number) {
     this.objectBytes += bytes
     if (this.objectBytes > MAX_OBJECTS) this.stop("it has too many objects")
+  }
+
+  /**
+   * Count bytes or values that were looked at. A file can have the same part read any number of times,
+   * so every scan, copy and loop whose length the file decides has to be counted here.
+   */
+  visit(count: number) {
+    this.visits += count
+    if (this.visits > VISITS + VISITS_PER_BYTE * this.fileSize + VISITS_PER_UNPACKED_BYTE * this.unpackedBytes) this.stop("reading it takes too much work")
+  }
+
+  file(count: number) {
+    if (count > MAX_FILES) this.stop(`it has more than ${MAX_FILES} attached files`)
+  }
+
+  filters(count: number) {
+    if (count > MAX_FILTERS) this.stop(`one of its parts has more than ${MAX_FILTERS} filters`)
   }
 
   private stop(reason: string): never {

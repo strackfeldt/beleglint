@@ -59,7 +59,7 @@ interface PdfObject {
 
 const latin1 = (b: Uint8Array) => {
   let s = ""
-  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192))
+  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192) as unknown as number[])
   return s
 }
 
@@ -69,7 +69,11 @@ const VALUE = 48
 const DICTIONARY = 250
 const ENTRY = 150 // of a cross-reference table
 const MAX_DEPTH = 500
+/** PDF allows names of 127 bytes, but a number may have any number of digits. The test files of veraPDF have one with 65,571. */
+const MAX_TOKEN = 100_000
 const DELIM = new Set([...("()<>[]{}/%".split("").map((c) => c.charCodeAt(0)))])
+/** What ends a name or number, as a table, as every byte of them is looked up. */
+const STOP = Uint8Array.from({ length: 256 }, (_, c) => (WS.has(c) || DELIM.has(c) ? 1 : 0))
 
 class Parser {
   readonly b: Uint8Array
@@ -83,19 +87,26 @@ class Parser {
   }
 
   skipWs() {
+    const start = this.pos
     for (;;) {
       while (this.pos < this.b.length && WS.has(this.b[this.pos]!)) this.pos++
       if (this.b[this.pos] === 0x25 /* % */) {
         while (this.pos < this.b.length && this.b[this.pos] !== 10 && this.b[this.pos] !== 13) this.pos++
         continue
       }
+      if (this.pos > start) this.budget.visit(this.pos - start)
       return
     }
   }
 
   token(): string {
     const start = this.pos
-    while (this.pos < this.b.length && !WS.has(this.b[this.pos]!) && !DELIM.has(this.b[this.pos]!)) this.pos++
+    const end = Math.min(this.b.length, start + MAX_TOKEN + 1)
+    while (this.pos < end && !STOP[this.b[this.pos]!]) this.pos++
+    const length = this.pos - start
+    this.budget.visit(length)
+    if (length > MAX_TOKEN) throw new Error("a name or number is too long")
+    this.budget.object(length)
     return latin1(this.b.subarray(start, this.pos))
   }
 
@@ -142,7 +153,7 @@ class Parser {
     if (tok === "true") return true
     if (tok === "false") return false
     if (tok === "null") return null
-    if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(tok)) {
+    if (/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(tok)) {
       // Possibly "n g R".
       if (/^\d+$/.test(tok)) {
         const save = this.pos
@@ -182,6 +193,7 @@ class Parser {
     const start = ++this.pos
     while (this.pos < this.b.length && this.b[this.pos] !== 0x3e) this.pos++
     const digits = this.b.subarray(start, this.pos++)
+    this.budget.visit(digits.length)
     this.budget.object(digits.length / 2)
     return new PdfString(hexBytes(digits))
   }
@@ -198,6 +210,7 @@ class Parser {
     }
     const end = Math.min(this.pos, this.b.length)
     this.pos = end + 1
+    this.budget.visit(end - start)
     this.budget.object(end - start)
     const out = new Uint8Array(end - start)
     let size = 0
@@ -292,6 +305,8 @@ interface Decoded {
 }
 
 const inflate = async (data: Uint8Array, budget: Budget): Promise<Decoded> => {
+  // Starting a decompressor takes a while, too.
+  budget.visit(data.length + 5000)
   // zlib ("deflate") first; some writers emit raw deflate.
   let result = await decompress(data, "deflate", budget)
   if (!result.complete) {
@@ -299,6 +314,8 @@ const inflate = async (data: Uint8Array, budget: Budget): Promise<Decoded> => {
     if (raw.complete) result = raw
     else {
       // Truncated or slightly corrupt zlib data: keep what could be read.
+      // This waits a few milliseconds, and hardly any PDF has more than one such part.
+      budget.visit(100_000)
       result = await decompress(data, "deflate", budget, true)
       if (result.size === 0) throw new Error("FlateDecode failed")
     }
@@ -313,6 +330,7 @@ const inflate = async (data: Uint8Array, budget: Budget): Promise<Decoded> => {
 }
 
 const asciiHex = (data: Uint8Array, budget: Budget) => {
+  budget.visit(data.length)
   let digits = 0
   for (const c of data) if ((c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x46) || (c >= 0x61 && c <= 0x66)) digits++
   const size = Math.ceil(digits / 2)
@@ -321,6 +339,7 @@ const asciiHex = (data: Uint8Array, budget: Budget) => {
 }
 
 const ascii85 = (data: Uint8Array, budget: Budget): Uint8Array => {
+  budget.visit(data.length)
   let start = 0
   while (WS.has(data[start] ?? 0) && start < data.length) start++
   if (data[start] === 0x3c && data[start + 1] === 0x7e) start += 2 // <~
@@ -369,12 +388,13 @@ const ascii85 = (data: Uint8Array, budget: Budget): Uint8Array => {
   return out
 }
 
-const unpredict = (data: Uint8Array, parms: PdfDict | undefined): Uint8Array => {
+const unpredict = (data: Uint8Array, parms: PdfDict | undefined, budget: Budget): Uint8Array => {
   const predictor = num(parms?.get("Predictor")) ?? 1
   if (predictor < 2) return data
-  const colors = num(parms?.get("Colors")) ?? 1
-  const bpc = num(parms?.get("BitsPerComponent")) ?? 8
-  const columns = num(parms?.get("Columns")) ?? 1
+  budget.visit(4 * data.length)
+  const colors = int(parms?.get("Colors")) ?? 1
+  const bpc = int(parms?.get("BitsPerComponent")) ?? 8
+  const columns = int(parms?.get("Columns")) ?? 1
   const bpp = Math.max(1, Math.ceil((colors * bpc) / 8))
   const rowLen = Math.ceil((colors * bpc * columns) / 8)
   if (!(rowLen > 0)) throw new Error("bad predictor")
@@ -422,20 +442,23 @@ const paeth = (a: number, b: number, c: number) => {
 }
 
 const num = (v: PdfValue | undefined) => (typeof v === "number" ? v : undefined)
+/** For sizes, counts and positions. */
+const int = (v: PdfValue | PdfString | undefined) => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined)
 const name = (v: PdfValue | undefined) => (v instanceof PdfName ? v.name : undefined)
 
 const decode = async (dict: PdfDict, data: Uint8Array, resolve: (v: PdfValue | undefined) => PdfValue | undefined, budget: Budget): Promise<Decoded> => {
   const f = resolve(dict.get("Filter"))
+  if (Array.isArray(f)) budget.filters(f.length)
   const filters = Array.isArray(f) ? f.map((x) => name(resolve(x))) : f ? [name(f)] : []
   const p = resolve(dict.get("DecodeParms"))
-  const parms = Array.isArray(p) ? p.map((x) => resolve(x)) : [p]
   let out = data
   let complete = true
   for (const [i, filter] of filters.entries()) {
-    const parm = parms[i] instanceof Map ? (parms[i] as PdfDict) : undefined
+    const own = Array.isArray(p) ? resolve(p[i]) : i === 0 ? p : undefined
+    const parm = own instanceof Map ? own : undefined
     if (filter === "FlateDecode" || filter === "Fl") {
       const inflated = await inflate(out, budget)
-      out = unpredict(inflated.bytes, parm)
+      out = unpredict(inflated.bytes, parm, budget)
       complete &&= inflated.complete
     } else if (filter === "ASCIIHexDecode" || filter === "AHx") out = asciiHex(out, budget)
     else if (filter === "ASCII85Decode" || filter === "A85") out = ascii85(out, budget)
@@ -454,15 +477,36 @@ const passLimit = (e: unknown) => {
   if (e instanceof PdfLimitError) throw e
 }
 
-const OBJ_RE = /(\d+)\s+(\d+)\s+obj\b/g
+const isDigit = (c: number | undefined) => c !== undefined && c >= 0x30 && c <= 0x39
 
-const indexOfBytes = (b: Uint8Array, needle: string, from: number) => {
-  const n = Array.from(needle, (c) => c.charCodeAt(0))
-  outer: for (let i = from; i <= b.length - n.length; i++) {
-    for (let k = 0; k < n.length; k++) if (b[i + k] !== n[k]) continue outer
-    return i
+/** Where "12 0 obj" is in the file. From the word backwards, as that never reads a part twice. */
+function* objectStarts(text: string, b: Uint8Array): Generator<{ readonly num: number; readonly start: number; readonly end: number }> {
+  for (let at = text.indexOf("obj"); at >= 0; at = text.indexOf("obj", at + 3)) {
+    const end = at + 3
+    if (end < b.length && !WS.has(b[end]!) && !DELIM.has(b[end]!) && /\w/.test(text[end]!)) continue
+    let i = at
+    const back = (is: (c: number) => boolean) => {
+      const from = i
+      while (i > 0 && is(b[i - 1]!)) i--
+      return from - i
+    }
+    const isSpace = (c: number) => WS.has(c)
+    if (!back(isSpace) || !back(isDigit) || !back(isSpace)) continue
+    const digits = back(isDigit)
+    if (digits < 1 || digits > 10 || (i > 0 && !WS.has(b[i - 1]!) && !DELIM.has(b[i - 1]!))) continue
+    yield { num: Number(text.slice(i, i + digits)), start: i, end }
   }
-  return -1
+}
+
+/** The length of a stream that does not say it correctly: up to "endstream", without the line break before it. */
+const measure = (b: Uint8Array, start: number, budget: Budget) => {
+  const word = [0x65, 0x6e, 0x64, 0x73, 0x74, 0x72, 0x65, 0x61, 0x6d] // endstream
+  let end = start
+  while (end < b.length && !(b[end] === word[0] && word.every((c, k) => b[end + k] === c))) end++
+  budget.visit(end - start)
+  let length = end - start
+  while (length > 0 && (b[start + length - 1] === 10 || b[start + length - 1] === 13)) length--
+  return length
 }
 
 /** Objects via the xref chain (authoritative for incremental updates). Undefined if the chain is unusable. */
@@ -495,13 +539,10 @@ const readObjectsXref = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
     return { num: Number(at.m[1]), value, streamStart }
   }
   const lengthOf = (dict: PdfDict, start: number, resolveNum: (v: PdfValue | undefined) => number | undefined) => {
-    const l = resolveNum(dict.get("Length"))
+    const l = int(resolveNum(dict.get("Length")))
     const endsAt = (pos: number) => /^\s{0,3}endstream/.test(latin1(b.subarray(pos, pos + 12)))
     if (l !== undefined && start + l <= b.length && endsAt(start + l)) return l
-    const end = indexOfBytes(b, "endstream", start)
-    let len = end >= 0 ? end - start : b.length - start
-    while (len > 0 && (b[start + len - 1] === 10 || b[start + len - 1] === 13)) len--
-    return len
+    return measure(b, start, budget)
   }
   try {
     let offset: number | undefined = Number(/startxref\s+(\d+)/.exec(text.slice(sx))?.[1])
@@ -533,12 +574,12 @@ const readObjectsXref = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
           }
         }
         trailer = p.value() as PdfDict
-        const stm = num(trailer.get("XRefStm"))
+        const stm = int(trailer.get("XRefStm"))
         if (stm !== undefined) await readXrefStream(stm)
       } else {
         trailer = await readXrefStream(offset)
       }
-      const prev = num(trailer.get("Prev"))
+      const prev = int(trailer.get("Prev"))
       offset = prev
     }
     async function readXrefStream(off: number): Promise<PdfDict> {
@@ -546,8 +587,13 @@ const readObjectsXref = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
       if (!(o.value instanceof Map) || o.streamStart === undefined) throw new Error("bad xref stream")
       const dict = o.value
       const data = await decodeStream(dict, b.subarray(o.streamStart, o.streamStart + lengthOf(dict, o.streamStart, num)), (v) => v, budget)
-      const w = (dict.get("W") as number[]).map(Number)
-      const index = (dict.get("Index") as number[] | undefined) ?? [0, num(dict.get("Size")) ?? 0]
+      const ints = (v: PdfValue | undefined, most: number) => {
+        if (!Array.isArray(v) || !v.every((x) => (int(x) ?? Infinity) <= most)) throw new Error("bad xref stream")
+        return v as number[]
+      }
+      const w = ints(dict.get("W"), 8)
+      if (w.length < 3) throw new Error("bad xref stream")
+      const index = dict.has("Index") ? ints(dict.get("Index"), Number.MAX_SAFE_INTEGER) : [0, int(dict.get("Size")) ?? 0]
       const rowLen = w[0]! + w[1]! + w[2]!
       const field = (row: number, start: number, len: number, dflt: number) => {
         if (len === 0) return dflt
@@ -614,8 +660,8 @@ const readObjectsXref = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
       if (s?.stream && s.value instanceof Map) {
         try {
           const data = await decodeStream(s.value, s.stream.data, (v) => (v instanceof PdfRef ? (objects.get(v.num)?.value as PdfValue) : v), budget)
-          const count = num(s.value.get("N")) ?? 0
-          const first = num(s.value.get("First")) ?? 0
+          const count = int(s.value.get("N")) ?? 0
+          const first = int(s.value.get("First")) ?? 0
           const hp = new Parser(data, budget)
           const offs: number[] = []
           for (let i = 0; i < count; i++) {
@@ -644,9 +690,13 @@ const readObjects = async (b: Uint8Array, budget: Budget): Promise<Map<number, P
 /** Fallback without xref: scan for "n g obj", skipping stream bodies; later definitions win. */
 const readObjectsScan = async (b: Uint8Array, budget: Budget): Promise<Map<number, PdfObject>> => {
   const text = latin1(b)
-  const matches = [...text.matchAll(OBJ_RE)].filter((m) => m.index === 0 || WS.has(b[m.index - 1]!) || DELIM.has(b[m.index - 1]!))
-  const parseAt = (m: RegExpMatchArray) => {
-    const p = new Parser(b, budget, m.index! + m[0].length)
+  const matches: Array<{ readonly num: number; readonly start: number; readonly end: number }> = []
+  for (const m of objectStarts(text, b)) {
+    budget.object(64)
+    matches.push(m)
+  }
+  const parseAt = (m: { readonly end: number }) => {
+    const p = new Parser(b, budget, m.end)
     const value = p.value()
     p.skipWs()
     const save = p.pos
@@ -664,7 +714,7 @@ const readObjectsScan = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
   const naive = new Map<number, PdfValue | PdfString>()
   for (const m of matches) {
     try {
-      naive.set(Number(m[1]), parseAt(m).value)
+      naive.set(m.num, parseAt(m).value)
     } catch (e) {
       passLimit(e)
     }
@@ -678,7 +728,7 @@ const readObjectsScan = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
   const raw = new Map<number, { value: PdfValue | PdfString; streamStart?: number; length?: number }>()
   let skipUntil = 0
   for (const m of matches) {
-    if (m.index! < skipUntil) continue
+    if (m.start < skipUntil) continue
     let o: { value: PdfValue | PdfString; streamStart?: number }
     try {
       o = parseAt(m)
@@ -688,17 +738,12 @@ const readObjectsScan = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
     }
     let length: number | undefined
     if (o.streamStart !== undefined && o.value instanceof Map) {
-      let lv = o.value.get("Length")
-      if (lv instanceof PdfRef) lv = naive.get(lv.num) as PdfValue
-      if (typeof lv === "number" && o.streamStart + lv <= b.length && endsAt(o.streamStart + lv)) length = lv
-      else {
-        const end = indexOfBytes(b, "endstream", o.streamStart)
-        length = end >= 0 ? end - o.streamStart : b.length - o.streamStart
-        while (length > 0 && (b[o.streamStart + length - 1] === 10 || b[o.streamStart + length - 1] === 13)) length--
-      }
+      const l = o.value.get("Length")
+      const stated = int(l instanceof PdfRef ? naive.get(l.num) : l)
+      length = stated !== undefined && o.streamStart + stated <= b.length && endsAt(o.streamStart + stated) ? stated : measure(b, o.streamStart, budget)
       skipUntil = o.streamStart + length
     }
-    raw.set(Number(m[1]), { ...o, ...(length !== undefined ? { length } : {}) })
+    raw.set(m.num, { ...o, ...(length !== undefined ? { length } : {}) })
   }
   const resolveRaw = (v: PdfValue | undefined): PdfValue | undefined => {
     for (let i = 0; i < 32 && v instanceof PdfRef; i++) v = raw.get(v.num)?.value as PdfValue | undefined
@@ -719,8 +764,8 @@ const readObjectsScan = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
     if (!(dict instanceof Map) || name(dict.get("Type")) !== "ObjStm" || !o.stream) continue
     try {
       const data = await decodeStream(dict, o.stream.data, (v) => resolveRaw(v), budget)
-      const count = num(dict.get("N")) ?? 0
-      const first = num(dict.get("First")) ?? 0
+      const count = int(dict.get("N")) ?? 0
+      const first = int(dict.get("First")) ?? 0
       const hp = new Parser(data, budget)
       const pairs: Array<[number, number]> = []
       for (let i = 0; i < count; i++) pairs.push([hp.value() as number, hp.value() as number])
@@ -735,9 +780,12 @@ const readObjectsScan = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
   return objects
 }
 
-const decodeText = (s: PdfValue | PdfString | undefined): string | undefined => {
+/** Without its middle, as the end of a file name says what the file is. The even numbers keep UTF-16 intact. */
+const shorten = (b: Uint8Array) => (b.length > 2000 ? Uint8Array.from([...b.subarray(0, 1000), ...b.subarray(b.length - 1000 + (b.length % 2))]) : b)
+
+const decodeText = (s: PdfValue | PdfString | undefined, short = false): string | undefined => {
   if (!(s instanceof PdfString)) return undefined
-  const b = s.bytes
+  const b = short ? shorten(s.bytes) : s.bytes
   if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder("utf-16be").decode(b.subarray(2))
   if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder("utf-16le").decode(b.subarray(2))
   if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return new TextDecoder().decode(b.subarray(3))
@@ -754,7 +802,7 @@ export interface Attachment {
 
 /** Rejects with an error named `PdfLimitError` if the PDF takes up too much memory. */
 export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> => {
-  const budget = new Budget()
+  const budget = new Budget(pdf.length)
   const objects = await readObjects(pdf, budget)
   const resolve = (v: PdfValue | PdfString | undefined): PdfValue | undefined => {
     for (let i = 0; i < 32 && v instanceof PdfRef; i++) v = objects.get(v.num)?.value
@@ -773,8 +821,10 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
     const stream = objects.get(streamNum)
     if (!stream?.stream || !(stream.value instanceof Map)) continue
     seen.add(streamNum)
+    budget.file(seen.size)
     const nameRaw = fs.get("UF") ?? fs.get("F")
-    const fileName = decodeText(nameRaw instanceof PdfRef ? objects.get(nameRaw.num)?.value : nameRaw) ?? `attachment-${streamNum}`
+    // Many files may share one long name.
+    const fileName = decodeText(nameRaw instanceof PdfRef ? objects.get(nameRaw.num)?.value : nameRaw, true) ?? `attachment-${streamNum}`
     try {
       const { bytes, complete } = await decode(stream.value, stream.stream.data, resolve, budget)
       const rel = name(resolve(fs.get("AFRelationship")))
@@ -804,13 +854,28 @@ const isWholeInvoice = (b: Uint8Array) => {
 }
 
 export const extractInvoiceFromPdf = async (pdf: Uint8Array): Promise<ExtractResult> => {
+  try {
+    return await extractInvoice(pdf)
+  } catch (e) {
+    // Also what the runtime throws, such as a RangeError for a text that is too long.
+    return { ok: false, error: `could not read PDF: ${(e as Error).message}` }
+  }
+}
+
+/** For messages: the PDF may contain any number of names of any length. */
+const listed = (names: ReadonlyArray<string>) => {
+  const shown = names.slice(0, 10).map((n) => (n.length > 100 ? `${n.slice(0, 100)}…` : n))
+  return `${shown.join(", ")}${names.length > shown.length ? ` and ${names.length - shown.length} more` : ""}`
+}
+
+const extractInvoice = async (pdf: Uint8Array): Promise<ExtractResult> => {
   // Encrypted PDFs (even with an empty user password) encrypt embedded streams too.
   const encrypted = /\/Encrypt\s/.test(latin1(pdf.subarray(Math.max(0, pdf.length - 4096))))
   let attachments: Attachment[]
   try {
     attachments = await listAttachments(pdf)
   } catch (e) {
-    if (!encrypted || e instanceof PdfLimitError) return { ok: false, error: `could not read PDF: ${(e as Error).message}` }
+    if (!encrypted || e instanceof PdfLimitError) throw e
     attachments = []
   }
   if (encrypted && !attachments.some((a) => looksLikeInvoice(a.bytes))) return { ok: false, error: "the PDF is encrypted; embedded files cannot be read" }
@@ -820,9 +885,9 @@ export const extractInvoiceFromPdf = async (pdf: Uint8Array): Promise<ExtractRes
   if (!chosen)
     return {
       ok: false,
-      error: attachments.length ? `no invoice XML among the PDF's attachments (${names.join(", ")})` : "the PDF has no embedded files; it is not a ZUGFeRD / Factur-X invoice",
+      error: attachments.length ? `no invoice XML among the PDF's attachments (${listed(names)})` : "the PDF has no embedded files; it is not a ZUGFeRD / Factur-X invoice",
     }
-  if (chosen.incomplete && !isWholeInvoice(chosen.bytes)) return { ok: false, error: `the invoice in the PDF is cut off or damaged (${chosen.name})` }
+  if (chosen.incomplete && !isWholeInvoice(chosen.bytes)) return { ok: false, error: `the invoice in the PDF is cut off or damaged (${listed([chosen.name])})` }
   // Parsed, an element takes up many times the space of its tags.
   let markup = 0
   for (const c of chosen.bytes) if (c === 0x3c /* < */ || c === 0x3d /* = */) markup++

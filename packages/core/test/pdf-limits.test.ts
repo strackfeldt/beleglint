@@ -84,6 +84,24 @@ describe("a small PDF cannot use up the memory", () => {
     expect(mb).toBeLessThan(600)
   })
 
+  it("says so if a file has too many filters, instead of leaving it out", async () => {
+    let data: Uint8Array = readFileSync(new URL("fixtures/xrechnung.cii.xml", import.meta.url))
+    for (let i = 0; i < 16; i++) data = deflateSync(data)
+    const filters = (count: number) => `/Filter [${"/FlateDecode ".repeat(count)}]`
+    expect((await listAttachments(attached(filters(16), data))).length).toBe(1)
+    await expect(listAttachments(attached(filters(17), deflateSync(data)))).rejects.toThrow("too large: one of its parts has more than 16 filters")
+  })
+
+  it("tells the type of a file by the end of its name, however long that is", async () => {
+    const xml = readFileSync(new URL("fixtures/xrechnung.cii.xml", import.meta.url))
+    const utf16 = (name: string) => `\\376\\377${[...name].map((c) => `\\000${c}`).join("")}`
+    for (const length of [1000, 1997, 1998, 100_000])
+      for (const encode of [(name: string) => name, utf16]) {
+        const named = async (end: string) => (await extractInvoiceFromPdf(await makePdf([{ name: encode("n".repeat(length) + end), bytes: xml }]))).ok
+        expect([await named(".xml"), await named(".xml.txt")]).toEqual([true, false])
+      }
+  })
+
   it("reads objects that are nested without end", async () => {
     expect((await read(pdf([["[".repeat(1_000_000)]]), "nested")).error).toContain("no embedded files")
   })
@@ -153,5 +171,16 @@ describe("large but real", () => {
     const large = await makePdf([{ name: "plan-1.pdf", bytes: noise }, { name: "xrechnung.xml", bytes: xml }, { name: "plan-2.pdf", bytes: noise }], { compress: true }) // prettier-ignore
     const files = await listAttachments(large)
     expect(files.map((f) => f.bytes.length)).toEqual([noise.length, xml.length, noise.length])
+  })
+
+  it("validates an invoice of 10,000 lines with many details", { timeout: 30_000 }, async () => {
+    const source = readFileSync(new URL("fixtures/xrechnung.cii.xml", import.meta.url), "utf8")
+    const details = "<ram:ApplicableProductCharacteristic><ram:Description>Farbe</ram:Description><ram:Value>blau</ram:Value></ram:ApplicableProductCharacteristic>".repeat(36)
+    const line = /<ram:IncludedSupplyChainTradeLineItem>.*?<\/ram:IncludedSupplyChainTradeLineItem>/s.exec(source)![0].replace("</ram:SpecifiedTradeProduct>", `${details}$&`)
+    expect(line.split(/[<=]/).length).toBeGreaterThan(250)
+    const xml = source.replace("<ram:IncludedSupplyChainTradeLineItem>", () => line.repeat(9_999) + "<ram:IncludedSupplyChainTradeLineItem>")
+    const { error, mb } = await read(await makePdf([{ name: "xrechnung.xml", bytes: Buffer.from(xml) }], { compress: true }), "many lines")
+    expect(error).toBe("none")
+    expect(mb).toBeLessThan(1200)
   })
 })

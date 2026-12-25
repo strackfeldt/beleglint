@@ -1,0 +1,166 @@
+// PDFs that are small but ask for much memory or time: known ones, and random ones from the same parts.
+import { deflateSync } from "node:zlib"
+import { seeded } from "./invoices.ts"
+
+type Part = string | Uint8Array
+const bytesOf = (part: Part) => (typeof part === "string" ? Buffer.from(part, "latin1") : part)
+
+/** Objects 1, 2, 3 … and an end that may depend on where they are. */
+const file = (objects: ReadonlyArray<ReadonlyArray<Part>>, end: string | ((offsets: ReadonlyArray<number>) => string) = "") => {
+  const chunks: Uint8Array[] = []
+  let at = 0
+  const push = (part: Part) => {
+    const bytes = bytesOf(part)
+    chunks.push(bytes)
+    at += bytes.length
+  }
+  push("%PDF-1.7\n")
+  const offsets = objects.map((parts, i) => {
+    const offset = at
+    ;[`${i + 1} 0 obj\n`, ...parts, "\nendobj\n"].forEach(push)
+    return offset
+  })
+  push(typeof end === "string" ? end : end([...offsets, at]))
+  return Buffer.concat(chunks)
+}
+const stream = (entries: string, data: Part, length = String(bytesOf(data).length)): Part[] => [`<< ${entries} /Length ${length} >>\nstream\n`, data, "\nendstream"]
+const packed = (entries: string, data: Part) => stream(`/Filter /FlateDecode ${entries}`, deflateSync(bytesOf(data)))
+const CATALOG = ["<< /Type /Catalog >>"]
+const MB = 1024 * 1024
+
+/** An object stream whose members all start at the same place. */
+const members = (count: number, body: Part) => {
+  const table = Array.from({ length: count }, (_, i) => `${i + 10} 0 `).join("")
+  return file([CATALOG, packed(`/Type /ObjStm /N ${count} /First ${table.length}`, Buffer.concat([Buffer.from(table), bytesOf(body)]))])
+}
+const xrefStream = (entries: string, data: Part) => file([CATALOG, packed(`/Type /XRef /Root 1 0 R ${entries}`, data)], (o) => `startxref\n${o[1]}\n%%EOF\n`)
+const table = (rows: string, offset: number) => `xref\n${rows}trailer\n<< /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`
+const filespec = (name: string, content: string) => [`<< /Type /Filespec /F ${name} /EF << /F ${content} >> >>`]
+
+/** Raw deflate data that unpacks to itself, so filters can repeat without end. The idea is from Russ Cox, "Zip Files All The Way Down". */
+const quine = Buffer.from("001400ebff001400ebff001400ebff001400ebff001400ebff000000ffff000000ffff001400ebff001400ebff000000ffff000000ffff001400ebff428821c400001400ebff428821c400001400ebff428821c400001400ebff428821c400001400ebff000000ffff000000ffff428821c400010000ffff000000ffff000000ffff428821c400010000ffff", "hex")
+
+/** Streams that do not say where they end, each with an entry in the table. */
+const endless = (count: number, end: string) => {
+  let text = "%PDF-1.7\n"
+  let rows = ""
+  for (let i = 1; i <= count; i++) {
+    rows += `${String(text.length).padStart(10, "0")} 00000 n \n`
+    text += `${i} 0 obj<</Type /A>>stream\n${"a".repeat(40)}\n`
+  }
+  text += `${end}\n`
+  return Buffer.from(`${text}${table(`1 ${count}\n${rows}`, text.length)}`, "latin1")
+}
+
+export const known: Readonly<Record<string, () => Uint8Array>> = {
+  "a long name, many times": () => members(5000, `/${"a".repeat(MB)}`),
+  "a very long name, many times": () => members(500, `/${"a".repeat(10 * MB)}`),
+  "a long keyword, many times": () => members(5000, "a".repeat(MB)),
+  "a name as long as allowed, many times": () => members(200_000, `/${"a".repeat(99_000)}`),
+  "a long number": () => members(1, `${"1".repeat(300_000)}x`),
+  "a number as long as allowed, many times": () => members(100_000, `${"1".repeat(99_000)}x`),
+  "digits instead of objects": () => file([CATALOG, ["1".repeat(MB)]]),
+  "numbers and spaces instead of objects": () => file([CATALOG, [`1${" ".repeat(1000)}`.repeat(1000)], ["1 ".repeat(MB)]]),
+  "widths that cancel each other out": () => xrefStream("/Size 9 /W [1000000000000 -1000000000000 0]", "a".repeat(100)),
+  "widths that are not whole": () => xrefStream("/Size 1000000000000 /W [0.5 0.5 0]", "a".repeat(100)),
+  "a very wide entry": () => xrefStream("/Size 9 /W [1 100000000 1]", "a".repeat(100)),
+  "extreme entries": () => xrefStream("/Index [-5 1000000000000 1e300 5] /Size 9 /W [1 2 1]", "a".repeat(100_000)),
+  "blanks, many times": () => members(20_000, `${" ".repeat(10 * MB)}1`),
+  "a comment, many times": () => members(20_000, `%${"a".repeat(10 * MB)}\n1`),
+  "a text, many times": () => members(20_000, `(${"a".repeat(10 * MB)})`),
+  "hexadecimal digits, many times": () => members(20_000, `<${" ".repeat(10 * MB)}`),
+  "comments that never end": () => file([CATALOG, ["1 0 obj%".repeat(MB / 8)]]),
+  "texts that never end": () => file([CATALOG, ["1 0 obj(".repeat(MB / 8)]]),
+  "one object with many entries": () => file([CATALOG, [`%${"a".repeat(MB)}`]], (o) => table(`0 200000\n${`${String(o[1]).padStart(10, "0")} 00000 n \n`.repeat(200_000)}`, o[2]!)),
+  "streams that never end": () => endless(20_000, ""),
+  "streams with line breaks at the end": () => endless(5000, `${"\n".repeat(MB)}endstream`),
+  "a shared list of filters": () => {
+    const streams = Array.from({ length: 3000 }, (_, i) => [filespec("(a.xml)", `${2 * i + 5} 0 R`), stream("/Filter 10000 0 R", "a")])
+    const list = `[${"/A".repeat(4_000_000)}]`
+    return file([CATALOG, packed("/Type /ObjStm /N 1 /First 8", `10000 0 ${list}`), ["null"], ...streams.flat()])
+  },
+  "filters that leave the data as it is": () => file([CATALOG, filespec("(a.xml)", "3 0 R"), stream(`/Filter [${"/FlateDecode ".repeat(900_000)}]`, quine)]),
+  "files that share one long name": () => file([CATALOG, packed("/Type /ObjStm /N 1 /First 7", `9999 0 (${"a".repeat(MB)})`), ...Array.from({ length: 3000 }, (_, i) => [filespec("9999 0 R", `${2 * i + 4} 0 R`), stream("", "a")]).flat()]),
+  "very many files": () => file([CATALOG, ...Array.from({ length: 20_000 }, (_, i) => [filespec(`(${"a".repeat(200)}${i})`, `${2 * i + 3} 0 R`), stream("", "a")]).flat()]),
+  "very many streams that are cut off": () => file([CATALOG, ...Array.from({ length: 15_000 }, () => stream("/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode", deflateSync(Buffer.from("5 0 null")).subarray(0, -6)))]),
+  "very many objects": () => file([CATALOG, ["1 0 obj ".repeat(5 * MB)]]),
+  "many tables that name one stream": () => {
+    const empty = Buffer.alloc(5 * 200_000 + 11) // blocks that are stored and empty
+    for (let i = 2; i + 5 <= empty.length - 9; i += 5) empty.set([0, 0, 0, 0xff, 0xff], i)
+    empty.set([0x78, 0x9c])
+    empty.set([1, 0, 0, 0xff, 0xff, 0, 0, 0, 1], empty.length - 9) // the last block and the checksum
+    return file([CATALOG, stream("/Type /XRef /W [1 1 1] /Size 1 /Root 1 0 R /Filter /FlateDecode", empty)], (o) => {
+      let text = ""
+      let prev = ""
+      for (let i = 0; i < 5000; i++) {
+        const at = o[2]! + text.length
+        text += `xref\ntrailer\n<< /XRefStm ${o[1]} ${prev} >>\n`
+        prev = `/Prev ${at}`
+        if (i === 4999) text += `startxref\n${at}\n%%EOF\n`
+      }
+      return text
+    })
+  },
+}
+
+/** A random file. The same seed gives the same one. */
+export const oddPdf = (seed: number): Uint8Array => {
+  const r = seeded(seed)
+  const pick = <T>(...options: ReadonlyArray<T>): T => options[Math.floor(r() * options.length)]!
+  /** Mostly small, sometimes up to `most`. */
+  const size = (most: number) => Math.floor(Math.exp(r() * Math.log(most)))
+  /** Repeats a text, up to 5 MB in total. */
+  const times = (text: string, count: number) => text.repeat(Math.min(count, Math.ceil((5 * MB) / Math.max(text.length, 1))))
+  const number = () => pick("0", "1", "-1", "0.5", String(size(1e6)), "4294967296", "9007199254740993", "1e9", "-9999999999999", "9".repeat(size(5000)), "1".repeat(size(50_000)), ".", "+.5", "--1")
+  const word = () => pick("a", "#41", "é", "obj", "endobj", "stream", "endstream", "trailer", "xref", "R").repeat(size(200_000))
+  const ref = () => `${pick(1, 2, 3, 4, 5, 10, 11, size(50))} 0 R`
+  const key = () => pick("Type", "F", "UF", "EF", "Filter", "DecodeParms", "Length", "N", "First", "W", "Index", "Size", "Prev", "XRefStm", "Predictor", "Columns", "Colors", "AFRelationship")
+  const value = (depth = 0): string => {
+    const inner = () => (depth > 3 ? "null" : value(depth + 1))
+    switch (Math.floor(r() * 13)) {
+      case 0:
+      case 1: return number()
+      case 2: return `/${word()}`
+      case 3: return ref()
+      case 4: return `[${times(`${inner()} `, size(depth ? 20 : 100_000))}${pick("]", "]", "")}`
+      case 5: return `<<${Array.from({ length: size(8) }, () => `/${key()} ${inner()}`).join(" ")}${pick(">>", ">>", ">", "")}`
+      case 6: return `(${pick("a", "\\(", "\\101", "((", "\\").repeat(size(300_000))}${pick(")", ")", "")}`
+      case 7: return `<${pick("41", "4 ", "zz", "FEFF").repeat(size(300_000))}${pick(">", ">", "")}`
+      case 8: return `${pick(" ", "\n", "%\n", "\0", "% a").repeat(size(2_000_000))}${inner()}`
+      case 9: return `%${"a".repeat(size(2_000_000))}\n${inner()}`
+      case 10: return pick("[", "<<", "<</A", "(").repeat(size(100_000))
+      case 11: return word()
+      default: return pick("true", "null", "", ">>", "]", ")", "}", "stream\n", "endobj")
+    }
+  }
+  const filter = () => pick("/FlateDecode", "/Fl", "/ASCIIHexDecode", "/ASCII85Decode", "/A85", "/LZWDecode", ref())
+  const content = (): Uint8Array => bytesOf(pick(() => value(), () => pick("\0", "a", "z", "0 ", "<a>", "~", "\u0001\u0000\u0009\u0000").repeat(size(20 * MB)), () => `<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100">${value()}`)())
+  const anyStream = (entries: string): Part[] => {
+    let data = content()
+    let filters = ""
+    for (let i = pick(0, 1, 1, 1, 2, 3); i > 0; i--) {
+      data = deflateSync(data)
+      filters = `/FlateDecode ${filters}`
+    }
+    if (r() < 0.2) filters += filter().concat(" ").repeat(size(1000))
+    if (r() < 0.1) data = data.subarray(0, size(data.length + 1))
+    const parms = r() < 0.2 ? `/DecodeParms << /Predictor ${pick("2", "12", number())} /Columns ${number()} /Colors ${number()} >>` : ""
+    return [...stream(`${entries} /Filter [${filters}] ${parms}`, data, pick(String(data.length), String(data.length), number(), ref())).slice(0, r() < 0.1 ? 2 : 3)]
+  }
+  const objectStream = () => {
+    const count = size(30_000)
+    const [body, step] = [value(), pick(0, 0, 1, 7)]
+    const head = Array.from({ length: count }, (_, i) => `${(i % 5000) + 3} ${i * step} `).join("")
+    return packed(`/Type /ObjStm /N ${pick(String(count), number())} /First ${pick(String(head.length), String(head.length), number())}`, head + body)
+  }
+  const object = (): Part[] => pick(() => [value()], () => anyStream(""), () => anyStream("/Type /EmbeddedFile"), objectStream, () => filespec(pick("(factur-x.xml)", "(a.xml)", ref(), value()), ref()), () => [`${pick("1 0 obj ", "2 0 obj<<>>stream\n", "3 0 obj(", "4 0 obj%", "endstream ", "obj ", "1 ").repeat(size(100_000))}`])()
+  const objects: Part[][] = [CATALOG, ...Array.from({ length: 1 + size(12) }, object)]
+  if (r() < 0.3) for (let i = size(2000); i > 0; i--) objects.push(filespec(ref(), ref()))
+  const widths = `[${pick("1 2 1", "1 2 1", "0 0 0", "1 8 8", `${number()} ${number()} ${number()}`)}]`
+  if (r() < 0.4) objects.push(packed(`/Type /XRef /Root 1 0 R /Size ${pick("9", "1000000", number())} /W ${widths} ${pick("", `/Index [${times(`${number()} ${number()} `, size(1000))}]`)} /Prev ${number()}`, Buffer.alloc(size(5 * MB), r() < 0.5 ? 1 : 0)))
+  return file(objects, (o) => {
+    const rows = o.slice(0, -1).map((at) => `${String(at).padStart(10, "0")} 00000 n \n`)
+    const start = pick(o.at(-1), o.at(-2), Math.floor(r() * o.at(-1)!))
+    return pick("", `xref\n0 ${pick(String(rows.length + 1), number())}\n0000000000 65535 f \n${times(rows.join(""), size(500))}trailer\n<< /Root 1 0 R /Prev ${pick(String(start), number())} /XRefStm ${pick(String(o.at(-2)), number())} >>\nstartxref\n${start}\n%%EOF\n`, `startxref\n${o.at(-2)}\n`)
+  })
+}
