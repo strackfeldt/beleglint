@@ -1,8 +1,9 @@
 // Validation runs here, off the main thread. Rule files are fetched lazily from /rules/ — only
 // the files of the rule set a document needs — and compiled rule sets stay cached in the worker.
-import { createValidator, InputError, NoMatchingRuleSet, RuleFileError, RuleSetCompileError, RuleSetNotFound, rulesFromUrl, type Report, type RuleSet, type ValidateOptions } from "beleglint"
+import { createValidator, rulesFromUrl, type Report, type RuleSet, type ValidateOptions } from "beleglint"
+import { describeError, short } from "./describe-error"
 import { bySeverity } from "./severity"
-import { canVerify, OUTDATED, verifiedRules } from "./verified-rules"
+import { canVerify, verifiedRules } from "./verified-rules"
 
 export type Request =
   | { readonly id: number; readonly kind: "validate"; readonly bytes: Uint8Array; readonly options: ValidateOptions; readonly maxFindings?: number }
@@ -15,7 +16,7 @@ export type Response =
 
 /** Why nothing could be checked; text.ts has the words for it. */
 export type CheckError =
-  /** The worker never started. */
+  /** The worker never started, or a part of its code could not be loaded. */
   | { readonly kind: "start" }
   /** It started, but has crashed since. */
   | { readonly kind: "crash" }
@@ -47,19 +48,6 @@ const validator = createValidator({
   // not match the files of a new deployment, and trying again would not help.
   rules: verifiedRules({ manifest: rulesWith("no-cache").manifest, file: rulesWith("default").file }, rulesWith("reload").file),
 })
-
-const describeError = (e: unknown): CheckError => {
-  if (e instanceof NoMatchingRuleSet)
-    return { kind: "NoMatchingRuleSet", ...(e.specificationId ? { specificationId: short(e.specificationId) } : {}), ...(e.profile ? { profile: e.profile } : {}) }
-  if (e instanceof RuleSetNotFound) return { kind: "RuleSetNotFound", requested: e.requested }
-  if (e instanceof RuleFileError && e.message === OUTDATED) return { kind: "outdated" }
-  // Rules that do not compile were not delivered correctly, for example by a proxy that answers with a page of its own.
-  const rules = e instanceof RuleFileError || e instanceof RuleSetCompileError
-  return { kind: e instanceof InputError ? "InputError" : rules ? "rules" : "other", message: short(e instanceof Error ? e.message : String(e)) }
-}
-
-/** A long text from a file, cut to what a person would read. */
-const short = (s: string) => (s.length > 2000 ? `${s.slice(0, 2000)}…` : s)
 
 /** Keeps the most severe findings, so that hundreds of reports fit into memory. `counts` still has all of them. */
 const trim = (report: Report, max: number): Report => ({

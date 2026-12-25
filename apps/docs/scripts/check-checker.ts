@@ -9,6 +9,7 @@ import { checkFile } from "../src/components/batch/check-file.ts"
 import { collect, type Source } from "../src/components/batch/files.ts"
 import { renewing } from "../src/components/checker/renewing.ts"
 import type { Response } from "../src/components/checker/validator.worker.ts"
+import { describeError } from "../src/components/checker/describe-error.ts"
 import { startValidator } from "../src/components/checker/start-validator.ts"
 import { canVerify, OUTDATED, verifiedRules } from "../src/components/checker/verified-rules.ts"
 import { ruleFixes } from "../src/lib/rule-fixes.ts"
@@ -74,6 +75,14 @@ await assert.rejects(createValidator({ rules: changed(newer["unknown step kind"]
 // More rule sets, sources or files are no problem.
 const more = { ...shipped, manifest: async () => ({ ...manifest, comment: "new", ruleSets: [...manifest.ruleSets, { ...manifest.ruleSets[0]!, id: "another" }] }) }
 assert.equal((await createValidator({ rules: verifiedRules(more, more.file) }).validate(invalid)).valid, false)
+
+// A part of the validator's own code that does not arrive is no fault of the file.
+assert.deepEqual(describeError(Object.assign(new Error("Failed to load chunk"), { name: "ChunkLoadError" })), { kind: "start" })
+const kindFor = (rules: RuleSource) => createValidator({ rules }).validate(valid).then(() => "ok", (e) => describeError(e).kind)
+const old = changed(newer["unknown step kind"])
+assert.equal(await kindFor(verifiedRules(old, old.file)), "outdated")
+assert.equal(await kindFor({ ...shipped, manifest: () => Promise.reject(new Error("503")) }), "rules")
+assert.equal(describeError(new Error("unexpected")).kind, "other")
 
 // On a page without a secure connection, browsers leave out crypto.subtle.
 assert.ok(canVerify())

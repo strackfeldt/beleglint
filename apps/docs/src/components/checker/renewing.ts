@@ -1,8 +1,11 @@
 import type { startValidator } from "./start-validator.ts"
+import type { CheckError } from "./validator.worker.ts"
 
 type Validator = Pick<ReturnType<typeof startValidator>, "call" | "stop">
 
-/** Replaces the validator before the next request when it could not load the rules, so that trying again helps. */
+const NOT_LOADED: ReadonlyArray<string> = ["start", "rules", "outdated"] satisfies ReadonlyArray<CheckError["kind"]>
+
+/** Replaces the validator before the next request when it could not load its code or the rules, so that trying again helps. */
 export const renewing = (start: () => Validator): Validator => {
   let current = start()
   let failed = false
@@ -15,7 +18,7 @@ export const renewing = (start: () => Validator): Validator => {
       }
       const used = current
       const response = await used.call(...request)
-      if (used === current && !response.ok && (response.error.kind === "rules" || response.error.kind === "outdated")) failed = true
+      if (used === current && !response.ok && NOT_LOADED.includes(response.error.kind)) failed = true
       return response
     },
     stop: () => current.stop(),
