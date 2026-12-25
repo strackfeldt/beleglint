@@ -45,12 +45,12 @@ for (const file of ["create.mdx", "create.de.mdx"]) {
 // The server of the Node guide answers as the guide says.
 for (const file of ["node.mdx", "node.de.mdx"]) {
   const example = /```js title="server\.mjs"\n([^`]*)```/.exec(readFileSync(join(docs, file), "utf8"))?.[1]
-  assert.ok(example && example.includes("server.listen(3000)"), `no example in ${file}`)
-  const code = example.replace("server.listen(3000)", "server.listen(0, () => console.log(server.address().port))") // any free port
+  assert.ok(example && example.includes('server.listen(3000, "127.0.0.1")'), `no example in ${file}`)
+  const code = example.replace('server.listen(3000, "127.0.0.1")', 'server.listen(0, "127.0.0.1", () => console.log(server.address().port))') // any free port
   const server = spawn(process.execPath, ["--conditions=source", "--input-type=module", "-e", code], { cwd: join(import.meta.dirname, ".."), stdio: ["ignore", "pipe", "inherit"] })
   try {
     const [port] = await Promise.race([once(server.stdout, "data"), once(server, "exit").then(() => assert.fail(`the server in ${file} stopped`))])
-    const post = (body: string) => fetch(`http://localhost:${Number(port)}`, { method: "POST", body })
+    const post = (body: string) => fetch(`http://127.0.0.1:${Number(port)}`, { method: "POST", body })
     const answer = await post(sample("broken.xml"))
     assert.equal(answer.status, 200)
     const report = (await answer.json()) as typeof broken.report

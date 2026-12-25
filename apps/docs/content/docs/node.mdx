@@ -44,7 +44,7 @@ const server = createServer(async (request, response) => {
   }
 })
 
-server.listen(3000)
+server.listen(3000, "127.0.0.1") // only reachable from this computer
 ```
 
 Create the validator once and keep it. It compiles the rules for the first invoice of a kind and reuses them afterwards.
@@ -60,9 +60,9 @@ node server.mjs
 ```
 
 ```sh
-curl --data-binary @broken.xml http://localhost:3000
+curl --data-binary @broken.xml http://127.0.0.1:3000
 ```
 
-The server reads each upload into memory. Before you make it public, limit the size of uploads.
+The server reads each upload into memory. Limit the size of uploads before you remove `"127.0.0.1"` and let other computers reach it.
 
 In a framework, only the reading of the file changes: pass the bytes of the upload to `validator.validate`.

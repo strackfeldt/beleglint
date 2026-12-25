@@ -44,7 +44,7 @@ const server = createServer(async (request, response) => {
   }
 })
 
-server.listen(3000)
+server.listen(3000, "127.0.0.1") // nur von diesem Computer aus erreichbar
 ```
 
 Erstelle den Validator einmal und behalte ihn. Er kompiliert die Regeln bei der ersten Rechnung einer Art und verwendet sie danach wieder.
@@ -60,9 +60,9 @@ node server.mjs
 ```
 
 ```sh
-curl --data-binary @broken.xml http://localhost:3000
+curl --data-binary @broken.xml http://127.0.0.1:3000
 ```
 
-Der Server liest jeden Upload in den Speicher. Begrenze die Größe der Uploads, bevor du ihn öffentlich machst.
+Der Server liest jeden Upload in den Speicher. Begrenze die Größe der Uploads, bevor du `"127.0.0.1"` entfernst und andere Computer darauf zugreifen lässt.
 
 In einem Framework ändert sich nur, wie du die Datei liest: Übergib die Bytes des Uploads an `validator.validate`.
