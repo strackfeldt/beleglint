@@ -2,6 +2,7 @@ import { createContext, use } from "react"
 import { ruleTitles as germanTitles } from "@beleglint/docs/src/lib/rule-titles.de.ts"
 import { ruleTitles as englishTitles } from "@beleglint/docs/src/lib/rule-titles.ts"
 import type { Locale } from "../../shared/decimal"
+import { hasRate } from "../../shared/draft"
 import type { CheckError, InvoiceIssue } from "../../shared/types"
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -56,6 +57,7 @@ const en = {
   create: {
     fresh: "New invoice",
     freshDone: "Started a new invoice. Your company and payment details stay.",
+    freshWithoutAccount: "Started a new invoice. Your company stays; the bank details of the payee do not.",
     seller: "Your company",
     buyer: "Customer",
     name: "Name",
@@ -97,7 +99,8 @@ const en = {
     addLine: "Add line",
     removeLine: "Remove line",
     net: "Net total",
-    vatOf: (rate: string, category: string) => (category === "S" ? `VAT ${rate} %` : `VAT (${category})`),
+    vatOf: (rate: string, category: string) => (category === "S" ? `VAT ${rate} %` : hasRate(category) ? `VAT ${rate} % (${category})` : `VAT (${category})`),
+    splitPayment: (rate: string) => `VAT ${rate} % paid by the buyer to the tax office`,
     gross: "Total with VAT",
     prepaid: "Already paid",
     due: "Amount due",
@@ -108,6 +111,9 @@ const en = {
     iban: "IBAN",
     bic: "BIC",
     accountName: "Account holder",
+    accountRemoved: "The bank details were removed with the payee",
+    accountRemovedHint: "They said where the payee gets the money. Put them back only if they are yours.",
+    putBack: "Put back",
     mandateId: "Mandate reference",
     creditorId: "Creditor identifier",
     debtorIban: "Customer’s IBAN",
@@ -212,6 +218,7 @@ const de: Text = {
   create: {
     fresh: "Neue Rechnung",
     freshDone: "Neue Rechnung begonnen. Deine Firmen- und Zahlungsdaten bleiben.",
+    freshWithoutAccount: "Neue Rechnung begonnen. Deine Firmendaten bleiben, die Bankdaten des Zahlungsempfängers nicht.",
     seller: "Deine Firma",
     buyer: "Kunde",
     name: "Name",
@@ -253,7 +260,8 @@ const de: Text = {
     addLine: "Position hinzufügen",
     removeLine: "Position entfernen",
     net: "Summe netto",
-    vatOf: (rate, category) => (category === "S" ? `USt. ${rate} %` : `USt. (${category})`),
+    vatOf: (rate, category) => (category === "S" ? `USt. ${rate} %` : hasRate(category) ? `USt. ${rate} % (${category})` : `USt. (${category})`),
+    splitPayment: (rate) => `USt. ${rate} %, die der Käufer ans Finanzamt zahlt`,
     gross: "Summe brutto",
     prepaid: "Bereits bezahlt",
     due: "Zu zahlen",
@@ -264,6 +272,9 @@ const de: Text = {
     iban: "IBAN",
     bic: "BIC",
     accountName: "Kontoinhaber",
+    accountRemoved: "Mit dem Zahlungsempfänger wurden die Bankdaten entfernt",
+    accountRemovedHint: "Sie gaben an, wohin der Zahlungsempfänger sein Geld bekommt. Stell sie nur wieder her, wenn es deine sind.",
+    putBack: "Wiederherstellen",
     mandateId: "Mandatsreferenz",
     creditorId: "Gläubiger-ID",
     debtorIban: "IBAN des Kunden",

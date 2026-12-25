@@ -4,6 +4,7 @@
 // from a donor document), values (code lists, dates, amounts ± 1 cent, identifiers, empty text)
 // and attributes (scheme / currency / unit codes). Most mutants stay XSD-valid, so the Schematron
 // steps run. Deterministic for a given random source.
+import { DATES, NUMBERS, TEXTS } from "./values.ts"
 import { Element, parseXmlDocument, serializeToWellFormedString, type Document, type Node } from "slimdom"
 
 export type Random = () => number
@@ -111,6 +112,11 @@ export const mutateOnce = (doc: Document, rnd: Random, donors: ReadonlyArray<Doc
     const dec = v.includes(".") ? v.split(".")[1]!.length : 0
     const step = dec ? 10 ** -dec : 1
     const n = Number(v)
+    if (rnd() < 0.3) {
+      const [label, change] = pick(rnd, NUMBERS)
+      e.textContent = change(v)
+      return { kind: "number", path: path(e), detail: `${v} → ${label}` }
+    }
     const choice = pick(rnd, [n + step, n - step, -n, n * 2, 0])
     e.textContent = choice.toFixed(dec)
     return { kind: "number", path: path(e), detail: `${v} → ${e.textContent}` }
@@ -119,6 +125,11 @@ export const mutateOnce = (doc: Document, rnd: Random, donors: ReadonlyArray<Doc
     // Value from the pool, or a value copied from another leaf (cross-field consistency rules).
     const e = pick(rnd, leaves)
     const old = e.textContent ?? ""
+    if (rnd() < 0.25) {
+      const [label, change] = pick(rnd, /^\d{4}-\d\d-\d\d$/.test(old) ? DATES : TEXTS)
+      e.textContent = change(old)
+      return { kind: "value", path: path(e), detail: `${old} → ${label}` }
+    }
     e.textContent = rnd() < 0.75 ? pick(rnd, VALUES) : (pick(rnd, leaves).textContent ?? "")
     return { kind: "value", path: path(e), detail: `${old} → ${e.textContent}` }
   }
@@ -137,4 +148,4 @@ export const mutateOnce = (doc: Document, rnd: Random, donors: ReadonlyArray<Doc
 }
 
 export const parse = (xml: string) => parseXmlDocument(xml)
-export const serialize = (doc: Document) => `<?xml version="1.0" encoding="UTF-8"?>\n${serializeToWellFormedString(doc)}\n`
+export const serialize = (doc: Document) => `<?xml version="1.0" encoding="UTF-8"?>\n${serializeToWellFormedString(doc).replaceAll("\r", "&#13;")}\n`

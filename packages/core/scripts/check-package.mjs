@@ -38,12 +38,31 @@ try {
   }
   visit("index.d.ts")
   visit("create.d.ts")
+  visit("read.d.ts")
+
+  // Calls of users in TypeScript, against the packed types.
+  copyFileSync(join(core, "scripts/consumer.ts"), join(dir, "consumer.mts"))
+  run("node", [join(core, "node_modules/typescript/bin/tsc"), "--noEmit", "--strict", "--target", "es2022", "--module", "nodenext", "--types", "", "--ignoreConfig", "consumer.mts"])
 
   // Creating an invoice, as in the README.
   const create = /```js\n([^`]*createInvoice\([^`]*)```/.exec(readFileSync(join(core, "README.md"), "utf8"))?.[1]
   assert.ok(create, "no createInvoice example in README.md")
   writeFileSync(join(dir, "create.mjs"), create)
   assert.equal(run("node", ["create.mjs"]), "1140.00 216.60 1356.60\n")
+
+  // Reading an invoice, as in the README, and without loading what validates one.
+  const read = /```js\n([^`]*readInvoice\([^`]*)```/.exec(readFileSync(join(core, "README.md"), "utf8"))?.[1]
+  assert.ok(read, "no readInvoice example in README.md")
+  writeFileSync(join(dir, "read.mjs"), read)
+  copyFileSync(join(core, "test/fixtures/en16931.ubl.xml"), join(dir, "invoice.xml"))
+  assert.equal(run("node", ["read.mjs"]), "INV/2026/99 Lieferant e.K. 9319.09\n")
+  for (const entry of ["read.js", "workerd/read.js"]) {
+    const { metafile } = await build({ absWorkingDir: dist, entryPoints: [entry], bundle: true, splitting: true, format: "esm", write: false, metafile: true, outdir: "out", external: ["node:*", "#*", "*.wasm"], logLevel: "error" })
+    const main = Object.values(metafile.outputs).find((o) => o.entryPoint === entry)
+    const loaded = main.imports.filter((i) => i.kind === "import-statement" && !i.external).reduce((n, i) => n + metafile.outputs[i.path].bytes, main.bytes)
+    // The reader is about 105 kB. With the full XML parser, the smallest part it must not load, it would be over 145 kB.
+    assert.ok(loaded < 130_000, `${entry} loads ${loaded} bytes at once`)
+  }
 
   // The quick start of the README, on the valid fixture and with the change the README suggests.
   const example = /```js\n(.*?validate\(.*?)```/s.exec(readFileSync(join(core, "README.md"), "utf8"))?.[1]
@@ -91,6 +110,10 @@ const { validate } = createValidator({ rules: rulesFromMemory(manifest, Object.f
     () => run("npx", ["--no", "--", "beleglint", "broken.xml"]),
     (e) => e.status === 1 && /^broken\.xml: invalid\n[^]*\/rules\/BR-CO-16\n$/.test(e.stdout),
   )
+
+  run("npx", ["--no", "--", "beleglint", "read", "invoice.xml", "-o", "invoice.json"])
+  assert.equal(JSON.parse(readFileSync(join(dir, "invoice.json"), "utf8")).invoice.number, "INV/2026/99")
+  assert.match(run("npx", ["--no", "--", "beleglint", "convert", "--to", "cii", "--allow-differences", "invoice.xml"]), /CrossIndustryInvoice/)
 
   console.log(`package ok: ${mb.toFixed(1)} MB installed, without effect`)
 } finally {

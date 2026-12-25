@@ -5,8 +5,10 @@
 // that is no number, two items where one is allowed) or is merely unusual throws BAIL. The caller
 // then evaluates that very expression with fontoxpath. For this to be sound, an error may never go
 // unnoticed: an operand is only skipped where fontoxpath skips it too, or if it is `safe`.
-import { add, divide, multiply, subtract } from "./decimal.ts"
+import { NumberError, numbers, type Decimal, type Long } from "../exact.ts"
+import { add, divide, fromDouble, multiply, parseDecimal, subtract } from "./decimal.ts"
 import { parseXPath, type Ast, type Axis, type Comparison, type Mention, type NameTest, type Step, type Test } from "./parse.ts"
+import { compareText, doubleText, isBlank, normalizeSpace, split, substring, translatePattern, trim, upperCase } from "./text.ts"
 import { nameId, TEXT, TEXTS, workOn, type Tree } from "./tree.ts"
 
 export const BAIL = Symbol("evaluate with fontoxpath")
@@ -20,7 +22,8 @@ const unsupported = (): never => {
 
 // Item types. A node is its row; a text node is the row of its element.
 type Type = "node" | "text" | "untyped" | "string" | "integer" | "decimal" | "double" | "boolean" | "date" | "empty" | "mixed"
-type Item = number | string | boolean
+/** An integer or a decimal is a number if that stands for it (decimal.ts), a Long otherwise. */
+type Item = number | string | boolean | Long
 type Visit = (row: number) => boolean
 /** Calls `f` for nodes until it returns true: in any order, possibly more than once per node. */
 type Walk = (n: number, f: Visit) => boolean
@@ -426,7 +429,8 @@ const atomize = (e: Expr): Expr => {
     : new Values(e, value, i)
 }
 
-const isNumber = (t: Type) => t === "integer" || t === "decimal" || t === "double"
+const isDecimal = (t: Type) => t === "integer" || t === "decimal"
+const isNumber = (t: Type) => isDecimal(t) || t === "double"
 const isText = (t: Type) => t === "string" || t === "untyped"
 
 /** May evaluating `one` throw? */
@@ -439,18 +443,36 @@ const stringArg = (e: Expr): Expr => {
   return a
 }
 
-const NUMERIC = /^[ \t\n\r]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)[ \t\n\r]*$/
-const parseNumber = (s: string): number => {
+/** Calculate with numbers of any length. An error is left to fontoxpath. */
+const exactly = <A>(f: () => A | undefined): A => {
+  try {
+    return f() ?? bail()
+  } catch (e) {
+    if (e instanceof NumberError) return bail()
+    throw e
+  }
+}
+const isLong = (v: Item | undefined): v is Long => typeof v === "object"
+
+/** @param s text that may have white space around it */
+const readDecimal = (s: string): Decimal => {
   // Plain digits, by far the most common.
   let digits = s.length > 0 && s.length < 16
   for (let i = 0; digits && i < s.length; i++) {
     const c = s.charCodeAt(i)
     digits = c >= 48 && c <= 57
   }
-  return digits ? +s : NUMERIC.test(s) ? parseFloat(s) : bail()
+  if (digits) return +s
+  const t = trim(s)
+  return parseDecimal(t) ?? exactly(() => numbers.read(t))
+}
+const DOUBLE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
+const readDouble = (s: string): number => {
+  const t = trim(s)
+  return DOUBLE.test(t) ? parseFloat(t) : bail()
 }
 const parseBoolean = (s: string): boolean => {
-  const t = /^[ \t\n\r]/.test(s) || /[ \t\n\r]$/.test(s) ? s.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, "") : s
+  const t = trim(s)
   return t === "true" || t === "1" ? true : t === "false" || t === "0" ? false : bail()
 }
 /** A date as YYYYMMDD. */
@@ -473,12 +495,11 @@ const stringOf = (type: Type): ((v: Item) => string) => {
       return textValue as (v: Item) => string
     case "integer":
     case "decimal":
-      return (v) => String(v).replace("e", "E")
+      // Below 0.000001, JavaScript writes an exponent.
+      return (v) => (isLong(v) || (Math.abs(v as number) < 1e-6 && v !== 0) ? numbers.text(v as Decimal) : String(v))
     case "double":
-      return (v) => {
-        if (!Number.isFinite(v) || Object.is(v, -0)) bail()
-        return String(v).replace("e", "E").replace("E+", "E")
-      }
+      // Of more than 15 digits, there may be several choices.
+      return (v) => (Math.abs(v as number) >= 2 ** 53 || /(?:\d\.?){16}/.test(String(v).replace(/^-?[0.]*/, "")) || (v !== 0 && Math.abs(v as number) < 1e-6) ? bail() : doubleText(v as number))
     case "date":
       return unsupported()
     default:
@@ -494,7 +515,7 @@ const converter = (from: Type, to: "number" | "boolean" | "string"): { readonly 
   if (to === "string") return isText(type) ? { safe: rawSafe, convert: raw ?? ((v) => v) } : unsupported()
   if (to === "number" ? isNumber(type) : type === "boolean") return { safe: true, convert: (v) => v }
   if (type !== "untyped") return unsupported()
-  const parse = to === "number" ? parseNumber : parseBoolean
+  const parse = to === "number" ? readDouble : parseBoolean
   return { safe: false, convert: raw ? (v) => parse(raw(v)) : (v) => parse(v as string) }
 }
 
@@ -507,6 +528,26 @@ const COMPARE: Readonly<Record<Comparison, (a: Item, b: Item) => boolean>> = {
   ">=": (a, b) => a >= b,
 }
 
+const COMPARE_TEXT: typeof COMPARE = {
+  ...COMPARE,
+  "<": (a, b) => compareText(a as string, b as string) < 0,
+  "<=": (a, b) => compareText(a as string, b as string) <= 0,
+  ">": (a, b) => compareText(a as string, b as string) > 0,
+  ">=": (a, b) => compareText(a as string, b as string) >= 0,
+}
+
+const compareDecimals = (op: Comparison): ((a: Item, b: Item) => boolean) => {
+  const compare = COMPARE[op]
+  return (a, b) => (isLong(a) || isLong(b) ? compare(numbers.compare(a as Decimal, b as Decimal), 0) : compare(a, b))
+}
+
+/** The comparison of two numbers, and what to do with them before: a decimal and a double are compared as doubles. */
+const numeric = (l: Type, op: Comparison, r: Type) => {
+  const decimals = isDecimal(l) && isDecimal(r)
+  return { compare: decimals ? compareDecimals(op) : COMPARE[op], operand: decimals ? (v: Item) => v : asDouble }
+}
+const asDouble = (v: Item): Item => (isLong(v) ? numbers.toDouble(v) : v)
+
 const generalComparison = (l: Expr, op: Comparison, r: Expr): Expr => {
   const i = info(l, r)
   if (l.type === "empty" || r.type === "empty") {
@@ -516,7 +557,7 @@ const generalComparison = (l: Expr, op: Comparison, r: Expr): Expr => {
   const atomic = (t: Type): Type => (t === "node" || t === "text" ? "untyped" : t)
   const lt = atomic(l.type)
   const rt = atomic(r.type)
-  const compare = COMPARE[op]
+  let compare = (isText(lt) && isText(rt) ? COMPARE_TEXT : COMPARE)[op]
   let cl: (v: Item) => Item
   let cr: (v: Item) => Item
   let safe: boolean
@@ -526,12 +567,21 @@ const generalComparison = (l: Expr, op: Comparison, r: Expr): Expr => {
   } else {
     const to = isNumber(lt) || isNumber(rt) ? "number" : lt === "boolean" || rt === "boolean" ? "boolean" : "string"
     if (to === "boolean" && op !== "=" && op !== "!=") unsupported()
-    // Comparing a string with a number or a boolean is an error; only untyped values are cast.
-    const a = converter(l.type, to)
-    const b = converter(r.type, to)
+    // Comparing a string with a number or a boolean is an error; only untyped values are cast. Whether
+    // -0 is less than 0 then depends on how they are written, on either side.
+    const mayDiffer = to === "number" && (lt === "untyped" || rt === "untyped")
+    const zero = (c: ReturnType<typeof converter>, t: Type): typeof c => (mayDiffer && !isDecimal(t) ? { safe: false, convert: (v) => ((v = c.convert(v)), Object.is(v, -0) ? bail() : v) } : c)
+    const a = zero(converter(l.type, to), lt)
+    const b = zero(converter(r.type, to), rt)
     cl = a.convert
     cr = b.convert
     safe = a.safe && b.safe
+    if (to === "number") {
+      const n = numeric(lt, op, rt)
+      compare = n.compare
+      if (isDecimal(lt)) cl = n.operand
+      if (isDecimal(rt)) cr = n.operand
+    }
   }
   const both = { safe: i.safe && safe, depends: i.depends }
   const stop = l.safe && safe
@@ -553,7 +603,7 @@ const generalComparison = (l: Expr, op: Comparison, r: Expr): Expr => {
   let set: Set<Item> | undefined
   const visit = (v: Item): boolean => {
     const x = cl(v)
-    if (set ? set.has(x) : ys ? ys.some((y) => compare(x, y)) : compare(x, y)) {
+    if (set ? x === x && set.has(x) : ys ? ys.some((y) => compare(x, y)) : compare(x, y)) {
       found = true
       return stop
     }
@@ -582,7 +632,7 @@ const generalComparison = (l: Expr, op: Comparison, r: Expr): Expr => {
       return false
     }
     ys = all.map(cr)
-    set = op === "=" && ys.length > 8 ? new Set(ys) : undefined
+    set = op === "=" && ys.length > 8 && !ys.some(isLong) ? new Set(ys) : undefined
     return scan(n)
   }, both)
 }
@@ -592,11 +642,11 @@ const valueComparison = (left: Expr, op: Comparison, right: Expr): Expr => {
   const r = atomize(right)
   const same = (isNumber(l.type) && isNumber(r.type)) || (isText(l.type) && isText(r.type) && (op === "=" || op === "!=")) || (l.type === "boolean" && r.type === "boolean" && op === "=")
   if (!same) unsupported()
-  const compare = COMPARE[op]
+  const { compare, operand } = isNumber(l.type) ? numeric(l.type, op, r.type) : { compare: COMPARE[op], operand: (v: Item) => v }
   return atom("boolean", (n) => {
     const x = l.one(n)
     const y = r.one(n)
-    return x === undefined || y === undefined ? undefined : compare(x, y)
+    return x === undefined || y === undefined ? undefined : compare(operand(x), operand(y))
   }, { safe: oneSafe(l) && oneSafe(r), depends: l.depends | r.depends })
 }
 
@@ -608,15 +658,33 @@ const arithmetic = (left: Expr, op: "+" | "-" | "*" | "div", right: Expr): Expr 
   const cl = converter(l.type, "number").convert
   const cr = converter(r.type, "number").convert
   const type: Type = l.type === "double" || r.type === "double" || l.type === "untyped" || r.type === "untyped" ? "double" : l.type === "integer" && r.type === "integer" && op !== "div" ? "integer" : "decimal"
-  const compute: (x: number, y: number) => number =
-    type === "decimal"
-      ? { "+": add, "-": subtract, "*": multiply, div: (x: number, y: number) => divide(x, y) ?? bail() }[op]
-      : { "+": (x: number, y: number) => x + y, "-": (x: number, y: number) => x - y, "*": (x: number, y: number) => x * y, div: (x: number, y: number) => x / y }[op]
+  const i = { safe: false, depends: l.depends | r.depends }
+  if (type === "double") {
+    const compute = { "+": (x: number, y: number) => x + y, "-": (x: number, y: number) => x - y, "*": (x: number, y: number) => x * y, div: (x: number, y: number) => x / y }[op]
+    return atom(type, (n) => {
+      const x = l.one(n)
+      const y = r.one(n)
+      return x === undefined || y === undefined ? undefined : compute(asDouble(cl(x)) as number, asDouble(cr(y)) as number)
+    }, i)
+  }
+  const short = { "+": add, "-": subtract, "*": multiply, div: divide }[op]
+  const long = op === "div" ? quotient(l.type === "integer", r.type === "integer") : { "+": numbers.add, "-": numbers.subtract, "*": numbers.multiply }[op]
   return atom(type, (n) => {
-    const x = l.one(n)
-    const y = r.one(n)
-    return x === undefined || y === undefined ? undefined : compute(cl(x) as number, cr(y) as number)
-  }, { safe: false, depends: l.depends | r.depends })
+    const x = l.one(n) as Decimal | undefined
+    const y = r.one(n) as Decimal | undefined
+    if (x === undefined || y === undefined) return undefined
+    return (typeof x === "number" && typeof y === "number" ? short(x, y) : undefined) ?? exactly(() => long(x, y))
+  }, i)
+}
+
+/**
+ * A quotient that is rounded, which depends on whether the operands are integers. What is certainly one
+ * has that type; a decimal may also be one, for example if it comes from an `if` with both.
+ */
+const quotient = (xInteger: boolean, yInteger: boolean) => (x: Decimal, y: Decimal): Decimal | undefined => {
+  const possible = (v: Decimal, integer: boolean) => (integer ? [true] : numbers.isWhole(v) ? [false, true] : [false])
+  const [result, ...others] = possible(x, xInteger).flatMap((p) => possible(y, yInteger).map((q) => numbers.divide(x, y, p, q)))
+  return others.every((other) => numbers.compare(other, result!) === 0) ? result : undefined
 }
 
 /** One type for expressions that are alternatives or parts of one sequence. */
@@ -1212,9 +1280,9 @@ const cast = (type: string, e: Expr): Expr => {
     }, safe ? { safe: oneSafe(a), depends: a.depends } : i)
   switch (type) {
     case "decimal":
-      if (isText(a.type)) return from("decimal", (v) => parseNumber(v as string))
+      if (isText(a.type)) return from("decimal", (v) => readDecimal(v as string))
       if (a.type === "integer" || a.type === "decimal") return from("decimal", (v) => v)
-      return a.type === "double" ? from("decimal", (v) => (Number.isFinite(v) ? v : bail())) : unsupported()
+      return a.type === "double" ? from("decimal", (v) => fromDouble(v as number) ?? (Number.isFinite(v) ? exactly(() => numbers.fromDouble(v as number)) : bail())) : unsupported()
     case "boolean":
       if (isText(a.type)) return from("boolean", (v) => parseBoolean(v as string))
       return a.type === "boolean" ? a : unsupported()
@@ -1241,101 +1309,21 @@ const countPoints = (s: string): number => {
   return n
 }
 
-const normalizeSpace = (s: string): string => {
-  // Nothing to do for a value without white space other than single inner spaces.
-  let previous = 32
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i)
-    if (c < 32 || c >= 127 || (c === 32 && previous === 32)) return s.trim().replace(/\s+/g, " ")
-    previous = c
-  }
-  return previous === 32 && s.length > 0 ? s.slice(0, -1) : s
+const patterns = new Map<string, RegExp | undefined>()
+const patternFor = (pattern: string): RegExp => {
+  if (!patterns.has(pattern)) patterns.set(pattern, translatePattern(pattern))
+  return patterns.get(pattern) ?? bail()
 }
+export const matches = (input: string, pattern: string): boolean => patternFor(pattern).test(input)
 
-// XML Schema regular expressions to JavaScript, for the constructs both share. They differ in what
-// a digit is beyond Latin letters, and JavaScript takes characters beyond the BMP for two. JavaScript
-// also takes braces and brackets that mean nothing for themselves, which is an error in XPath.
-const patterns = new Map<string, RegExp | null>()
-const translatePattern = (pattern: string): RegExp | null => {
-  let out = ""
-  let inClass = false
-  /** Where the characters of the class begin. */
-  let start = 0
-  /** Whether a range may begin with the last character. */
-  let single = false
-  for (let i = 0; i < pattern.length; i++) {
-    const c = pattern[i]!
-    if (c > "~" || c < " ") return null
-    // In a class, a hyphen is only clear at its start and end and between two single characters.
-    if (inClass && c === "-" && !(start === i || pattern[i + 1] === "]" || (single && pattern[i + 1] !== "-" && !/^\\[sd]/.test(pattern.slice(i + 1))))) return null
-    single = inClass && c !== "-" && (pattern[i - 1] !== "-" || i - 1 === start)
-    if (c === "\\") {
-      const e = pattern[++i]
-      if (e === "s" || e === "d") single = false
-      if (e === "s") out += inClass ? " \\t\\n\\r" : "[ \\t\\n\\r]"
-      else if (e === "d") out += inClass ? "0-9" : "[0-9]"
-      else if (e !== undefined && /[-.\\?*+{}()[\]|^$nrt]/.test(e)) out += "\\" + e
-      else return null
-    } else if (inClass) {
-      if (c === "[" || (c === "-" && pattern[i + 1] === "[")) return null
-      if (c === "]") inClass = false
-      out += c
-    } else if (c === "[") {
-      inClass = true
-      out += c
-      if (pattern[i + 1] === "^") out += pattern[++i]
-      start = i + 1
-      if (pattern[i + 1] === "]") return null
-    } else if (c === ".") out += "[^\\n\\r]"
-    else if (c === "{") {
-      const quantifier = /^\{\d+(?:,\d*)?\}(?!\?)/.exec(pattern.slice(i, i + 24))?.[0]
-      if (!quantifier) return null
-      out += quantifier
-      i += quantifier.length - 1
-    } else if (c === "}" || c === "]") return null
-    else if (c === "(" && pattern[i + 1] === "?") return null
-    else if (/[?*+]/.test(c) && pattern[i + 1] === "?") return null
-    else out += c
-  }
-  try {
-    return inClass ? null : new RegExp(out)
-  } catch {
-    return null
-  }
-}
-export const matches = (input: string, pattern: string): boolean => {
-  let re = patterns.get(pattern)
-  if (re === undefined) patterns.set(pattern, (re = translatePattern(pattern)))
-  if (!re) return bail()
-  for (let i = 0; i < input.length; i++) {
-    const c = input.charCodeAt(i)
-    if (c > 0x24f && ((c >= 0xd800 && c < 0xe000) || pattern.includes("\\d"))) bail()
-  }
-  return re.test(input)
-}
-
-const splitters = new Map<string, RegExp>()
+const splitters = new Map<string, RegExp | undefined>()
 const tokenize = (input: string, pattern: string): string[] => {
-  let re = splitters.get(pattern)
-  if (!re) {
-    try {
-      re = new RegExp(pattern, "g")
-    } catch {
-      return bail()
-    }
-    if (re.test("")) bail()
-    splitters.set(pattern, re)
+  if (!splitters.has(pattern)) {
+    const re = translatePattern(pattern, "g")
+    // To match nothing is an error.
+    splitters.set(pattern, re && "".search(re) < 0 ? re : undefined)
   }
-  re.lastIndex = 0
-  const out: string[] = []
-  let at = 0
-  for (let m = re.exec(input); m; m = re.exec(input)) {
-    if (m[0] === "") bail()
-    out.push(input.slice(at, m.index))
-    at = re.lastIndex
-  }
-  out.push(input.slice(at))
-  return out
+  return split(input, splitters.get(pattern) ?? bail())
 }
 
 /** A function of strings, where an absent argument counts as "". */
@@ -1373,13 +1361,13 @@ const sum = (e: Expr, anyZero = false): Expr => {
       const items = a.all(n)
       // The sum of nothing is the integer 0, not a double.
       if (items.length === 0 && !anyZero) bail()
-      let total = 0
+      // Starting with 0 would turn -0 into 0.
+      let total = items.length === 0 ? 0 : -0
       for (const v of items) total += convert(v) as number
       return total
     }, i)
   }
-  if (a.type === "integer") return atom("integer", (n) => (a.all(n) as number[]).reduce((x, y) => x + y, 0), i)
-  if (a.type === "decimal") return atom("decimal", (n) => (a.all(n) as number[]).reduce(add, 0), i)
+  if (a.type === "integer" || a.type === "decimal") return atom(a.type, (n) => (a.all(n) as Decimal[]).reduce((x, y) => (typeof x === "number" && typeof y === "number" ? add(x, y) : undefined) ?? exactly(() => numbers.add(x, y)), 0), i)
   return unsupported()
 }
 
@@ -1387,7 +1375,10 @@ const distinct = (e: Expr): Expr => {
   const a = atomize(e)
   if (a.type === "empty") return a
   if (!isText(a.type) && a.type !== "integer" && a.type !== "decimal") unsupported()
-  return atoms(a.type, (n) => [...new Set(a.all(n))], a)
+  return atoms(a.type, (n) => {
+    const items = a.all(n)
+    return items.some(isLong) ? [...new Map(items.map((v) => [String(v), v])).values()] : [...new Set(items)]
+  }, a)
 }
 
 /** normalize-space(); a test need not read all of a long text. */
@@ -1396,7 +1387,7 @@ class Normalized extends Atom {
   constructor(e: Expr) {
     const value = ofStrings("string", [e], normalizeSpace)
     super("string", (n) => value.one(n), value)
-    this.hasText = ofStrings("boolean", [e], (s) => /\S/.test(s))
+    this.hasText = ofStrings("boolean", [e], (s) => !isBlank(s))
   }
   override test(n: number) {
     return this.hasText.test(n)
@@ -1486,7 +1477,7 @@ const call = (prefix: string, local: string, args: ReadonlyArray<Ast>, env: Env)
     case "string-length/1":
       return ofStrings("integer", strings(), countPoints)
     case "upper-case/1":
-      return ofStrings("string", strings(), (s) => s.toUpperCase())
+      return ofStrings("string", strings(), upperCase)
     case "contains/2": {
       const [list, code] = args as [Ast, Ast]
       if (list.kind === "string" && isPadded(code)) {
@@ -1517,10 +1508,8 @@ const call = (prefix: string, local: string, args: ReadonlyArray<Ast>, env: Env)
       return atom("string", (n) => {
         const v = (text.one(n) ?? "") as string
         const from = Math.round((bounds[0]!.one(n) ?? bail()) as number)
-        const length = bounds[1] ? Math.round((bounds[1].one(n) ?? bail()) as number) : Infinity
-        const start = Math.max(from - 1, 0)
-        const end = from + length - 1
-        return countPoints(v) === v.length ? v.slice(start, end) : [...v].slice(start, end).join("")
+        const length = bounds[1] ? Math.round((bounds[1].one(n) ?? bail()) as number) : undefined
+        return substring(v, from, length)
       }, { safe: false, depends: info(text, ...bounds).depends })
     }
     case "tokenize/2": {
@@ -1547,10 +1536,14 @@ const call = (prefix: string, local: string, args: ReadonlyArray<Ast>, env: Env)
       const e = atomize(arg(0))
       if (!isNumber(e.type) && e.type !== "untyped") unsupported()
       const convert = converter(e.type, "number").convert
-      const f = local === "abs" ? Math.abs : Math.round
+      const exact = e.type === "integer" || e.type === "decimal"
+      // `+ 0` turns -0 into 0, which only doubles have.
+      const f = local === "abs" ? Math.abs : exact ? (x: number) => Math.round(x) + 0 : Math.round
       return atom(e.type === "untyped" ? "double" : e.type, (n) => {
         const v = e.one(n)
-        return v === undefined ? undefined : f(convert(v) as number)
+        if (v === undefined) return undefined
+        if (isLong(v)) return local === "abs" ? numbers.abs(v) : numbers.round(v)
+        return f(convert(v) as number)
       }, { safe: oneSafe(e) && e.type !== "untyped", depends: e.depends })
     }
     default:
@@ -1620,7 +1613,7 @@ const compileOne = (ast: Ast, env: Env): Expr => {
     case "string":
       return constant("string", ast.value)
     case "number":
-      return constant(ast.double ? "double" : Number.isInteger(ast.value) ? "integer" : "decimal", ast.value)
+      return constant(ast.type, ast.value)
     case "var":
       return env.variable(ast.name) ?? unsupported()
     case "context":
@@ -1667,8 +1660,8 @@ const compileOne = (ast: Ast, env: Env): Expr => {
       if (!isNumber(e.type)) unsupported()
       if (e.constant && e.one(0) !== 0) return constant(e.type, -(e.one(0) as number))
       return atom(e.type, (n) => {
-        const v = e.one(n) as number | undefined
-        return v === undefined ? undefined : v * -1
+        const v = e.one(n) as Decimal | undefined
+        return v === undefined ? undefined : isLong(v) ? numbers.negative(v) : e.type === "double" ? -v : 0 - v
       }, { safe: oneSafe(e), depends: e.depends })
     }
     case "union": {
@@ -1836,9 +1829,14 @@ export const compileXPath = (source: string | Ast, names: Names, variable: (name
 
 /** `string-join((e) ! string(.), ' ')` */
 export const joined = (e: Expr): ((n: number) => string) | undefined => {
+  const all = texts(e)
+  return all && ((n) => all(n).join(" "))
+}
+/** Every item as text. */
+export const texts = (e: Expr): ((n: number) => string[]) | undefined => {
   try {
     const text = stringOf(e.type)
-    return (n) => e.all(n).map(text).join(" ")
+    return (n) => e.all(n).map(text)
   } catch (x) {
     if (x === UNSUPPORTED) return undefined
     throw x

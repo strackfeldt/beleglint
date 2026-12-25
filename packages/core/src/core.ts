@@ -4,11 +4,11 @@ import { compileRuleSet, filesOf, isSameStep, runRuleSet, SchemaError, type Comp
 import { checksum } from "./checksum.ts"
 import { schemaLocations } from "./fast/xsd.ts"
 import { readImage, type Image } from "./image/image.ts"
-import { parseInputAsync } from "./input.ts"
+import { parseInputAsync, UnreadableError } from "./input.ts"
 import { fontoxpath, libxml2, Missing, withMissing, xmlParser } from "./lazy.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
 import { isShippedStep } from "./shipped.ts"
-import { inspect, pickVersion, ruleSetKey, selectRuleSet } from "./select.ts"
+import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet, type UnclearMatch } from "./select.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, Severity, ValidateOptions } from "./types.ts"
 
 /** An expected failure, to be thrown as the error class of that name. */
@@ -50,8 +50,11 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
   }
   const ruleSets = async () => [...(await getManifest()).ruleSets, ...custom.map((c) => c.ruleSet)]
 
-  /** Its files may differ from others of the same path. */
-  const customOf = (rs: RuleSet) => custom.find((c) => ruleSetKey(c.ruleSet) === ruleSetKey(rs))
+  /** Its files may differ from others of the same path, and it may be named like an official one. */
+  const customOf = (rs: RuleSet) => custom.find((c) => c.ruleSet === rs)
+  const isOwn = (rs: RuleSet) => customOf(rs) !== undefined
+  /** To choose from: of two with the same name and version, the user's own comes first. */
+  const candidates = async () => [...custom.map((c) => c.ruleSet), ...(await getManifest()).ruleSets]
   const loadFile = async (rs: RuleSet, path: string): Promise<Uint8Array> => {
     const f = customOf(rs)?.files[path]
     if (f !== undefined) return typeof f === "string" ? new TextEncoder().encode(f) : f
@@ -130,30 +133,29 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       }
     })
 
-  const cache = new Map<string, { readonly ruleSet: RuleSet; readonly loading: Promise<CompiledRuleSet> }>()
+  const cache = new Map<RuleSet, Promise<CompiledRuleSet>>()
   /** Most rule sets have steps in common with others. Sharing them saves time and memory. */
   const compiledSteps = async (rs: RuleSet): Promise<ReadonlyArray<CompiledStep>> => {
     if (customOf(rs)) return []
-    const others = [...cache.values()].filter((c) => !customOf(c.ruleSet) && c.ruleSet.steps.some((a) => rs.steps.some((b) => isSameStep(a, b))))
-    const loaded = await Promise.all(others.map((c) => c.loading.catch(() => undefined)))
+    const others = [...cache].filter(([other]) => !customOf(other) && other.steps.some((a) => rs.steps.some((b) => isSameStep(a, b))))
+    const loaded = await Promise.all(others.map(([, loading]) => loading.catch(() => undefined)))
     return loaded.flatMap((c) => c?.steps ?? [])
   }
   const compiled = (rs: RuleSet): Promise<CompiledRuleSet> => {
-    const key = ruleSetKey(rs)
-    const found = cache.get(key)
-    const entry = found ?? { ruleSet: rs, loading: loadRuleSet(rs) }
-    if (!found) entry.loading.catch(() => cache.get(key) === entry && cache.delete(key))
+    const found = cache.get(rs)
+    const loading = found ?? loadRuleSet(rs)
+    if (!found) loading.catch(() => cache.get(rs) === loading && cache.delete(rs))
     // The most recently used one is last.
-    cache.delete(key)
-    cache.set(key, entry)
+    cache.delete(rs)
+    cache.set(rs, loading)
     if (cache.size > cacheCapacity) cache.delete(cache.keys().next().value!)
-    return entry.loading
+    return loading
   }
 
   const resolveRequested = (requested: string, all: ReadonlyArray<RuleSet>, date: string) => {
     const exact = all.find((r) => ruleSetKey(r) === requested)
     if (exact) return { ruleSet: exact, reason: `requested ${requested}` }
-    const picked = pickVersion(all.filter((r) => r.id === requested), date)
+    const picked = pickVersion(preferOwn(all.filter((r) => r.id === requested), date, isOwn), date)
     if (picked) return { ruleSet: picked.ruleSet, reason: `requested ${requested}; version ${picked.ruleSet.version} ${picked.note}` }
     throw new Failure("RuleSetNotFound", `unknown rule set "${requested}"`, { requested })
   }
@@ -169,13 +171,15 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     const today = new Date(started).toISOString().slice(0, 10)
     const date = opts.date ?? info.issueDate ?? today
     const dateSource = opts.date ? "date given by caller" : info.issueDate ? "invoice issue date" : "today; no issue date found"
-    const all = await ruleSets()
+    const all = await candidates()
 
+    let unclear: ReadonlyArray<UnclearMatch> = []
     let chosen: { ruleSet: RuleSet; reason: string; selection: "auto" | "manual" }
     if (opts.ruleSet) {
       chosen = { ...resolveRequested(opts.ruleSet, all, date), selection: "manual" }
     } else {
-      const sel = await withMissing(() => selectRuleSet(all, doc, date, dateSource))
+      const sel = await withMissing(() => selectRuleSet(all, doc, date, dateSource, isOwn))
+      unclear = sel.unclear ?? []
       if (sel.kind === "none") {
         const hint = info.profile
           ? ` Detected profile: ${info.profile}; no shipped rule set covers it.`
@@ -184,7 +188,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
             : info.syntax
               ? ""
               : " The root element is not a UBL Invoice/CreditNote or a CII CrossIndustryInvoice."
-        throw new Failure("NoMatchingRuleSet", sel.reason + "." + hint, {
+        throw new Failure("NoMatchingRuleSet", sel.reason + "." + hint + unclear.map((u) => ` It is not known whether ${u.ruleSet} is for this document: its match ${u.expr} cannot be evaluated: ${u.error}`).join(""), {
           ...(info.specificationId ? { specificationId: info.specificationId } : {}),
           ...(info.profile ? { profile: info.profile } : {}),
         })
@@ -193,25 +197,30 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     }
 
     const c = await compiled(chosen.ruleSet)
-    const run = await using(chosen.ruleSet, () => runRuleSet(c, bytes, doc, opts.schematronAfterXsdErrors ? { schematronAfterXsdErrors: true } : {}))
+    const run = await using(chosen.ruleSet, () => runRuleSet(c, bytes, doc, opts.schematronAfterXsdErrors ? { schematronAfterXsdErrors: true } : {})).catch((e: unknown) => {
+      if (!(e instanceof UnreadableError)) throw e
+      throw new Failure("InputError", `the XML cannot be checked: ${e.message}`)
+    })
     const counts: Record<Severity, number> = { error: 0, warning: 0, information: 0 }
     for (const f of run.findings) counts[f.severity]++
+    const problems = [...unclear.map((u) => ({ step: "selection", ruleId: undefined, expr: u.expr, error: `it is not known whether ${u.ruleSet} is for this document: ${u.error}` })), ...run.problems]
+    const complete = problems.length === 0 && run.steps.every((s) => s.status !== "skipped")
     return {
-      valid: counts.error === 0 && run.problems.length === 0 && run.steps.every((s) => s.status !== "skipped"),
-      complete: run.problems.length === 0 && run.steps.every((s) => s.status !== "skipped"),
+      valid: counts.error === 0 && complete,
+      complete,
       ruleSet: { id: chosen.ruleSet.id, version: chosen.ruleSet.version, title: chosen.ruleSet.title, selection: chosen.selection, reason: chosen.reason },
       document,
       findings: run.findings,
       counts,
       steps: run.steps,
-      problems: run.problems,
+      problems,
       durationMs: now() - started,
     }
   }
 
   /** Load everything a validation with this rule set could need. */
   const warmUp = async (requested: string, now: () => number = Date.now): Promise<void> => {
-    const { ruleSet } = resolveRequested(requested, await ruleSets(), new Date(now()).toISOString().slice(0, 10))
+    const { ruleSet } = resolveRequested(requested, await candidates(), new Date(now()).toISOString().slice(0, 10))
     const c = await compiled(ruleSet)
     await using(ruleSet, () => {
       xmlParser.get()

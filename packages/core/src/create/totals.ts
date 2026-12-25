@@ -2,7 +2,7 @@
 // VAT is rounded once for each breakdown entry (BR-CO-10 to BR-CO-17).
 import { type Issues, lineId, type Path, vatEntries } from "./check.ts"
 import { cents, exact, formatCents, fromCents, normalise } from "./decimal.ts"
-import type { Adjustment, InvoiceInput, InvoiceTotals, Vat } from "./types.ts"
+import type { Adjustment, CoreInvoiceInput, InvoiceTotals, Vat } from "./types.ts"
 
 const HUNDRED = { units: 100n, scale: 0 }
 
@@ -14,7 +14,7 @@ const DEFAULT_EXEMPTIONS: Partial<Record<Vat["category"], { readonly reason: str
   O: { reason: "Nicht steuerbare Leistung", code: "VATEX-EU-O" },
 }
 
-export const rateOf = (vat: Vat): string => (vat.category === "S" ? normalise(vat.rate) : "0")
+export const rateOf = (vat: Vat): string => ("rate" in vat && vat.rate !== undefined ? normalise(vat.rate) : "0")
 
 export const adjustmentCents = (a: Adjustment): bigint => ("amount" in a && a.amount !== undefined ? cents(exact(a.amount)) : percentOf(a as Extract<Adjustment, { percent: unknown }>))
 const percentOf = (a: Extract<Adjustment, { percent: unknown }>) => cents(exact(a.baseAmount), exact(a.percent), HUNDRED)
@@ -33,7 +33,7 @@ export interface VatGroup {
   readonly code?: { readonly text: string; readonly path?: Path }
 }
 
-const groupVat = (invoice: InvoiceInput, lineNets: ReadonlyArray<bigint>, issues: Issues): VatGroup[] => {
+const groupVat = (invoice: CoreInvoiceInput, lineNets: ReadonlyArray<bigint>, issues: Issues): VatGroup[] => {
   const amounts = [...lineNets, ...(invoice.allowances ?? []).map((a) => -adjustmentCents(a)), ...(invoice.charges ?? []).map(adjustmentCents)]
   const groups = new Map<string, Array<{ vat: Vat; path: Path; amount: bigint }>>()
   vatEntries(invoice).forEach((entry, i) => {
@@ -65,7 +65,7 @@ export interface Calculated {
 }
 
 /** `invoice` must have passed the input checks. */
-export const calculate = (invoice: InvoiceInput, issues: Issues): Calculated => {
+export const calculate = (invoice: CoreInvoiceInput, issues: Issues): Calculated => {
   const lineNets = invoice.lines.map((l) => cents(exact(l.quantity), exact(l.unitPrice), exact(l.priceBaseQuantity ?? 1)) - sumOf(l.allowances) + sumOf(l.charges))
   const groups = groupVat(invoice, lineNets, issues)
   const lineTotal = sum(lineNets)
@@ -74,7 +74,9 @@ export const calculate = (invoice: InvoiceInput, issues: Issues): Calculated => 
   const net = lineTotal - allowances + charges
   const vat = sum(groups.map((g) => g.tax))
   const gross = net + vat
-  const prepaid = cents(exact(invoice.prepaidAmount ?? 0))
+  // Split payment: the buyer pays this VAT to the tax office. EN 16931 states it as already paid.
+  const split = sum(groups.filter((g) => g.category === "B").map((g) => g.tax))
+  const prepaid = cents(exact(invoice.prepaidAmount ?? 0)) + split
   const rounding = cents(exact(invoice.roundingAmount ?? 0))
   const due = gross - prepaid + rounding
 
@@ -84,6 +86,11 @@ export const calculate = (invoice: InvoiceInput, issues: Issues): Calculated => 
     const expected = invoice.expectedTotals?.[key]
     if (expected === undefined || cents(exact(expected)) === calculated[key]) continue
     issues.add(["expectedTotals", key], `Expected ${formatCents(cents(exact(expected)))}, but the invoice adds up to ${formatCents(calculated[key])}${key === "vat" ? ` (${explain})` : ""}.`, undefined, "totals")
+  }
+
+  if (invoice.taxCurrency) {
+    const converted = cents(exact(invoice.taxCurrency.vat))
+    if (converted * vat < 0n) issues.add(["taxCurrency", "vat"], `Must have the same sign as the VAT total of the invoice, ${formatCents(vat)}.`, "PEPPOL-EN16931-R055")
   }
 
   return {

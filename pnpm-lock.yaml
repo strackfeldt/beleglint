@@ -303,6 +303,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.3)
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       postcss:
         specifier: ^8.5.34
         version: 8.5.34
@@ -312,6 +315,25 @@ importers:
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
+
+  apps/server:
+    dependencies:
+      beleglint:
+        specifier: workspace:*
+        version: link:../../packages/core
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   examples/cloudflare-worker:
     dependencies:

@@ -4,6 +4,7 @@
 // Those it cannot compile, or that meet something it leaves alone, and those of all other rules are
 // evaluated by fontoxpath on the document's nodes, so error messages are always fontoxpath's.
 import type { Document, Node } from "../dom.ts"
+import { NumberError } from "../exact.ts"
 import { useFloats } from "../fast/decimal.ts"
 import { nodeAt, rowOf, treeOfDocument } from "../fast/documents.ts"
 import type { Tree } from "../fast/tree.ts"
@@ -49,14 +50,12 @@ export interface RunHooks {
  * Plausible engine bugs. Each must cause KoSIT mismatches on the corpus, or the corpus is too weak:
  * - every-rule-matches: no "first matching rule per pattern wins"
  * - first-node-only: a rule fires on its first context node only
- * - float-decimals: xs:decimal arithmetic in binary floating point (unpatched fontoxpath)
+ * - float-decimals: xs:decimal arithmetic in binary floating point (as fontoxpath has it)
  * - warnings-as-errors: assert flags ignored, everything is an error
  */
 export type Fault = "every-rule-matches" | "first-node-only" | "float-decimals" | "warnings-as-errors"
 
 export const runSchematron = (schema: CompiledSchematron, doc: Document, hooks: RunHooks = {}): SchematronResult => {
-  const g = globalThis as { __beleglintFault?: string }
-  if (hooks.fault) g.__beleglintFault = hooks.fault
   useFloats(hooks.fault === "float-decimals")
   const tree = treeOfDocument(doc)
   begin(tree)
@@ -65,7 +64,6 @@ export const runSchematron = (schema: CompiledSchematron, doc: Document, hooks: 
   } finally {
     finish()
     useFloats(false)
-    delete g.__beleglintFault
   }
 }
 
@@ -78,7 +76,7 @@ const attempt = <A>(fast: ((row: number) => A) | undefined, row: Context): A | u
   try {
     return fast(row)
   } catch (e) {
-    if (e !== BAIL) throw e
+    if (e !== BAIL && !(e instanceof NumberError)) throw e
     return undefined
   }
 }
@@ -192,7 +190,8 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks): Schematro
       const { evaluateXPathToString } = engine()
       try {
         return evaluateXPathToString(expr(), nodeOf(row), null, null, options)
-      } catch {
+      } catch (e) {
+        problems.push({ expr: expr(), id: a.id, error: message(e) })
         return onError
       }
     }

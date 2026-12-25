@@ -1,0 +1,120 @@
+# The server, its container image and the GitHub Action (action.yml).
+# Publishing the image is OFF until the repository variable IMAGE_PUBLISH is "true". Then a version of
+# apps/server on main that has no GitHub release yet is pushed to ghcr.io and released as
+# server-v<version>. The version changes when the "Version packages" PR is merged (release.yml). If
+# publishing fails, run the workflow again: it continues with the image that was built
+# (apps/server/release.mjs). The job "release" runs the same script without publishing anything.
+name: server
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @beleglint/server typecheck
+      - run: pnpm --filter @beleglint/server test # also runs the PHP and Python examples of the guide
+
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t beleglint-server -f apps/server/Dockerfile .
+      - name: Check invoices in the running container
+        run: |
+          docker run -d --name server --read-only --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8080:8080 beleglint-server
+          for _ in $(seq 30); do
+            health=$(docker inspect -f '{{.State.Health.Status}}' server)
+            if [ "$health" = healthy ]; then break; fi
+            sleep 1
+          done
+          docker logs server
+          test "$health" = healthy
+          test "$(docker inspect -f '{{.Config.User}}' server)" = 65532
+          check() { curl -sS --fail-with-body --data-binary "@apps/docs/public/samples/$1.xml" http://127.0.0.1:8080/v1/validate | jq .valid; }
+          test "$(check valid)" = true
+          test "$(check broken)" = false
+          docker stop server
+          test "$(docker inspect -f '{{.State.ExitCode}}' server)" = 0
+      - run: apps/server/test/out-of-memory.sh beleglint-server
+
+  release: # a dry run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - run: apps/server/test/release-dry-run.sh
+
+  action:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter beleglint build
+      - if: runner.os != 'Linux' # there, the job "test" runs them, too
+        run: pnpm --filter @beleglint/server exec vitest run test/action.test.ts test/files.test.ts
+      - name: A valid invoice, with beleglint of this checkout
+        uses: ./
+        with: { files: apps/docs/public/samples/valid.xml }
+        env: { BELEGLINT_CLI: "${{ github.workspace }}/packages/core/dist/cli.js" }
+      - name: An invalid invoice, with beleglint of this checkout (must fail)
+        id: invalid
+        continue-on-error: true
+        uses: ./
+        with: { files: apps/docs/public/samples }
+        env: { BELEGLINT_CLI: "${{ github.workspace }}/packages/core/dist/cli.js" }
+      - name: A valid invoice, with beleglint from npm
+        uses: ./
+        with: { files: "apps/docs/public/samples/v*.xml" }
+      - run: test "$OUTCOME" = failure
+        shell: bash
+        env: { OUTCOME: "${{ steps.invalid.outcome }}" }
+
+  publish:
+    needs: [test, image, release, action]
+    if: vars.IMAGE_PUBLISH == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/beleglint-server
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # to build a version from the commit that introduced it
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use # the default builder makes images for one processor only
+          node apps/server/release.mjs

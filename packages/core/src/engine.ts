@@ -1,7 +1,8 @@
 // Pure, synchronous core: compile a rule set from loaded files, run it against one document.
 import type { Document } from "./dom.ts"
 import { treeOfDocument } from "./fast/documents.ts"
-import { compileSchema, reachableFiles, schemaFiles, type FastSchema } from "./fast/xsd.ts"
+import type { Tree } from "./fast/tree.ts"
+import { compileSchema, reachableFiles, schemaFiles, valueOfError, type FastSchema } from "./fast/xsd.ts"
 import { openSchema, openSchematron, type Image } from "./image/image.ts"
 import { libxml2, Missing } from "./lazy.ts"
 import type { XsdValidator } from "./libxml2.ts"
@@ -18,7 +19,9 @@ export type CompiledStep =
       readonly step: XsdStep
       readonly validator: XsdValidator
       /** Whether a document is certainly valid; if not, `validator` decides. */
-      readonly isValid?: FastSchema | undefined
+      readonly isValid?: FastSchema["isValid"] | undefined
+      /** Values that `validator` accepts by mistake. Only shipped schemas are checked for them. */
+      readonly errors?: FastSchema["errors"] | undefined
     }
   | { readonly kind: "schematron"; readonly step: SchematronStep; readonly schema: CompiledSchematron }
 
@@ -76,6 +79,7 @@ export const compileRuleSet = (
         kind: "xsd",
         step,
         isValid: same.isValid,
+        errors: same.errors,
         get validator() {
           return same.validator
         },
@@ -85,11 +89,12 @@ export const compileRuleSet = (
       const image = images.get(step)
       // libxml2 reads all files that the schema leads to, also those that the fast check has no use for.
       const shipped = image !== undefined || (isShippedStep(step) && reachableFiles(step, text).every(isShipped))
-      const isValid = shipped ? compileSchema(image?.kind === "schema" ? openSchema(image) : schemaFiles(step, text)) : undefined
+      const fast = shipped ? compileSchema(image?.kind === "schema" ? openSchema(image) : schemaFiles(step, text)) : undefined
       const compiled: CompiledStep = {
         kind: "xsd",
         step,
-        isValid,
+        isValid: fast?.isValid,
+        errors: fast?.errors,
         get validator() {
           try {
             return (validator ??= libxml2.get().compileSchema(step, need))
@@ -139,6 +144,19 @@ export interface RunOptions {
   readonly hooks?: RunHooks
 }
 
+/** libxml2's errors, and those that it does not know. Each of its errors is for one place, of which several can have the same value. */
+const schemaErrors = (c: Extract<CompiledStep, { kind: "xsd" }>, tree: Tree, bytes: Uint8Array, doc: Document): ReadonlyArray<{ readonly message: string; readonly line?: number }> => {
+  if (tree.bytes === bytes && c.isValid?.(tree)) return []
+  const known = libxml2.get().schemaErrors(c.validator, bytes, doc, c.errors !== undefined)
+  const values = known.map((e) => valueOfError(e.message))
+  const isNew = ({ same }: { readonly same: string }) => {
+    const i = values.indexOf(same)
+    if (i >= 0) values[i] = undefined
+    return i < 0
+  }
+  return [...known, ...(c.errors?.(tree) ?? []).filter(isNew)]
+}
+
 /** Run every step. `bytes` feed the XSD step (libxml2), `doc` the Schematron steps (fontoxpath). */
 export const runRuleSet = (compiled: CompiledRuleSet, bytes: Uint8Array, doc: Document, options: RunOptions = {}): RunResult => {
   const { ruleSet } = compiled
@@ -151,7 +169,7 @@ export const runRuleSet = (compiled: CompiledRuleSet, bytes: Uint8Array, doc: Do
     const t0 = performance.now()
     if (c.kind === "xsd") {
       const tree = treeOfDocument(doc)
-      const errors = tree.bytes === bytes && c.isValid?.(tree) ? [] : libxml2.get().schemaErrors(c.validator, bytes)
+      const errors = schemaErrors(c, tree, bytes, doc)
       for (const err of errors)
         findings.push({ ruleId: "XSD", severity: severityOf(ruleSet, "XSD", "error"), declared: "error", message: err.message, ...(err.line ? { line: err.line } : {}), step: c.step.name })
       xsdFailed ||= errors.length > 0

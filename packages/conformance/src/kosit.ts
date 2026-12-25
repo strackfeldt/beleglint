@@ -96,7 +96,7 @@ export const startDaemon = async (configDir: string, port: number): Promise<Daem
   let proc: ChildProcess | undefined
   const alreadyUp = await fetch(url + "server/health").then((r) => r.ok, () => false)
   if (!alreadyUp) {
-    proc = spawn(java, ["-Xmx1g", "-jar", jar, "-s", join(configDir, "scenarios.xml"), "-r", configDir, "-D", "-G", "-H", "127.0.0.1", "-P", String(port)], { stdio: ["ignore", "ignore", "pipe"] })
+    proc = spawn(java, ["-Xmx1g", "-Duser.timezone=UTC", "-jar", jar, "-s", join(configDir, "scenarios.xml"), "-r", configDir, "-D", "-G", "-H", "127.0.0.1", "-P", String(port)], { stdio: ["ignore", "ignore", "pipe"] })
     let stderr = ""
     proc.stderr?.on("data", (d) => (stderr += String(d)))
     const deadline = Date.now() + 120_000

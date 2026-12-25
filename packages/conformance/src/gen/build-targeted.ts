@@ -106,7 +106,7 @@ const xsdErrors = (w: Work): string[] =>
 const fullCheck = (w: Work) => {
   const coverage = new Map<string, { pass: number; fail: number }>()
   const r = runOurs(enc.encode(serialize(w.doc)), config, manifest, { coverage })
-  const ok = r.scenario === w.scenario && r.xsdValid === true && r.schematronRan && r.problems.length === 0
+  const ok = r.scenario === w.scenario && r.xsdValid === true && r.schematron.some(Boolean) && r.problems.length === 0
   return { ok, coverage }
 }
 

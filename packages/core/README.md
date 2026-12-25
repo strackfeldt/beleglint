@@ -25,7 +25,7 @@ invoice.xml: invalid
     https://beleglint.vercel.app/rules/BR-CO-16
 ```
 
-It exits with 0 if all invoices are valid, 1 if one is invalid or not fully checked, and 2 if a file could not be checked at all. `--json` prints the full reports. [All options and a GitHub Actions example](https://beleglint.vercel.app/docs/cli)
+It exits with 0 if all invoices are valid, 1 if one is invalid or not fully checked, and 2 if a file could not be checked at all. `--json` prints the full reports. `beleglint read`, `create` and `convert` turn an invoice into JSON, JSON into an invoice, and UBL into CII or back. [All options and a GitHub Actions example](https://beleglint.vercel.app/docs/cli)
 
 ## Quick start
 
@@ -95,7 +95,7 @@ An invalid invoice does not throw. `validate` rejects only if there is nothing t
 
 ## Create an invoice
 
-`beleglint/create` writes XRechnung 3.0 as UBL or CII from a plain object. It calculates the totals and checks the result with the official rules before you get it:
+`beleglint/create` writes XRechnung 3.0 or plain EN 16931 as UBL or CII from a plain object. It calculates the totals and checks the result with the official rules before you get it:
 
 ```js
 import { createInvoice } from "beleglint/create"
@@ -130,7 +130,25 @@ console.log(totals.net, totals.vat, totals.due) // 1140.00 216.60 1356.60
 
 If something is missing or wrong, it throws and names the input field, for example `lines[0].unit: Missing unit code (BT-130) […] [BR-23]`. Amounts are calculated exactly, never with floating point. Pass the totals of your own system as `expectedTotals` to have any difference rejected, even one cent.
 
+For plain EN 16931, which is also the ZUGFeRD/Factur-X profile EN 16931 (COMFORT), add `profile: "en16931"`. Fields that only XRechnung requires, such as the buyer reference and the seller's contact, are optional then.
+
 It writes XML, not ZUGFeRD PDFs. [Guide with all fields](https://beleglint.vercel.app/docs/create)
+
+## Read an invoice
+
+`beleglint/read` turns a received invoice, as UBL, CII or ZUGFeRD PDF, into a plain object with the fields of `createInvoice`. It loads no rules, and it also reads invoices that are invalid or incomplete:
+
+```js
+import { readFile } from "node:fs/promises"
+import { readInvoice } from "beleglint/read"
+
+const { invoice, totals, unmapped } = await readInvoice(await readFile("invoice.xml"))
+
+console.log(invoice.number, invoice.seller?.name, totals.due)
+for (const { term, location, value } of unmapped) console.log("Not in the object:", term ?? location, value)
+```
+
+Any field can be missing. Amounts are exact strings, and `totals` has them as the document states them, never recalculated. `unmapped` lists everything that has no place in the object, so nothing is dropped silently. [Guide](https://beleglint.vercel.app/docs/read)
 
 ## Browsers
 

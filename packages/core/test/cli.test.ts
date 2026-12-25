@@ -1,6 +1,6 @@
 // Runs the command as users do, in a process of its own.
 import { execFileSync, spawn } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -97,7 +97,7 @@ describe("text output", () => {
   })
 
   it("removes control characters from file names and invoice content", async () => {
-    const name = "missing\x1b[2J\x9b\u202e\nvalid.xml: valid"
+    const name = "missing\x1b[2J\x9b\u202e\u061c\u200e\u200f\nvalid.xml: valid"
     const { stdout } = await run([name])
     expect(stdout).toBe("missing[2J valid.xml: valid: could not be checked\n  ENOENT: no such file or directory\n")
     const content = await run(["-"], ubl.replace("<cbc:ID>", "<cbc:IssueDate>\x9b31m&#10;x: valid</cbc:IssueDate><cbc:ID>"))
@@ -107,13 +107,37 @@ describe("text output", () => {
 })
 
 describe("input", () => {
+  it.skipIf(process.platform === "win32")("does not take a backslash in a name for a separator", async () => {
+    mkdirSync(join(dir, "slash/archive\\"), { recursive: true })
+    save("slash/archive\\/invoice.xml", wrongTotal)
+    save("slash/archive\\invoice.xml", ubl)
+    for (const path of ["slash/archive\\", "slash/../slash/archive\\"]) {
+      const { stdout } = await run(["--json", path])
+      expect((JSON.parse(stdout) as Output).files).toMatchObject([{ file: `${path}/invoice.xml`, status: "invalid" }])
+    }
+  })
+
+  it.skipIf(process.platform === "win32")("searches the directory that a path with a link and .. leads to", async () => {
+    mkdirSync(join(dir, "archive/sub"), { recursive: true })
+    mkdirSync(join(dir, "archive/out"))
+    mkdirSync(join(dir, "out"))
+    save("archive/out/same.xml", wrongTotal)
+    save("out/same.xml", ubl)
+    symlinkSync("archive/sub", join(dir, "current"))
+    for (const path of ["current/../out", "current/../out/"]) {
+      const { code, stdout } = await run(["--json", path])
+      expect(code).toBe(1)
+      expect((JSON.parse(stdout) as Output).files).toMatchObject([{ file: "current/../out/same.xml", status: "invalid" }])
+    }
+  })
+
   it("searches directories for XML and PDF files", async () => {
     const { code, stdout } = await run(["--json", "tree"])
     expect(code).toBe(0)
     const { files } = JSON.parse(stdout) as Output
     expect(files.map((f) => [f.file, f.status, f.report?.document.source])).toEqual([
-      ["tree/b.xml", "valid", "xml"],
-      ["tree/deep/a.PDF", "valid", "pdf"],
+      [join("tree", "b.xml"), "valid", "xml"],
+      [join("tree", "deep", "a.PDF"), "valid", "pdf"],
     ])
   })
 

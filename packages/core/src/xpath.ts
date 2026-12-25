@@ -1,5 +1,8 @@
-// Single import point for the vendored, decimal-patched fontoxpath build (see scripts/vendor-fontoxpath.mjs).
-import fontoxpath from "#fontoxpath"
+// Single import point for the vendored, patched fontoxpath build (see scripts/vendor-fontoxpath.mjs).
+import fontoxpath, { useExact } from "#fontoxpath"
+import { exact } from "./exact.ts"
+
+useExact(exact)
 
 export const {
   evaluateXPath,
