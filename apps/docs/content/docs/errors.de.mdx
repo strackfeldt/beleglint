@@ -35,7 +35,7 @@ In ZUGFeRD und Factur-X hat die Rechnung einen festen Namen. beleglint nimmt die
 
 Es zählen nur die Dateien, die das PDF aufführt: die in seiner Liste der Anhänge und die, die dem Dokument oder einer Seite zugeordnet sind (`/AF`). Andere zeigen PDF-Programme nicht an, und eine alte Version der Rechnung kann noch in der Datei stecken. Führt das PDF keine auf, sucht beleglint in allen Dateien, auf die das Dokument verweist, zum Beispiel in einer, die an einem Kommentar hängt.
 
-Tragen zwei verschiedene Dateien im PDF den Namen der Rechnung, bekommst du ebenfalls einen `InputError`: Ein Programm würde die eine buchen, ein anderes die andere.
+Tragen zwei verschiedene Dateien im PDF den Namen der Rechnung, bekommst du ebenfalls einen `InputError`: Ein Programm würde die eine buchen, ein anderes die andere. Das gilt auch für zwei verschiedene Rechnungen, wenn keine einen festen Namen hat; der Fehler nennt ihre Namen. Gleiche Dateien stören nicht.
 
 ## Große PDFs
 

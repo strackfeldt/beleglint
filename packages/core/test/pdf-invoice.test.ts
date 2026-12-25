@@ -122,6 +122,19 @@ describe("the invoice in a PDF", () => {
     expect(await extract({ "a.xml": summary, "b.xml": cii })).toBe("b.xml")
   })
 
+  it("is not chosen among several without a reserved name", async () => {
+    const error = "the PDF contains different invoices (a.xml, b.xml), so it is not clear which one counts"
+    expect(await extract({ "note.xml": "<note/>", "a.xml": cii, "b.xml": ubl })).toBe(error)
+    await expect(validate(await pdf({ "a.xml": cii, "b.xml": ubl }))).rejects.toMatchObject({ _tag: "beleglint/InputError", message: expect.stringContaining(error) as string })
+    // Also two of the same kind, and each name once.
+    expect(await extract({ "a.xml": cii, "same.xml": cii, "b.xml": before("<!-- 2 -->") })).toBe(error)
+    const many = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`${i}.xml`, before(`<!-- ${i} -->`)]))
+    expect(await extract(many)).toContain("(0.xml, 1.xml, 2.xml, 3.xml, 4.xml, 5.xml, 6.xml, 7.xml, 8.xml, 9.xml and 20 more)")
+    // The same content is no question, and neither are files that are not called XML. A reserved name decides.
+    expect(await extract({ "a.xml": cii, "b.xml": cii, "c.dat": ubl })).toBe("a.xml")
+    expect(await extract({ "a.xml": cii, "b.xml": ubl, "xrechnung.xml": cii })).toBe("xrechnung.xml")
+  })
+
   it("may have another name if no file has a reserved one", async () => {
     expect(await extract({ "note.xml": "<note/>", "order-x.xml": "<order/>", "Rechnung.XML": cii })).toBe("Rechnung.XML")
     expect(await extract({ "note.xml": "<note><Invoice/></note>" })).toBe("no invoice XML among the PDF's attachments (note.xml)")

@@ -1298,8 +1298,18 @@ const extractInvoice = async (pdf: Uint8Array): Promise<ExtractResult> => {
   // Of an encrypted file, there is nothing to compare or unpack.
   if (chosen && (!encrypted || check(chosen))) {
     const name = reserved ?? chosen.name.trim().toLowerCase()
-    if (attachments.some((a) => hasName(a, name) && !isSame(a, chosen)))
+    const compared = new Map<Uint8Array, boolean>()
+    const isOther = (a: Attachment) => {
+      let same = compared.get(a.bytes)
+      if (same === undefined) compared.set(a.bytes, (same = isSame(a, chosen)))
+      return !same
+    }
+    if (attachments.some((a) => hasName(a, name) && isOther(a)))
       return { ok: false, error: `the PDF contains different files named ${short(reserved ?? chosen.name)}, so it is not clear which one is the invoice` }
+    // Without a reserved name, nothing says which of several invoices is the one of this PDF.
+    const others = reserved ? [] : attachments.filter((a) => isXml(a) && check(a) && isOther(a)).map((a) => a.name)
+    if (check(chosen) && others.length)
+      return { ok: false, error: `the PDF contains different invoices (${listed([...new Set([chosen.name, ...others])])}), so it is not clear which one counts` }
     if (chosen.unsupported) return { ok: false, error: `${short(chosen.name)} in the PDF is compressed with ${short(chosen.unsupported)}, which is not supported` }
   }
   const root = chosen && rootOf(chosen.bytes)

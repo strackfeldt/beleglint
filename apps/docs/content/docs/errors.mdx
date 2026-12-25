@@ -35,7 +35,7 @@ In ZUGFeRD and Factur-X, the invoice has a fixed name. beleglint takes the first
 
 Only the files that the PDF lists count: those in its list of attachments, and those that the document or one of its pages is associated with (`/AF`). PDF programs show no others, and an old version of the invoice may still be in the file. If the PDF lists none, beleglint looks at every file that the document refers to, for example one attached to a comment.
 
-If two different files in the PDF have the name of the invoice, you get an `InputError`, too: one program would book the first, another one the second.
+If two different files in the PDF have the name of the invoice, you get an `InputError`, too: one program would book the first, another one the second. The same goes for two different invoices if none of them has a reserved name; the error lists their names. Equal files are fine.
 
 ## Large PDFs
 
