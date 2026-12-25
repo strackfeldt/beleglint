@@ -1,6 +1,6 @@
 // The GitHub Action as the runner starts it, with the command of this checkout.
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -65,6 +65,17 @@ describe("the action", () => {
   it("counts a file once, even if a pattern finds its directory, too", () => {
     const { stdout, summary } = action({ files: "out/**\n./out/valid.xml" })
     expect(stdout.match(/^::error/gm)).toHaveLength(1)
+    expect(summary).toContain("1 of 2 valid")
+  })
+
+  it("tells files apart that only look the same", () => {
+    mkdirSync(join(dir, "archive/sub"), { recursive: true })
+    writeFileSync(join(dir, "archive/same.xml"), wrongTotal)
+    writeFileSync(join(dir, "same.xml"), ubl)
+    symlinkSync("archive/sub", join(dir, "current"))
+    // The first one is archive/same.xml: ".." is the parent of where the link leads.
+    const { status, summary } = action({ files: "current/../same.xml\nsame.xml" })
+    expect(status).toBe(1)
     expect(summary).toContain("1 of 2 valid")
   })
 
