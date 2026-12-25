@@ -291,7 +291,7 @@ describe("received invoices", () => {
     const discounted: InvoiceInput = { ...minimal, allowances: [{ reason: "Rabatt", amount: "5.00", vat: { category: "S", rate: 19 } }] }
     const scheme = "<cbc:ID>X</cbc:ID><cbc:Percent>3</cbc:Percent><cac:TaxScheme><cbc:ID>OTHER</cbc:ID></cac:TaxScheme>"
     const subtotal = `<cac:TaxSubtotal><cbc:TaxAmount currencyID="EUR">35.00</cbc:TaxAmount><cac:TaxCategory>${scheme}</cac:TaxCategory></cac:TaxSubtotal>`
-    const trade = "<ram:TypeCode>OTHER</ram:TypeCode><ram:CategoryCode>X</ram:CategoryCode><ram:RateApplicablePercent>3</ram:RateApplicablePercent>"
+    const trade = "<ram:TypeCode>OTHER</ram:TypeCode><ram:CategoryCode>X</ram:CategoryCode><ram:DueDateTypeCode>5</ram:DueDateTypeCode><ram:RateApplicablePercent>3</ram:RateApplicablePercent>"
     const before = (extra: string, tag: string) => [new RegExp(`<${tag}>`, "g"), `${extra}<${tag}>`] as const
     const changes = {
       ubl: [
@@ -308,6 +308,8 @@ describe("received invoices", () => {
       expect({ invoice, totals }).toEqual({ invoice: plain.invoice, totals: plain.totals })
       expect(unmapped.filter((u) => u.value === "OTHER")).toHaveLength(syntax === "ubl" ? 4 : 3)
       expect(new Set(unmapped.map((u) => u.reason))).toEqual(new Set(["no-field"]))
+      // The terms are about VAT: BT-151 and, in CII, BT-8.
+      expect(unmapped.filter((u) => u.term)).toEqual([])
       // Not even if it is the only one.
       const only = await changed(minimal, syntax, [/>VAT</g, ">OTHER<"])
       expect(only.invoice.lines[0]).not.toHaveProperty("vat")

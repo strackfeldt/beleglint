@@ -66,17 +66,18 @@ export const fromUbl = (root: At, credit: boolean): Body => {
     const subtotals = total.all("cac:TaxSubtotal")
     if (!subtotals.length || subtotals.some(isVatSubtotal)) return true
     // The total of another tax. All of it is reported.
-    total.enter()
-    for (const subtotal of subtotals) subtotal.enter()
+    total.skip()
     return false
   })
   const isOurs = (total: At) => currency === undefined || (total.look("cbc:TaxAmount").one("@currencyID").peek ?? currency) === currency
   const taxTotal = taxTotals.find(isOurs)?.enter()
   for (const total of taxTotals) if (!isOurs(total)) total.look("cbc:TaxAmount").note("no-field", "BT-111")
   const vatBreakdown = (taxTotal?.all("cac:TaxSubtotal") ?? []).flatMap((subtotal) => {
-    subtotal.enter()
-    if (!isVatSubtotal(subtotal)) return []
-    const { category, rate, reason, reasonCode } = taxCategory(subtotal.one("cac:TaxCategory"))
+    if (!isVatSubtotal(subtotal)) {
+      subtotal.skip()
+      return []
+    }
+    const { category, rate, reason, reasonCode } = taxCategory(subtotal.enter().one("cac:TaxCategory"))
     const entry = fields<StatedTotals["vatBreakdown"][number]>({
       category: category.token(),
       rate: rate.as(decimal),

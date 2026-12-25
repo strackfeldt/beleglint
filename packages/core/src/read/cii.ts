@@ -81,9 +81,11 @@ export const fromCii = (root: At): Body => {
   const amount = amountIn(currency)
 
   const vatBreakdown = settlement.all("ram:ApplicableTradeTax").flatMap((at) => {
-    at.enter()
-    if (!isVatTax(at)) return []
-    const { category, rate, reason, reasonCode } = tax(at)
+    if (!isVatTax(at)) {
+      at.skip()
+      return []
+    }
+    const { category, rate, reason, reasonCode } = tax(at.enter())
     const entry = fields<StatedTotals["vatBreakdown"][number]>({
       category: category.token(),
       rate: rate.as(decimal),

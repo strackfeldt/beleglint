@@ -39,6 +39,8 @@ class Tracker {
   readonly taken = new Set<number>()
   /** Elements that a reader chose, among others of the same name. */
   readonly entered = new Set<number>()
+  /** Elements that are something else than their name suggests, so no term applies to their content. */
+  readonly skipped = new Set<number>()
   readonly notes = new Map<number, Note>()
   private readonly names = new Map<number, string>()
   private readonly children = new Map<number, ReadonlyMap<string, ReadonlyArray<number>>>()
@@ -123,7 +125,7 @@ export class At {
   /** The first child with this name that is `wanted`. The others are something else, not one too many. */
   which(name: string, wanted: (at: At) => boolean): At {
     const all = this.all(name)
-    for (const at of all) if (!wanted(at)) at.enter()
+    for (const at of all) if (!wanted(at)) at.skip()
     return (all.find(wanted) ?? new At(this.tracker, undefined)).enter()
   }
 
@@ -135,6 +137,11 @@ export class At {
   enter(): At {
     if (this.row !== undefined) this.tracker.entered.add(this.row)
     return this
+  }
+
+  /** Leave this out as something else than EN 16931 means here, e.g. another tax than VAT. Its content is reported. */
+  skip() {
+    if (this.row !== undefined) this.tracker.skipped.add(this.row)
   }
 
   /** The trimmed value without taking it; undefined if there is none. */
@@ -193,13 +200,13 @@ export interface Reading {
 export const track = (doc: Document): Reading => {
   const tree = treeOfDocument(doc)
   const tracker = new Tracker(tree)
-  const { taken, entered, notes } = tracker
+  const { taken, entered, skipped, notes } = tracker
 
   const rest = (terms: Readonly<Record<string, string>>) => {
     const found: UnmappedContent[] = []
-    const report = (row: number, location: string, path: string, repeated: boolean, attributes: ReadonlyArray<number> = []) => {
+    const report = (row: number, location: string, path: string | undefined, repeated: boolean, attributes: ReadonlyArray<number> = []) => {
       const note = notes.get(row)
-      const term = note?.term ?? (Object.hasOwn(terms, path) ? terms[path] : undefined)
+      const term = note?.term ?? (path !== undefined && Object.hasOwn(terms, path) ? terms[path] : undefined)
       found.push({
         location,
         value: tracker.text(row),
@@ -208,11 +215,11 @@ export const track = (doc: Document): Reading => {
         ...(term ? { term } : {}),
       })
     }
-    // The parsers limit how deep elements are nested, so recursion is safe.
-    const visit = (row: number, location: string, path: string, repeated: boolean) => {
+    // `path` is undefined in what was skipped. The parsers limit how deep elements are nested, so recursion is safe.
+    const visit = (row: number, location: string, path: string | undefined, repeated: boolean) => {
       const attributes = tracker.attributes(row).filter((a) => trim(tree.value(a)) && tree.nameOf(tree.name[a]!).namespace !== XSI)
       if (!taken.has(row) && trim(tracker.text(row))) report(row, location, path, repeated, attributes)
-      else for (const a of attributes) if (!taken.has(a)) report(a, `${location}/${tracker.name(a)}`, `${path}/${tracker.name(a)}`, repeated)
+      else for (const a of attributes) if (!taken.has(a)) report(a, `${location}/${tracker.name(a)}`, path === undefined ? undefined : `${path}/${tracker.name(a)}`, repeated)
 
       const children = tracker.elements(row)
       const used = new Set(children.filter((c) => entered.has(c)).map((c) => tracker.name(c)))
@@ -221,7 +228,9 @@ export const track = (doc: Document): Reading => {
         const name = tracker.name(child)
         const position = (positions.get(name) ?? 0) + 1
         positions.set(name, position)
-        visit(child, `${location}/${name}[${position}]`, path ? `${path}/${name}` : name, repeated || (used.has(name) && !entered.has(child)))
+        const skip = skipped.has(child)
+        const childPath = skip || path === undefined ? undefined : path ? `${path}/${name}` : name
+        visit(child, `${location}/${name}[${position}]`, childPath, repeated || (!skip && used.has(name) && !entered.has(child)))
       }
     }
     visit(1, `/${tracker.name(1)}[1]`, "", false)
