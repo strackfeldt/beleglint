@@ -97,6 +97,16 @@ describe("embedInvoice()", () => {
     }
   })
 
+  it("keeps the last readable version of a page that an update has damaged", async () => {
+    const old = Buffer.from(await makePdf([])).toString("latin1")
+    const start = /startxref\n(\d+)/.exec(old)![1]!
+    const damaged = "3 0 obj\n<< /Type /Page /Parent 2 0 R /Bad 1 2 >>\nendobj\n"
+    const update = `${old}${damaged}xref\n3 1\n${String(old.length).padStart(10, "0")} 00000 n \ntrailer\n<< /Size 9 /Root 1 0 R /Prev ${start} >>\nstartxref\n${old.length + damaged.length}\n%%EOF\n`
+    const { pdf } = await embedInvoice(Buffer.from(update, "latin1"), await cii())
+    expect(text(pdf)).toContain("<</Type /Page /Parent 2 0 R /MediaBox [0 0 595 842]")
+    expect(text(pdf)).not.toContain("/Bad")
+  })
+
   it("makes icons on a page that open the replaced invoice open the new one", async () => {
     const old = new TextDecoder().decode(fixture("xrechnung.cii.xml"))
     const pdf = pdfOf("", "", [
