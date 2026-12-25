@@ -1,10 +1,11 @@
 // Totals while the form is still incomplete. calculateTotals wants a whole invoice, so everything
 // that has no influence on the amounts is filled in here. Nothing of this reaches a real invoice.
-import { calculateTotals, type InvoiceInput, type InvoiceTotals } from "beleglint/create"
+import { calculateTotals, type InvoiceInput, type InvoiceTotals, type Line } from "beleglint/create"
 import type { Draft, Preview } from "../shared/types.ts"
 
-const address = { postalCode: "1", city: "-", country: "DE" }
-const party = { name: "-", address, electronicAddress: { scheme: "EM", value: "-" }, registrationId: { value: "-" } }
+const party = { name: "-", electronicAddress: { scheme: "EM", value: "-" }, registrationId: { value: "-" } }
+/** The fields of a line that decide its amount and VAT. */
+const AMOUNT_FIELDS: ReadonlyArray<string> = ["quantity", "unitPrice", "grossPrice", "priceDiscount", "priceBaseQuantity", "vat", "allowances", "charges"] satisfies ReadonlyArray<keyof Line>
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 const list = (value: unknown): ReadonlyArray<unknown> => (Array.isArray(value) ? value : [])
@@ -14,15 +15,17 @@ const withReason = (item: Record<string, unknown>) =>
   isObject(item.vat) && item.vat.category === "E" ? { ...item, vat: { exemptionReason: "-", ...item.vat } } : item
 
 const total = (draft: Draft, lines: ReadonlyArray<Record<string, unknown>>): InvoiceTotals | null => {
-  // VAT categories K and G need VAT IDs, O forbids them.
-  const vatId = lines.some((l) => isObject(l.vat) && l.vat.category === "O") ? {} : { vatId: "DE1" }
+  const has = (category: string) => [...lines, ...list(draft.allowances), ...list(draft.charges)].some((item) => isObject(item) && isObject(item.vat) && item.vat.category === category)
+  // VAT categories K and G need VAT IDs, O forbids them. B needs Italian addresses.
+  const vatId = has("O") ? {} : { vatId: "DE1" }
+  const address = { postalCode: "1", city: "-", country: has("B") ? "IT" : "DE" }
   const { currency, prepaidAmount, roundingAmount } = draft
   const input = {
     number: "-",
     issueDate: "2000-01-01",
     buyerReference: "-",
-    seller: { ...party, ...vatId, contact: { name: "-", phone: "-", email: "-" } },
-    buyer: { ...party, ...vatId },
+    seller: { ...party, address, ...vatId, contact: { name: "-", phone: "-", email: "-" } },
+    buyer: { ...party, address, ...vatId },
     delivery: { date: "2000-01-01", address },
     payment: { method: "other", code: "10" },
     lines,
@@ -42,7 +45,7 @@ const total = (draft: Draft, lines: ReadonlyArray<Record<string, unknown>>): Inv
 export const preview = (draft: Draft): Preview => {
   const lines = list(draft.lines).map((value, index) => {
     if (!isObject(value)) return null
-    const { period: _, ...line } = value
+    const line = Object.fromEntries(Object.entries(value).filter(([field]) => AMOUNT_FIELDS.includes(field)))
     const stub = withReason({ ...line, name: "-", unit: "C62", id: String(index) })
     const net = total({}, [stub])?.lines[0]?.net
     return net === undefined ? null : { stub, net }

@@ -1,6 +1,10 @@
 // Public contracts of beleglint/create. Names in the comments (BT-…, BG-…) are the EN 16931 terms.
+//
+// Types that start with Core hold what EN 16931 requires. XRechnung requires more; its types extend
+// them under the plain names, because it is the default.
 import type { BeleglintValidator } from "../index.ts"
 import type { Report, Severity } from "../types.ts"
+import type { CREDIT_NOTE_CODES, INVOICE_CODES, XRECHNUNG_CODES } from "./codes.ts"
 
 /** An exact decimal such as "12.50". A number is read as its shortest decimal text. */
 export type Decimal = number | string
@@ -18,23 +22,32 @@ export interface Identifier {
  *
  * - `S` standard or reduced rate, `Z` zero rated, `E` exempt
  * - `AE` reverse charge, `K` intra-community supply, `G` export outside the EU, `O` not subject to VAT
+ * - `L` IGIC (Canary Islands), `M` IPSI (Ceuta and Melilla), `B` Italian split payment
  */
 export type Vat =
   | { readonly category: "S"; readonly rate: Decimal }
+  | { readonly category: "L" | "M" | "B"; readonly rate: Decimal }
   | { readonly category: "Z" }
+  /** Needs a reason, a code (VATEX) or both. */
   | { readonly category: "E"; readonly exemptionReason: string; readonly exemptionCode?: string }
+  | { readonly category: "E"; readonly exemptionReason?: undefined; readonly exemptionCode: string }
   /** Code (VATEX) and German reason text have defaults. */
   | { readonly category: "AE" | "K" | "G" | "O"; readonly exemptionReason?: string; readonly exemptionCode?: string }
 
-export interface Address {
+export interface CoreAddress {
   readonly line1?: string
   readonly line2?: string
   readonly line3?: string
-  readonly postalCode: string
-  readonly city: string
+  readonly postalCode?: string
+  readonly city?: string
   readonly subdivision?: string
   /** ISO 3166-1 alpha-2, e.g. "DE". */
   readonly country: string
+}
+
+export interface Address extends CoreAddress {
+  readonly postalCode: string
+  readonly city: string
 }
 
 export interface Contact {
@@ -43,38 +56,76 @@ export interface Contact {
   readonly email?: string
 }
 
-export interface Party {
+export interface CoreParty {
   /** Legal name (BT-27, BT-44). */
   readonly name: string
   readonly tradingName?: string
-  readonly address: Address
+  readonly address: CoreAddress
   /** VAT identifier with country prefix (BT-31, BT-48). */
   readonly vatId?: string
   /** Legal registration, e.g. the commercial register number (BT-30, BT-47). */
   readonly registrationId?: Identifier
   /** Where the invoice is sent from or to (BT-34, BT-49); scheme "EM" is an e-mail address. */
-  readonly electronicAddress: { readonly scheme: string; readonly value: string }
+  readonly electronicAddress?: { readonly scheme: string; readonly value: string }
   readonly contact?: Contact
 }
 
-export interface Seller extends Party {
+export interface Party extends CoreParty {
+  readonly address: Address
+  readonly electronicAddress: { readonly scheme: string; readonly value: string }
+}
+
+export interface CoreSeller extends CoreParty {
   /** Tax number, "Steuernummer" (BT-32). */
   readonly taxNumber?: string
   /** Further legal information (BT-33). */
   readonly legalInfo?: string
   /** BT-29 */
   readonly identifiers?: ReadonlyArray<Identifier>
+}
+
+export interface Seller extends CoreSeller, Party {
+  readonly address: Address
+  readonly electronicAddress: Party["electronicAddress"]
   /** XRechnung requires all three (BR-DE-5, BR-DE-6, BR-DE-7). */
   readonly contact: Required<Contact>
 }
 
-export interface Buyer extends Party {
+export interface CoreBuyer extends CoreParty {
   /** BT-46 */
   readonly identifier?: Identifier
 }
 
-/** An allowance or charge: a fixed amount, or a percentage of a base amount. */
-export type Adjustment = { readonly reason: string; /** UNTDID 5189 / 7161 */ readonly reasonCode?: string } & (
+export interface Buyer extends CoreBuyer, Party {
+  readonly address: Address
+  readonly electronicAddress: Party["electronicAddress"]
+}
+
+/** Who receives the payment, if it is not the seller (BG-10). */
+export interface Payee {
+  /** BT-59; must differ from the seller's name. */
+  readonly name: string
+  /** BT-60 */
+  readonly identifier?: Identifier
+  /** Legal registration (BT-61). */
+  readonly registrationId?: Identifier
+}
+
+/** Who pays the VAT for the seller, "Steuervertreter" or "Fiskalvertreter" (BG-11). */
+export interface TaxRepresentative {
+  /** BT-62 */
+  readonly name: string
+  /** VAT identifier with country prefix (BT-63). */
+  readonly vatId: string
+  /** BG-12 */
+  readonly address: CoreAddress
+}
+
+/** An allowance or charge: a fixed amount, or a percentage of a base amount. Needs a reason, a code or both. */
+export type Adjustment = (
+  | { readonly reason: string; /** UNTDID 5189 / 7161 */ readonly reasonCode?: string }
+  | { readonly reason?: undefined; readonly reasonCode: string }
+) & (
   | { readonly amount: Decimal }
   | { readonly percent: Decimal; readonly baseAmount: Decimal }
 )
@@ -83,6 +134,14 @@ export type Adjustment = { readonly reason: string; /** UNTDID 5189 / 7161 */ re
 export interface Period {
   readonly start?: IsoDate
   readonly end?: IsoDate
+}
+
+/** A classification of the item, e.g. a CPV or customs tariff number (BT-158). */
+export interface Classification {
+  readonly code: string
+  /** UNTDID 7143, e.g. "STI" for CPV or "HS" for the customs tariff. */
+  readonly list: string
+  readonly listVersion?: string
 }
 
 export interface Line {
@@ -97,6 +156,10 @@ export interface Line {
   readonly unit: string
   /** Net price without VAT (BT-146). Not negative and never rounded. */
   readonly unitPrice: Decimal
+  /** Price before `priceDiscount`, without VAT (BT-148). `unitPrice` must be exactly `grossPrice` − `priceDiscount`. */
+  readonly grossPrice?: Decimal
+  /** Discount on the price (BT-147), for as many units as the price. Needs `grossPrice`. */
+  readonly priceDiscount?: Decimal
   /** The price is for this many units (BT-149), default 1. */
   readonly priceBaseQuantity?: Decimal
   readonly vat: Vat
@@ -106,49 +169,144 @@ export interface Line {
   readonly note?: string
   readonly sellerItemId?: string
   readonly buyerItemId?: string
+  /** Number from a common scheme, e.g. a GTIN with the scheme "0160" (BT-157). */
+  readonly standardItemId?: Required<Identifier>
+  readonly classifications?: ReadonlyArray<Classification>
+  /** ISO 3166-1 alpha-2 (BT-159). */
+  readonly originCountry?: string
+  /** Properties of the item, e.g. its color (BG-32). */
+  readonly attributes?: ReadonlyArray<{ readonly name: string; readonly value: string }>
   /** Line of the buyer's order (BT-132). */
   readonly orderLineId?: string
+  /** What the line is about, e.g. a meter (BT-128). The scheme is a UNTDID 1153 code. */
+  readonly invoicedObject?: Identifier
+  /** Where the buyer books the line (BT-133). */
+  readonly accountingReference?: string
 }
+
+/** A bank account (BG-17), by its IBAN or, where there is none, its national number. */
+export type BankAccount = { readonly bic?: string; readonly accountName?: string } & (
+  | { readonly iban: string; readonly accountId?: undefined }
+  | { readonly accountId: string; readonly iban?: undefined }
+)
+
+interface AnyPayment {
+  /** The payment means in words (BT-82). */
+  readonly text?: string
+  /** For the bank statement (BT-83). */
+  readonly reference?: string
+}
+
+type SharedPayment =
+  /** 58 is a SEPA credit transfer and the default for an IBAN, 30 any other. Or another UNTDID 4461 code. */
+  | (AnyPayment & { readonly method: "transfer"; readonly code?: string; /** More accounts to choose from. */ readonly furtherAccounts?: ReadonlyArray<BankAccount> } & BankAccount)
+  /** 48 (default) is any payment card, 54 a credit card, 55 a debit card. */
+  | (AnyPayment & {
+      readonly method: "card"
+      readonly code?: "48" | "54" | "55"
+      /** The last 4 to 6 digits (BT-87). Never the full number: ten characters at most. */
+      readonly cardNumber: string
+      /** BT-88 */
+      readonly cardholder?: string
+    })
+  /** Any other UNTDID 4461 code, e.g. "10" for cash. */
+  | (AnyPayment & { readonly method: "other"; readonly code: string })
+
+export type CorePayment =
+  | SharedPayment
+  | (AnyPayment & { readonly method: "sepa-direct-debit"; readonly code?: "49" | "59"; readonly mandateId?: string; readonly creditorId?: string; readonly debtorIban?: string })
 
 export type Payment =
-  /** 58 (default) is a SEPA credit transfer, 30 any other. */
-  | { readonly method: "transfer"; readonly code?: "30" | "58"; readonly iban: string; readonly bic?: string; readonly accountName?: string; readonly reference?: string }
-  | { readonly method: "sepa-direct-debit"; readonly mandateId: string; readonly creditorId: string; readonly debtorIban: string; readonly reference?: string }
-  /** Any other UNTDID 4461 code, e.g. "10" for cash. */
-  | { readonly method: "other"; readonly code: string; readonly text?: string; readonly reference?: string }
+  | SharedPayment
+  /** 59 (default) is a SEPA direct debit, 49 any other. */
+  | (AnyPayment & { readonly method: "sepa-direct-debit"; readonly code?: "49" | "59"; readonly mandateId: string; readonly creditorId: string; readonly debtorIban: string })
 
-export interface Attachment {
+/** A supporting document (BG-24): a file in the invoice, a link, both, or only a reference. */
+export type Attachment = {
   readonly id: string
   readonly description?: string
-  readonly filename: string
-  readonly mimeType: string
-  readonly content: Uint8Array
+  /** Where the document is (BT-124). */
+  readonly url?: string
+} & (
+  | { readonly filename: string; readonly mimeType: string; readonly content: Uint8Array }
+  | { readonly filename?: undefined; readonly mimeType?: undefined; readonly content?: undefined }
+)
+
+/** A note with the subject it is about (BG-1). */
+export interface InvoiceNote {
+  readonly text: string
+  /** UNTDID 4451, e.g. "REG" for regulatory information (BT-21). */
+  readonly subjectCode?: string
 }
 
-export interface InvoiceInput {
+export interface Delivery {
+  /** BT-72 */
+  readonly date?: IsoDate
+  /** BT-70 */
+  readonly name?: string
+  /** Where the delivery went, e.g. a GLN with the scheme "0088" (BT-71). */
+  readonly locationId?: Identifier
+  readonly address?: Address
+}
+export interface CoreDelivery extends Omit<Delivery, "address"> {
+  readonly address?: CoreAddress
+}
+
+/** The VAT total in the currency of the tax declaration, if the invoice is in another one. */
+export interface TaxCurrency {
+  /** ISO 4217 (BT-6). */
+  readonly currency: string
+  /** Total VAT in this currency (BT-111). Never calculated: which exchange rate applies is a tax decision. */
+  readonly vat: Decimal
+}
+
+/** What an EN 16931 invoice can hold, with only the fields that EN 16931 itself requires. */
+export interface CoreInvoiceInput {
   /** BT-1 */
   readonly number: string
   /** BT-2 */
   readonly issueDate: IsoDate
   /** BT-3, default "380" (invoice). "381" is a credit note, "384" a corrected invoice. */
-  readonly typeCode?: "326" | "380" | "381" | "384" | "389" | "875" | "876" | "877"
+  readonly typeCode?: (typeof INVOICE_CODES | typeof CREDIT_NOTE_CODES)[number]
+  /** The process the invoice belongs to (BT-23). XRechnung has a default. */
+  readonly businessProcess?: string
   /** ISO 4217, default "EUR" (BT-5). */
   readonly currency?: string
+  readonly taxCurrency?: TaxCurrency
   /** BT-10; for German authorities the Leitweg-ID. */
-  readonly buyerReference: string
+  readonly buyerReference?: string
   readonly dueDate?: IsoDate
   readonly paymentTerms?: string
-  readonly notes?: ReadonlyArray<string>
+  readonly notes?: ReadonlyArray<string | InvoiceNote>
+  /** Number of the buyer's order (BT-13). */
   readonly orderReference?: string
+  /** Number the seller gave the order (BT-14). */
+  readonly salesOrderReference?: string
+  /** BT-16 */
+  readonly despatchAdviceReference?: string
+  /** BT-15 */
+  readonly receivingAdviceReference?: string
+  /** Tender or lot (BT-17). */
+  readonly tenderReference?: string
   readonly contractReference?: string
   readonly projectReference?: string
+  /** What the invoice is about, e.g. a meter or subscription (BT-18). The scheme is a UNTDID 1153 code. */
+  readonly invoicedObject?: Identifier
+  /** Where the buyer books the invoice (BT-19). */
+  readonly accountingReference?: string
+  /** When the VAT becomes due (BT-7). Give this or `taxPointEvent`. */
+  readonly taxPointDate?: IsoDate
+  /** The event that makes the VAT due, if its date is not known yet (BT-8). */
+  readonly taxPointEvent?: "issue" | "delivery" | "payment"
   /** The invoices this one corrects or credits (BG-3). CII holds one at most. */
   readonly precedingInvoices?: ReadonlyArray<{ readonly number: string; readonly issueDate?: IsoDate }>
-  readonly seller: Seller
-  readonly buyer: Buyer
-  readonly delivery?: { readonly date?: IsoDate; readonly name?: string; readonly address?: Address }
+  readonly seller: CoreSeller
+  readonly buyer: CoreBuyer
+  readonly payee?: Payee
+  readonly taxRepresentative?: TaxRepresentative
+  readonly delivery?: CoreDelivery
   readonly period?: Period
-  readonly payment: Payment
+  readonly payment?: CorePayment
   /** At least one. */
   readonly lines: ReadonlyArray<Line>
   readonly allowances?: ReadonlyArray<Adjustment & { readonly vat: Vat }>
@@ -161,6 +319,29 @@ export interface InvoiceInput {
   /** Totals of your own system. Any difference, even one cent, rejects the invoice. Never written to it. */
   readonly expectedTotals?: { readonly net?: Decimal; readonly vat?: Decimal; readonly gross?: Decimal; readonly due?: Decimal }
 }
+
+/** An XRechnung invoice: EN 16931 plus the fields the German rules require. */
+export interface InvoiceInput extends CoreInvoiceInput {
+  /** BT-3, default "380" (invoice). "381" is a credit note, "384" a corrected invoice. */
+  readonly typeCode?: (typeof XRECHNUNG_CODES)[number]
+  /** BT-10; for German authorities the Leitweg-ID. */
+  readonly buyerReference: string
+  readonly seller: Seller
+  readonly buyer: Buyer
+  readonly delivery?: Delivery
+  readonly payment: Payment
+}
+
+/** What each profile needs as input. */
+export interface ProfileInputs {
+  /** XRechnung 3.0 */
+  readonly xrechnung: InvoiceInput
+  /** Plain EN 16931, which is also the ZUGFeRD/Factur-X profile EN 16931 (COMFORT). */
+  readonly en16931: CoreInvoiceInput
+}
+export type Profile = keyof ProfileInputs
+/** The input for a profile. If the profile is only known at run time, that of XRechnung, which fits all. */
+export type InputFor<P extends Profile> = "xrechnung" extends P ? InvoiceInput : ProfileInputs[P]
 
 /** Exact amounts with two decimals. */
 export interface InvoiceTotals {
@@ -198,8 +379,10 @@ export interface InvoiceIssue {
   readonly message: string
 }
 
-export interface CreateOptions {
+export interface CreateOptions<P extends Profile = "xrechnung"> {
   readonly syntax: "ubl" | "cii"
+  /** Which specification the invoice follows. Default "xrechnung". */
+  readonly profile?: P
   /** Check the result with the official rules. Default true. Input checks always run. */
   readonly validate?: boolean
   /** Validator to use. Needed in browsers and Workers, which must say where the rules come from. */

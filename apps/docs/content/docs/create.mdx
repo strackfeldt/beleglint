@@ -1,9 +1,9 @@
 ---
 title: Create an invoice
-description: Write XRechnung invoices as UBL or CII from a plain object, with exact totals and errors that name the input field.
+description: Write XRechnung and EN 16931 invoices as UBL or CII from a plain object, with exact totals and errors that name the input field.
 ---
 
-`createInvoice` from `beleglint/create` writes an XRechnung 3.0 invoice and checks it with the official rules before you get it.
+`createInvoice` from `beleglint/create` writes an XRechnung 3.0 or plain EN 16931 invoice and checks it with the official rules before you get it.
 
 ```js title="create.mjs"
 import { createInvoice } from "beleglint/create"
@@ -38,6 +38,33 @@ console.log(totals.net, totals.vat, totals.due) // 1140.00 216.60 1356.60
 
 Choose the syntax your recipient asks for. If they accept both, either is fine; the content is the same.
 
+## Profiles
+
+`profile` decides which specification the invoice follows:
+
+| `profile` | Writes |
+| --- | --- |
+| `"xrechnung"` (default) | XRechnung 3.0 |
+| `"en16931"` | Plain EN 16931. As CII, this is also the XML of the ZUGFeRD and Factur-X profile EN 16931 (COMFORT) |
+
+EN 16931 requires fewer fields. The buyer reference, the seller's contact, the electronic addresses, post codes and cities, and the payment may be missing, also in the TypeScript types:
+
+```js
+await createInvoice(
+  {
+    number: "RE-2026-0043",
+    issueDate: "2026-12-22",
+    dueDate: "2027-01-05",
+    seller: { name: "Muster GmbH", vatId: "DE123456789", address: { country: "DE" } },
+    buyer: { name: "Example Ltd", address: { country: "IE" } },
+    lines: [{ name: "Beratung", quantity: 12, unit: "HUR", unitPrice: "95.00", vat: { category: "S", rate: 19 } }],
+  },
+  { syntax: "cii", profile: "en16931" },
+)
+```
+
+`typeCode` can also be any code EN 16931 allows; XRechnung has [eight](/rules/BR-DE-17). The recipient decides whether that is enough. If only your code knows the profile at run time, give the fields XRechnung needs; they are valid for both. The type for plain EN 16931 is `CoreInvoiceInput`.
+
 ## What you get
 
 | Field | Content |
@@ -60,7 +87,26 @@ If another system has already calculated the totals, pass them as `expectedTotal
 expectedTotals: { net: "1140.00", vat: "216.60", due: "1356.60" }
 ```
 
-To show totals before the invoice is complete enough to send, for example in a form, call `calculateTotals(input)`. It takes the same input, returns only the totals, and loads no rules.
+To show totals before the invoice is complete enough to send, for example in a form, call `calculateTotals(input)`. It takes the same input, returns only the totals, and loads no rules. For plain EN 16931, pass `{ profile: "en16931" }` as the second argument.
+
+### Gross prices
+
+To show the price before a discount, add `grossPrice` and `priceDiscount`. `unitPrice` stays the net price, and must be exactly the difference:
+
+```js
+{ name: "Schrauben", quantity: 200, unit: "C62", grossPrice: "0.50", priceDiscount: "0.05", unitPrice: "0.45", vat }
+```
+
+"Gross" means before the discount here, not including VAT.
+
+### VAT in a second currency
+
+If you invoice in one currency and declare VAT in another, add the VAT total in that currency. beleglint does not convert it, because the exchange rate is a tax decision:
+
+```js
+currency: "USD",
+taxCurrency: { currency: "EUR", vat: "184.87" }
+```
 
 ## VAT
 
@@ -70,13 +116,20 @@ beleglint does not choose the VAT category; that is a tax decision.
 | --- | --- | --- |
 | `S` | Standard or reduced rate | `rate`; seller VAT ID or tax number |
 | `Z` | Zero rated | Seller VAT ID or tax number |
-| `E` | Exempt | `exemptionReason`; seller VAT ID or tax number |
+| `E` | Exempt | `exemptionReason`, `exemptionCode` (VATEX) or both; seller VAT ID or tax number |
 | `AE` | Reverse charge | Seller VAT ID or tax number; buyer VAT ID or registration ID |
 | `K` | Intra-community supply | VAT IDs of both; delivery address; delivery date or period |
 | `G` | Export outside the EU | Seller VAT ID |
 | `O` | Not subject to VAT | No VAT IDs, and no other category in the invoice |
+| `L` | IGIC, Canary Islands | `rate`, in CII above 0; seller VAT ID or tax number |
+| `M` | IPSI, Ceuta and Melilla | `rate`; seller VAT ID or tax number |
+| `B` | Split payment, Italy | `rate`; only Italian addresses, in UBL also only items from Italy, and no category `S` in the invoice |
+
+A tax representative (`taxRepresentative`) can take the place of the seller's VAT ID or tax number.
 
 For `AE`, `K`, `G` and `O` the exemption code and a German reason are filled in, for example "Steuerschuldnerschaft des Leistungsempfängers". Set `exemptionReason` to use your own text. A small business (§ 19 UStG) uses `E` with its reason.
+
+If the VAT does not become due on the usual date, give that date as `taxPointDate`, or the event as `taxPointEvent`: `"issue"`, `"delivery"` or `"payment"`.
 
 A tax number alone does not identify the seller ([BR-CO-26](/rules/BR-CO-26)). Without a VAT ID, add `registrationId` or `identifiers`.
 
@@ -91,10 +144,79 @@ allowances: [
 ]
 ```
 
+Instead of `reason`, or in addition to it, you can give a `reasonCode` from UNTDID 5189 (allowances) or 7161 (charges).
+
 Early payment discounts (Skonto) are payment terms and do not change the totals. XRechnung has a fixed form for them, [BR-DE-18](/rules/BR-DE-18):
 
 ```js
 paymentTerms: "#SKONTO#TAGE=7#PROZENT=2.00#\n"
+```
+
+## Payment
+
+| `method` | Fields |
+| --- | --- |
+| `"transfer"` | `iban`, or `accountId` for an account without one; optionally `bic` and `accountName`; `code: "30"` if it is not a SEPA transfer |
+| `"card"` | `cardNumber`, optionally `cardholder`; `code: "54"` for a credit card, `"55"` for a debit card |
+| `"sepa-direct-debit"` | `mandateId`, `creditorId`, `debtorIban`; optional in plain EN 16931. `code: "49"` if it is not a SEPA direct debit |
+| `"other"` | `code` from UNTDID 4461, such as `"10"` for cash |
+
+Each can have a `reference`, the text for the bank statement, and a `text` that describes the payment means. If the buyer can choose between several accounts, add the others:
+
+```js
+payment: { method: "transfer", iban: "DE02120300000000202051", furtherAccounts: [{ iban: "DE89370400440532013000", bic: "COBADEFFXXX" }] }
+```
+
+Give only the last 4 to 6 digits of a card number; a full number is an error, and its message does not repeat it.
+
+## Payee and tax representative
+
+`payee` is who receives the money if it is not the seller, for example a factoring company. `taxRepresentative` is who pays the VAT for a seller from abroad:
+
+```js
+payee: { name: "Factoring Bank AG", registrationId: { value: "HRB 98765" } },
+taxRepresentative: { name: "Fiskal Vertretung GmbH", vatId: "DE111111125", address: { country: "DE" } }
+```
+
+The payee must not be the seller ([BR-17](/rules/BR-17)). A representative does not identify the seller, who still needs a VAT ID, `registrationId` or `identifiers`.
+
+## Items
+
+A line can describe its item in more detail:
+
+```js
+{
+  name: "Schrauben",
+  sellerItemId: "S-1",
+  buyerItemId: "B-1",
+  standardItemId: { value: "04012345678901", scheme: "0160" }, // GTIN
+  classifications: [{ code: "44531100", list: "STI", listVersion: "2008" }], // CPV
+  originCountry: "DE",
+  attributes: [{ name: "Farbe", value: "Silber" }],
+  // …
+}
+```
+
+## References
+
+| Field | Refers to |
+| --- | --- |
+| `orderReference`, `salesOrderReference` | The buyer's and the seller's order number |
+| `contractReference`, `projectReference`, `tenderReference` | Contract, project, tender or lot |
+| `despatchAdviceReference`, `receivingAdviceReference` | Despatch and receiving advice |
+| `invoicedObject` | What is invoiced, such as a meter: `{ value: "17", scheme: "MG" }`, the scheme from UNTDID 1153 |
+| `accountingReference` | Where the buyer books the invoice |
+| `delivery.locationId` | The place of delivery, for example by its GLN |
+
+Lines have `orderLineId`, `invoicedObject` and `accountingReference`, too. A note can be `{ text, subjectCode }` with a code from UNTDID 4451.
+
+`attachments` holds supporting documents. Each has an `id` and is a file in the invoice, a link, both, or only a reference:
+
+```js
+attachments: [
+  { id: "1", description: "Stundenzettel", filename: "stunden.csv", mimeType: "text/csv", content: bytes }, // Uint8Array
+  { id: "2", url: "https://example.com/plan.pdf" },
+]
 ```
 
 ## Credit notes and corrections
@@ -106,7 +228,16 @@ typeCode: "381",
 precedingInvoices: [{ number: "RE-2026-0042", issueDate: "2026-12-22" }]
 ```
 
-CII has room for one preceding invoice, UBL for several.
+## Differences between UBL and CII
+
+Every field can be written in both. In a few cases one syntax, or its official rules, holds less. You then get an error that names the field:
+
+- CII has room for one entry in `precedingInvoices`, UBL for several.
+- A UBL credit note states the due date with the payment, so `dueDate` needs `payment` there.
+- CII does not accept rate 0 for VAT category `L`.
+- With VAT category `B`, UBL accepts an `originCountry` only if it is Italy.
+
+UBL has no field for the subject of a note, so EN 16931 puts the code before the text: `#REG#…`. It also has separate documents for invoices and credit notes; `typeCode` decides which one is written.
 
 ## Errors
 
@@ -143,7 +274,6 @@ With `validate: false` only the input checks run, and no rules are loaded. Use t
 
 ## Not supported
 
-- ZUGFeRD and Factur-X PDFs, and their other profiles
+- ZUGFeRD and Factur-X PDFs, and the profiles MINIMUM, BASIC WL, BASIC and EXTENDED
 - Peppol BIS Billing
-- Gross prices, card payments, a payee or tax representative, a second tax currency
-- VAT categories `L`, `M` and `B`
+- The XRechnung extension, for example sub-lines

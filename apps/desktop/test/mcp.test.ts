@@ -8,6 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import type { InvoiceInput } from "beleglint/create"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { full } from "../../../packages/core/test/helpers/invoices.ts"
 import { startMcp } from "../src/main/mcp-http.ts"
 import { preview } from "../src/main/preview.ts"
 import { work } from "../src/main/work.ts"
@@ -110,6 +111,26 @@ describe("tools", () => {
     expect(JSON.parse(result.text).issues[0].path).toEqual(["lines", 0, "quantity"])
   })
 
+  it("creates a plain EN 16931 invoice, which needs less", async () => {
+    const { buyerReference, payment, seller, buyer, ...rest } = invoice
+    const less = { ...rest, typeCode: "71", seller: { name: seller.name, vatId: seller.vatId, address: { country: "DE" } }, buyer: { name: buyer.name, address: { country: "DE" } } }
+    const created = await call("create_invoice", { invoice: less, profile: "en16931", syntax: "cii" })
+    expect(created.isError, created.text).toBe(false)
+    expect(JSON.parse((await call("check_invoice", { xml: JSON.parse(created.text).xml })).text)).toMatchObject({ valid: true, ruleSet: expect.stringMatching(/^en16931-cii@/) })
+
+    const rejected = await call("create_invoice", { invoice: less })
+    expect(rejected.isError).toBe(true)
+    const paths = JSON.parse(rejected.text).issues.map((i: { path: string[] }) => i.path.join("."))
+    expect(paths).toEqual(expect.arrayContaining(["typeCode", "buyerReference", "payment", "seller.contact", "seller.electronicAddress", "seller.address.city"]))
+  })
+
+  it("takes every field but the content of files", async () => {
+    const { attachments, ...rest } = full
+    const links = attachments!.map(({ id, description, url }) => ({ id, ...(description ? { description } : {}), ...(url ? { url } : {}) }))
+    const created = await call("create_invoice", { invoice: { ...rest, attachments: links } })
+    expect(created.isError, created.text).toBe(false)
+  })
+
   it("reads invoices only", async () => {
     const secret = join(dir, "secret.txt")
     await writeFile(secret, "secret")
@@ -137,6 +158,16 @@ describe("preview", () => {
   })
   it.each(["Z", "E", "AE", "K", "G", "O"])("works with VAT category %s", (category) => {
     expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category } }] }).totals?.due).toBe("5.00")
+  })
+  it.each(["L", "M", "B"])("works with VAT category %s, which has a rate", (category) => {
+    expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category, rate: "10" } }] }).totals?.due).toBe("5.50")
+  })
+  it("counts split payment of an allowance", () => {
+    const vat = { category: "B", rate: "22" }
+    expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category: "Z" } }], charges: [{ reason: "x", amount: "1", vat }] }).totals?.due).toBe("6.22")
+  })
+  it("ignores fields without an influence on the amounts, however incomplete", () => {
+    expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category: "Z" }, period: {}, classifications: [{}], originCountry: "C" }] }).totals?.due).toBe("5.00")
   })
   it("gives the totals of the invoice itself", async () => {
     const created = await work.create(invoice, "cii")

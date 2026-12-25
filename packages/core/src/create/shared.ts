@@ -1,9 +1,6 @@
 import type { XmlNode } from "./tree.ts"
-import type { Adjustment } from "./types.ts"
-
-/** XRechnung 3.0 */
-export const SPECIFICATION = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0"
-export const BUSINESS_PROCESS = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"
+import type { Path } from "./check.ts"
+import type { Adjustment, BankAccount, CorePayment, InvoiceNote } from "./types.ts"
 
 export interface Document {
   readonly root: XmlNode
@@ -12,6 +9,19 @@ export interface Document {
 
 /** IBANs are often stored with spaces for reading. */
 export const compactIban = (iban: string) => iban.replace(/\s+/g, "")
+
+const DEFAULT_CODES = { transfer: "58", card: "48", "sepa-direct-debit": "59" } as const
+/** Payment means code (BT-81). */
+export const paymentCode = (p: CorePayment): string => (p.method === "other" ? p.code : (p.code ?? (p.method === "transfer" && p.accountId !== undefined ? "30" : DEFAULT_CODES[p.method])))
+
+/** One element for each bank account; a payment without accounts has one element, too. */
+export const paymentParts = (p: CorePayment | undefined): ReadonlyArray<{ readonly payment: CorePayment; readonly account?: BankAccount; readonly path: Path; readonly first: boolean }> => {
+  if (!p) return []
+  if (p.method !== "transfer") return [{ payment: p, path: ["payment"], first: true }]
+  return [p, ...(p.furtherAccounts ?? [])].map((account, i) => ({ payment: p, account, path: i ? ["payment", "furtherAccounts", i - 1] : ["payment"], first: i === 0 }))
+}
+
+export const noteOf = (note: string | InvoiceNote): InvoiceNote => (typeof note === "string" ? { text: note } : note)
 
 export const percentPart = (a: Adjustment): Extract<Adjustment, { percent: unknown }> | undefined => ("percent" in a && a.percent !== undefined ? a : undefined)
 

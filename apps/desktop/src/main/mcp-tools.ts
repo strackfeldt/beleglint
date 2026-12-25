@@ -55,17 +55,18 @@ export const createMcpServer = ({ version, engine, openDraft, onCall }: McpHost)
     {
       title: "Create an invoice",
       description:
-        "Write an XRechnung 3.0 invoice as XML and check it with the official rules. Totals are calculated. Errors name the input field. With saveTo the XML goes to a new file instead of the answer; prefer that over copying the XML.",
+        "Write an XRechnung 3.0 or plain EN 16931 invoice as XML and check it with the official rules. Totals are calculated. Errors name the input field. With saveTo the XML goes to a new file instead of the answer; prefer that over copying the XML.",
       inputSchema: {
         invoice: invoiceSchema,
         syntax: z.enum(["ubl", "cii"]).default("ubl").describe("Whichever the recipient asks for"),
+        profile: z.enum(["xrechnung", "en16931"]).default("xrechnung").describe("xrechnung: XRechnung 3.0, which German authorities require. en16931: plain EN 16931, which requires fewer fields. Ask the user if it is not clear."),
         saveTo: z.string().optional().describe("Absolute path of a new .xml file. Existing files are never replaced."),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    ({ invoice, syntax, saveTo }) =>
+    ({ invoice, syntax, profile, saveTo }) =>
       logged("create_invoice", async () => {
-        const result = await engine.create(invoice, syntax)
+        const result = await engine.create(invoice, syntax, profile)
         if (result.status !== "created") return answer({ error: result.message, ...(result.status === "rejected" ? { issues: result.issues } : {}) }, true)
         const { xml, totals, issues } = result
         if (saveTo === undefined) return answer({ totals, issues, xml })

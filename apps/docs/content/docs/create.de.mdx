@@ -1,9 +1,9 @@
 ---
 title: Rechnung erstellen
-description: XRechnungen als UBL oder CII aus einem einfachen Objekt erstellen, mit exakten Summen und Fehlern, die das Eingabefeld nennen.
+description: Rechnungen nach XRechnung und EN 16931 als UBL oder CII aus einem einfachen Objekt erstellen, mit exakten Summen und Fehlern, die das Eingabefeld nennen.
 ---
 
-`createInvoice` aus `beleglint/create` schreibt eine Rechnung nach XRechnung 3.0 und prüft sie mit den offiziellen Regeln, bevor du sie bekommst.
+`createInvoice` aus `beleglint/create` schreibt eine Rechnung nach XRechnung 3.0 oder reiner EN 16931 und prüft sie mit den offiziellen Regeln, bevor du sie bekommst.
 
 ```js title="create.mjs"
 import { createInvoice } from "beleglint/create"
@@ -38,6 +38,33 @@ console.log(totals.net, totals.vat, totals.due) // 1140.00 216.60 1356.60
 
 Nimm die Syntax, die der Empfänger verlangt. Akzeptiert er beide, ist es egal; der Inhalt ist derselbe.
 
+## Profile
+
+`profile` legt fest, welcher Spezifikation die Rechnung folgt:
+
+| `profile` | Schreibt |
+| --- | --- |
+| `"xrechnung"` (Standard) | XRechnung 3.0 |
+| `"en16931"` | Reine EN 16931. Als CII ist das auch das XML des ZUGFeRD- und Factur-X-Profils EN 16931 (COMFORT) |
+
+EN 16931 verlangt weniger Felder. Käuferreferenz, Kontakt des Verkäufers, elektronische Adressen, Postleitzahlen und Orte sowie die Zahlung dürfen fehlen, auch in den TypeScript-Typen:
+
+```js
+await createInvoice(
+  {
+    number: "RE-2026-0043",
+    issueDate: "2026-12-22",
+    dueDate: "2027-01-05",
+    seller: { name: "Muster GmbH", vatId: "DE123456789", address: { country: "DE" } },
+    buyer: { name: "Example Ltd", address: { country: "IE" } },
+    lines: [{ name: "Beratung", quantity: 12, unit: "HUR", unitPrice: "95.00", vat: { category: "S", rate: 19 } }],
+  },
+  { syntax: "cii", profile: "en16931" },
+)
+```
+
+Auch `typeCode` darf dort jeder Code sein, den EN 16931 zulässt; XRechnung kennt [acht](/de/rules/BR-DE-17). Ob das reicht, entscheidet der Empfänger. Steht das Profil erst zur Laufzeit fest, gib die Felder an, die XRechnung braucht; sie passen für beide. Der Typ für reine EN 16931 heißt `CoreInvoiceInput`.
+
 ## Was du bekommst
 
 | Feld | Inhalt |
@@ -60,7 +87,26 @@ Hat ein anderes System die Summen schon berechnet, übergib sie als `expectedTot
 expectedTotals: { net: "1140.00", vat: "216.60", due: "1356.60" }
 ```
 
-Willst du Summen anzeigen, bevor die Rechnung vollständig ist, zum Beispiel in einem Formular, ruf `calculateTotals(input)` auf. Es nimmt dieselbe Eingabe, liefert nur die Summen und lädt keine Regeln.
+Willst du Summen anzeigen, bevor die Rechnung vollständig ist, zum Beispiel in einem Formular, ruf `calculateTotals(input)` auf. Es nimmt dieselbe Eingabe, liefert nur die Summen und lädt keine Regeln. Für reine EN 16931 übergib `{ profile: "en16931" }` als zweites Argument.
+
+### Bruttopreise
+
+Soll der Preis vor einem Rabatt in der Rechnung stehen, ergänze `grossPrice` und `priceDiscount`. `unitPrice` bleibt der Nettopreis und muss genau die Differenz sein:
+
+```js
+{ name: "Schrauben", quantity: 200, unit: "C62", grossPrice: "0.50", priceDiscount: "0.05", unitPrice: "0.45", vat }
+```
+
+„Brutto“ heißt hier vor Abzug des Rabatts, nicht inklusive Umsatzsteuer.
+
+### Umsatzsteuer in zweiter Währung
+
+Stellst du die Rechnung in einer Währung und meldest die Umsatzsteuer in einer anderen, ergänze den Steuerbetrag in dieser Währung. beleglint rechnet ihn nicht um, denn der Wechselkurs ist eine steuerliche Entscheidung:
+
+```js
+currency: "USD",
+taxCurrency: { currency: "EUR", vat: "184.87" }
+```
 
 ## Umsatzsteuer
 
@@ -70,13 +116,20 @@ beleglint wählt die Steuerkategorie nicht für dich; das ist eine steuerliche E
 | --- | --- | --- |
 | `S` | Regelsteuersatz oder ermäßigter Satz | `rate`; USt-IdNr. oder Steuernummer des Verkäufers |
 | `Z` | Nullsatz | USt-IdNr. oder Steuernummer des Verkäufers |
-| `E` | Steuerbefreit | `exemptionReason`; USt-IdNr. oder Steuernummer des Verkäufers |
+| `E` | Steuerbefreit | `exemptionReason`, `exemptionCode` (VATEX) oder beides; USt-IdNr. oder Steuernummer des Verkäufers |
 | `AE` | Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge) | USt-IdNr. oder Steuernummer des Verkäufers; USt-IdNr. oder Registrierungsnummer des Käufers |
 | `K` | Innergemeinschaftliche Lieferung | USt-IdNr. von beiden; Lieferanschrift; Lieferdatum oder Abrechnungszeitraum |
 | `G` | Ausfuhr aus der EU | USt-IdNr. des Verkäufers |
 | `O` | Nicht steuerbar | Keine USt-IdNr. und keine andere Kategorie in der Rechnung |
+| `L` | IGIC, Kanarische Inseln | `rate`, in CII über 0; USt-IdNr. oder Steuernummer des Verkäufers |
+| `M` | IPSI, Ceuta und Melilla | `rate`; USt-IdNr. oder Steuernummer des Verkäufers |
+| `B` | Split Payment, Italien | `rate`; nur italienische Anschriften, in UBL auch nur Artikel aus Italien, und keine Kategorie `S` in der Rechnung |
+
+Ein Steuervertreter (`taxRepresentative`) kann die USt-IdNr. oder Steuernummer des Verkäufers ersetzen.
 
 Bei `AE`, `K`, `G` und `O` werden der Befreiungscode und ein deutscher Grund eingetragen, zum Beispiel „Steuerschuldnerschaft des Leistungsempfängers“. Mit `exemptionReason` verwendest du deinen eigenen Text. Kleinunternehmer (§ 19 UStG) nehmen `E` und geben den Grund an.
+
+Wird die Umsatzsteuer nicht zum üblichen Zeitpunkt fällig, gib das Datum als `taxPointDate` an oder das Ereignis als `taxPointEvent`: `"issue"` (Rechnungsdatum), `"delivery"` (Lieferung) oder `"payment"` (Zahlung).
 
 Eine Steuernummer allein identifiziert den Verkäufer nicht ([BR-CO-26](/de/rules/BR-CO-26)). Ohne USt-IdNr. ergänze `registrationId` oder `identifiers`.
 
@@ -91,10 +144,79 @@ allowances: [
 ]
 ```
 
+Statt `reason` oder zusätzlich kannst du einen `reasonCode` aus UNTDID 5189 (Nachlässe) oder 7161 (Zuschläge) angeben.
+
 Skonto gehört zu den Zahlungsbedingungen und ändert die Summen nicht. XRechnung schreibt dafür ein festes Format vor, [BR-DE-18](/de/rules/BR-DE-18):
 
 ```js
 paymentTerms: "#SKONTO#TAGE=7#PROZENT=2.00#\n"
+```
+
+## Zahlung
+
+| `method` | Felder |
+| --- | --- |
+| `"transfer"` | `iban`, oder `accountId` für ein Konto ohne IBAN; optional `bic` und `accountName`; `code: "30"`, wenn es keine SEPA-Überweisung ist |
+| `"card"` | `cardNumber`, optional `cardholder`; `code: "54"` für Kreditkarte, `"55"` für Debitkarte |
+| `"sepa-direct-debit"` | `mandateId`, `creditorId`, `debtorIban`; bei reiner EN 16931 optional. `code: "49"`, wenn es keine SEPA-Lastschrift ist |
+| `"other"` | `code` aus UNTDID 4461, zum Beispiel `"10"` für Barzahlung |
+
+Dazu passen jeweils `reference`, der Verwendungszweck, und `text`, eine Beschreibung der Zahlungsart. Kann der Käufer zwischen mehreren Konten wählen, ergänze die weiteren:
+
+```js
+payment: { method: "transfer", iban: "DE02120300000000202051", furtherAccounts: [{ iban: "DE89370400440532013000", bic: "COBADEFFXXX" }] }
+```
+
+Gib von einer Kartennummer nur die letzten 4 bis 6 Ziffern an; eine vollständige Nummer ist ein Fehler, und die Meldung wiederholt sie nicht.
+
+## Zahlungsempfänger und Steuervertreter
+
+`payee` bekommt das Geld, wenn es nicht der Verkäufer ist, zum Beispiel eine Factoring-Gesellschaft. `taxRepresentative` führt die Umsatzsteuer für einen Verkäufer aus dem Ausland ab:
+
+```js
+payee: { name: "Factoring Bank AG", registrationId: { value: "HRB 98765" } },
+taxRepresentative: { name: "Fiskal Vertretung GmbH", vatId: "DE111111125", address: { country: "DE" } }
+```
+
+Der Zahlungsempfänger darf nicht der Verkäufer sein ([BR-17](/de/rules/BR-17)). Ein Steuervertreter identifiziert den Verkäufer nicht; dieser braucht weiterhin eine USt-IdNr., `registrationId` oder `identifiers`.
+
+## Artikel
+
+Eine Position kann ihren Artikel genauer beschreiben:
+
+```js
+{
+  name: "Schrauben",
+  sellerItemId: "S-1",
+  buyerItemId: "B-1",
+  standardItemId: { value: "04012345678901", scheme: "0160" }, // GTIN
+  classifications: [{ code: "44531100", list: "STI", listVersion: "2008" }], // CPV
+  originCountry: "DE",
+  attributes: [{ name: "Farbe", value: "Silber" }],
+  // …
+}
+```
+
+## Verweise
+
+| Feld | Verweist auf |
+| --- | --- |
+| `orderReference`, `salesOrderReference` | Bestellnummer des Käufers und Auftragsnummer des Verkäufers |
+| `contractReference`, `projectReference`, `tenderReference` | Vertrag, Projekt, Vergabe oder Los |
+| `despatchAdviceReference`, `receivingAdviceReference` | Lieferschein und Wareneingang |
+| `invoicedObject` | Was abgerechnet wird, etwa ein Zähler: `{ value: "17", scheme: "MG" }`, das Schema aus UNTDID 1153 |
+| `accountingReference` | Wo der Käufer die Rechnung verbucht |
+| `delivery.locationId` | Der Lieferort, zum Beispiel mit seiner GLN |
+
+Auch Positionen haben `orderLineId`, `invoicedObject` und `accountingReference`. Eine Bemerkung in `notes` kann `{ text, subjectCode }` sein, mit einem Code aus UNTDID 4451.
+
+`attachments` enthält rechnungsbegründende Unterlagen. Jede hat eine `id` und ist eine Datei in der Rechnung, ein Link, beides oder nur ein Verweis:
+
+```js
+attachments: [
+  { id: "1", description: "Stundenzettel", filename: "stunden.csv", mimeType: "text/csv", content: bytes }, // Uint8Array
+  { id: "2", url: "https://example.com/plan.pdf" },
+]
 ```
 
 ## Gutschriften und Korrekturen
@@ -106,7 +228,16 @@ typeCode: "381",
 precedingInvoices: [{ number: "RE-2026-0042", issueDate: "2026-12-22" }]
 ```
 
-CII hat Platz für eine vorausgegangene Rechnung, UBL für mehrere.
+## Unterschiede zwischen UBL und CII
+
+Jedes Feld lässt sich in beiden schreiben. In wenigen Fällen fasst eine Syntax weniger, oder ihre offiziellen Regeln lassen weniger zu. Dann bekommst du einen Fehler, der das Feld nennt:
+
+- CII hat Platz für einen Eintrag in `precedingInvoices`, UBL für mehrere.
+- In einer UBL-Gutschrift steht das Fälligkeitsdatum bei der Zahlung, deshalb braucht `dueDate` dort `payment`.
+- CII akzeptiert bei Steuerkategorie `L` keinen Satz von 0.
+- Bei Steuerkategorie `B` akzeptiert UBL als `originCountry` nur Italien.
+
+UBL hat kein Feld für das Thema einer Bemerkung, deshalb stellt EN 16931 den Code vor den Text: `#REG#…`. Außerdem gibt es dort getrennte Dokumente für Rechnungen und Gutschriften; `typeCode` entscheidet, welches geschrieben wird.
 
 ## Fehler
 
@@ -143,7 +274,6 @@ Mit `validate: false` wird nur die Eingabe geprüft, und es werden keine Regeln 
 
 ## Nicht unterstützt
 
-- ZUGFeRD- und Factur-X-PDFs und deren andere Profile
+- ZUGFeRD- und Factur-X-PDFs und die Profile MINIMUM, BASIC WL, BASIC und EXTENDED
 - Peppol BIS Billing
-- Bruttopreise, Kartenzahlung, abweichender Zahlungsempfänger, Steuervertreter, zweite Steuerwährung
-- Die Steuerkategorien `L`, `M` und `B`
+- Die XRechnung-Extension, zum Beispiel mit Unterpositionen

@@ -1,6 +1,8 @@
 // Inputs for createInvoice: a minimal invoice, invoices that together use every field, and random
 // ones. The conformance harness also uses the random ones, to compare them with KoSIT.
-import type { Adjustment, InvoiceInput, Line, Vat } from "../../src/create.ts"
+import { calculateTotals } from "../../src/create.ts"
+import { CREDIT_NOTE_CODES, INVOICE_CODES, isCreditNote } from "../../src/create/codes.ts"
+import type { Adjustment, CoreInvoiceInput, InvoiceInput, Line, Vat } from "../../src/create.ts"
 
 export const minimal: InvoiceInput = {
   number: "RE-2026-0042",
@@ -29,14 +31,23 @@ export const full: InvoiceInput = {
   number: "RE-2026-0043",
   issueDate: "2026-12-22",
   typeCode: "384",
+  businessProcess: "urn:example:process:1",
+  taxPointDate: "2026-12-18",
+  accountingReference: "4711-0815",
   currency: "EUR",
+  taxCurrency: { currency: "PLN", vat: "94.37" },
   buyerReference: "04011000-12345-34",
   dueDate: "2027-01-05",
   paymentTerms: "#SKONTO#TAGE=7#PROZENT=2.00#\n",
-  notes: ["Erste Bemerkung", "Zweite Bemerkung: a < b & c"],
+  notes: ["Erste Bemerkung", "Zweite Bemerkung: a < b & c", { text: "Dritte Bemerkung", subjectCode: "REG" }],
   orderReference: "PO-1",
+  salesOrderReference: "SO-1",
+  despatchAdviceReference: "LS-1",
+  receivingAdviceReference: "WE-1",
+  tenderReference: "Los 3",
   contractReference: "V-2026-1",
   projectReference: "P-7",
+  invoicedObject: { value: "Zähler 17", scheme: "MG" },
   precedingInvoices: [{ number: "RE-2026-0001", issueDate: "2026-11-01" }],
   seller: {
     name: "Muster GmbH",
@@ -60,9 +71,18 @@ export const full: InvoiceInput = {
     electronicAddress: { scheme: "0204", value: "04011000-12345-34" },
     contact: { name: "Max Mustermann", phone: "+49 40 7654321", email: "einkauf@example.com" },
   },
-  delivery: { date: "2026-12-18", name: "Lager Nord", address: { line1: "Hafen 1", line2: "Halle 2", line3: "Tor 3", postalCode: "20457", city: "Hamburg", subdivision: "HH", country: "DE" } },
+  payee: { name: "Factoring Bank AG", identifier: { value: "4000001123460", scheme: "0088" }, registrationId: { value: "4000001987660", scheme: "0088" } },
+  taxRepresentative: {
+    name: "Fiskal Vertretung GmbH",
+    vatId: "DE111111125",
+    address: { line1: "Steuerweg 3", line2: "Haus B", line3: "2. OG", postalCode: "50667", city: "Köln", subdivision: "NRW", country: "DE" },
+  },
+  delivery: { date: "2026-12-18", name: "Lager Nord", locationId: { value: "4000001123477", scheme: "0088" }, address: { line1: "Hafen 1", line2: "Halle 2", line3: "Tor 3", postalCode: "20457", city: "Hamburg", subdivision: "HH", country: "DE" } },
   period: { start: "2026-12-01", end: "2026-12-31" },
-  payment: { method: "transfer", code: "30", iban: "DE02120300000000202051", bic: "BYLADEM1001", accountName: "Muster GmbH", reference: "RE-2026-0043" },
+  payment: {
+    method: "transfer", code: "30", iban: "DE02120300000000202051", bic: "BYLADEM1001", accountName: "Muster GmbH", text: "Überweisung", reference: "RE-2026-0043",
+    furtherAccounts: [{ iban: "DE98ZZZ09999999999", bic: "MARKDEF1100", accountName: "Zweitkonto" }, { accountId: "0532013000", bic: "COBADEFFXXX" }],
+  },
   lines: [
     {
       id: "A1",
@@ -71,6 +91,8 @@ export const full: InvoiceInput = {
       quantity: "2500",
       unit: "C62",
       unitPrice: "3.4567",
+      grossPrice: "4.00",
+      priceDiscount: "0.5433",
       priceBaseQuantity: 100,
       vat: { category: "S", rate: "19.00" },
       allowances: [{ reason: "Mengenrabatt", reasonCode: "95", percent: "7.5", baseAmount: "86.42" }, { reason: "Treuerabatt", amount: "1.00" }],
@@ -79,7 +101,13 @@ export const full: InvoiceInput = {
       note: "Teillieferung",
       sellerItemId: "S-1",
       buyerItemId: "B-1",
+      standardItemId: { value: "04012345678901", scheme: "0160" },
+      classifications: [{ code: "44531100", list: "STI", listVersion: "2008" }, { code: "7318 15", list: "HS" }],
+      originCountry: "CN",
+      attributes: [{ name: "Farbe", value: "Silber" }, { name: "Länge", value: "40 mm" }],
       orderLineId: "10",
+      invoicedObject: { value: "Lager 4", scheme: "ABZ" },
+      accountingReference: "3400",
     },
     { name: "Bücher", quantity: 3, unit: "C62", unitPrice: "9.99", vat: { category: "S", rate: 7 } },
     { name: "Versicherung", quantity: 1, unit: "C62", unitPrice: 12, vat: { category: "E", exemptionReason: "Steuerfrei nach § 4 Nr. 10 UStG", exemptionCode: "VATEX-EU-132" } },
@@ -88,11 +116,26 @@ export const full: InvoiceInput = {
   charges: [{ reason: "Fracht", reasonCode: "FC", amount: "4.90", vat: { category: "S", rate: 19 } }],
   prepaidAmount: "50.00",
   roundingAmount: "0.01",
-  attachments: [{ id: "ANLAGE-1", description: "Stundenzettel", filename: "stunden <1>.csv", mimeType: "text/csv", content: new TextEncoder().encode("Tag;Stunden\n1;8\n") }],
+  attachments: [
+    { id: "ANLAGE-1", description: "Stundenzettel", url: "https://example.com/stunden?re=43&x=1", filename: "stunden <1>.csv", mimeType: "text/csv", content: new TextEncoder().encode("Tag;Stunden\n1;8\n") },
+    { id: "ANLAGE-2", url: "https://example.com/fotos" },
+    { id: "ANLAGE-3" },
+  ],
 }
 
 export const directDebit: InvoiceInput = { ...minimal, payment: { method: "sepa-direct-debit", mandateId: "M-1", creditorId: "DE98ZZZ09999999999", debtorIban: "DE02120300000000202051", reference: "R-1" } }
+export const card: InvoiceInput = { ...minimal, payment: { method: "card", code: "54", cardNumber: "4711", cardholder: "Max Mustermann", reference: "R-2" } }
 export const cash: InvoiceInput = { ...minimal, payment: { method: "other", code: "10", text: "Bar bezahlt", reference: "Kasse 3" } }
+
+/** What EN 16931 requires, and nothing that only XRechnung does. */
+export const core: CoreInvoiceInput = {
+  number: "RE-2026-0044",
+  issueDate: "2026-12-22",
+  dueDate: "2027-01-05",
+  seller: { name: "Muster GmbH", vatId: "DE123456789", address: { country: "DE" } },
+  buyer: { name: "Example Ltd", address: { country: "IE" } },
+  lines: [{ name: "Beratung", quantity: 12, unit: "HUR", unitPrice: "95.00", vat: { category: "S", rate: 19 } }],
+}
 
 // ---------------------------------------------------------------------------------------------
 
@@ -118,77 +161,158 @@ export const randomInvoice = (seed: number): InvoiceInput => {
   }
   const word = () => pick(["Beratung", "Müller & Söhne", "Größe <XL>", 'Zoll 3/4"', "Straße 12", "Łódź", "数量", "A  B"])
 
-  // K, G and O put conditions on the whole invoice, so they are decided first.
-  const kind = pick(["domestic", "domestic", "domestic", "domestic", "AE", "K", "G", "O"] as const)
+  // K, G, O and B put conditions on the whole invoice, so they are decided first.
+  const kind = pick(["domestic", "domestic", "domestic", "domestic", "domestic", "AE", "K", "G", "O", "B"] as const)
+  // An invoice has room for one exemption of each category.
+  const exempt = pick<Vat>([
+    { category: "E", exemptionReason: "Steuerfrei nach § 4 UStG" },
+    { category: "E", exemptionCode: "VATEX-EU-132" },
+    { category: "E", exemptionReason: "Steuerfrei nach § 4 UStG", exemptionCode: "VATEX-EU-132" },
+  ])
   const vat = (): Vat => {
+    if (kind === "B") return pick<Vat>([{ category: "B", rate: 22 }, { category: "B", rate: "10.0" }, { category: "E", exemptionReason: "Esente art. 10" }])
     if (kind !== "domestic") return { category: kind, ...(kind === "AE" ? { exemptionReason: "Reverse charge" } : {}) }
     return pick<() => Vat>([
       () => ({ category: "S", rate: pick([19, "19.00", 7, "7.0", "5.5"]) }),
       () => ({ category: "S", rate: 19 }),
       () => ({ category: "Z" }),
-      () => ({ category: "E", exemptionReason: "Steuerfrei nach § 4 UStG" }),
+      () => ({ category: "L", rate: pick([7, "9.5", 3]) }),
+      () => ({ category: "M", rate: pick([4, "0.5", 0]) }),
+      () => exempt,
     ])()
   }
-  const adjustment = (): Adjustment => ({
-    reason: word(),
+  const adjustment = (reasonCode: string) => (): Adjustment => ({
+    ...pick([{ reason: word() }, { reason: word() }, { reason: word(), reasonCode }, { reasonCode }]),
     ...(chance(0.5) ? { amount: decimal(50, 2) } : { percent: decimal(30, int(0, 3)), baseAmount: decimal(900, 2) }),
   })
-  const adjustments = () => several(0.3, adjustment)
-  const taxed = () => several(0.3, () => ({ ...adjustment(), vat: vat() }))
+  const [ALLOWANCE, CHARGE] = ["95", "FC"]
+  const adjustments = (code: string) => several(0.3, adjustment(code))
+  const taxed = (code: string) => several(0.3, () => ({ ...adjustment(code)(), vat: vat() }))
   const optional = <T extends object>(value: { [K in keyof T]: T[K] | undefined }) => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as { [K in keyof T]?: T[K] }
 
+  /** The net price alone, or with the gross price and discount it comes from. */
+  const price = (): Pick<Line, "unitPrice" | "grossPrice" | "priceDiscount"> => {
+    const scale = int(0, 6)
+    if (chance(0.6)) return { unitPrice: decimal(200, scale) }
+    const [net, discount] = [int(0, 200 * 10 ** scale), chance(0.7) ? int(0, 50 * 10 ** scale) : undefined]
+    const text = (units: number) => (units / 10 ** scale).toFixed(scale)
+    return { unitPrice: text(net), grossPrice: text(net + (discount ?? 0)), ...(discount === undefined ? {} : { priceDiscount: text(discount) }) }
+  }
   const line = (_: unknown, i: number): Line => ({
     name: word(),
     quantity: `${chance(0.15) ? "-" : ""}${decimal(500, int(0, 4))}`,
     unit: pick(["C62", "HUR", "KGM", "DAY"]),
-    unitPrice: decimal(200, int(0, 6)),
+    ...price(),
     vat: vat(),
-    ...optional<Omit<Line, "name" | "quantity" | "unit" | "unitPrice" | "vat">>({
+    ...optional<Omit<Line, "name" | "quantity" | "unit" | "unitPrice" | "grossPrice" | "priceDiscount" | "vat">>({
       id: some(0.3, () => `P-${i}`),
       description: some(0.3, word),
       priceBaseQuantity: some(0.3, () => pick([3, 7, 10, 100, "1000", "0.5"])),
-      allowances: adjustments(),
-      charges: adjustments(),
+      allowances: adjustments(ALLOWANCE),
+      charges: adjustments(CHARGE),
       period: some(0.2, () => ({ start: "2026-12-05", end: "2026-12-10" })),
       note: some(0.2, word),
       sellerItemId: some(0.2, () => "S-1"),
       buyerItemId: some(0.2, () => "B-1"),
       orderLineId: some(0.2, () => "10"),
+      standardItemId: some(0.2, () => pick([{ value: "04012345678901", scheme: "0160" }, { value: "X-1", scheme: "0088" }])),
+      classifications: some(0.2, () => full.lines[0]!.classifications!.slice(0, int(1, 2))),
+      // The UBL rules for B test this country, too.
+      originCountry: some(0.2, () => (kind === "B" ? "IT" : pick(["CN", "DE"]))),
+      attributes: several(0.2, () => ({ name: word(), value: word() })),
+      invoicedObject: some(0.2, () => pick([{ value: "Zähler 1" }, { value: "Zähler 1", scheme: "MG" }])),
+      accountingReference: some(0.2, () => "3400"),
     }),
   })
 
   const { vatId, ...sellerWithoutVat } = full.seller
   const { vatId: buyerVatId, ...buyerWithoutVat } = full.buyer
-  const parties =
-    kind === "O"
+  const italian = <T extends { readonly address: object }>(party: T) => ({ ...party, address: { ...party.address, postalCode: "00184", city: "Roma", country: "IT" } })
+  const parties: Pick<InvoiceInput, "seller" | "buyer"> =
+    kind === "B"
+      ? { seller: italian({ ...full.seller, vatId: "IT12345678901" }) as InvoiceInput["seller"], buyer: italian({ ...full.buyer, vatId: "IT10987654321" }) as InvoiceInput["buyer"] }
+      : kind === "O"
       ? { seller: sellerWithoutVat, buyer: buyerWithoutVat }
       : kind === "domestic" && chance(0.5)
         ? { seller: minimal.seller, buyer: minimal.buyer }
         : { seller: { ...sellerWithoutVat, vatId: vatId! }, buyer: { ...buyerWithoutVat, vatId: kind === "domestic" ? buyerVatId! : "FR12345678901" } }
-  return {
+  // A tax representative stands in for the VAT ID of the seller, who is identified by the registration then.
+  const represented = kind !== "O" && chance(0.25)
+  const representative = represented ? (kind === "B" ? italian({ ...full.taxRepresentative!, vatId: "IT11111111111" }) : pick([full.taxRepresentative!, { ...full.taxRepresentative!, address: { country: "DE" } }])) : undefined
+  const seller = represented && chance(0.5) && parties.seller.registrationId ? { ...sellerWithoutVat, address: parties.seller.address } : parties.seller
+  const taxPoint = pick(["date", "event", undefined, undefined, undefined])
+  const invoice: InvoiceInput = {
     number: `T-${seed}`,
     issueDate: "2026-12-22",
     typeCode: pick(["380", "380", "381", "384", "326", "389", "875"] as const),
     buyerReference: "04011000-12345-34",
     ...parties,
-    payment: pick([minimal.payment, full.payment, directDebit.payment, cash.payment]),
-    delivery: full.delivery!,
+    seller,
+    payment: pick<InvoiceInput["payment"]>([
+      minimal.payment, full.payment, directDebit.payment, cash.payment, card.payment, { method: "card", cardNumber: "123456", text: "Kreditkarte" },
+      { method: "transfer", accountId: "0532013000", bic: "COBADEFFXXX" },
+      { method: "transfer", iban: "DE02120300000000202051", furtherAccounts: [{ iban: "DE89370400440532013000" }] },
+    ]),
+    delivery: kind === "B" ? { ...full.delivery!, address: italian({ address: full.delivery!.address! }).address } : full.delivery!,
     lines: Array.from({ length: int(1, 6) }, line),
-    ...optional<Pick<InvoiceInput, "currency" | "dueDate" | "paymentTerms" | "notes" | "orderReference" | "contractReference" | "projectReference" | "precedingInvoices" | "period" | "allowances" | "charges" | "prepaidAmount" | "roundingAmount" | "attachments">>({
+    ...optional<Pick<InvoiceInput, "currency" | "dueDate" | "paymentTerms" | "notes" | "orderReference" | "salesOrderReference" | "despatchAdviceReference" | "receivingAdviceReference" | "tenderReference" | "invoicedObject" | "accountingReference" | "taxPointDate" | "taxPointEvent" | "businessProcess" | "contractReference" | "projectReference" | "precedingInvoices" | "payee" | "taxRepresentative" | "period" | "allowances" | "charges" | "prepaidAmount" | "roundingAmount" | "attachments">>({
       currency: some(0.2, () => "USD"),
       dueDate: some(0.7, () => "2027-01-05"),
       paymentTerms: some(0.4, () => pick([full.paymentTerms!, "Zahlbar sofort", "Netto 14 Tage\r\nDanke"])),
-      notes: several(0.3, word),
+      notes: several(0.3, () => pick<string | { text: string; subjectCode?: string }>([word(), { text: word() }, { text: word(), subjectCode: "REG" }])),
       orderReference: some(0.3, () => "PO-1"),
+      salesOrderReference: some(0.3, () => "SO-1"),
+      despatchAdviceReference: some(0.2, () => "LS-1"),
+      receivingAdviceReference: some(0.2, () => "WE-1"),
+      tenderReference: some(0.2, () => "Los 3"),
+      invoicedObject: some(0.2, () => pick([{ value: "Zähler 17" }, { value: "Zähler 17", scheme: "MG" }])),
+      accountingReference: some(0.2, () => "4711"),
+      taxPointDate: taxPoint === "date" ? "2026-12-18" : undefined,
+      taxPointEvent: taxPoint === "event" ? pick(["issue", "delivery", "payment"] as const) : undefined,
+      businessProcess: some(0.1, () => "urn:example:process:1"),
       contractReference: some(0.3, () => "V-1"),
       projectReference: some(0.3, () => "P-1"),
       precedingInvoices: some(0.4, () => [{ number: "RE-1", ...(chance(0.5) ? { issueDate: "2026-11-01" } : {}) }]),
+      payee: some(0.25, () => pick([full.payee!, { name: "Inkasso GmbH" }, { name: "Inkasso GmbH", identifier: { value: "INK-1" } }])),
+      taxRepresentative: representative,
       period: some(0.3, () => ({ start: "2026-12-01", end: "2026-12-31" })),
-      allowances: taxed(),
-      charges: taxed(),
+      allowances: taxed(ALLOWANCE),
+      charges: taxed(CHARGE),
       prepaidAmount: some(0.2, () => decimal(100, 2)),
       roundingAmount: some(0.1, () => pick(["0.02", "-0.03"])),
-      attachments: some(0.2, () => full.attachments!),
+      attachments: some(0.2, () => [...full.attachments!.slice(int(0, 2)), { id: "ANLAGE-4", description: "Plan", filename: "plan.pdf", mimeType: "application/pdf", content: new TextEncoder().encode("%PDF-") }]),
     }),
+  }
+  // Only the sign of the VAT total matters here, and it is known once the invoice is.
+  if (!chance(0.25)) return invoice
+  const { vat: total } = calculateTotals(invoice)
+  return { ...invoice, taxCurrency: { currency: "PLN", vat: total === "0.00" ? 0 : `${total.startsWith("-") ? "-" : ""}${int(1, 900)}.${int(10, 99)}` } }
+}
+
+/** Random invoices for the profile en16931: some of what only XRechnung requires is missing. */
+export const randomCoreInvoice = (seed: number): CoreInvoiceInput => {
+  const { buyerReference, payment, seller, buyer, delivery, dueDate, typeCode, ...rest } = randomInvoice(seed)
+  const random = seeded(-seed)
+  const keep = () => random() < 0.5
+  const party = <T extends InvoiceInput["seller"] | InvoiceInput["buyer"]>({ electronicAddress, contact, address, ...others }: T) => ({
+    ...others,
+    ...(keep() ? { electronicAddress } : {}),
+    ...(contact && keep() ? { contact: keep() ? contact : { email: contact.email! } } : {}),
+    address: keep() ? address : { country: address.country },
+  })
+  const paid = keep()
+  const codes = [...INVOICE_CODES, ...CREDIT_NOTE_CODES]
+  const type = keep() ? typeCode : codes[Math.floor(random() * codes.length)]!
+  const loose = payment.method === "sepa-direct-debit" && keep() ? { method: payment.method, mandateId: payment.mandateId } : payment.method === "card" && keep() ? { method: "other" as const, code: "48" } : payment
+  return {
+    ...rest,
+    ...(type ? { typeCode: type } : {}),
+    seller: party(seller),
+    buyer: party(buyer),
+    ...(keep() ? { buyerReference } : {}),
+    ...(paid ? { payment: loose } : {}),
+    // A UBL credit note has no place for the due date without payment instructions.
+    ...(dueDate && (paid || !isCreditNote(type)) ? { dueDate } : {}),
+    ...(delivery ? { delivery: keep() ? delivery : { ...delivery, address: { country: delivery.address!.country } } } : {}),
   }
 }
