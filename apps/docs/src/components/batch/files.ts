@@ -33,7 +33,6 @@ export const collect = async (sources: ReadonlyArray<Source>, signal: AbortSigna
   let skipped = 0
 
   const add = (name: string, path: string, file?: File) => {
-    if (isHidden(name)) return
     if (isInvoice(name)) files.push({ path, ...(file ? { file } : {}) })
     else skipped++
   }
@@ -41,14 +40,13 @@ export const collect = async (sources: ReadonlyArray<Source>, signal: AbortSigna
     signal.throwIfAborted()
     const path = entry.fullPath.replace(/^\//, "")
     if (entry.isDirectory) {
-      if (isHidden(entry.name)) return
       const reader = (entry as FileSystemDirectoryEntry).createReader()
       try {
         // Each call returns only some of the entries, and none at the end.
         for (;;) {
           const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject))
           if (!batch.length) return
-          for (const child of batch) await visit(child)
+          for (const child of batch) if (!isHidden(child.name)) await visit(child)
         }
       } catch {
         signal.throwIfAborted()
@@ -61,8 +59,9 @@ export const collect = async (sources: ReadonlyArray<Source>, signal: AbortSigna
   }
 
   for (const source of sources) {
-    if (source instanceof File) add(source.name, source.webkitRelativePath || source.name, source)
-    else await visit(source)
+    // Hidden files and folders are left out, except those someone has chosen themselves.
+    if (!(source instanceof File)) await visit(source)
+    else if (!source.webkitRelativePath.split("/").slice(1).some(isHidden)) add(source.name, source.webkitRelativePath || source.name, source)
   }
   signal.throwIfAborted()
   return { files: files.sort((a, b) => byPath.compare(a.path, b.path)), skipped }

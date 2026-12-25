@@ -1,6 +1,6 @@
 // Validation runs here, off the main thread. Rule files are fetched lazily from /rules/ — only
 // the files of the rule set a document needs — and compiled rule sets stay cached in the worker.
-import { createValidator, InputError, NoMatchingRuleSet, RuleFileError, RuleSetNotFound, rulesFromUrl, type Report, type RuleSet, type ValidateOptions } from "beleglint"
+import { createValidator, InputError, NoMatchingRuleSet, RuleFileError, RuleSetCompileError, RuleSetNotFound, rulesFromUrl, type Report, type RuleSet, type ValidateOptions } from "beleglint"
 import { bySeverity } from "./severity"
 
 export type Request =
@@ -27,13 +27,22 @@ export interface Ready {
   readonly ready: true
 }
 
-const validator = createValidator({ rules: rulesFromUrl(new URL("/rules/", self.location.origin).href) })
+/** A rule file that takes longer counts as not loaded; otherwise a stalled connection would look like a slow check. */
+const LOAD_LIMIT_MS = 60_000
+
+const validator = createValidator({
+  rules: rulesFromUrl(new URL("/rules/", self.location.origin).href, {
+    fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.any([AbortSignal.timeout(LOAD_LIMIT_MS), ...(init?.signal ? [init.signal] : [])]) }),
+  }),
+})
 
 const describeError = (e: unknown): CheckError => {
   if (e instanceof NoMatchingRuleSet)
     return { kind: "NoMatchingRuleSet", ...(e.specificationId ? { specificationId: short(e.specificationId) } : {}), ...(e.profile ? { profile: e.profile } : {}) }
   if (e instanceof RuleSetNotFound) return { kind: "RuleSetNotFound", requested: e.requested }
-  return { kind: e instanceof InputError ? "InputError" : e instanceof RuleFileError ? "rules" : "other", message: short(e instanceof Error ? e.message : String(e)) }
+  // Rules that do not compile were not delivered correctly, for example by a proxy that answers with a page of its own.
+  const rules = e instanceof RuleFileError || e instanceof RuleSetCompileError
+  return { kind: e instanceof InputError ? "InputError" : rules ? "rules" : "other", message: short(e instanceof Error ? e.message : String(e)) }
 }
 
 /** A long text from a file, cut to what a person would read. */

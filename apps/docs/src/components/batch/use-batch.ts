@@ -44,19 +44,24 @@ const checkFile = async (validator: Validator, { file }: Picked, signal: AbortSi
   signal.throwIfAborted()
   if (!file) return { error: { kind: "unreadable" } }
   if (file.size > MAX_BYTES) return { error: { kind: "size" } }
-  let bytes: Uint8Array<ArrayBuffer>
-  try {
-    bytes = new Uint8Array(await file.arrayBuffer())
-  } catch {
-    return { error: { kind: "unreadable" } } // moved, changed or deleted since it was chosen
+
+  const check = async (): Promise<Outcome> => {
+    let bytes: Uint8Array<ArrayBuffer>
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer())
+    } catch {
+      return { error: { kind: "unreadable" } } // moved, changed or deleted since it was chosen
+    }
+    const r = await validator.call({ kind: "validate", bytes, options: {}, maxFindings: MAX_FINDINGS }, [bytes.buffer])
+    return r.ok && "report" in r ? { report: r.report } : { error: r.ok ? { kind: "other", message: "Unexpected answer" } : r.error }
   }
-  signal.throwIfAborted()
+  // Reading can take forever, too, for example from a network drive.
   let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<Outcome>((resolve) => (timer = setTimeout(() => resolve({ error: { kind: "timeout" } }), TIME_LIMIT_MS)))
-  const check = validator
-    .call({ kind: "validate", bytes, options: {}, maxFindings: MAX_FINDINGS }, [bytes.buffer])
-    .then((r): Outcome => (r.ok && "report" in r ? { report: r.report } : { error: r.ok ? { kind: "other", message: "Unexpected answer" } : r.error }))
-  return orAbort(Promise.race([check, late]), signal).finally(() => clearTimeout(timer))
+  const late = new Promise<Outcome>((resolve) => {
+    // If the worker has not even started, the file is not to blame.
+    timer = setTimeout(() => resolve({ error: { kind: validator.isReady() ? "timeout" : "start" } }), TIME_LIMIT_MS)
+  })
+  return orAbort(Promise.race([check(), late]), signal).finally(() => clearTimeout(timer))
 }
 
 /** Checks many files, a few at a time, and holds the results. */

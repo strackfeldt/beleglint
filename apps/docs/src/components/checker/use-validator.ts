@@ -33,7 +33,7 @@ export const startValidator = () => {
       pending.set(id, resolve)
       void ready.promise.then(() => worker.postMessage({ ...request, id }, transfer))
     })
-  return { call, stop: () => worker.terminate() }
+  return { call, isReady: () => started, stop: () => worker.terminate() }
 }
 
 /** Runs the validator in a Web Worker and returns a function that sends it requests. */
