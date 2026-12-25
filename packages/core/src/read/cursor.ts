@@ -120,6 +120,13 @@ export class At {
     return this.all(name)[0] ?? new At(this.tracker, undefined)
   }
 
+  /** The first child with this name that is `wanted`. The others are something else, not one too many. */
+  which(name: string, wanted: (at: At) => boolean): At {
+    const all = this.all(name)
+    for (const at of all) if (!wanted(at)) at.enter()
+    return (all.find(wanted) ?? new At(this.tracker, undefined)).enter()
+  }
+
   /** Every child with this name. Call `enter` on those that are used. */
   all(name: string): ReadonlyArray<At> {
     return this.row === undefined ? [] : this.tracker.named(this.row, name).map((row) => new At(this.tracker, row))

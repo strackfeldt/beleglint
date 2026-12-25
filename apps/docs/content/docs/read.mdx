@@ -65,7 +65,7 @@ E-invoices can say more than the object has fields for. All of it is in `unmappe
 | `no-field` | The object has no field for this |
 | `repeated` | The field holds one value and the document has more, for example a second bank account |
 | `unsupported-value` | The field cannot hold the value: a malformed date or number, or an unknown VAT category |
-| `conflict` | It contradicts a value next to it, for example an amount in another currency |
+| `conflict` | It contradicts a value next to it, for example an amount in another currency, a price for another unit than the billed one, or a bank account on a cash payment |
 
 `location` is an XPath like that of a finding. `attributes` has the attributes of the element, if there are any. `term` is the EN 16931 term, if it is one of those below. Comments, processing instructions and empty elements are not reported.
 

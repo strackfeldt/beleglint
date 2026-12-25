@@ -1,7 +1,7 @@
 // UBL 2.1 Invoice or CreditNote → object: the reverse of create/ubl.ts, in the same order.
 import type { Address, Contact, Identifier, Period, Seller } from "../create/types.ts"
 import type { At } from "./cursor.ts"
-import { adjustment, amountIn, base64, boolean, decimal, equals, fields, isoDate, isVat, list, payment, vatWith } from "./values.ts"
+import { adjustment, amountIn, base64, boolean, canBeVat, decimal, equals, fields, isoDate, isVat, list, payment, priceOf, vatWith } from "./values.ts"
 import type { Body } from "./read.ts"
 import type { Received, ReceivedBuyer, ReceivedInvoice, ReceivedLine, ReceivedSeller, StatedTotals } from "./types.ts"
 
@@ -50,6 +50,7 @@ const party = (at: At) => {
 
 const period = (at: At) => fields<Received<Period>>({ start: at.one("cbc:StartDate").as(isoDate), end: at.one("cbc:EndDate").as(isoDate) })
 
+const isVatCategory = (at: At) => canBeVat(at.look("cac:TaxScheme").look("cbc:ID"))
 const taxCategory = (at: At) => {
   at.one("cac:TaxScheme").one("cbc:ID").expect(isVat)
   return { category: at.one("cbc:ID"), rate: at.one("cbc:Percent"), reason: at.one("cbc:TaxExemptionReason"), reasonCode: at.one("cbc:TaxExemptionReasonCode") }
@@ -60,12 +61,22 @@ export const fromUbl = (root: At, credit: boolean): Body => {
   const amount = amountIn(currency)
 
   // A second TaxTotal states the VAT in the accounting currency (BT-111).
-  const taxTotals = root.all("cac:TaxTotal")
+  const isVatSubtotal = (subtotal: At) => isVatCategory(subtotal.look("cac:TaxCategory"))
+  const taxTotals = root.all("cac:TaxTotal").filter((total) => {
+    const subtotals = total.all("cac:TaxSubtotal")
+    if (!subtotals.length || subtotals.some(isVatSubtotal)) return true
+    // The total of another tax. All of it is reported.
+    total.enter()
+    for (const subtotal of subtotals) subtotal.enter()
+    return false
+  })
   const isOurs = (total: At) => currency === undefined || (total.look("cbc:TaxAmount").one("@currencyID").peek ?? currency) === currency
   const taxTotal = taxTotals.find(isOurs)?.enter()
   for (const total of taxTotals) if (!isOurs(total)) total.look("cbc:TaxAmount").note("no-field", "BT-111")
   const vatBreakdown = (taxTotal?.all("cac:TaxSubtotal") ?? []).flatMap((subtotal) => {
-    const { category, rate, reason, reasonCode } = taxCategory(subtotal.enter().one("cac:TaxCategory"))
+    subtotal.enter()
+    if (!isVatSubtotal(subtotal)) return []
+    const { category, rate, reason, reasonCode } = taxCategory(subtotal.one("cac:TaxCategory"))
     const entry = fields<StatedTotals["vatBreakdown"][number]>({
       category: category.token(),
       rate: rate.as(decimal),
@@ -83,7 +94,7 @@ export const fromUbl = (root: At, credit: boolean): Body => {
       const indicator = a.enter().one("cbc:ChargeIndicator")
       if (indicator.as(boolean) !== charge) return undefined
       const read = adjustment({ amount: a.one("cbc:Amount"), percent: a.one("cbc:MultiplierFactorNumeric"), base: a.one("cbc:BaseAmount"), reason: a.one("cbc:AllowanceChargeReason"), reasonCode: a.one("cbc:AllowanceChargeReasonCode") }, amount)
-      const category = withVat ? vat(taxCategory(a.one("cac:TaxCategory"))) : undefined
+      const category = withVat ? vat(taxCategory(a.which("cac:TaxCategory", isVatCategory))) : undefined
       return category ? { ...read, vat: category } : read
     })
 
@@ -123,8 +134,6 @@ export const fromUbl = (root: At, credit: boolean): Body => {
     const unit = quantity.one("@unitCode").token()
     const item = line.one("cac:Item")
     const price = line.one("cac:Price")
-    const baseQuantity = price.one("cbc:BaseQuantity")
-    baseQuantity.one("@unitCode").expect(equals(unit), "conflict")
     lineTotals.push(fields<StatedTotals["lines"][number]>({ id, net: amount(line.one("cbc:LineExtensionAmount")) }) ?? {})
     return (
       fields<ReceivedLine>({
@@ -133,9 +142,8 @@ export const fromUbl = (root: At, credit: boolean): Body => {
         description: item.one("cbc:Description").text(),
         quantity: quantity.as(decimal),
         unit,
-        unitPrice: amount(price.one("cbc:PriceAmount")),
-        priceBaseQuantity: baseQuantity.as(decimal),
-        vat: vat(taxCategory(item.one("cac:ClassifiedTaxCategory"))),
+        ...priceOf(price.one("cbc:PriceAmount"), price.one("cbc:BaseQuantity"), unit, amount),
+        vat: vat(taxCategory(item.which("cac:ClassifiedTaxCategory", isVatCategory))),
         allowances: list(adjustments(line, false, false)),
         charges: list(adjustments(line, true, false)),
         period: period(line.one("cac:InvoicePeriod")),

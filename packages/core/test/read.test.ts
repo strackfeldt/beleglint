@@ -276,6 +276,65 @@ describe("received invoices", () => {
     expect(unmapped.map((u) => [u.value, u.reason, u.term])).toEqual([["1234", "no-field", "BT-87"], ["VISA", "no-field", undefined], ["58", "repeated", undefined], ["AT61", "repeated", undefined]])
   })
 
+  it("does not take a proprietary account number for an IBAN", async () => {
+    const { invoice, unmapped } = await changed(minimal, "cii", [/<ram:IBANID>[^<]*<\/ram:IBANID>/, "<ram:ProprietaryID>123456789</ram:ProprietaryID>"])
+    expect(invoice.payment).toMatchObject({ method: "transfer", code: "58" })
+    expect(invoice.payment).not.toHaveProperty("iban")
+    expect(unmapped.map((u) => [u.value, u.reason, u.term])).toEqual([["123456789", "no-field", "BT-84"]])
+    // Without an IBAN, code 42 is no transfer for createInvoice, but nothing contradicts the account either.
+    const other = await changed({ ...minimal, payment: { method: "transfer", iban: "DE02120300000000202051", accountName: "Muster" } }, "cii", [">58<", ">42<"], [/ram:IBANID/g, "ram:ProprietaryID"])
+    expect(other.invoice.payment).toEqual({ method: "other", code: "42" })
+    expect(other.unmapped.map((u) => [u.value, u.reason])).toEqual([["DE02120300000000202051", "no-field"], ["Muster", "no-field"]])
+  })
+
+  it("does not take another tax for VAT", async () => {
+    const discounted: InvoiceInput = { ...minimal, allowances: [{ reason: "Rabatt", amount: "5.00", vat: { category: "S", rate: 19 } }] }
+    const scheme = "<cbc:ID>X</cbc:ID><cbc:Percent>3</cbc:Percent><cac:TaxScheme><cbc:ID>OTHER</cbc:ID></cac:TaxScheme>"
+    const subtotal = `<cac:TaxSubtotal><cbc:TaxAmount currencyID="EUR">35.00</cbc:TaxAmount><cac:TaxCategory>${scheme}</cac:TaxCategory></cac:TaxSubtotal>`
+    const trade = "<ram:TypeCode>OTHER</ram:TypeCode><ram:CategoryCode>X</ram:CategoryCode><ram:RateApplicablePercent>3</ram:RateApplicablePercent>"
+    const before = (extra: string, tag: string) => [new RegExp(`<${tag}>`, "g"), `${extra}<${tag}>`] as const
+    const changes = {
+      ubl: [
+        ["<cac:TaxSubtotal>", `${subtotal}<cac:TaxSubtotal>`],
+        ["<cac:TaxTotal>", `<cac:TaxTotal><cbc:TaxAmount currencyID="EUR">35.00</cbc:TaxAmount>${subtotal}</cac:TaxTotal><cac:TaxTotal>`],
+        before(`<cac:ClassifiedTaxCategory>${scheme}</cac:ClassifiedTaxCategory>`, "cac:ClassifiedTaxCategory"),
+        [/(<cac:AllowanceCharge>[^]*?)<cac:TaxCategory>/, `$1<cac:TaxCategory>${scheme}</cac:TaxCategory><cac:TaxCategory>`],
+      ],
+      cii: [before(`<ram:ApplicableTradeTax>${trade}</ram:ApplicableTradeTax>`, "ram:ApplicableTradeTax"), before(`<ram:CategoryTradeTax>${trade}</ram:CategoryTradeTax>`, "ram:CategoryTradeTax")],
+    } as const
+    for (const syntax of SYNTAXES) {
+      const plain = await readInvoice(await write(discounted, syntax))
+      const { invoice, totals, unmapped } = await changed(discounted, syntax, ...changes[syntax])
+      expect({ invoice, totals }).toEqual({ invoice: plain.invoice, totals: plain.totals })
+      expect(unmapped.filter((u) => u.value === "OTHER")).toHaveLength(syntax === "ubl" ? 4 : 3)
+      expect(new Set(unmapped.map((u) => u.reason))).toEqual(new Set(["no-field"]))
+      // Not even if it is the only one.
+      const only = await changed(minimal, syntax, [/>VAT</g, ">OTHER<"])
+      expect(only.invoice.lines[0]).not.toHaveProperty("vat")
+      expect(only.totals.vatBreakdown).toEqual([])
+    }
+  })
+
+  it("reports an account that contradicts the means of payment", async () => {
+    for (const syntax of SYNTAXES)
+      for (const code of ["10", "20", "48"]) {
+        const { invoice, unmapped } = await changed({ ...minimal, payment: { method: "transfer", iban: "DE02120300000000202051", bic: "BYLADEM1001", accountName: "Muster" } }, syntax, [">58<", `>${code}<`])
+        expect(invoice.payment).toEqual({ method: "other", code })
+        expect(new Set(unmapped.map((u) => `${u.value} ${u.reason}`))).toEqual(new Set(["DE02120300000000202051 conflict", "BYLADEM1001 conflict", "Muster conflict"]))
+      }
+  })
+
+  it("reports a price for another unit than the billed one", async () => {
+    const input: InvoiceInput = { ...minimal, lines: [{ ...minimal.lines[0]!, unit: "HUR", priceBaseQuantity: 2 }] }
+    for (const syntax of SYNTAXES) {
+      const { invoice, unmapped } = await changed(input, syntax, [/(<\w+:Bas(?:e|is)Quantity unitCode=")HUR/, "$1KGM"])
+      expect(invoice.lines[0]).toMatchObject({ unit: "HUR", quantity: "12" })
+      expect(invoice.lines[0]).not.toHaveProperty("unitPrice")
+      expect(invoice.lines[0]).not.toHaveProperty("priceBaseQuantity")
+      expect(unmapped).toMatchObject([{ value: "95.00", reason: "conflict" }, { value: "2", attributes: { unitCode: "KGM" }, reason: "conflict" }])
+    }
+  })
+
   it("reads any prefix, and content in comments, CDATA and entities as XML means it", async () => {
     const xml = (await write(minimal, "ubl")).replace(/\bcbc\b/g, "b").replace(">RE-2026-0042<", "> RE<!-- no -->-<![CDATA[<2026>]]>&amp;1\n<")
     expect((await readInvoice(xml)).invoice.number).toBe("RE-<2026>&1")

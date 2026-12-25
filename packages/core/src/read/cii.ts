@@ -3,7 +3,7 @@ import type { Address, Contact, Identifier, Period, Seller } from "../create/typ
 import type { At } from "./cursor.ts"
 import type { Body } from "./read.ts"
 import type { Received, ReceivedBuyer, ReceivedInvoice, ReceivedLine, ReceivedSeller, StatedTotals } from "./types.ts"
-import { adjustment, amountIn, base64, boolean, decimal, equals, fields, isoDate, isVat, list, payment, vatWith } from "./values.ts"
+import { adjustment, amountIn, base64, boolean, canBeVat, decimal, equals, fields, isoDate, isVat, list, payment, priceOf, vatWith } from "./values.ts"
 
 /** Dates are YYYYMMDD, which is format 102. Months and weeks (610, 616) are not dates. */
 const date = (at: At, type = "udt:DateTimeString") => {
@@ -64,6 +64,7 @@ const party = (at: At) => {
 
 const period = (at: At) => fields<Received<Period>>({ start: date(at.one("ram:StartDateTime")), end: date(at.one("ram:EndDateTime")) })
 
+const isVatTax = (at: At) => canBeVat(at.look("ram:TypeCode"))
 const tax = (at: At) => {
   at.one("ram:TypeCode").expect(isVat)
   return { category: at.one("ram:CategoryCode"), rate: at.one("ram:RateApplicablePercent"), reason: at.one("ram:ExemptionReason"), reasonCode: at.one("ram:ExemptionReasonCode") }
@@ -80,7 +81,9 @@ export const fromCii = (root: At): Body => {
   const amount = amountIn(currency)
 
   const vatBreakdown = settlement.all("ram:ApplicableTradeTax").flatMap((at) => {
-    const { category, rate, reason, reasonCode } = tax(at.enter())
+    at.enter()
+    if (!isVatTax(at)) return []
+    const { category, rate, reason, reasonCode } = tax(at)
     const entry = fields<StatedTotals["vatBreakdown"][number]>({
       category: category.token(),
       rate: rate.as(decimal),
@@ -98,7 +101,7 @@ export const fromCii = (root: At): Body => {
       const indicator = a.enter().one("ram:ChargeIndicator").one("udt:Indicator")
       if (indicator.as(boolean) !== charge) return undefined
       const read = adjustment({ amount: a.one("ram:ActualAmount"), percent: a.one("ram:CalculationPercent"), base: a.one("ram:BasisAmount"), reason: a.one("ram:Reason"), reasonCode: a.one("ram:ReasonCode") }, amount)
-      const category = withVat ? vat(tax(a.one("ram:CategoryTradeTax"))) : undefined
+      const category = withVat ? vat(tax(a.which("ram:CategoryTradeTax", isVatTax))) : undefined
       return category ? { ...read, vat: category } : read
     })
 
@@ -111,7 +114,7 @@ export const fromCii = (root: At): Body => {
     code: means.one("ram:TypeCode"),
     text: means.one("ram:Information"),
     reference: settlement.one("ram:PaymentReference"),
-    iban: firstOf(account, "ram:IBANID", "ram:ProprietaryID"),
+    iban: account.one("ram:IBANID"),
     bic: means.one("ram:PayeeSpecifiedCreditorFinancialInstitution").one("ram:BICID"),
     accountName: account.one("ram:AccountName"),
     mandateId: term("ram:DirectDebitMandateID"),
@@ -136,8 +139,6 @@ export const fromCii = (root: At): Body => {
     const quantity = line.one("ram:SpecifiedLineTradeDelivery").one("ram:BilledQuantity")
     const unit = quantity.one("@unitCode").token()
     const price = terms.one("ram:NetPriceProductTradePrice")
-    const baseQuantity = price.one("ram:BasisQuantity")
-    baseQuantity.one("@unitCode").expect(equals(unit), "conflict")
     const net = amount(settled.one("ram:SpecifiedTradeSettlementLineMonetarySummation").one("ram:LineTotalAmount"))
     lineTotals.push(fields<StatedTotals["lines"][number]>({ id, net }) ?? {})
     return (
@@ -147,9 +148,8 @@ export const fromCii = (root: At): Body => {
         description: product.one("ram:Description").text(),
         quantity: quantity.as(decimal),
         unit,
-        unitPrice: amount(price.one("ram:ChargeAmount")),
-        priceBaseQuantity: baseQuantity.as(decimal),
-        vat: vat(tax(settled.one("ram:ApplicableTradeTax"))),
+        ...priceOf(price.one("ram:ChargeAmount"), price.one("ram:BasisQuantity"), unit, amount),
+        vat: vat(tax(settled.which("ram:ApplicableTradeTax", isVatTax))),
         allowances: list(adjustments(settled, false, false)),
         charges: list(adjustments(settled, true, false)),
         period: period(settled.one("ram:BillingSpecifiedPeriod")),

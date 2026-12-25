@@ -52,6 +52,8 @@ export const equals =
   (value: string) =>
     expected.includes(value)
 export const isVat = (value: string) => value.toUpperCase() === "VAT"
+/** Whether a tax can be VAT, by the code of its kind. Without one it is: EN 16931 knows no other tax. */
+export const canBeVat = (code: At) => code.peek === undefined || isVat(code.peek)
 
 /**
  * Reads amounts of an invoice in this currency. An amount in another one is reported instead: the
@@ -70,6 +72,17 @@ export const amountIn =
     return value
   }
 export type ReadAmount = ReturnType<typeof amountIn>
+
+/** The price of a line and the quantity it is for. A price for another unit than the billed one would be misread, so it is reported. */
+export const priceOf = (price: At, baseQuantity: At, unit: string | undefined, amount: ReadAmount) => {
+  const baseUnit = baseQuantity.one("@unitCode")
+  if (unit !== undefined && baseUnit.peek !== undefined && baseUnit.peek !== unit) {
+    for (const at of [price, baseQuantity, baseUnit]) at.note("conflict")
+    return { unitPrice: undefined, priceBaseQuantity: undefined }
+  }
+  baseUnit.expect(equals(unit), "conflict")
+  return { unitPrice: amount(price), priceBaseQuantity: baseQuantity.as(decimal) }
+}
 
 /** Longer numbers are not compared; multiplying them could take very long. */
 const MAX_DIGITS = 40
@@ -117,7 +130,8 @@ export const vatWith =
     return fields({ category, exemptionReason: at.reason.text() ?? entry?.exemptionReason, exemptionCode: at.reasonCode.token() ?? entry?.exemptionCode }) as ReceivedVat
   }
 
-const CARDS = ["48", "54", "55"]
+/** Codes of UNTDID 4461 for payments that do not go to an account: cash, cheques and drafts, cards, bills and promissory notes, clearing. */
+const NO_TRANSFER = new Set("10 20 21 22 23 24 25 26 44 48 54 55 60 61 62 63 64 65 66 67 70 74 75 76 77 78 91 92 97".split(" "))
 
 export interface PaymentAt {
   readonly code: At
@@ -145,8 +159,9 @@ export const payment = (at: PaymentAt): ReceivedPayment | undefined => {
     at.code.expect(equals("59"), "unsupported-value")
     return { method: "sepa-direct-debit", ...fields({ mandateId: at.mandateId.token(), creditorId: creditor(at.creditorId), debtorIban: at.debtorIban.token(), reference: at.reference.token() }) }
   }
-  if (code === "30" || code === "58" || (at.iban.peek !== undefined && !CARDS.includes(code ?? "")))
+  if (code === "30" || code === "58" || (at.iban.peek !== undefined && !NO_TRANSFER.has(code ?? "")))
     return { method: "transfer", ...fields({ code: at.code.token(), iban: at.iban.token(), bic: at.bic.token(), accountName: at.accountName.text(), reference: at.reference.token() }) }
+  if (NO_TRANSFER.has(code ?? "")) for (const account of [at.iban, at.bic, at.accountName]) account.note("conflict")
   const other = fields({ code: at.code.token(), text: at.text.text(), reference: at.reference.token() })
   return other && { method: "other", ...other }
 }
