@@ -168,6 +168,14 @@ it.each(["%zz", " a  %zz\n", "%'&amp;z' is not", `%${"z".repeat(5000)}`])("repor
   expect(r.findings.map((f) => f.ruleId)).toEqual(["XSD", "XSD"])
 })
 
+it.each([["http://", "http ://"], ["http ://", "http://"]])("reports both of two similar wrong URIs: %j and %j", async (...uris) => {
+  const ubl = readFileSync(new URL("./fixtures/en16931.ubl.xml", import.meta.url), "utf8")
+  const references = uris.map((uri) => `<cac:AdditionalDocumentReference><cbc:ID schemeURI="${uri}">1</cbc:ID></cac:AdditionalDocumentReference>`).join("")
+  const r = await createValidator().validate(ubl.replace("<cac:AccountingSupplierParty>", `${references}$&`))
+  expect(r.findings).toHaveLength(2)
+  for (const uri of uris) expect(r.findings.filter((f) => f.message.includes(`'${uri}'`))).toHaveLength(1)
+})
+
 it("reports wrong base64 once, whoever finds it", async () => {
   const ubl = readFileSync(new URL("./fixtures/en16931.ubl.xml", import.meta.url), "utf8")
   const reference = (data: string) => `<cac:AdditionalDocumentReference><cbc:ID>1</cbc:ID><cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="application/pdf" filename="a.pdf">${data}</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>`

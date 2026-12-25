@@ -2,7 +2,7 @@
 import type { Document } from "./dom.ts"
 import { treeOfDocument } from "./fast/documents.ts"
 import type { Tree } from "./fast/tree.ts"
-import { compileSchema, reachableFiles, schemaFiles, withoutSpace, type FastSchema } from "./fast/xsd.ts"
+import { compileSchema, reachableFiles, schemaFiles, valueOfError, type FastSchema } from "./fast/xsd.ts"
 import { openSchema, openSchematron, type Image } from "./image/image.ts"
 import { libxml2, Missing } from "./lazy.ts"
 import type { XsdValidator } from "./libxml2.ts"
@@ -140,12 +140,17 @@ export interface RunOptions {
   readonly hooks?: RunHooks
 }
 
-/** libxml2's errors, and those that it does not know. Several places can have the same value; both then find it in each. */
+/** libxml2's errors, and those that it does not know. Each of its errors is for one place, of which several can have the same value. */
 const schemaErrors = (c: Extract<CompiledStep, { kind: "xsd" }>, tree: Tree, bytes: Uint8Array): ReadonlyArray<{ readonly message: string; readonly line?: number }> => {
   if (tree.bytes === bytes && c.fast?.isValid(tree)) return []
   const known = libxml2.get().schemaErrors(c.validator, bytes)
-  const messages = known.map((e) => withoutSpace(e.message))
-  return [...known, ...(c.fast?.errors(tree) ?? []).filter((e) => !messages.some((m) => m.startsWith(`${e.same}isnotavalidvalue`)))]
+  const values = known.map((e) => valueOfError(e.message))
+  const isNew = ({ same }: { readonly same: string }) => {
+    const i = values.indexOf(same)
+    if (i >= 0) values[i] = undefined
+    return i < 0
+  }
+  return [...known, ...(c.fast?.errors(tree) ?? []).filter(isNew)]
 }
 
 /** Run every step. `bytes` feed the XSD step (libxml2), `doc` the Schematron steps (fontoxpath). */

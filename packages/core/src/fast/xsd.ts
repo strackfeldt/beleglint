@@ -5,7 +5,7 @@
 // missing here costs time, never correctness; what must not happen is accepting something invalid. Checks are therefore stricter than
 // the specification wherever that keeps them simple (no surrounding white space, no time zones, ...).
 import type { XsdStep } from "../types.ts"
-import { isAnyURI } from "./text.ts"
+import { isAnyURI, normalizeSpace } from "./text.ts"
 import { CDATA, nameId, NOT_BLANK, parseTree, TEXTS, workOn, type Tree } from "./tree.ts"
 
 const XSD = "http://www.w3.org/2001/XMLSchema"
@@ -430,11 +430,14 @@ export interface FastSchema {
   /** Whether a document is certainly valid. */
   readonly isValid: (tree: Tree) => boolean
   /** Values that libxml2 accepts and XML Schema, as KoSIT's validator reads it, does not: of xs:base64Binary and xs:anyURI. */
-  readonly errors: (tree: Tree) => ReadonlyArray<{ readonly message: string; readonly line?: number; /** How libxml2's error for the same value begins, without white space. */ readonly same: string }>
+  readonly errors: (tree: Tree) => ReadonlyArray<{ readonly message: string; readonly line?: number; /** The place and value, as valueOfError gives them for libxml2's error. */ readonly same: string }>
 }
 
-/** libxml2 may write the white space in a value differently. */
-export const withoutSpace = (s: string) => s.replace(/[ \t\r\n]+/g, "")
+/** The element or attribute and the value that an error of libxml2 is about. Messages differ in the white space of values. */
+export const valueOfError = (message: string): string | undefined => {
+  const m = /^(Element '[^']*'(?:, attribute '[^']*')?: )'([^]*)' is not a valid value of /.exec(message)
+  return m ? m[1]! + normalizeSpace(m[2]!) : undefined
+}
 
 const checkOf = ({ type, facets, fixed }: CheckInfo): Check => {
   let check = BUILT_IN[type]!
@@ -528,7 +531,7 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
       const line = t.nodes ? undefined : t.source.slice(0, t.from[element]).split("\n").length
       const where = `Element '${namespace ? `{${namespace}}` : ""}${local}'${row === element ? "" : `, attribute '${t.nameOf(t.name[row]!).local}'`}`
       const what = other === undefined ? `'${value}' is not a valid value of the atomic type 'xs:anyURI'.` : `The value contains '${other}', which is not allowed in the atomic type 'xs:base64Binary'.`
-      found.push({ message: `${where}: ${what}`, same: withoutSpace(`${where}: '${value}'`), ...(line ? { line } : {}) })
+      found.push({ message: `${where}: ${what}`, same: `${where}: ${normalizeSpace(value)}`, ...(line ? { line } : {}) })
     }
     const visit = (row: number, type: Type | undefined) => {
       if (!type) return
