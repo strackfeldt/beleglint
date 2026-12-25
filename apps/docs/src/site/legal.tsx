@@ -7,7 +7,7 @@
 //   Referrer-Policy in next.config.mjs
 // - search: app/api/search
 // - storage: "theme" (next-themes in Fumadocs) and "package-manager" (lib/package-managers.ts)
-// - checking and reading: components/checker, components/batch, components/viewer; lib/hand-over.ts passes files between
+// - checking, reading and converting: components/checker, components/batch, components/viewer; lib/hand-over.ts passes files between
 //   the pages in memory
 // - "Open in …": ViewOptionsPopover in site/docs.tsx
 // - update check of the desktop app: apps/desktop/src/main/updates.ts. The random number comes from
@@ -143,8 +143,8 @@ function PrivacyEn() {
 
       <h2>Checking and reading invoices</h2>
       <p>
-        When you check invoices or open one in the viewer, your browser reads the files and checks them in this tab. Neither the files nor their names, contents or results are sent to us or anyone else. They are not stored, and they are gone when you close or reload the page. What you save
-        there, for example a CSV file or an attachment of an invoice, comes from your browser and is saved only on your device.
+        When you check invoices, or open one in the viewer and convert it there, your browser does all of this in this tab. Neither the files nor their names, contents or results are sent to us or anyone else. They are not stored, and they are gone when you close or reload the page. What you save
+        there, for example a CSV file, an attachment or a converted invoice, comes from your browser and is saved only on your device.
       </p>
       <p>
         An invoice can contain links to other websites. The viewer does not load anything from them. Only if you open such a link does your browser connect to that website, which then receives your IP address, among other things. We have no influence on what it does with your data.
@@ -283,8 +283,8 @@ function PrivacyDe() {
 
       <h2>Rechnungen prüfen und lesen</h2>
       <p>
-        Wenn du Rechnungen prüfst oder eine zum Lesen öffnest, liest dein Browser die Dateien und prüft sie in diesem Tab. Weder die Dateien noch ihre Namen, Inhalte oder Ergebnisse werden an uns oder andere gesendet. Sie werden nicht gespeichert und sind weg, sobald du die Seite schließt
-        oder neu lädst. Was du dort sicherst, zum Beispiel eine CSV-Datei oder den Anhang einer Rechnung, kommt aus deinem Browser und wird nur auf deinem Gerät gespeichert.
+        Wenn du Rechnungen prüfst oder eine zum Lesen öffnest und dort umwandelst, macht dein Browser das alles in diesem Tab. Weder die Dateien noch ihre Namen, Inhalte oder Ergebnisse werden an uns oder andere gesendet. Sie werden nicht gespeichert und sind weg, sobald du die Seite schließt
+        oder neu lädst. Was du dort sicherst, zum Beispiel eine CSV-Datei, einen Anhang oder eine umgewandelte Rechnung, kommt aus deinem Browser und wird nur auf deinem Gerät gespeichert.
       </p>
       <p>
         Eine Rechnung kann Links zu anderen Websites enthalten. Beim Anzeigen wird von dort nichts geladen. Erst wenn du einen solchen Link öffnest, verbindet sich dein Browser mit dieser Website, die dann unter anderem deine IP-Adresse erhält. Darauf, was sie mit deinen Daten macht, haben wir keinen Einfluss.

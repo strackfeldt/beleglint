@@ -7,7 +7,7 @@ Eine ungültige Rechnung ist ein Ergebnis, kein Fehler. `validate` schlägt nur 
 
 | Fehler | Ursache | Was tun? |
 | --- | --- | --- |
-| `InputError` | Kein wohlgeformtes XML oder ein PDF ohne eingebettete Rechnung | Datei ablehnen |
+| `InputError` | Kein wohlgeformtes XML, ein PDF ohne lesbare Rechnung oder ein PDF, das [zu viel Speicher belegt](#große-pdfs) | Datei ablehnen |
 | `NoMatchingRuleSet` | Unbekannte Spezifikationskennung oder ein ZUGFeRD-Profil, für das beleglint keine Regeln hat | Datei ablehnen oder einen [Regelsatz](/de/docs/rule-sets) wählen |
 | `RuleSetNotFound` | Den übergebenen `ruleSet` gibt es nicht | ID oder Version korrigieren |
 | `RuleFileError` | Eine Regeldatei konnte nicht geladen werden | URL in `error.path` prüfen, noch einmal versuchen |
@@ -28,3 +28,19 @@ try {
 ```
 
 Falls `instanceof` nicht funktioniert, zum Beispiel über eine Worker-Grenze hinweg, vergleiche `error._tag`: `"beleglint/InputError"` und so weiter.
+
+## Große PDFs
+
+Ein kleines PDF kann entpackt Gigabytes groß sein oder sehr lange zum Lesen brauchen. beleglint begrenzt deshalb, was es aus einem PDF liest:
+
+| | Grenze |
+| --- | --- |
+| Eine eingebettete Datei, entpackt | 100 MB |
+| Alles im PDF, entpackt | 200 MB |
+| Angehängte Dateien | 1.000 |
+| Tags und Attribute der Rechnung | 3 Millionen |
+| Objekte im PDF und der Aufwand, es zu lesen | weit über dem, was echte PDFs brauchen |
+
+Ein PDF jenseits dieser Grenzen ist ein `InputError`, dessen Meldung die erreichte Grenze nennt, auch wenn die Rechnung darin gültig ist.
+
+3 Millionen Tags und Attribute reichen für 10.000 Positionen mit vielen Angaben oder für etwa 50.000 gewöhnliche. Eine Rechnung dieser Größe zu prüfen kann 1 GB Speicher brauchen. Übergib bei größeren das XML direkt: Dafür gelten diese Grenzen nicht. Kommt das XML von anderen, begrenze seine Größe, bevor du es übergibst.

@@ -51,16 +51,29 @@ describe("size", () => {
     socket.destroy()
   })
 
+  /** A PDF whose attachments, the invoice among them, unpack to these sizes. */
+  const pdfOf = (...sizes: number[]) => {
+    const files = sizes.map((size, i) => {
+      const data = deflateSync(Buffer.alloc(size, 32))
+      const name = i ? `${i}.bin` : "factur-x.xml"
+      const spec = `${2 * i + 3} 0 obj\n<< /Type /Filespec /F (${name}) /EF << /F ${2 * i + 4} 0 R >> >>\nendobj\n`
+      return Buffer.concat([Buffer.from(`${spec}${2 * i + 4} 0 obj\n<< /Type /EmbeddedFile /Length ${data.length} /Filter /FlateDecode >>\nstream\n`), data, Buffer.from("\nendstream\nendobj\n")])
+    })
+    const names = sizes.map((_, i) => `(${i}) ${2 * i + 3} 0 R`).join(" ")
+    const catalog = `%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [${names}] >> >> >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n`
+    return Buffer.concat([Buffer.from(catalog), ...files, Buffer.from("trailer\n<< /Root 1 0 R >>\n%%EOF")])
+  }
+
   it("survives a PDF that unpacks to a gigabyte", async () => {
-    const data = deflateSync(Buffer.alloc(1000 * MB, 32))
-    const pdf = Buffer.concat([
-      Buffer.from(
-        `%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Names << /EmbeddedFiles << /Names [(factur-x.xml) 2 0 R] >> >> >>\nendobj\n2 0 obj\n<< /Type /Filespec /F (factur-x.xml) /EF << /F 3 0 R >> >>\nendobj\n3 0 obj\n<< /Type /EmbeddedFile /Length ${data.length} /Filter /FlateDecode >>\nstream\n`,
-      ),
-      data,
-      Buffer.from("\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF"),
-    ])
-    expect(await code(await server.validate(pdf))).toEqual([422, "limit-exceeded"])
+    const answer = await server.validate(pdfOf(1000 * MB))
+    expect(answer.status).toBe(422)
+    expect((await answer.json()).error).toMatchObject({ code: "not-an-invoice", message: expect.stringContaining("too large") })
+  })
+
+  it("stops a PDF that beleglint would read, but that needs more memory than allowed", async () => {
+    const answer = await server.validate(pdfOf(95 * MB, 95 * MB))
+    expect(answer.status).toBe(422)
+    expect((await answer.json()).error).toMatchObject({ code: "limit-exceeded", message: expect.stringContaining("memory") })
   })
 
   it("survives XML and JSON that are deep or fill the memory", async () => {

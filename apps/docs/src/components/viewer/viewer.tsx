@@ -14,6 +14,7 @@ import { HandOverLink } from "@/components/hand-over-link"
 import { handOver, takeOver } from "@/lib/hand-over"
 import { localize, type Locale } from "@/lib/i18n"
 import { invoiceCheck } from "./check-invoice"
+import { Convert } from "./convert-panel"
 import { InvoiceView } from "./invoice-view"
 import { paymentFacts } from "./payment"
 import { readFile } from "./read-file"
@@ -23,6 +24,7 @@ import "./viewer.css"
 
 interface Shown {
   readonly file: File
+  readonly bytes: Uint8Array
   readonly result: ReadResult
 }
 type State = { readonly phase: "empty" | "reading" } | { readonly phase: "failed"; readonly message: string } | ({ readonly phase: "shown" } & Shown)
@@ -58,7 +60,7 @@ export function Viewer({ locale }: { locale: Locale }) {
       const opened = await readFile(file, signal)
       if (!opened || signal.aborted) return
       if (!opened.ok) return setState({ phase: "failed", message: t.errors(opened.error) })
-      setState({ phase: "shown", file, result: opened.result })
+      setState({ phase: "shown", file, bytes: opened.bytes, result: opened.result })
       const r = await validator.current!.check(opened.bytes, signal)
       if (!r || signal.aborted) return
       if (r === "stalled") return setCheck({ error: t.checkStalled })
@@ -154,7 +156,10 @@ export function Viewer({ locale }: { locale: Locale }) {
         )}
         <div className="desk">
           {state.phase === "shown" ? (
-            <InvoiceView key={state.file.name + state.file.size} result={state.result} name={state.file.name} locale={locale} heading={heading} />
+            <>
+              <InvoiceView key={state.file.name + state.file.size} result={state.result} name={state.file.name} locale={locale} heading={heading} />
+              <Convert bytes={state.bytes} original={state.result} name={state.file.name} locale={locale} />
+            </>
           ) : (
             <div className="paper blank">
               <div role="status">
