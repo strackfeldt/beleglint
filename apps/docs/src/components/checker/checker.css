@@ -1,71 +1,91 @@
-/* The checker is a sheet of paper on the tinted top of the page. Findings are set like the items of
-   an invoice: hairlines, fixed columns, no boxes. */
+/* The checker is a small version of the desktop app: one panel in a tinted frame. The red zigzag
+   from the logo marks the mistakes on the invoice. */
 .checker {
-  --ok: light-dark(#17693f, #7fd3a5);
-  --bad: light-dark(#a8231b, #f5a8a1);
-  --warn: light-dark(#7d5200, #efc36a);
-  --info: light-dark(#2c5b8a, #9cc3ea);
+  --bad: light-dark(oklch(0.55 0.21 27), oklch(0.72 0.17 25));
+  --warn: light-dark(oklch(0.55 0.12 70), oklch(0.82 0.14 80));
+  --ok: light-dark(oklch(0.5 0.11 155), oklch(0.78 0.13 160));
   --line: var(--color-fd-border);
   --muted: var(--color-fd-muted-foreground);
-  --accent: var(--color-fd-primary);
 
-  position: relative;
+  scroll-margin: 72px 0 16px;
+  padding: 6px;
   border: 1px solid var(--line);
-  border-radius: 3px;
-  background: var(--color-fd-background);
-  color: var(--color-fd-foreground);
+  border-radius: 14px;
+  background: var(--chrome);
+  font-size: 14px;
   line-height: 1.5;
 
-  &[data-dragging] {
-    outline: 3px solid var(--accent);
-    outline-offset: 3px;
-  }
-
-  code {
-    display: block;
-    font-size: 13px;
-    color: var(--muted);
-    overflow-wrap: anywhere;
+  .panel {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--color-fd-background);
   }
   .muted {
     color: var(--muted);
-    font-size: 15px;
   }
-  .title {
-    font-size: 30px;
-    font-weight: 600;
-    line-height: 1.15;
-    letter-spacing: -0.01em;
+  code {
+    display: block;
+    margin-top: 4px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
   }
 
-  .button {
-    display: inline-block;
-    padding: 8px 16px;
-    border: 1px solid var(--accent);
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 8px 8px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .toolbar > :first-child {
+    margin-inline-end: auto;
+  }
+  .name {
+    padding-inline-start: 8px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .button,
+  .switch button {
+    height: 30px;
+    padding: 0 10px;
     border-radius: 6px;
-    color: var(--accent);
-    font-weight: 600;
+    font-weight: 500;
+    line-height: 30px;
     white-space: nowrap;
     cursor: pointer;
-    transition: background 0.15s;
+    transition: background-color 0.12s;
   }
-  .button:hover {
-    background: var(--color-fd-accent);
+  .button:hover,
+  .switch button:hover {
+    background: var(--color-fd-muted);
+  }
+  .button.outline {
+    box-shadow: inset 0 0 0 1px var(--line);
   }
   .button.primary {
-    padding: 11px 22px;
-    background: var(--accent);
+    padding: 0 12px;
+    background: var(--color-fd-primary);
     color: var(--color-fd-primary-foreground);
-    font-size: 17px;
   }
   .button.primary:hover {
-    background: color-mix(in oklab, var(--accent), var(--color-fd-foreground) 18%);
+    background: color-mix(in oklab, var(--color-fd-primary), var(--color-fd-foreground) 14%);
   }
-  .link {
-    color: var(--accent);
-    text-decoration: underline;
-    text-underline-offset: 4px;
-    cursor: pointer;
+  .switch {
+    display: flex;
+    gap: 2px;
+  }
+  .switch button {
+    color: var(--muted);
+  }
+  .switch button[aria-pressed="true"] {
+    background: var(--color-fd-accent);
+    color: var(--color-fd-foreground);
   }
   input[type="file"] {
     position: absolute;
@@ -74,107 +94,154 @@
     opacity: 0;
     pointer-events: none;
   }
-  .button:focus-visible,
-  .link:focus-visible,
-  .button:focus-within {
-    outline: 3px solid var(--color-fd-ring);
+  button:focus-visible,
+  a:focus-visible,
+  summary:focus-visible,
+  .button:has(:focus-visible) {
+    outline: 2px solid var(--color-fd-ring);
     outline-offset: 2px;
   }
 
-  /* Before the first check */
-  .start {
+  .drop-hint {
+    position: absolute;
+    inset: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    place-items: center;
+    background: color-mix(in oklab, var(--color-fd-background) 88%, var(--color-fd-primary));
+    font-size: 20px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s;
   }
-  .drop {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 20px;
-    padding: 48px 40px;
-  }
-  .drop .muted {
-    max-width: 38ch;
-  }
-  .sample {
-    padding: 32px 40px;
-    border-inline-start: 1px solid var(--line);
-  }
-  .sample > p {
-    margin-top: 20px;
-  }
-  .sample .actions {
-    margin-top: 12px;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px 20px;
+  &[data-dragging] .drop-hint {
+    opacity: 1;
   }
 
-  .specimen {
-    padding: 20px;
+  /* The sample: the invoice and what is wrong with it */
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  }
+  .desk {
+    display: grid;
+    place-items: center;
+    padding: 32px;
+    border-inline-end: 1px solid var(--line);
     background: var(--color-fd-card);
+  }
+  .sheet {
+    width: 100%;
+    max-width: 500px;
+    padding: 28px 32px 36px;
+    background: light-dark(#fff, oklch(0.24 0.006 185));
+    box-shadow:
+      0 0 0 1px light-dark(oklch(0.2 0.02 185 / 7%), oklch(1 0 0 / 7%)),
+      0 12px 32px -12px oklch(0.2 0.02 185 / 18%);
     font-size: 13.5px;
     font-variant-numeric: tabular-nums;
   }
-  .specimen .head {
+  .sheet b {
+    font-weight: 600;
+  }
+  .sheet header,
+  .sheet .to {
     display: flex;
     justify-content: space-between;
     gap: 16px;
-    margin-bottom: 16px;
   }
-  .specimen .head span:last-child {
+  .sheet header > :last-child,
+  .sheet .to > :last-child {
     text-align: end;
     white-space: nowrap;
   }
-  .specimen table {
+  .sheet .to {
+    margin: 20px 0 22px;
+  }
+  .sheet table {
     width: 100%;
     border-collapse: collapse;
   }
-  .specimen td {
-    padding: 3px 0;
+  .sheet td {
+    padding: 5px 0;
   }
-  .specimen td:nth-child(2) {
+  .sheet td:nth-child(2):not(:last-child) {
     color: var(--muted);
+    white-space: nowrap;
   }
-  .specimen td:last-child {
+  .sheet td:last-child {
     text-align: end;
+    white-space: nowrap;
   }
-  .specimen .sum td {
+  .sheet .sum td {
     border-top: 1px solid var(--line);
   }
-  .specimen .due td {
+  .sheet .due td {
+    padding-top: 10px;
     border-top: 1px solid var(--color-fd-foreground);
-    padding-top: 6px;
+    font-size: 17px;
     font-weight: 600;
   }
 
-  /* The report */
-  .file {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 16px 40px;
-    border-bottom: 1px solid var(--line);
+  .mark {
+    --zigzag: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 4.2 4 .8l4 3.4' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E");
+    position: relative;
+    margin: -3px -4px;
+    padding: 3px 4px;
+    border-radius: 3px;
+    color: var(--color-fd-foreground);
+    transition: background-color 0.12s;
   }
-  .file .name {
-    font-weight: 600;
-    overflow-wrap: anywhere;
+  .mark::after {
+    content: "";
+    position: absolute;
+    inset: auto 4px -3px;
+    height: 5px;
+    background: currentColor;
+    mask: var(--zigzag) repeat-x;
+    animation: underline 0.45s 0.9s ease-out backwards;
+  }
+  .mark.error::after {
+    background: var(--bad);
+  }
+  .mark.warning::after {
+    background: var(--warn);
+  }
+  /* Drawn from top to bottom, like someone reading the invoice. */
+  .to .mark::after {
+    animation-delay: 0.4s;
+  }
+  .due .mark::after {
+    animation-delay: 1.4s;
+  }
+  .mark.error[data-active] {
+    background: color-mix(in oklab, transparent, var(--bad) 14%);
+  }
+  .mark.warning[data-active] {
+    background: color-mix(in oklab, transparent, var(--warn) 18%);
+  }
+
+  /* The report */
+  .result {
+    padding: 24px 0 12px;
+  }
+  .result.wide {
+    max-width: 800px;
+    margin: 0 auto;
+    padding-block: 36px;
   }
   .verdict {
-    padding: 28px 40px 24px;
+    padding: 0 24px 18px;
   }
   .verdict .title {
-    font-size: 44px;
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
   }
   .verdict p:last-child {
-    margin-top: 6px;
-    font-size: 17px;
+    margin-top: 4px;
+    color: var(--muted);
   }
   .verdict.valid .title {
     color: var(--ok);
@@ -186,35 +253,39 @@
     color: var(--warn);
   }
   .problems {
-    padding: 0 40px 20px;
+    padding: 0 24px 20px;
   }
   .problems code {
     display: inline;
   }
-
-  .findings {
-    margin: 0 40px;
-    border-top: 1px solid var(--color-fd-foreground);
-  }
   .findings li {
-    display: grid;
-    grid-template-columns: 5.5rem 11rem minmax(0, 1fr);
-    gap: 4px 16px;
-    padding: 14px 0;
-    border-bottom: 1px solid var(--line);
+    padding: 14px 24px;
+    transition: background-color 0.12s;
+  }
+  .findings li + li {
+    border-top: 1px solid var(--line);
+  }
+  .findings li[data-active] {
+    background: var(--color-fd-muted);
+  }
+  .findings .problem {
+    margin-top: 2px;
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .problem::first-letter {
+    text-transform: uppercase;
   }
   .findings a {
-    height: fit-content;
-    color: var(--accent);
-    font-weight: 600;
-    text-decoration: underline;
-    text-underline-offset: 4px;
+    color: var(--color-fd-primary);
+    text-underline-offset: 3px;
   }
-  .findings code {
-    margin-top: 4px;
+  .findings a:hover {
+    text-decoration: underline;
   }
   .severity {
-    font-weight: 600;
+    margin-inline-end: 6px;
+    font-weight: 500;
   }
   .error,
   .failed {
@@ -225,14 +296,14 @@
     color: var(--warn);
   }
   .information {
-    color: var(--info);
+    color: var(--muted);
   }
   .passed {
     color: var(--ok);
   }
 
   .how {
-    padding: 20px 40px 28px;
+    padding: 20px 24px 0;
   }
   .how summary {
     width: fit-content;
@@ -258,49 +329,52 @@
     flex: 1 1 260px;
     min-width: 0;
     color: var(--muted);
-    font-size: 15px;
   }
   select,
   input[type="date"] {
     display: block;
     width: 100%;
+    height: 34px;
     margin-top: 4px;
-    padding: 8px 10px;
+    padding: 0 10px;
     border: 1px solid var(--line);
     border-radius: 6px;
     background: var(--color-fd-background);
     color: var(--color-fd-foreground);
   }
 
-  @media (max-width: 800px) {
-    .start {
+  @media (max-width: 860px) {
+    .split {
       grid-template-columns: minmax(0, 1fr);
     }
-    .sample {
-      border-inline-start: 0;
-      border-top: 1px solid var(--line);
+    .desk {
+      padding: 20px 14px;
+      border-inline-end: 0;
+      border-bottom: 1px solid var(--line);
     }
-    .drop,
-    .sample,
-    .file,
-    .verdict,
-    .how {
-      padding-inline: 24px;
+    .sheet {
+      padding: 22px 18px 28px;
+      font-size: 13px;
     }
-    .problems {
-      padding-inline: 24px;
+    dl {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
     }
-    .findings {
-      margin-inline: 24px;
+    dd {
+      margin-bottom: 10px;
     }
-    .findings li {
-      grid-template-columns: max-content minmax(0, 1fr);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mark::after {
+      animation: none;
     }
-    .findings li > div {
-      grid-column: 1 / -1;
-    }
-    .specimen {
-      padding: 16px;
-    }
+  }
+}
+@keyframes underline {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
   }
 }

@@ -88,11 +88,26 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
   return (
     <FormContext value={form}>
       <div className="flex h-full flex-col">
-        <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto bg-muted/60 px-6">
-          <div className="mx-auto flex max-w-4xl flex-col gap-4 py-6">
+        <div className="flex min-h-11 shrink-0 items-center gap-2 border-b py-1.5 pr-3 pl-2">
+          <Button variant="ghost" size="sm" disabled={saving} onClick={() => onReplace(newDraft(today(), draft), c.freshDone)}>
+            <FilePlusIcon /> {c.fresh}
+          </Button>
+          <span className="ml-auto text-muted-foreground">{c.due}</span>
+          <span className="mr-2 font-medium tabular-nums">{totals ? money(totals.due) : "–"}</span>
+          <NativeSelect size="sm" aria-label={c.format} value={syntax} onChange={(e) => setSyntax(e.target.value as Syntax)}>
+            <NativeSelectOption value="ubl">XRechnung UBL</NativeSelectOption>
+            <NativeSelectOption value="cii">XRechnung CII</NativeSelectOption>
+          </NativeSelect>
+          <Button size="sm" disabled={saving} onClick={() => void save()}>
+            {saving && <Spinner />}
+            {saving ? c.saving : c.save}
+          </Button>
+        </div>
+        <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto px-8">
+          <div className="mx-auto flex max-w-4xl flex-col gap-6 py-8">
             {outcome && (outcome.message || outcome.issues.length > 0) && <OutcomeAlert outcome={outcome} />}
 
-            <fieldset disabled={saving} className="flex min-w-0 flex-col gap-10 rounded-lg border bg-card p-8 shadow-sm">
+            <fieldset disabled={saving} className="flex min-w-0 flex-col gap-10">
               <PartyFields side="seller" />
 
               <div className="grid grid-cols-2 gap-x-10 gap-y-8">
@@ -178,7 +193,7 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
                   <dd className="w-32">
                     <DecimalField path={["prepaidAmount"]} label={c.prepaid} hideLabel />
                   </dd>
-                  <div className="col-span-2 mt-1 grid grid-cols-subgrid border-t pt-3 text-lg font-semibold">
+                  <div className="col-span-2 mt-1 grid grid-cols-subgrid border-t pt-3 text-base font-semibold">
                     <Amount name={c.due} value={totals && money(totals.due)} />
                   </div>
                   {incomplete && <dd className="col-span-2 text-muted-foreground">{c.partial}</dd>}
@@ -186,7 +201,7 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
               </div>
 
               <section className="flex flex-col gap-3">
-                <h2 className="text-base font-medium">{c.payment}</h2>
+                <h2 className="font-semibold">{c.payment}</h2>
                 <div className="grid grid-cols-[1fr_1.6fr_1fr_1fr] gap-3">
                   <SelectField path={["payment", "method"]} label={c.method} options={c.methods} onSelect={(next) => form.set(["payment"], { method: next })} />
                   {method === "transfer" && (
@@ -209,7 +224,7 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
 
               {others.length > 0 && (
                 <section className="flex flex-col gap-2">
-                  <h2 className="text-base font-medium">{c.extras}</h2>
+                  <h2 className="font-semibold">{c.extras}</h2>
                   <p className="text-muted-foreground">{c.extrasHint}</p>
                   <ul className="divide-y border-y">
                     {others.map(({ path, value }) => (
@@ -229,25 +244,6 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
           </div>
         </div>
 
-        <footer className="flex shrink-0 items-center gap-3 border-t px-6 py-3">
-          <Button
-            variant="ghost"
-            disabled={saving}
-            onClick={() => onReplace(newDraft(today(), draft), c.freshDone)}
-          >
-            <FilePlusIcon /> {c.fresh}
-          </Button>
-          <span className="ml-auto text-muted-foreground">{c.due}</span>
-          <span className="mr-3 font-semibold tabular-nums">{totals ? money(totals.due) : "–"}</span>
-          <NativeSelect aria-label={c.format} value={syntax} onChange={(e) => setSyntax(e.target.value as Syntax)}>
-            <NativeSelectOption value="ubl">XRechnung UBL</NativeSelectOption>
-            <NativeSelectOption value="cii">XRechnung CII</NativeSelectOption>
-          </NativeSelect>
-          <Button disabled={saving} onClick={() => void save()}>
-            {saving && <Spinner />}
-            {saving ? c.saving : c.save}
-          </Button>
-        </footer>
       </div>
     </FormContext>
   )
@@ -348,7 +344,7 @@ function PartyFields({ side }: { side: "seller" | "buyer" }) {
   )
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-base font-medium">{c[side]}</h2>
+      <h2 className="font-semibold">{c[side]}</h2>
       {seller ? (
         <div className="grid grid-cols-2 gap-x-10">
           {address}

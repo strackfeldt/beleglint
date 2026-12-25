@@ -1,8 +1,16 @@
 import Link from "next/link"
 import { ServerCodeBlock } from "fumadocs-ui/components/codeblock.rsc"
+import type { ReactNode } from "react"
+import type { Samples } from "../../scripts/generate-samples"
 import { Checker } from "@/components/checker/checker"
+import { AppTour, type Stop } from "@/components/home/app-tour"
+import { CheckButton } from "@/components/home/check-button"
+import { Downloads } from "@/components/home/downloads"
+import { button, link } from "@/components/home/styles"
+import samples from "@/generated/samples.json"
 import { localize, type Locale, type Localized } from "@/lib/i18n"
-import { repoUrl } from "@/lib/shared"
+import { businessRules, shortTitle } from "@/lib/rules"
+import { Footer } from "./footer"
 
 const validate = `import { validate } from "beleglint"
 
@@ -18,117 +26,199 @@ const { xml, totals } = await createInvoice(
   { syntax: "ubl" },
 )`
 
+const { broken, cli } = samples as unknown as Samples
+/** The first finding is enough to show what the command prints. */
+const terminal = `$ npx beleglint broken.xml\n${cli.split("\n\n").slice(0, 2).join("\n\n")}`
+
+/** Rules that often fail, with a worked example on their page. */
+const commonRules = ["BR-DE-15", "BR-CO-15", "BR-CO-16", "BR-CO-10", "BR-S-08", "BR-CL-23", "BR-DE-2", "BR-CO-14"]
+
 const en = {
-  title: "Check your e-invoice against the official rules",
-  intro: "For XRechnung, ZUGFeRD, Factur-X and other EN 16931 invoices. You see which rule failed and where.",
-  library: "The checker runs on beleglint, a free TypeScript library. Use it to check and create invoices in your own software.",
-  docs: "Read the docs",
-  validate: "Check invoices in your code",
-  validateText: "In Node, browsers and Cloudflare Workers, without Java.",
-  quickStart: "Quick start",
-  create: "Create XRechnung invoices",
-  createText: "Totals are calculated, and the result is checked before you get it.",
-  createLink: "Create an invoice",
-  coverage: "What it checks, and what it does not",
+  title: "Find the mistakes in your e-invoice",
+  intro: "beleglint checks XRechnung, ZUGFeRD and Factur-X invoices against the official rules, and shows what is wrong and where. Free and open source.",
+  check: "Check your invoice",
+  getApp: "Get the desktop app",
+  privacy: "XML or PDF. Your invoice is checked in this browser tab and never uploaded.",
+  desktop: "On your computer",
+  desktopText: "The desktop app does the same without a browser, for whole folders at once. It also writes invoices, and works with your AI assistant.",
+  tour: "Parts of the desktop app",
+  stops: [
+    { id: "check", title: "Check a folder", text: "Drop files or folders and see which invoices would be rejected.", alt: "The Check tab with a list of invoices and the findings of the selected one" },
+    { id: "create", title: "Create an XRechnung", text: "Fill in a form. It only saves once the invoice passes the rules.", alt: "The Create tab with a form laid out like an invoice" },
+    { id: "assistants", title: "Work with an assistant", text: "A local MCP server lets Claude and others check invoices and prepare drafts.", alt: "The Assistants tab with the local MCP server switched on" },
+  ] satisfies ReadonlyArray<Stop>,
+  code: "In your software",
+  codeText: "A TypeScript library for Node, browsers and Cloudflare Workers. No Java, no server to run.",
+  codeLinks: [["Quick start", "/docs"], ["Create invoices", "/docs/create"], ["Command line", "/docs/cli"], ["Cloudflare Workers", "/docs/cloudflare-workers"]] as ReadonlyArray<readonly [label: string, url: string]>,
+  validate: "Check an invoice",
+  create: "Create an XRechnung, with totals calculated",
+  terminal: "Check files from the command line",
+  trust: "The same verdict as the official validator",
+  trustText: "beleglint does not rewrite the rules. It runs the published EN 16931 and XRechnung rule files. Every change is compared with the official KoSIT validator on more than 1,000 invoices before release, and a single difference fails the check.",
+  conformance: "How the comparison works",
   checkedTitle: "Checked",
   checked: ["XRechnung 3.0 in UBL and CII, including the extension", "EN 16931 invoices and credit notes", "ZUGFeRD and Factur-X PDFs with the EN 16931 or XRECHNUNG profile"],
   notCheckedTitle: "Not checked",
   notChecked: ["ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED", "Whether a PDF is valid PDF/A-3", "Whether the PDF shows the same amounts as its XML"],
-  rules: "Look up a rule",
-  trust: "Why trust the result",
-  trustText:
-    "beleglint does not rewrite the rules. It runs the published EN 16931 and XRechnung rule files, and every change is compared with the official KoSIT validator on more than 1,000 invoices before release.",
-  conformance: "How the comparison works",
-  independent: "beleglint is an independent project, not the official KoSIT validator and not affiliated with KoSIT, CEN or FeRD.",
-  source: "Source on GitHub",
-  licence: "MIT licence",
+  rules: "Every rule has a page",
+  rulesText: (n: number) => `What the rule means, where it looks in the XML, and for common mistakes how to fix them. ${n} business rules in all.`,
+  allRules: "All rules",
+  closing: "Check the next invoice before you send it",
+  docs: "Read the docs",
 }
 
 const text: Localized<typeof en> = {
   en,
   de: {
     // The word joiner keeps "E-Rechnung" on one line.
-    title: "Prüfe deine E-\u2060Rechnung mit den offiziellen Regeln",
-    intro: "Für XRechnung, ZUGFeRD, Factur-X und andere Rechnungen nach EN 16931. Du siehst, welche Regel verletzt ist und wo.",
-    library: "Hinter der Prüfung steckt beleglint, eine kostenlose TypeScript-Bibliothek. Damit prüfst und erstellst du Rechnungen in deiner eigenen Software.",
-    docs: "Zur Dokumentation",
-    validate: "Rechnungen im Code prüfen",
-    validateText: "In Node, im Browser und in Cloudflare Workers, ohne Java.",
-    quickStart: "Schnellstart",
-    create: "XRechnungen erstellen",
-    createText: "Die Summen werden berechnet, und das Ergebnis wird geprüft, bevor du es bekommst.",
-    createLink: "Rechnung erstellen",
-    coverage: "Was geprüft wird und was nicht",
+    title: "Finde die Fehler in deiner E-\u2060Rechnung",
+    intro: "beleglint prüft XRechnung, ZUGFeRD und Factur-X mit den offiziellen Regeln und zeigt dir, was falsch ist und wo. Kostenlos und quelloffen.",
+    check: "Rechnung prüfen",
+    getApp: "Desktop-App holen",
+    privacy: "XML oder PDF. Deine Rechnung wird in diesem Browser-Tab geprüft und nie hochgeladen.",
+    desktop: "Auf deinem Computer",
+    desktopText: "Die Desktop-App kann dasselbe ohne Browser, auch für ganze Ordner auf einmal. Sie schreibt außerdem Rechnungen und arbeitet mit deinem KI-Assistenten zusammen.",
+    tour: "Bereiche der Desktop-App",
+    stops: [
+      { id: "check", title: "Ordner prüfen", text: "Zieh Dateien oder Ordner hinein und sieh, welche Rechnungen abgelehnt würden.", alt: "Der Tab „Prüfen“ mit einer Liste von Rechnungen und den Fehlern der ausgewählten" },
+      { id: "create", title: "XRechnung erstellen", text: "Füll ein Formular aus. Gespeichert wird erst, wenn die Rechnung die Regeln erfüllt.", alt: "Der Tab „Erstellen“ mit einem Formular, das wie eine Rechnung aufgebaut ist" },
+      { id: "assistants", title: "Mit Assistenten arbeiten", text: "Über einen lokalen MCP-Server prüfen Claude und andere Rechnungen und bereiten Entwürfe vor.", alt: "Der Tab „Assistenten“ mit eingeschaltetem lokalem MCP-Server" },
+    ],
+    code: "In deiner Software",
+    codeText: "Eine TypeScript-Bibliothek für Node, Browser und Cloudflare Workers. Ohne Java und ohne eigenen Server.",
+    codeLinks: [["Schnellstart", "/docs"], ["Rechnungen erstellen", "/docs/create"], ["Kommandozeile", "/docs/cli"], ["Cloudflare Workers", "/docs/cloudflare-workers"]],
+    validate: "Eine Rechnung prüfen",
+    create: "Eine XRechnung erstellen, Summen inklusive",
+    terminal: "Dateien auf der Kommandozeile prüfen",
+    trust: "Dasselbe Ergebnis wie der offizielle Validator",
+    trustText:
+      "beleglint schreibt die Regeln nicht neu. Es führt die veröffentlichten Regeldateien zu EN 16931 und XRechnung aus. Jede Änderung wird vor der Veröffentlichung an mehr als 1.000 Rechnungen mit dem offiziellen KoSIT-Validator verglichen, und schon eine einzige Abweichung gilt als Fehler.",
+    conformance: "So funktioniert der Vergleich",
     checkedTitle: "Geprüft",
     checked: ["XRechnung 3.0 in UBL und CII, auch mit Extension", "Rechnungen und Gutschriften nach EN 16931", "ZUGFeRD- und Factur-X-PDFs mit dem Profil EN 16931 oder XRECHNUNG"],
     notCheckedTitle: "Nicht geprüft",
     notChecked: ["Die ZUGFeRD-Profile MINIMUM, BASIC WL, BASIC und EXTENDED", "Ob ein PDF gültiges PDF/A-3 ist", "Ob das PDF dieselben Beträge zeigt wie sein XML"],
-    rules: "Regel nachschlagen",
-    trust: "Warum du dem Ergebnis vertrauen kannst",
-    trustText:
-      "beleglint schreibt die Regeln nicht neu. Es führt die veröffentlichten Regeldateien zu EN 16931 und XRechnung aus, und jede Änderung wird vor der Veröffentlichung an mehr als 1.000 Rechnungen mit dem offiziellen KoSIT-Validator verglichen.",
-    conformance: "So funktioniert der Vergleich",
-    independent: "beleglint ist ein unabhängiges Projekt, nicht der offizielle KoSIT-Validator und nicht mit KoSIT, CEN oder FeRD verbunden.",
-    source: "Quellcode auf GitHub",
-    licence: "MIT-Lizenz",
+    rules: "Jede Regel hat eine Seite",
+    rulesText: (n) => `Was die Regel bedeutet, wo sie im XML nachsieht und wie du häufige Fehler behebst. Insgesamt ${n} Geschäftsregeln.`,
+    allRules: "Alle Regeln",
+    closing: "Prüf die nächste Rechnung, bevor du sie verschickst",
+    docs: "Zur Dokumentation",
   },
 }
 
-const link = "font-semibold text-fd-primary underline underline-offset-4"
+const heading = "text-3xl font-semibold tracking-[-0.025em] text-balance md:text-[40px] md:leading-[1.1]"
+const lead = "text-lg text-pretty text-fd-muted-foreground"
+
+function Section({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-14 border-t">
+      <div className="mx-auto w-full max-w-6xl px-4 py-20 md:py-28">{children}</div>
+    </section>
+  )
+}
 
 export function Home({ locale }: { locale: Locale }) {
   const t = text[locale]
+  const sampleTitles = Object.fromEntries(broken.findings.map((f) => [f.ruleId, shortTitle(f.ruleId, locale) ?? ""]))
   return (
     <>
-      <div className="bg-fd-secondary">
-        <div className="mx-auto w-full max-w-6xl px-4 pt-12 pb-10 md:pt-16">
-          <h1 className="max-w-3xl text-4xl font-semibold leading-[1.08] tracking-tight text-balance md:text-5xl">{t.title}</h1>
-          <p className="mt-4 mb-8 max-w-2xl text-lg text-fd-muted-foreground">{t.intro}</p>
-          <Checker locale={locale} />
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-x-10 gap-y-5">
-            <p className="max-w-xl text-lg">{t.library}</p>
-            <Link href={localize(locale, "/docs")} className="rounded-md bg-fd-foreground px-6 py-3 text-lg font-semibold text-fd-background transition-opacity hover:opacity-85">
-              {t.docs}
-            </Link>
+      <main>
+        <div className="mx-auto w-full max-w-6xl px-4 pt-14 pb-20 md:pt-20 md:pb-28">
+          <h1 className="max-w-4xl text-[44px] leading-[1.02] font-semibold tracking-[-0.04em] text-balance md:text-[64px]">{t.title}</h1>
+          <div className="mt-6 flex flex-wrap items-end justify-between gap-x-12 gap-y-6">
+            <p className={`max-w-xl ${lead}`}>{t.intro}</p>
+            <div className="flex flex-wrap gap-2">
+              <CheckButton>{t.check}</CheckButton>
+              <a href="#desktop" className={button.secondary}>
+                {t.getApp}
+              </a>
+            </div>
           </div>
-        </div>
-      </div>
-
-      <div className="mx-auto w-full max-w-6xl px-4 pt-16 pb-20">
-        <div className="grid gap-x-12 gap-y-12 md:grid-cols-2">
-          <section aria-labelledby="validate" className="min-w-0">
-            <h2 id="validate" className="text-2xl font-semibold">
-              {t.validate}
-            </h2>
-            <p className="mt-2">{t.validateText}</p>
-            <ServerCodeBlock lang="ts" code={validate} />
-            <Link href={localize(locale, "/docs")} className={link}>
-              {t.quickStart}
-            </Link>
-          </section>
-          <section aria-labelledby="create" className="min-w-0">
-            <h2 id="create" className="text-2xl font-semibold">
-              {t.create}
-            </h2>
-            <p className="mt-2">{t.createText}</p>
-            <ServerCodeBlock lang="ts" code={create} />
-            <Link href={localize(locale, "/docs/create")} className={link}>
-              {t.createLink}
-            </Link>
-          </section>
+          <div className="mt-10 max-sm:-mx-2">
+            <Checker locale={locale} sampleTitles={sampleTitles} />
+          </div>
+          <p className="mt-4 text-center text-sm text-fd-muted-foreground">{t.privacy}</p>
         </div>
 
-        <section aria-labelledby="coverage" className="mt-20">
-          <h2 id="coverage" className="text-2xl font-semibold">
-            {t.coverage}
-          </h2>
-          <div className="mt-5 grid gap-x-12 gap-y-8 md:grid-cols-2">
-            {([[t.checkedTitle, t.checked], [t.notCheckedTitle, t.notChecked]] as const).map(([title, items]) => (
+        <Section id="desktop">
+          <div className="grid gap-x-12 gap-y-6 lg:grid-cols-2">
+            <h2 id="desktop-title" className={heading}>
+              {t.desktop}
+            </h2>
+            <div>
+              <p className={`mb-6 ${lead}`}>{t.desktopText}</p>
+              <Downloads locale={locale} />
+            </div>
+          </div>
+          <div className="mt-14">
+            <AppTour locale={locale} label={t.tour} stops={t.stops} />
+          </div>
+        </Section>
+
+        <Section id="code">
+          <div className="grid gap-x-12 gap-y-10 lg:grid-cols-[2fr_3fr]">
+            <div className="lg:sticky lg:top-24 lg:self-start">
+              <h2 id="code-title" className={heading}>
+                {t.code}
+              </h2>
+              <p className={`mt-4 ${lead}`}>{t.codeText}</p>
+              <ServerCodeBlock lang="bash" code="npm install beleglint" />
+              <ul className="mt-6 flex flex-col gap-2">
+                {t.codeLinks.map(([label, url]) => (
+                  <li key={url}>
+                    <Link href={localize(locale, url)} className={link}>
+                      {label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="flex min-w-0 flex-col gap-8">
+              {(
+                [
+                  [t.validate, "ts", validate],
+                  [t.create, "ts", create],
+                  [t.terminal, "text", terminal],
+                ] as const
+              ).map(([title, lang, code]) => (
+                <div key={title} className={lang === "text" ? "wrap-code" : undefined}>
+                  <h3 className="font-medium">{title}</h3>
+                  <ServerCodeBlock lang={lang} code={code} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </Section>
+
+        <Section id="trust">
+          <div className="grid gap-x-12 gap-y-6 lg:grid-cols-2">
+            <h2 id="trust-title" className={heading}>
+              {t.trust}
+            </h2>
+            <div>
+              <p className={lead}>{t.trustText}</p>
+              <p className="mt-4">
+                <Link href={localize(locale, "/docs/conformance")} className={link}>
+                  {t.conformance}
+                </Link>
+              </p>
+            </div>
+          </div>
+          <div className="mt-14 grid gap-x-12 gap-y-10 md:grid-cols-2">
+            {(
+              [
+                [t.checkedTitle, t.checked, true],
+                [t.notCheckedTitle, t.notChecked, false],
+              ] as const
+            ).map(([title, items, yes]) => (
               <div key={title}>
-                <h3 className="border-b border-fd-foreground pb-2 font-semibold">{title}</h3>
+                <h3 className="pb-3 font-medium">{title}</h3>
                 <ul>
                   {items.map((item) => (
-                    <li key={item} className="border-b py-2.5">
+                    <li key={item} className="flex gap-3 border-t py-3 text-[15px]">
+                      <svg aria-hidden="true" viewBox="0 0 16 16" className={`mt-1 size-4 shrink-0 ${yes ? "text-fd-primary" : "text-fd-muted-foreground"}`} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                        <path d={yes ? "m3 8.5 3.2 3.2L13 4.8" : "M4 8h8"} />
+                      </svg>
                       {item}
                     </li>
                   ))}
@@ -136,32 +226,49 @@ export function Home({ locale }: { locale: Locale }) {
               </div>
             ))}
           </div>
-          <p className="mt-5">
-            <Link href={localize(locale, "/rules")} className={link}>
-              {t.rules}
-            </Link>
-          </p>
-        </section>
+        </Section>
 
-        <section aria-labelledby="trust" className="mt-20 max-w-2xl">
-          <h2 id="trust" className="text-2xl font-semibold">
-            {t.trust}
-          </h2>
-          <p className="mt-4">
-            {t.trustText}{" "}
-            <Link href={localize(locale, "/docs/conformance")} className={link}>
-              {t.conformance}
-            </Link>
-          </p>
-          <p className="mt-4 text-sm text-fd-muted-foreground">
-            {t.independent}{" "}
-            <a href={repoUrl} className="underline underline-offset-4">
-              {t.source}
-            </a>
-            , {t.licence}.
-          </p>
+        <Section id="rules">
+          <div className="grid gap-x-12 gap-y-6 lg:grid-cols-2">
+            <h2 id="rules-title" className={heading}>
+              {t.rules}
+            </h2>
+            <div>
+              <p className={lead}>{t.rulesText(businessRules.length)}</p>
+              <p className="mt-4">
+                <Link href={localize(locale, "/rules")} className={link}>
+                  {t.allRules}
+                </Link>
+              </p>
+            </div>
+          </div>
+          <ul className="mt-14 grid gap-x-12 md:grid-cols-2">
+            {commonRules.map((id) => (
+              <li key={id} className="border-t">
+                <Link href={localize(locale, `/rules/${id}`)} prefetch={false} className="grid grid-cols-[6rem_1fr] gap-4 py-3 text-[15px] transition-colors hover:bg-fd-muted">
+                  <span className="text-fd-muted-foreground">{id}</span>
+                  <span className="first-letter:uppercase">{shortTitle(id, locale)}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+
+        <section aria-labelledby="closing-title" className="border-t">
+          <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-12 gap-y-8 px-4 py-20 md:py-28">
+            <h2 id="closing-title" className={`max-w-xl ${heading}`}>
+              {t.closing}
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              <CheckButton>{t.check}</CheckButton>
+              <Link href={localize(locale, "/docs")} className={button.secondary}>
+                {t.docs}
+              </Link>
+            </div>
+          </div>
         </section>
-      </div>
+      </main>
+      <Footer locale={locale} />
     </>
   )
 }

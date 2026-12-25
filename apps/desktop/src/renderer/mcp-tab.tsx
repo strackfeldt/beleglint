@@ -24,9 +24,9 @@ export function McpTab() {
   const config = JSON.stringify({ mcpServers: { beleglint: { type: "http", url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-8 px-6 py-8">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-xl font-semibold tracking-tight">{m.title}</h1>
+    <div className="mx-auto flex max-w-2xl flex-col gap-8 px-8 py-10">
+      <div className="flex flex-col gap-1.5">
+        <h1 className="text-lg font-semibold tracking-tight">{m.title}</h1>
         <p className="text-muted-foreground">{m.about}</p>
       </div>
 
@@ -52,7 +52,7 @@ export function McpTab() {
 
       {running && (
         <section className="flex flex-col gap-4">
-          <h2 className="text-base font-medium">{m.connect}</h2>
+          <h2 className="font-semibold">{m.connect}</h2>
           <Snippet label={m.claude} text={command} secret={token} />
           <Snippet label={m.others} text={config} secret={token} />
           <p className="text-muted-foreground">{m.secret}</p>
@@ -60,7 +60,7 @@ export function McpTab() {
       )}
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-base font-medium">{m.can}</h2>
+        <h2 className="font-semibold">{m.can}</h2>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
           {m.tools.map(([name, about]) => (
             <div key={name} className="contents">
@@ -73,7 +73,7 @@ export function McpTab() {
 
       {running && (
         <section className="flex flex-col gap-3">
-          <h2 className="text-base font-medium">{m.calls}</h2>
+          <h2 className="font-semibold">{m.calls}</h2>
           {calls.length === 0 && <p className="text-muted-foreground">{m.none}</p>}
           <ul className="flex flex-col gap-1">
             {calls.map((call, i) => (
@@ -111,7 +111,7 @@ function Snippet({ label, text, secret }: { label: string; text: string; secret:
           {copied ? <CheckIcon /> : <CopyIcon />} {copied ? t.copied : t.copy}
         </Button>
       </div>
-      <pre className="rounded-xl bg-muted p-3 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{text.replace(secret, "••••••••")}</pre>
+      <pre className="rounded-md bg-muted p-3 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{text.replace(secret, "••••••••")}</pre>
     </div>
   )
 }

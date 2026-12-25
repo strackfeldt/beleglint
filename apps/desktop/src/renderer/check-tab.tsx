@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { CircleAlertIcon, CircleCheckIcon, CircleXIcon, FileInputIcon, RefreshCwIcon, XIcon } from "lucide-react"
+import { CircleAlertIcon, CircleCheckIcon, CircleXIcon, FileInputIcon, InfoIcon, PlusIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 import type { CheckResult, Report, RuleSet } from "../shared/types"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -93,19 +92,17 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
 
   if (!items.length)
     return (
-      <div className="flex h-full p-6">
-        <Empty className="border-2">
+      <div className="flex h-full flex-col items-center justify-center p-8">
+        <Empty className="max-h-80 w-full max-w-2xl border border-input bg-card">
           <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <FileInputIcon />
+            <EmptyMedia>
+              <FileInputIcon className="size-5 text-muted-foreground" />
             </EmptyMedia>
-            <EmptyTitle>{t.check.drop}</EmptyTitle>
+            <EmptyTitle className="text-base">{t.check.drop}</EmptyTitle>
             <EmptyDescription>{t.check.about}</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button size="lg" onClick={() => void pick()}>
-              {t.check.choose}
-            </Button>
+            <Button onClick={() => void pick()}>{t.check.choose}</Button>
           </EmptyContent>
         </Empty>
       </div>
@@ -114,7 +111,13 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
   const current = items.find((i) => i.path === selected) ?? items[0]!
   return (
     <div className="flex h-full">
-      <aside className="flex w-64 shrink-0 flex-col border-r">
+      <aside className="flex w-60 shrink-0 flex-col border-r">
+        <div className="flex min-h-11 items-center justify-between gap-2 border-b pr-2 pl-4">
+          <span className="text-muted-foreground">{t.check.files(items.length)}</span>
+          <Button variant="ghost" size="sm" onClick={() => remove(items.map((i) => i.path))}>
+            {t.check.clear}
+          </Button>
+        </div>
         <ul className="min-h-0 flex-1 overflow-y-auto p-2">
           {items.map((item) => (
             <li key={item.path} className="group relative [content-visibility:auto]">
@@ -123,7 +126,7 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
                 title={item.path}
                 aria-current={item === current || undefined}
                 onClick={() => setSelected(item.path)}
-                className="flex w-full items-center gap-2 rounded-xl py-1.5 pr-8 pl-2.5 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30 aria-[current]:bg-muted aria-[current]:font-medium"
+                className="flex h-8 w-full items-center gap-2 rounded-md pr-8 pl-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30 aria-[current]:bg-accent"
               >
                 <StatusIcon result={item.result} />
                 <span className="truncate">{fileName(item.path)}</span>
@@ -135,23 +138,15 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
             </li>
           ))}
         </ul>
-        <div className="flex gap-2 border-t p-2">
-          <Button variant="outline" size="sm" className="flex-1" onClick={() => void pick()}>
-            {t.check.add}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => remove(items.map((i) => i.path))}>
-            {t.check.clear}
-          </Button>
-        </div>
       </aside>
-      <section key={current.path} className="min-w-0 flex-1 overflow-y-auto">
-        <Detail item={current} ruleSets={ruleSets} onCheck={(options) => start([current.path], options)} />
+      <section key={current.path} className="flex min-w-0 flex-1 flex-col">
+        <Detail item={current} ruleSets={ruleSets} onCheck={(options) => start([current.path], options)} onAdd={() => void pick()} />
       </section>
     </div>
   )
 }
 
-function Detail({ item, ruleSets, onCheck }: { item: Item; ruleSets: ReadonlyArray<RuleSet>; onCheck: (options: Options) => void }) {
+function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: ReadonlyArray<RuleSet>; onCheck: (options: Options) => void; onAdd: () => void }) {
   const { t } = useText()
   const { path, options, result } = item
   const c = t.check
@@ -167,31 +162,48 @@ function Detail({ item, ruleSets, onCheck }: { item: Item; ruleSets: ReadonlyArr
   }
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
-      <div className="flex items-start gap-3" aria-live="polite">
-        <StatusIcon result={result} className="mt-1 size-6" />
-        <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-          <p>{summary}</p>
-          <p className="mt-1 text-muted-foreground [overflow-wrap:anywhere] select-text">{path}</p>
-        </div>
-        <Button variant="outline" disabled={!result} onClick={() => onCheck(options)}>
+    <>
+      <div className="flex min-h-11 shrink-0 items-center gap-2 border-b py-1.5 pr-3 pl-6">
+        <span className="min-w-0 flex-1 truncate text-muted-foreground" title={path}>
+          {fileName(path)}
+        </span>
+        <Button variant="ghost" size="sm" disabled={!result} onClick={() => onCheck(options)}>
           <RefreshCwIcon /> {c.again}
         </Button>
+        <Button size="sm" onClick={onAdd}>
+          <PlusIcon /> {c.add}
+        </Button>
       </div>
-      {result?.ok && <Findings report={result.report} />}
-      {result && (
-        <details className="group border-t pt-4" open={!result.ok || undefined}>
-          <summary className="w-fit cursor-pointer rounded-md font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/30">{c.how}</summary>
-          <div className="mt-4 flex flex-col gap-6">
-            {result.ok && <Facts report={result.report} />}
-            <RuleChoice ruleSets={ruleSets} options={options} onChange={onCheck} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8">
+          <div className="flex items-start gap-3" aria-live="polite">
+            <StatusIcon result={result} className="mt-1 size-5" />
+            <div className="min-w-0 flex-1">
+              <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
+              <p className="text-muted-foreground">{summary}</p>
+            </div>
           </div>
-        </details>
-      )}
-    </div>
+          {result?.ok && <Findings report={result.report} />}
+          {result && (
+            <details className="group" open={!result.ok || undefined}>
+              <summary className="w-fit cursor-pointer rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30">{c.how}</summary>
+              <div className="mt-4 flex flex-col gap-6">
+                {result.ok && <Facts report={result.report} path={path} />}
+                <RuleChoice ruleSets={ruleSets} options={options} onChange={onCheck} />
+              </div>
+            </details>
+          )}
+        </div>
+      </div>
+    </>
   )
 }
+
+const severityStyle = {
+  error: { icon: CircleXIcon, color: "text-destructive" },
+  warning: { icon: TriangleAlertIcon, color: "text-amber-600 dark:text-amber-400" },
+  information: { icon: InfoIcon, color: "text-muted-foreground" },
+} as const
 
 /** Most messages repeat the rule ID, as "[BR-01]-An Invoice shall …". */
 const withoutId = (message: string) => message.replace(/^\[[^\]]+\]\s*-?\s*/, "")
@@ -212,26 +224,27 @@ function Findings({ report }: { report: Report }) {
         </ul>
       )}
       {findings.length > 0 && (
-        <ol className="divide-y border-t select-text">
+        <ol className="divide-y border-y select-text">
           {findings.map((f, i) => {
             const title = ruleTitle(f.ruleId, locale)
+            const { icon: Icon, color } = severityStyle[f.severity]
             return (
-              <li key={i} className="flex flex-col gap-1 py-4">
-                <div className="flex items-baseline gap-2">
-                  <Badge variant={f.severity === "error" ? "destructive" : "secondary"}>{t.check.severities[f.severity]}</Badge>
-                  {/* The rule reference has a page for every business rule, but none for schema errors. */}
-                  {schematron.has(f.step) ? (
-                    <a href={`https://beleglint.vercel.app/${locale === "de" ? "de/" : ""}rules/${encodeURIComponent(f.ruleId)}`} target="_blank" rel="noreferrer" className="text-primary underline-offset-4 hover:underline dark:text-sidebar-primary">
-                      {f.ruleId}
-                    </a>
-                  ) : (
-                    <span>{f.ruleId}</span>
-                  )}
+              <li key={i} className="grid grid-cols-[1rem_7.5rem_1fr] gap-x-3 py-3">
+                <Icon className={`mt-0.5 size-4 ${color}`} role="img" aria-label={t.check.severities[f.severity]} />
+                {/* The rule reference has a page for every business rule, but none for schema errors. */}
+                {schematron.has(f.step) ? (
+                  <a href={`https://beleglint.vercel.app/${locale === "de" ? "de/" : ""}rules/${encodeURIComponent(f.ruleId)}`} target="_blank" rel="noreferrer" className="h-fit text-primary underline-offset-4 [overflow-wrap:anywhere] hover:underline">
+                    {f.ruleId}
+                  </a>
+                ) : (
+                  <span className="[overflow-wrap:anywhere]">{f.ruleId}</span>
+                )}
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  {title && <p className="font-medium first-letter:uppercase">{title}</p>}
+                  <p className={title ? "text-muted-foreground" : ""}>{withoutId(f.message)}</p>
+                  {f.location && <code className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{f.location}</code>}
+                  {f.line !== undefined && <span className="text-muted-foreground">{t.check.line(f.line)}</span>}
                 </div>
-                {title && <p className="font-medium first-letter:uppercase">{title}</p>}
-                <p className={title ? "text-muted-foreground" : ""}>{withoutId(f.message)}</p>
-                {f.location && <code className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{f.location}</code>}
-                {f.line !== undefined && <span className="text-muted-foreground">{t.check.line(f.line)}</span>}
               </li>
             )
           })}
@@ -241,9 +254,10 @@ function Findings({ report }: { report: Report }) {
   )
 }
 
-function Facts({ report: { ruleSet, document, steps } }: { report: Report }) {
+function Facts({ report: { ruleSet, document, steps }, path }: { report: Report; path: string }) {
   const { check: c } = useText().t
   const facts: ReadonlyArray<readonly [string, React.ReactNode]> = [
+    [c.file, path],
     ...(ruleSet ? [[c.ruleSet, `${ruleSet.title} (${ruleSet.id}@${ruleSet.version})`] as const] : []),
     ...(document.attachment ? [[c.embeddedFile, document.attachment] as const] : []),
     ...(document.specificationId ? [[c.specification, document.specificationId] as const] : []),

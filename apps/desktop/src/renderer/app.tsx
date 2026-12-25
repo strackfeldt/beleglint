@@ -60,7 +60,7 @@ export function App() {
       <Tabs
         value={tab}
         onValueChange={setTab}
-        className="h-screen gap-0 overflow-hidden"
+        className="h-screen gap-0 overflow-hidden px-2 pb-2"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault()
@@ -70,16 +70,16 @@ export function App() {
           setTab("check")
         }}
       >
-        <header className="flex shrink-0 items-center gap-4 border-b px-4 py-2.5">
-          <img src={icon} alt="" className="size-7" />
-          <TabsList>
-            <TabsTrigger value="check" className="px-3">
+        <header className="flex h-11 shrink-0 items-center gap-3 px-2">
+          <img src={icon} alt="" className="size-[22px]" />
+          <TabsList className="gap-0.5 bg-transparent">
+            <TabsTrigger value="check" className="px-2.5 data-active:bg-accent data-active:shadow-none dark:data-active:bg-accent">
               <FileCheckIcon /> {t.tabs.check}
             </TabsTrigger>
-            <TabsTrigger value="create" className="px-3">
+            <TabsTrigger value="create" className="px-2.5 data-active:bg-accent data-active:shadow-none dark:data-active:bg-accent">
               <FilePenLineIcon /> {t.tabs.create}
             </TabsTrigger>
-            <TabsTrigger value="mcp" className="px-3">
+            <TabsTrigger value="mcp" className="px-2.5 data-active:bg-accent data-active:shadow-none dark:data-active:bg-accent">
               <BotIcon /> {t.tabs.mcp}
             </TabsTrigger>
           </TabsList>
@@ -93,6 +93,7 @@ export function App() {
           </Button>
         </header>
 
+        <main className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border bg-background shadow-xs">
         {offer && (
           <Alert className="flex items-center gap-3 rounded-none border-x-0 border-t-0">
             <SparklesIcon className="size-4 shrink-0" />
@@ -100,10 +101,11 @@ export function App() {
               <AlertTitle>{t.offer.title(typeof getAt(offer, ["number"]) === "string" ? (offer.number as string) : undefined)}</AlertTitle>
               <AlertDescription>{t.offer.about}</AlertDescription>
             </div>
-            <Button variant="ghost" onClick={() => setOffer(null)}>
+            <Button variant="ghost" size="sm" onClick={() => setOffer(null)}>
               {t.offer.dismiss}
             </Button>
             <Button
+              size="sm"
               onClick={() => {
                 // The user's own company and payment details stay unless the assistant sent others.
                 replaceDraft({ ...newDraft(today(), draft), ...offer }, t.offer.opened)
@@ -126,8 +128,9 @@ export function App() {
         <TabsContent value="mcp" keepMounted className="min-h-0 overflow-y-auto">
           <McpTab />
         </TabsContent>
+        </main>
       </Tabs>
-      <Toaster position="bottom-left" offset={{ bottom: 72, left: 24 }} />
+      <Toaster position="bottom-left" offset={{ bottom: 24, left: 24 }} />
     </LocaleContext>
   )
 }
