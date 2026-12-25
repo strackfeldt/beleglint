@@ -6,6 +6,7 @@ export const errorCodes = {
   "unknown-rule-set": 400,
   "not-found": 404,
   "method-not-allowed": 405,
+  "request-timeout": 408,
   "too-large": 413,
   "unsupported-media-type": 415,
   "not-an-invoice": 422,
@@ -13,6 +14,7 @@ export const errorCodes = {
   "invalid-input": 422,
   rejected: 422,
   "limit-exceeded": 422,
+  "headers-too-large": 431,
   internal: 500,
   busy: 503,
 } as const

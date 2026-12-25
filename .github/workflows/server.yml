@@ -2,7 +2,8 @@
 # Publishing the image is OFF until the repository variable IMAGE_PUBLISH is "true". Then a version of
 # apps/server on main that has no GitHub release yet is pushed to ghcr.io and released as
 # server-v<version>. The version changes when the "Version packages" PR is merged (release.yml). If
-# publishing fails, run the workflow again; it does nothing once the release exists.
+# publishing fails, run the workflow again: it continues with the image that was built
+# (apps/server/release.mjs). The job "release" runs the same script without publishing anything.
 name: server
 on:
   pull_request:
@@ -53,9 +54,23 @@ jobs:
           test "$(check broken)" = false
           docker stop server
           test "$(docker inspect -f '{{.State.ExitCode}}' server)" = 0
+      - run: apps/server/test/out-of-memory.sh beleglint-server
+
+  release: # a dry run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - run: apps/server/test/release-dry-run.sh
 
   action:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -64,6 +79,8 @@ jobs:
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter beleglint build
+      - if: runner.os != 'Linux' # there, the job "test" runs them
+        run: pnpm --filter @beleglint/server exec vitest run test/action.test.ts
       - name: A valid invoice, with beleglint of this checkout
         uses: ./
         with: { files: apps/docs/public/samples/valid.xml }
@@ -78,10 +95,11 @@ jobs:
         uses: ./
         with: { files: "apps/docs/public/samples/v*.xml" }
       - run: test "$OUTCOME" = failure
+        shell: bash
         env: { OUTCOME: "${{ steps.invalid.outcome }}" }
 
   publish:
-    needs: [test, image, action]
+    needs: [test, image, release, action]
     if: vars.IMAGE_PUBLISH == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -93,23 +111,9 @@ jobs:
       IMAGE: ghcr.io/${{ github.repository_owner }}/beleglint-server
     steps:
       - uses: actions/checkout@v4
-      - id: check
-        run: |
-          version=$(jq -r .version apps/server/package.json)
-          release=false
-          # 0.0.0: the first version is still waiting in the "Version packages" PR.
-          if [ "$version" != 0.0.0 ] && ! found=$(gh release view "server-v$version" --json tagName 2>&1); then
-            # Any other error must not publish a version again.
-            if [ "$found" != "release not found" ]; then echo "$found"; exit 1; fi
-            release=true
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "release=$release" | tee -a "$GITHUB_OUTPUT"
-      - if: steps.check.outputs.release == 'true'
-        run: |
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx create --use # the default builder makes images for one processor only
-          docker buildx build --platform linux/amd64,linux/arm64 --push -t "$IMAGE:$VERSION" -t "$IMAGE:latest" -f apps/server/Dockerfile .
-          awk '/^## /{n++; next} n==1' apps/server/CHANGELOG.md > notes.md
-          gh release create "server-v$VERSION" --title "beleglint server $VERSION" --notes-file notes.md --target "$GITHUB_SHA" --latest=false
-        env: { VERSION: "${{ steps.check.outputs.version }}" }
+          node apps/server/release.mjs

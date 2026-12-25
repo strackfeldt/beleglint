@@ -1,9 +1,9 @@
 // The HTTP side: routes, limits and logging. Runs in the main thread and never looks into an invoice.
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
+import { createServer, STATUS_CODES, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { Server as NetServer, type Socket } from "node:net"
 import type { Config } from "./config.ts"
 import { ApiError } from "./errors.ts"
-import { openapi } from "./openapi.ts"
+import { describe, maxConnections } from "./openapi.ts"
 import { createPool, type Answer } from "./pool.ts"
 
 /** Everything that is logged about a request. No URL: clients may put invoice numbers there. */
@@ -25,14 +25,42 @@ export interface Hooks {
 
 const encoder = new TextEncoder()
 const json = (status: number, value: unknown): Answer => ({ status, body: encoder.encode(JSON.stringify(value)) })
-const paths: Readonly<Record<string, object>> = openapi.paths
-/** `POST` operations run in a worker, the others are answered here. */
-const methodsOf = (path: string) => ("post" in paths[path]! ? ["POST"] : ["GET", "HEAD"])
+
+/** What is known about an open connection. */
+interface Connection {
+  /** Requests whose answer has not been sent completely. */
+  unanswered: number
+  /** The latest request. */
+  request?: IncomingMessage
+  /** Refuses the latest request while its body is being read. */
+  refuse?: ((error: ApiError) => void) | undefined
+  /** Nothing more can be read: closed after the answers that are due, with this one at the end. */
+  last?: string
+}
+
+/** What Node reports about a connection instead of a request. */
+const connectionError = ({ code }: NodeJS.ErrnoException): ApiError => {
+  if (code === "ERR_HTTP_REQUEST_TIMEOUT") return new ApiError("request-timeout", "Sending the request took too long.")
+  if (code === "HPE_HEADER_OVERFLOW") return new ApiError("headers-too-large", "The address and headers of the request are too large.")
+  return new ApiError("bad-request", "This is not a correct HTTP request.")
+}
+const headersOf = (body: Uint8Array) => ({ "content-type": "application/json", "content-length": body.length, "cache-control": "no-store", "x-content-type-options": "nosniff" })
+/** An answer without a request that Node could answer. */
+const rawAnswer = (error: ApiError): string => {
+  const { status, body } = json(error.status, error.body)
+  const headers = Object.entries({ ...headersOf(body), connection: "close" }).map(([name, value]) => `${name}: ${value}\r\n`)
+  return `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\n${headers.join("")}\r\n${new TextDecoder().decode(body)}`
+}
 
 export const startServer = async (config: Config, { onRequest, onFault }: Hooks): Promise<{ readonly server: Server; readonly close: () => Promise<void> }> => {
   const { maxBody, transferMs, workers } = config
   const pool = createPool({ ...config, maxWaiting: 250, onFault })
+  const openapi = describe(config)
+  const paths: Readonly<Record<string, object>> = openapi.paths
+  /** `POST` operations run in a worker, the others are answered here. */
+  const methodsOf = (path: string) => ("post" in paths[path]! ? ["POST"] : ["GET", "HEAD"])
   const description = json(200, openapi)
+  const connections = new Map<Socket, Connection>()
 
   // Bytes of requests and answers held at the moment, for all clients together.
   let held = 0
@@ -51,11 +79,15 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
         held += capacity - buffer.byteLength
         buffer = buffer.transfer(capacity)
       }
+      const connection = connections.get(request.socket)
       const refuse = (error: ApiError) => {
+        if (refused) return
         refused = true
+        if (connection) connection.refuse = undefined
         grow(0)
         reject(error)
       }
+      if (connection) connection.refuse = refuse
       request.on("data", (chunk: Buffer) => {
         if (refused) return
         const needed = size + chunk.length
@@ -70,6 +102,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
       })
       request.once("end", () => {
         if (refused) return
+        if (connection) connection.refuse = undefined
         grow(size)
         resolve(new Uint8Array(buffer))
       })
@@ -80,6 +113,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
   const tooLarge = () => new ApiError("too-large", `The request is larger than the allowed ${maxBody / 1024 / 1024} MB.`)
 
   const answer = async (request: IncomingMessage, response: ServerResponse, path: string, query: string): Promise<Answer> => {
+    if (request.httpVersion === "1.1" && request.headers.host === undefined) throw new ApiError("bad-request", "The Host header is missing.")
     if (!Object.hasOwn(paths, path)) throw new ApiError("not-found", "There is nothing at this address. /openapi.json describes the API.")
     const methods = methodsOf(path)
     if (!methods.includes(request.method!)) {
@@ -95,7 +129,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
     if (/^multipart\//i.test(request.headers["content-type"] ?? "")) throw new ApiError("unsupported-media-type", "Send the file itself as the request body, not a form.")
     if (!/^(identity)?$/i.test(request.headers["content-encoding"] ?? "")) throw new ApiError("unsupported-media-type", "Compressed requests are not supported.")
     if (Number(request.headers["content-length"] ?? 0) > maxBody) throw tooLarge()
-    if (request.headers.expect !== undefined) response.writeContinue()
+    if (/^100-continue$/i.test(request.headers.expect ?? "")) response.writeContinue()
     const body = await readBody(request)
     const { length } = body
     const gone = new AbortController()
@@ -108,21 +142,21 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
     }
   }
 
-  /** Open connections, with the number of requests whose answer has not been sent completely. */
-  const unanswered = new Map<Socket, number>()
-
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const started = performance.now()
     const url = request.url!
     const mark = url.indexOf("?")
     const path = mark < 0 ? url : url.slice(0, mark)
     const { socket } = request
-    unanswered.set(socket, unanswered.get(socket)! + 1)
+    const connection = connections.get(socket)
+    if (!connection) return // closed meanwhile
+    connection.unanswered++
+    connection.request = request
     response.once("close", () => {
-      const left = unanswered.get(socket)
-      if (left === undefined) return // the connection is closed
-      unanswered.set(socket, left - 1)
-      if (left === 1 && !server.listening) socket.destroySoon()
+      connection.unanswered--
+      if (connection.unanswered > 0) return
+      if (connection.last && socket.writable) socket.write(connection.last)
+      if (connection.last !== undefined || !server.listening) socket.destroySoon()
     })
     let bytes = 0
     request.on("data", (chunk: Buffer) => (bytes += chunk.length))
@@ -151,7 +185,8 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
       clearTimeout(timer)
     })
     if (status === 503) response.setHeader("retry-after", "1")
-    response.writeHead(status, { "content-type": "application/json", "content-length": body.length, "cache-control": "no-store", "x-content-type-options": "nosniff" })
+    if (connection.last === "" && connection.request === request) response.setHeader("connection", "close")
+    response.writeHead(status, headersOf(body))
     response.end(body)
   }
 
@@ -160,14 +195,32 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
     requestTimeout: transferMs,
     keepAliveTimeout: 5000,
     connectionsCheckingInterval: 1000,
+    requireHostHeader: false, // answered in answer(), with a body
   })
-  server.maxConnections = 1000
+  server.maxConnections = maxConnections
   server.on("connection", (socket) => {
-    unanswered.set(socket, 0)
-    socket.once("close", () => unanswered.delete(socket))
+    connections.set(socket, { unanswered: 0 })
+    socket.once("close", () => connections.delete(socket))
   })
   server.on("request", handle)
   server.on("checkContinue", handle) // refuses a file that is too large before it is sent
+  server.on("checkExpectation", handle) // an expectation nobody knows may be ignored
+  // Node would answer without a body. The answers that are due come first, in their order.
+  server.on("clientError", (e: Error, socket: Socket) => {
+    const connection = connections.get(socket)
+    if (!connection || !socket.writable) return void socket.destroy()
+    if (connection.last !== undefined) return // reported before
+    const error = connectionError(e)
+    if (connection.refuse) {
+      connection.last = "" // the request gets its answer the usual way
+      return connection.refuse(error)
+    }
+    // A request that has been refused already gets no second answer.
+    connection.last = connection.request && !connection.request.complete ? "" : rawAnswer(error)
+    if (connection.unanswered > 0) return
+    if (connection.last) socket.write(connection.last)
+    socket.destroySoon()
+  })
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject)
@@ -183,7 +236,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
     close: async () => {
       // Not the close() of the HTTP server: it also cuts off answers that a client is still reading.
       const closed = new Promise((done) => NetServer.prototype.close.call(server, done))
-      for (const [socket, count] of unanswered) if (count === 0) socket.destroySoon()
+      for (const [socket, { unanswered }] of connections) if (unanswered === 0) socket.destroySoon()
       await closed
       await pool.close()
     },

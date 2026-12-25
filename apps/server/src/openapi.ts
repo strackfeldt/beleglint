@@ -3,7 +3,9 @@
 // real answers.
 import type { Report } from "beleglint"
 import type { Address, Adjustment, Attachment, Buyer, Contact, CreatedInvoice, Identifier, InvoiceInput, InvoiceIssue, InvoiceTotals, Line, Payment, Period, Seller, Vat } from "beleglint/create"
+import type { Config } from "./config.ts"
 import { errorCodes, type ErrorBody, type ErrorCode } from "./errors.ts"
+import { maxHeaderSize } from "node:http"
 import manifest from "../package.json" with { type: "json" }
 
 type Schema = Readonly<Record<string, unknown>>
@@ -152,7 +154,7 @@ const issue = object<InvoiceIssue>({
 const error = object<ErrorBody>({
   error: must(
     object<ErrorBody["error"]>({
-      code: must(oneOf(Object.keys(errorCodes), "Use this in programs. New codes may be added.")),
+      code: must(text(`Use this in programs. Treat a code you do not know like its status: new ones may be added. At present: ${Object.keys(errorCodes).join(", ")}.`)),
       message: must(text("For people. May quote the request, and may change.")),
       issues: may(list(ref("Issue"), { description: "With `invalid-input` and `rejected`." })),
       specificationId: may(text("With `no-matching-rules`, if known.")),
@@ -320,70 +322,100 @@ const schemas = {
 type WithAll<T, K extends keyof T> = Omit<T, K> & { [P in K]-?: NonNullable<T[P]> }
 
 const content = (schema: Schema) => ({ "application/json": { schema } })
-const errors = (...codes: ErrorCode[]) => {
-  const byStatus = Map.groupBy(codes, (code) => errorCodes[code])
-  return Object.fromEntries([...byStatus].map(([status, all]) => [String(status), { description: all.map((c) => `\`${c}\``).join(", "), content: content(ref("Error")) }]))
+/** The limits as the settings of this server have them. */
+type Limits = Pick<Config, "maxBody" | "transferMs" | "timeoutMs">
+const errorsWith = ({ maxBody, transferMs, timeoutMs }: Limits) => {
+  const more: Partial<Record<ErrorCode, string>> = {
+    "request-timeout": `sending the request took longer than ${transferMs / 1000} seconds`,
+    "too-large": `the body is larger than ${maxBody / 1024 / 1024} MB`,
+    "headers-too-large": `the address and headers are larger than ${maxHeaderSize / 1024} KB`,
+    "limit-exceeded": `processing takes longer than ${timeoutMs / 1000} seconds or needs too much memory`,
+    busy: "try again after `Retry-After` seconds",
+  }
+  return (...codes: ErrorCode[]) => {
+    const byStatus = Map.groupBy([...codes, "bad-request", "request-timeout", "headers-too-large"] as ErrorCode[], (code) => errorCodes[code])
+    return Object.fromEntries(
+      [...byStatus].map(([status, all]) => [
+        String(status),
+        {
+          description: [...new Set(all)].map((code) => `\`${code}\`${more[code] ? `: ${more[code]}` : ""}`).join(", "),
+          ...(status === 503 ? { headers: { "Retry-After": { description: "Seconds", schema: integer() } } } : {}),
+          content: content(ref("Error")),
+        },
+      ]),
+    )
+  }
 }
-const limits = ["too-large", "unsupported-media-type", "limit-exceeded", "internal", "busy"] as const
+const limited = ["too-large", "unsupported-media-type", "limit-exceeded", "internal", "busy"] as const
 const file = { schema: {} }
 
-export const openapi = {
-  openapi: "3.1.0",
-  info: {
-    title: "beleglint",
-    version: manifest.version,
-    description:
-      "Check e-invoices (XRechnung, ZUGFeRD, Factur-X, EN 16931) with the official rules, and create XRechnung invoices. Nothing is stored. New properties may be added to answers; ignore those you do not know.",
-    license: { name: "MIT", identifier: "MIT" },
-  },
-  // Relative to the address of this description, wherever the server is.
-  servers: [{ url: "." }],
-  paths: {
-    "/v1/validate": {
-      post: {
-        operationId: "validate",
-        summary: "Check an invoice",
-        description: "An invalid invoice is a normal answer with status 200 and `valid: false`.",
-        parameters: [
-          { name: "ruleSet", in: "query", description: "Use this rule set, `id` or `id@version`, instead of choosing by invoice.", schema: { type: "string", minLength: 1 } },
-          { name: "date", in: "query", description: "Use the rules in force on this day. Default: the issue date of the invoice.", schema: date() },
-        ],
-        requestBody: {
-          required: true,
-          description: "The file itself: XML, or a ZUGFeRD / Factur-X PDF. The server recognises which by its content, not by its type.",
-          content: { "application/xml": file, "application/pdf": file, "application/octet-stream": file },
-        },
-        responses: {
-          "200": { description: "The invoice was checked. See `valid`.", content: content(ref("Report")) },
-          ...errors("bad-request", "unknown-rule-set", "not-an-invoice", "no-matching-rules", ...limits),
-        },
-      },
+/** More connections are closed at once. */
+export const maxConnections = 1000
+
+export const describe = (limits: Limits) => {
+  const errors = errorsWith(limits)
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: "beleglint",
+      version: manifest.version,
+      description:
+        [
+          "Check e-invoices (XRechnung, ZUGFeRD, Factur-X, EN 16931) with the official rules, and create XRechnung invoices. Nothing is stored. New properties may be added to answers; ignore those you do not know.",
+          `Every error the server can still answer has the schema \`Error\`, also 404 and 405 for a wrong address or method. The connection is closed without an answer if there are more than ${maxConnections} at once, if an answer is not received within ${limits.transferMs / 1000} seconds, and if a request breaks off or fails after its answer has begun.`,
+          `A request waits for its turn for ${limits.timeoutMs / 1000} seconds at most.`,
+        ].join("\n\n"),
+      license: { name: "MIT", identifier: "MIT" },
     },
-    "/v1/create": {
-      post: {
-        operationId: "create",
-        summary: "Create an XRechnung invoice",
-        description: "Calculates the totals and checks the invoice with the official rules before returning it.",
-        requestBody: { required: true, content: content(ref("CreateRequest")) },
-        responses: {
-          "200": { description: "The invoice was created and is valid.", content: content(ref("CreatedInvoice")) },
-          ...errors("bad-request", "invalid-input", "rejected", ...limits),
+    // Relative to the address of this description, wherever the server is.
+    servers: [{ url: "." }],
+    paths: {
+      "/v1/validate": {
+        post: {
+          operationId: "validate",
+          summary: "Check an invoice",
+          description: "An invalid invoice is a normal answer with status 200 and `valid: false`.",
+          parameters: [
+            { name: "ruleSet", in: "query", description: "Use this rule set, `id` or `id@version`, instead of choosing by invoice.", schema: { type: "string", minLength: 1 } },
+            { name: "date", in: "query", description: "Use the rules in force on this day. Default: the issue date of the invoice.", schema: date() },
+          ],
+          requestBody: {
+            required: true,
+            description: "The file itself: XML, or a ZUGFeRD / Factur-X PDF. The server recognises which by its content, not by its type.",
+            content: { "application/xml": file, "application/pdf": file, "application/octet-stream": file },
+          },
+          responses: {
+            "200": { description: "The invoice was checked. See `valid`.", content: content(ref("Report")) },
+            ...errors("unknown-rule-set", "not-an-invoice", "no-matching-rules", ...limited),
+          },
         },
       },
-    },
-    "/health": {
-      get: {
-        operationId: "health",
-        summary: "Whether the server can check invoices",
-        responses: {
-          "200": { description: "It can.", content: content(object<{ status: "ok"; version: string }>({ status: must(only("ok")), version: must(text("Version of the server.")) })) },
-          ...errors("busy"),
+      "/v1/create": {
+        post: {
+          operationId: "create",
+          summary: "Create an XRechnung invoice",
+          description: "Calculates the totals and checks the invoice with the official rules before returning it.",
+          requestBody: { required: true, content: content(ref("CreateRequest")) },
+          responses: {
+            "200": { description: "The invoice was created and is valid.", content: content(ref("CreatedInvoice")) },
+            ...errors("invalid-input", "rejected", ...limited),
+          },
         },
       },
+      "/health": {
+        get: {
+          operationId: "health",
+          summary: "Whether the server can check invoices",
+          responses: {
+            "200": { description: "It can.", content: content(object<{ status: "ok"; version: string }>({ status: must(only("ok")), version: must(text("Version of the server.")) })) },
+            ...errors("busy"),
+          },
+        },
+      },
+      "/openapi.json": {
+        get: { operationId: "openapi", summary: "This description", responses: { "200": { description: "OpenAPI 3.1", content: content({ type: "object" }) }, ...errors() } },
+      },
     },
-    "/openapi.json": {
-      get: { operationId: "openapi", summary: "This description", responses: { "200": { description: "OpenAPI 3.1", content: content({ type: "object" }) } } },
-    },
-  },
-  components: { schemas },
+    components: { schemas },
+  }
 }

@@ -70,11 +70,39 @@ describe("size", () => {
   })
 })
 
+/** Status, error code and headers of the only answer in this text. */
+const parse = (text: string) => {
+  const [header, content, ...rest] = text.split("\r\n\r\n")
+  expect(rest).toEqual([])
+  expect(header).toMatch(/\r\ncontent-type: application\/json\r\n/i)
+  expect(Number(/content-length: (\d+)/i.exec(header!)![1])).toBe(Buffer.byteLength(content!, "latin1"))
+  return [Number(header!.slice(9, 12)), JSON.parse(content!).error.code]
+}
+
 describe("malformed", () => {
-  it("answers 400 to what is not HTTP", async () => {
-    for (const text of ["hello\r\n\r\n", "\x16\x03\x01\x02\x00\x01\x00\r\n\r\n", head("/v1/validate", "Content-Length: -5"), head("/v1/validate", "Content-Length: 5\r\nTransfer-Encoding: chunked"), `${head("/v1/validate", "Transfer-Encoding: chunked")}zz\r\n`])
-      expect(await server.raw(text).answer).toMatch(/^HTTP\/1\.1 400 /)
-    expect(await server.raw(`GET /health HTTP/1.1\r\nHost: x\r\nX: ${"a".repeat(100_000)}\r\n\r\n`).answer).toMatch(/^HTTP\/1\.1 431 /)
+  it("answers in JSON to what is not HTTP", async () => {
+    for (const text of ["hello\r\n\r\n", "\x16\x03\x01\x02\x00\x01\x00\r\n\r\n", head("/v1/validate", "Content-Length: -5"), head("/v1/validate", "Content-Length: 5\r\nTransfer-Encoding: chunked"), `${head("/v1/validate", "Transfer-Encoding: chunked")}zz\r\n`, `${head("/v1/validate", "Transfer-Encoding: chunked")}1\r\na\r\nzz\r\n`])
+      expect(parse(await server.raw(text).answer), text).toEqual([400, "bad-request"])
+    expect(parse(await server.raw(`GET /health HTTP/1.1\r\nHost: x\r\nX: ${"a".repeat(100_000)}\r\n\r\n`).answer)).toEqual([431, "headers-too-large"])
+    expect(parse(await server.raw("GET /health HTTP/1.1\r\nConnection: close\r\n\r\n").answer)).toEqual([400, "bad-request"]) // no Host
+  })
+
+  it("answers the requests before it first", async () => {
+    const good = `${head("/v1/validate", `Content-Length: ${Buffer.byteLength(ubl)}`)}${ubl}`
+    const answer = await server.raw(`${good}${good}hello\r\n\r\n`).answer
+    expect(answer.match(/HTTP\/1\.1 \d+/g)).toEqual(["HTTP/1.1 200", "HTTP/1.1 200", "HTTP/1.1 400"])
+  })
+
+  it("gives a refused request no second answer", async () => {
+    const refused = server.raw(`${head("/v1/nothing", "Transfer-Encoding: chunked")}1\r\na\r\n`)
+    await until("an answer", () => refused.received().includes("not-found"))
+    refused.socket.write("zz\r\n")
+    expect(parse(await refused.answer)).toEqual([404, "not-found"])
+  })
+
+  it("ignores an expectation it does not know", async () => {
+    const { answer } = server.raw(`${head("/v1/validate", `Content-Length: ${Buffer.byteLength(ubl)}\r\nExpect: miracles\r\nConnection: close`)}${ubl}`)
+    expect(await answer).toMatch(/^HTTP\/1\.1 200 /)
   })
 })
 

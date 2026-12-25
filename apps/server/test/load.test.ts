@@ -1,4 +1,7 @@
 // Requests that take up time, connections or memory, and many at once.
+import { spawn } from "node:child_process"
+import { once } from "node:events"
+import { fileURLToPath } from "node:url"
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { code, head, invoice, MB, smallLimits, start, ubl, until, wrongTotal, type Running } from "./helpers/server.ts"
 
@@ -14,8 +17,10 @@ afterEach(async () => {
   expect((await server.validate(ubl)).status).toBe(200)
 })
 
-/** Takes far longer than the two seconds allowed: the time grows with the square of the lines. */
-const slow = JSON.stringify({ syntax: "ubl", invoice: { ...invoice, lines: Array(25_000).fill(invoice.lines[0]) } })
+/** The time grows with the square of the lines. */
+const withLines = (count: number) => JSON.stringify({ syntax: "ubl", invoice: { ...invoice, lines: Array(count).fill(invoice.lines[0]) } })
+/** Takes far longer than the two seconds allowed. */
+const slow = withLines(25_000)
 
 describe("time", () => {
   it("stops work that takes too long, and answers others meanwhile", async () => {
@@ -38,7 +43,11 @@ describe("time", () => {
     const trickle = setInterval(() => all[1]!.socket.write("a"), 100)
     const answers = await Promise.all(all.map((c) => c.answer))
     clearInterval(trickle)
-    for (const answer of answers) expect(answer).toMatch(/^(HTTP\/1\.1 408 |$)/)
+    for (const answer of answers) {
+      expect(answer).toMatch(/^HTTP\/1\.1 408 /)
+      expect(answer.match(/HTTP\/1\.1/g)).toHaveLength(1)
+      expect(JSON.parse(answer.split("\r\n\r\n")[1]!).error.code).toBe("request-timeout")
+    }
   })
 
   it("closes a connection that does not read its answer", async () => {
@@ -53,6 +62,60 @@ describe("time", () => {
     await until("the server gives up", () => /"path":"\/openapi\.json","bytes"/.test(server.printed().slice(before)))
     socket.destroy()
     await answer
+  })
+})
+
+describe("clients that leave while their request is processed", () => {
+  const leave = async (other: Running, request: string, ms: number) => {
+    const { socket } = other.raw(`${head("/v1/create", `Content-Length: ${Buffer.byteLength(request)}`)}${request}`)
+    await new Promise((r) => setTimeout(r, ms))
+    socket.destroy()
+  }
+
+  it("does not finish work for them", async () => {
+    const other = await start({ BELEGLINT_WORKERS: "1", BELEGLINT_TIMEOUT_SECONDS: "60" })
+    await leave(other, withLines(60_000), 1000)
+    const left = Date.now()
+    expect((await other.validate(ubl)).status).toBe(200)
+    expect(Date.now() - left).toBeLessThan(10_000) // the work alone takes far longer
+    await other.stop()
+  })
+
+  it("keeps working however often that happens", async () => {
+    const other = await start({ BELEGLINT_WORKERS: "2" })
+    const small = JSON.stringify({ syntax: "ubl", invoice })
+    let done = false
+    const leaving = (async () => {
+      for (let i = 0; !done; i++) await leave(other, i % 10 ? small : slow, 20)
+    })()
+    const answers = []
+    for (let i = 0; i < 40; i++) answers.push((await other.validate(ubl)).status)
+    done = true
+    await leaving
+    expect(new Set(answers)).toEqual(new Set([200]))
+    expect(other.printed()).not.toContain("fault")
+    await other.stop()
+  })
+})
+
+describe("health", () => {
+  it("says no while no worker is ready, which the check of the container waits for", async () => {
+    const before = server.printed().length
+    const answer = server.post("/v1/create", slow)
+    await until("the answer that the worker was stopped for", () => /"status":422/.test(server.printed().slice(before)))
+    const health = await fetch(`${server.url}/health`)
+    expect(await code(health)).toEqual([503, "busy"])
+    const check = spawn(process.execPath, [fileURLToPath(new URL("../src/health.ts", import.meta.url))], { env: { ...process.env, BELEGLINT_PORT: new URL(server.url).port } })
+    expect((await once(check, "exit"))[0]).toBe(0)
+    expect((await fetch(`${server.url}/health`)).status).toBe(200)
+    await answer
+  })
+
+  it("the check of the container gives up in the time it has", async () => {
+    const started = Date.now()
+    const check = spawn(process.execPath, [fileURLToPath(new URL("../src/health.ts", import.meta.url))], { env: { ...process.env, BELEGLINT_PORT: "1" } })
+    expect((await once(check, "exit"))[0]).toBe(1)
+    expect(Date.now() - started).toBeLessThan(5000)
   })
 })
 

@@ -24,6 +24,8 @@ interface Task {
   readonly resolve: (answer: Answer) => void
   readonly reject: (error: ApiError) => void
   timer?: NodeJS.Timeout
+  /** Set once a thread has it: nobody waits for the answer any more. */
+  abandon?: () => void
 }
 
 const RESTART_MS = 1000
@@ -34,7 +36,8 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxWaitin
   const idle: Array<(task: Task) => void> = []
   const threads = new Set<Worker>()
   let closed = false
-  let healthy = false
+  /** Threads that have started and can work, or are working. */
+  let alive = 0
 
   const busy = () => new ApiError("busy", "The server is busy. Try again in a moment.")
 
@@ -47,6 +50,8 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxWaitin
   }
 
   const start = () => {
+    if (closed) return
+    const started = performance.now()
     const worker = new Worker(new URL("./worker.ts", import.meta.url), {
       workerData: { memoryMb: workerMemoryMb },
       resourceLimits: { maxOldGenerationSizeMb: workerMemoryMb },
@@ -58,6 +63,8 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxWaitin
     worker.stderr.resume()
     threads.add(worker)
     let ready = false
+    /** How long this thread took to start: what it costs to replace it. */
+    let startMs = 0
     let current: Task | undefined
     let ended = false
 
@@ -70,11 +77,10 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxWaitin
       clearTimeout(current?.timer)
       current?.reject(reason)
       void worker.terminate()
-      if (ready) start()
-      else {
-        healthy = false // it did not even start
-        setTimeout(() => closed || start(), RESTART_MS)
-      }
+      if (ready) {
+        alive--
+        start()
+      } else setTimeout(start, RESTART_MS) // it did not even start
     }
     const internal = (trace: string) => {
       if (ended || closed) return
@@ -84,8 +90,16 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxWaitin
     const exhausted = () => ended || replace(new ApiError("limit-exceeded", "Processing the request needs more memory than allowed."))
 
     const take = (task: Task) => {
+      const taken = performance.now()
       current = task
       task.timer = setTimeout(() => replace(new ApiError("limit-exceeded", `Processing the request takes longer than the allowed ${timeoutMs / 1000} seconds.`)), timeoutMs)
+      // Most work is done sooner than a new thread is ready, so it may run for as long as that would
+      // take. Clients that keep leaving therefore cost at most twice the time of a start each.
+      task.abandon = () => {
+        if (current !== task || ended) return
+        clearTimeout(task.timer)
+        task.timer = setTimeout(() => replace(busy()), Math.max(0, Math.min(startMs, timeoutMs) - (performance.now() - taken)))
+      }
       worker.postMessage(task.job, [task.job.body.buffer])
     }
 
@@ -94,7 +108,9 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxWaitin
       if ("exhausted" in message) return exhausted()
       if ("trace" in message) return internal(message.trace)
       if ("ready" in message) {
-        ready = healthy = true
+        ready = true
+        startMs = performance.now() - started
+        alive++
       } else {
         clearTimeout(current?.timer)
         current?.resolve(message)
@@ -117,7 +133,7 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxWaitin
         const task: Task = { job, resolve, reject }
         const leave = () => {
           const at = waiting.indexOf(task)
-          if (at < 0) return // a thread has it
+          if (at < 0) return task.abandon?.()
           waiting.splice(at, 1)
           clearTimeout(task.timer)
           reject(busy())
@@ -127,8 +143,8 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxWaitin
         waiting.push(task)
         next()
       }),
-    /** False until the first thread is ready, and if threads cannot start, for example because rule files are missing. */
-    healthy: () => healthy,
+    /** Whether any thread is ready. It is not while the only one is being replaced, or if threads cannot start, for example because rule files are missing. */
+    healthy: () => alive > 0,
     close: async () => {
       closed = true
       await Promise.all([...threads].map((t) => t.terminate()))

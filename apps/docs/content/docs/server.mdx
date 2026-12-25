@@ -11,10 +11,10 @@ Build the image and start it:
 
 ```sh
 docker build -t beleglint-server -f apps/server/Dockerfile https://github.com/strackfeldt/beleglint.git
-docker run -d --name beleglint --read-only --cap-drop ALL --memory 3g -p 127.0.0.1:8080:8080 beleglint-server
+docker run -d --name beleglint --restart unless-stopped --read-only --cap-drop ALL --memory 3g -p 127.0.0.1:8080:8080 beleglint-server
 ```
 
-The image is for amd64 and arm64. It runs without root rights and has a health check.
+The image is for amd64 and arm64. It runs without root rights and has a health check. Keep `--memory` and `--restart`: a malicious file can use up the memory, and then the container is stopped at this limit and starts again.
 
 > **The server has no login.** Everyone who can reach it can use it. Keep it in your own network, or put a proxy with authentication and TLS in front of it. `127.0.0.1:` in the command above makes it reachable from this computer only.
 
@@ -30,19 +30,30 @@ The answer is the [report](/docs/report) as JSON. An invalid invoice is a normal
 
 ```php title="check.php"
 <?php
-$answer = json_decode(file_get_contents('http://127.0.0.1:8080/v1/validate', false, stream_context_create([
+function fail(string $message): never
+{
+    fwrite(STDERR, $message . PHP_EOL);
+    exit(1);
+}
+
+$invoice = file_get_contents($argv[1]);
+if ($invoice === false) {
+    fail('The file cannot be read.');
+}
+$body = file_get_contents('http://127.0.0.1:8080/v1/validate', false, stream_context_create([
     'http' => [
         'method' => 'POST',
         'header' => 'Content-Type: application/octet-stream',
-        'content' => file_get_contents($argv[1]),
+        'content' => $invoice,
         'timeout' => 90,
         'ignore_errors' => true, // read the answer if the file cannot be checked, too
     ],
-])), true);
-
-if (isset($answer['error'])) {
-    exit($answer['error']['message'] . PHP_EOL);
+]));
+$answer = $body === false ? null : json_decode($body, true);
+if (!isset($answer['valid'])) {
+    fail($answer['error']['message'] ?? 'No answer from the server.');
 }
+
 echo $answer['valid'] ? 'valid' : 'not valid', PHP_EOL;
 foreach ($answer['findings'] as $finding) {
     echo $finding['severity'], ' ', $finding['ruleId'], ' ', $finding['message'], PHP_EOL;
@@ -118,18 +129,26 @@ The answer has the invoice in `xml`, the calculated `totals`, warnings in `issue
 
 The server describes itself at `/openapi.json` (OpenAPI 3.1). You can generate a client from it, for example for Java or C#.
 
-If a request fails, the answer is `{ "error": { "code", "message" } }`. Use `code` in your program; `message` is for people.
+If a request fails, the answer is `{ "error": { "code", "message" } }`. Use `code` in your program; `message` is for people. New codes may be added, so treat one you do not know like its status.
+
+> **Answers can contain invoice data**, also when a request fails: an error may say which amount was expected and which was calculated. Keep them out of logs that others can read.
 
 | Status | `code` | Meaning |
 | --- | --- | --- |
 | 400 | `bad-request`, `unknown-rule-set` | The request is wrong, for example an unknown option |
 | 404, 405, 415 | `not-found`, `method-not-allowed`, `unsupported-media-type` | Wrong address, method or format; forms (`multipart/form-data`) are not accepted |
+| 408 | `request-timeout` | Sending the request took too long |
 | 413 | `too-large` | The file is larger than allowed |
 | 422 | `not-an-invoice`, `no-matching-rules` | The file cannot be checked, see [errors](/docs/errors) |
 | 422 | `invalid-input`, `rejected` | The invoice cannot be created; `issues` names the fields |
 | 422 | `limit-exceeded` | Processing takes too much time or memory |
+| 431 | `headers-too-large` | The address and headers are larger than 16 KB |
 | 500 | `internal` | An error in the server. Please [report it](https://github.com/strackfeldt/beleglint/issues). |
-| 503 | `busy` | Too many requests at once. Try again after a moment. |
+| 503 | `busy` | Too many requests at once, or the server is just starting. Try again after a moment. |
+
+If the connection ends without an answer, the server was stopped, had more than 1000 connections open, or waited too long for you to read the answer.
+
+`/health` answers 200 if the server can check invoices, and otherwise 503. That can happen for about a second when a worker is replaced after a file took too much time or memory. Let an orchestrator restart the container only after several failures in a row.
 
 Answers may gain new fields. Whatever else would break your program gets a new address, `/v2/…`.
 
@@ -143,10 +162,10 @@ Environment variables, for example `docker run -e BELEGLINT_WORKERS=2 …`:
 | `BELEGLINT_MAX_BODY_MB` | 10 | Largest request |
 | `BELEGLINT_TIMEOUT_SECONDS` | 30 | Longest time in the queue, and longest processing time |
 | `BELEGLINT_TRANSFER_SECONDS` | 60 | Longest time to send a request, and to receive the answer |
-| `BELEGLINT_WORKER_MEMORY_MB` | 512 | Memory for one worker. Raise it together with the largest request. |
+| `BELEGLINT_WORKER_MEMORY_MB` | 512 | Memory above which a worker is stopped. Raise it together with the largest request. |
 | `BELEGLINT_HOST`, `BELEGLINT_PORT` | `127.0.0.1`, 8080 | Address outside of the container. Leave both alone in the container. |
 
-The server needs about 200 MB with small invoices. Very large or malicious files can take up to 700 MB for each worker.
+The server needs about 200 MB with small invoices, and allow about 700 MB for each worker for very large ones. `BELEGLINT_WORKER_MEMORY_MB` is not a guarantee: a malicious file can take more before the worker is stopped. Only the limit of the container is certain (`--memory`). When it is reached, the system ends the server, requests in progress are lost, and `--restart` starts it again.
 
 ## What happens to the invoices
 
@@ -185,14 +204,14 @@ jobs:
             examples/**/*.pdf
 ```
 
-The job fails if an invoice is invalid, not fully checked or not an invoice at all. Findings appear at their line in the changes of a pull request, and all of them in the job summary. GitHub shows at most ten errors and ten warnings of a step as annotations.
+The job fails if an invoice is invalid, not fully checked or not an invoice at all. Findings appear at their line in the changes of a pull request, and in the job summary. GitHub shows at most ten errors and ten warnings of a step as annotations. The summary has up to 100 findings for each file and is shortened further if it gets too large for GitHub; it says how many are missing. The log has all of them.
 
 | Input | |
 | --- | --- |
-| `files` | Files, directories or patterns, one per line. Directories are searched for `.xml` and `.pdf` files. |
+| `files` | Files, directories or patterns, one per line. Directories are searched for `.xml` and `.pdf` files. Patterns can use `*`, `**`, `?`, `[…]` and `{a,b}` and also find hidden files. Symbolic links to directories are not followed unless you name them; a warning says so. |
 | `rule-set` | Use this [rule set](/docs/rule-sets) for all files instead of choosing by invoice |
 | `version` | Version of beleglint on npm, default `latest` |
 
 By default, new official rules apply as soon as they are released, so the result can change without a change of yours. To decide yourself when to update, set `version`, and use the full commit SHA instead of `main`.
 
-The runner needs Node.js with npm, which GitHub's own runners have.
+The action runs on Linux, Windows and macOS. The runner needs Node.js with npm, which GitHub's own runners have.

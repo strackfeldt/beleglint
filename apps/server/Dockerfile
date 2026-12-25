@@ -1,9 +1,15 @@
 # The server as a container image. Build it from the repository root:
 #   docker build -t beleglint-server -f apps/server/Dockerfile .
 # What goes into the build: Dockerfile.dockerignore
+#
+# Both base images are pinned, so that a commit always gives the same runtime. To update one, for example
+# for a security fix in Node.js, replace the digest with what this prints:
+#   docker buildx imagetools inspect node:26-slim --format '{{.Manifest.Digest}}'
+#   docker buildx imagetools inspect gcr.io/distroless/nodejs26-debian13:nonroot --format '{{.Manifest.Digest}}'
+# An updated image reaches users with the next version, so add a changeset for @beleglint/server.
 
 # Everything built here is JavaScript and WebAssembly, the same for every processor.
-FROM --platform=$BUILDPLATFORM node:26-slim AS build
+FROM --platform=$BUILDPLATFORM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 WORKDIR /repo
 COPY . .
 RUN npm install --global "$(node -p 'require("./package.json").packageManager')" \
@@ -13,7 +19,7 @@ RUN npm install --global "$(node -p 'require("./package.json").packageManager')"
   && rm -r /app/node_modules/.pnpm/effect@* # 30 MB, only for beleglint/effect
 
 # Node.js without a shell or package manager. The user is "nonroot" (65532).
-FROM gcr.io/distroless/nodejs26-debian13:nonroot
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:1999add58ac3e8267655ac284abb7a518edd4bc39c2d41fa77beb50844421661
 LABEL org.opencontainers.image.title="beleglint" \
   org.opencontainers.image.description="Check and create e-invoices (XRechnung, ZUGFeRD, Factur-X, EN 16931) over HTTP" \
   org.opencontainers.image.source="https://github.com/strackfeldt/beleglint" \

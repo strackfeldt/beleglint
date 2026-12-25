@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { full } from "../../../packages/core/test/helpers/invoices.ts"
 import { makePdf } from "../../../packages/core/test/helpers/pdf.ts"
 import { errorCodes } from "../src/errors.ts"
-import { openapi } from "../src/openapi.ts"
+import { describe as describeApi } from "../src/openapi.ts"
+import { readConfig } from "../src/config.ts"
 import { operations } from "../src/operations.ts"
 import { fixture, invoice, launch, start, ubl, wrongTotal, type Running } from "./helpers/server.ts"
 
@@ -21,6 +22,8 @@ const strict = (value: unknown): unknown => {
   const copy = Object.fromEntries(Object.entries(value).map(([key, v]) => [key, strict(v)]))
   return "properties" in copy && copy.type === "object" ? { additionalProperties: false, ...copy } : copy
 }
+/** With the settings of the server that these tests start. */
+const openapi = describeApi(readConfig({}))
 const ajv = new Ajv2020({ strict: false, validateFormats: false })
 ajv.addSchema(strict(openapi) as object, "api")
 const check = (pointer: string, value: unknown) => {
@@ -135,6 +138,18 @@ describe("/v1/create", () => {
     expect(await failed(await server.post("/v1/create", withPrice("1E-7")))).toMatchObject({ code: "invalid-input", issues: [{ path: ["lines", 0, "unitPrice"] }] })
   })
 
+  it("quotes only the request it answers, with many at once", async () => {
+    // Refused ones, whose errors quote the request, between good ones
+    const answers = await Promise.all(
+      Array.from({ length: 60 }, async (_, i) => {
+        const number = `NR-${1000 + i}-X`
+        const change = i % 3 === 0 ? {} : i % 3 === 1 ? { [number]: 1 } : { issueDate: number }
+        return [number, await (await server.create({ syntax: "ubl", invoice: { ...invoice, number, ...change } })).text()] as const
+      }),
+    )
+    for (const [number, text] of answers) expect(new Set(text.match(/NR-\d+-X/g))).toEqual(new Set([number]))
+  })
+
   it("names the field that is wrong, as the description does", async () => {
     const [line] = invoice.lines
     const wrong: Array<[object, Array<string | number>]> = [
@@ -177,6 +192,17 @@ describe("the rest", () => {
     for (const [, name] of JSON.stringify(openapi).matchAll(/"#\/components\/schemas\/([^"]+)"/g)) expect(openapi.components.schemas).toHaveProperty(name!)
   })
 
+  it("names the limits it was started with", () => {
+    const { paths, info } = describeApi(readConfig({ BELEGLINT_MAX_BODY_MB: "3", BELEGLINT_TIMEOUT_SECONDS: "7", BELEGLINT_TRANSFER_SECONDS: "9" }))
+    const { responses } = paths["/v1/validate"].post
+    const about = (status: string) => (responses as Record<string, { description: string }>)[status]!.description
+    expect(about("413")).toContain("larger than 3 MB")
+    expect(about("422")).toContain("longer than 7 seconds")
+    expect(about("408")).toContain("longer than 9 seconds")
+    expect(responses).toHaveProperty(["503", "headers", "Retry-After"])
+    expect(info.description).toContain("for 7 seconds at most")
+  })
+
   it("answers its health check", async () => {
     const response = await fetch(`${server.url}/health`)
     expect(await body(response)).toMatchObject({ status: "ok" })
@@ -210,5 +236,5 @@ describe("the rest", () => {
   it("listens on this computer only", () => expect(new URL(server.url).hostname).toBe("127.0.0.1"))
 
   // The others belong to limits.test.ts; `internal` cannot be caused from outside.
-  it("had every other error in these tests", () => expect(Object.keys(errorCodes).filter((code) => !seen.has(code))).toEqual(["too-large", "limit-exceeded", "internal", "busy"]))
+  it("had every other error in these tests", () => expect(Object.keys(errorCodes).filter((code) => !seen.has(code))).toEqual(["request-timeout", "too-large", "limit-exceeded", "headers-too-large", "internal", "busy"]))
 })
