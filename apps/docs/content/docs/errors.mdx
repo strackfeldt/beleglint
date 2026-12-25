@@ -29,6 +29,14 @@ try {
 
 If `instanceof` does not work, for example across a worker boundary, compare `error._tag`: `"beleglint/InputError"` and so on.
 
+## Which file in a PDF is checked
+
+In ZUGFeRD and Factur-X, the invoice has a fixed name. beleglint takes the first of these that is in the PDF: `factur-x.xml`, `ZUGFeRD-invoice.xml`, `xrechnung.xml`, `ZUGFeRD_invoice.xml`. If that file is not an invoice, you get an `InputError`, even if another attachment is one: programs that receive the PDF would not look there. Without such a file, beleglint checks the first XML attachment that is an invoice. `report.document.attachment` has its name.
+
+Only the files that the PDF lists count: those in its list of attachments, and those that the document or one of its pages is associated with (`/AF`). PDF programs show no others, and an old version of the invoice may still be in the file. If the PDF lists none, beleglint looks at every file that the document refers to, for example one attached to a comment.
+
+If two different files in the PDF have the name of the invoice, you get an `InputError`, too: one program would book the first, another one the second.
+
 ## Large PDFs
 
 A small PDF can unpack to gigabytes or take very long to read. beleglint therefore limits what it reads from a PDF:

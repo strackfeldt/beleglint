@@ -9,6 +9,7 @@
 // - reads file specifications (/EF) and their names (/UF, /F; PDFDocEncoding or UTF-16).
 // - counts what it unpacks and stops at the limits of limits.ts.
 // PDF/A-3 conformance is NOT checked.
+import { decodePart, rootOf, type Root } from "../encoding.ts"
 import { Budget, MAX_MARKUP, PdfLimitError } from "./limits.ts"
 
 export const isPdf = (b: Uint8Array) => {
@@ -22,8 +23,8 @@ export type ExtractResult =
   | { readonly ok: true; readonly value: { readonly name: string; readonly bytes: Uint8Array; readonly attachments: ReadonlyArray<string> } }
   | { readonly ok: false; readonly error: string }
 
-/** Known names of the invoice attachment, in order of preference (compared case-insensitively). */
-export const INVOICE_NAMES = ["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml", "zugferd_invoice.xml", "order-x.xml"]
+/** The names that ZUGFeRD and Factur-X reserve for the invoice. Programs that receive it look for them. */
+export const INVOICE_NAMES = ["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml", "zugferd_invoice.xml"]
 
 // ---------------------------------------------------------------------------------------------
 // Objects
@@ -527,6 +528,14 @@ const num = (v: PdfValue | undefined) => (typeof v === "number" ? v : undefined)
 const int = (v: PdfValue | PdfString | undefined) => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined)
 const name = (v: PdfValue | undefined) => (v instanceof PdfName ? v.name : undefined)
 
+class UnsupportedFilter extends Error {
+  readonly filter: string
+  constructor(filter: string) {
+    super(`unsupported stream filter ${filter}`)
+    this.filter = filter
+  }
+}
+
 const decode = async (dict: PdfDict, data: Uint8Array, resolve: (v: PdfValue | undefined) => PdfValue | undefined, budget: Budget): Promise<Decoded> => {
   const f = resolve(dict.get("Filter"))
   if (Array.isArray(f)) budget.filters(f.length)
@@ -543,7 +552,7 @@ const decode = async (dict: PdfDict, data: Uint8Array, resolve: (v: PdfValue | u
       complete &&= inflated.complete
     } else if (filter === "ASCIIHexDecode" || filter === "AHx") out = asciiHex(out, budget)
     else if (filter === "ASCII85Decode" || filter === "A85") out = ascii85(out, budget)
-    else throw new Error(`unsupported stream filter ${filter}`)
+    else throw new UnsupportedFilter(filter ?? "an unknown filter")
   }
   return { bytes: out, complete }
 }
@@ -650,16 +659,6 @@ class PdfObjects {
     return v
   }
 
-  /** The numbers of all objects. */
-  numbers() {
-    return this.places.keys()
-  }
-
-  /** An object that is forgotten at the next `release` of the budget. */
-  look(n: number): PdfObject | undefined {
-    return this.kept.get(n) ?? this.read(n)
-  }
-
   /**
    * If an object could not be read so far, look for all versions of the objects, once. True if that was done, and
    * reading again may find more: an update of the PDF may have a damaged version of an object, but not the first.
@@ -668,6 +667,70 @@ class PdfObjects {
     if (!this.damaged || this.scanned) return false
     this.scanned = await this.scan()
     return true
+  }
+
+  /** Like `resolve`, but the object is forgotten when the budget is released. */
+  look(v: unknown): unknown {
+    for (let i = 0; i < 32 && v instanceof PdfRef; i++) v = (this.kept.get(v.num) ?? this.read(v.num))?.value
+    return v
+  }
+
+  /** The catalog that the newest trailer names. Undefined if the file is too damaged. */
+  catalog(): PdfDict | undefined {
+    for (const trailer of this.trailers()) {
+      const root = trailer instanceof Map ? (trailer as PdfDict).get("Root") : undefined
+      const catalog = root instanceof PdfRef ? this.look(root) : undefined
+      const usable = catalog instanceof Map && catalog.get("Pages") !== undefined
+      this.budget.release()
+      if (usable) return this.resolve(root) as PdfDict
+    }
+    return undefined
+  }
+
+  /** What may be the trailer, the most likely one first. */
+  private *trailers(): Generator<unknown> {
+    const { text, header, budget } = this
+    const valueAt = (offset: number): unknown => {
+      // Each attempt costs something, even if there is nothing to read. A file has few.
+      budget.visit(1000)
+      try {
+        return new Parser(this.b, budget, offset).value()
+      } catch (e) {
+        passLimit(e)
+        return undefined
+      }
+    }
+    // Anything may follow the end of the document.
+    const number = /startxref\s+(\d+)/y
+    number.lastIndex = Math.max(0, text.lastIndexOf("startxref"))
+    const start = Number(number.exec(text)?.[1] ?? 0)
+    for (const offset of new Set([start, start + header])) {
+      if (text.startsWith("xref", offset)) {
+        const trailer = text.indexOf("trailer", offset)
+        budget.visit((trailer < 0 ? text.length : trailer) - offset)
+        if (trailer >= 0) yield valueAt(trailer + 7)
+      } else {
+        const object = this.startAt(offset)
+        if (object) yield valueAt(object.end)
+      }
+    }
+    for (let i = text.lastIndexOf("trailer"); i >= 0; i = i ? text.lastIndexOf("trailer", i - 1) : -1) yield valueAt(i + 7)
+    // The last one is the newest, most likely.
+    const tables: PdfRef[] = []
+    for (const ref of this.all()) {
+      const value = this.look(ref)
+      if (value instanceof Map && name(value.get("Type")) === "XRef") {
+        budget.keep(() => budget.object(VALUE + REFERENCE))
+        tables.push(ref)
+      }
+      budget.release()
+    }
+    for (const table of tables.reverse()) yield this.look(table)
+  }
+
+  /** All objects. Release the budget after each one. */
+  *all(): Generator<PdfRef> {
+    for (const n of this.places.keys()) yield new PdfRef(n, 0)
   }
 
   private read(n: number): PdfObject | undefined {
@@ -961,7 +1024,7 @@ class PdfObjects {
 type TableEntry = { readonly offset: number } | { readonly container: number; readonly index: number }
 
 /** Without its middle, as the end of a file name says what the file is. The even numbers keep UTF-16 intact. */
-const shorten = (b: Uint8Array) => (b.length > 2000 ? Uint8Array.from([...b.subarray(0, 1000), ...b.subarray(b.length - 1000 + (b.length % 2))]) : b)
+const shorten = (b: Uint8Array) => (b.length > MAX_FILE_NAME ? Uint8Array.from([...b.subarray(0, MAX_FILE_NAME / 2), ...b.subarray(b.length - MAX_FILE_NAME / 2 + (b.length % 2))]) : b)
 
 const decodeText = (s: PdfValue | PdfString | undefined, short = false): string | undefined => {
   if (!(s instanceof PdfString)) return undefined
@@ -972,12 +1035,124 @@ const decodeText = (s: PdfValue | PdfString | undefined, short = false): string 
   return latin1(b) // PDFDocEncoding ≈ Latin-1 for file names
 }
 
+const MAX_FILE_NAME = 2000
+
 export interface Attachment {
   readonly name: string
+  /** A file can have two names, one of them for old programs. */
+  readonly otherName?: string
   readonly bytes: Uint8Array
   readonly relationship?: string
   /** The file is cut off or damaged, and `bytes` is only what could be read. */
   readonly incomplete?: true
+  /** The filter that it could not be unpacked with, if that is why. */
+  readonly unsupported?: string
+}
+
+const isFile = (objects: PdfObjects, v: unknown): v is PdfDict => v instanceof Map && objects.look(v.get("EF")) instanceof Map
+
+/** The files in the list of attachments that PDF programs show, and those that the document or a page is associated with. */
+const listedFiles = (objects: PdfObjects, catalog: PdfDict, budget: Budget): Set<PdfDict> => {
+  const files = new Set<PdfDict>()
+  const add = (v: unknown) => {
+    const file = objects.resolve(v as PdfValue)
+    if (isFile(objects, file)) files.add(file)
+  }
+  /** Follow the /Kids of a tree. Nodes may be shared or contain each other, but each is read once. */
+  const walk = (root: PdfValue | undefined, isNeeded: (node: PdfDict) => boolean, visit: (node: PdfDict) => void) => {
+    const seen = new Set<number>()
+    const open = [root]
+    while (open.length) {
+      const next = open.pop()
+      if (next instanceof PdfRef) {
+        if (seen.has(next.num)) continue
+        budget.keep(() => budget.object(ENTRY))
+        seen.add(next.num)
+      }
+      const node = objects.look(next)
+      if (node instanceof Map) {
+        if (isNeeded(node as PdfDict)) visit(objects.resolve(next) as PdfDict)
+        const kids = objects.look(node.get("Kids"))
+        if (Array.isArray(kids)) {
+          const refs = kids.filter((kid): kid is PdfRef => kid instanceof PdfRef)
+          budget.keep(() => budget.object(refs.length * (VALUE + REFERENCE)))
+          for (const ref of refs.reverse()) open.push(ref)
+        }
+      }
+      budget.release()
+    }
+  }
+  const done = new Set<unknown>()
+  const addAll = (list: unknown, step = 1) => {
+    if (done.has(list)) return // pages may share one
+    done.add(list)
+    if (Array.isArray(list)) budget.visit(20 * list.length)
+    if (Array.isArray(list)) for (let i = step - 1; i < list.length; i += step) add(list[i])
+    else add(list)
+  }
+  const names = objects.resolve(catalog.get("Names"))
+  if (names instanceof Map)
+    walk(
+      names.get("EmbeddedFiles"),
+      () => true,
+      (node) => addAll(objects.resolve(node.get("Names")), 2), // names and files take turns
+    )
+  addAll(objects.resolve(catalog.get("AF")))
+  walk(
+    catalog.get("Pages"),
+    (page) => page.has("AF"),
+    (page) => addAll(objects.resolve(page.get("AF"))),
+  )
+  return files
+}
+
+/** Every file that the document refers to in any way, such as one that is attached to a note on a page. */
+const mentionedFiles = (objects: PdfObjects, catalog: PdfDict, budget: Budget): Set<PdfDict> => {
+  const seen = new Set<number>()
+  const search = (from: unknown): PdfDict[] => {
+    const found: PdfDict[] = []
+    const open = [from]
+    while (open.length) {
+      const v = open.pop()
+      if (v instanceof PdfRef) {
+        if (seen.has(v.num)) continue
+        budget.keep(() => budget.object(ENTRY))
+        seen.add(v.num)
+      } else if (v instanceof Map || Array.isArray(v)) {
+        budget.visit(v instanceof Map ? v.size : v.length)
+        if (isFile(objects, v)) found.push(v)
+        for (const child of v.values()) if (typeof child === "object" && child !== null) open.push(child)
+      }
+    }
+    return found
+  }
+  const files = new Set(search(catalog))
+  // The set grows while it is read.
+  for (const n of seen) {
+    const ref = new PdfRef(n, 0)
+    // Only objects with files stay in memory.
+    if (search(objects.look(ref)).length) for (const file of search(objects.resolve(ref))) files.add(file)
+    budget.release()
+  }
+  return files
+}
+
+/**
+ * The files of a PDF. What the document lists comes first: programs that receive it see nothing else, and an
+ * old version of the invoice may still be in the file. If nothing is listed, any file will do.
+ */
+const findFiles = (objects: PdfObjects, budget: Budget): Set<PdfDict> => {
+  const catalog = objects.catalog()
+  if (catalog) {
+    const listed = listedFiles(objects, catalog, budget)
+    return listed.size ? listed : mentionedFiles(objects, catalog, budget)
+  }
+  const files = new Set<PdfDict>()
+  for (const ref of objects.all()) {
+    if (isFile(objects, objects.look(ref))) files.add(objects.resolve(ref) as PdfDict)
+    budget.release()
+  }
+  return files
 }
 
 /** Rejects with an error named `PdfLimitError` if the PDF takes up too much memory. */
@@ -988,45 +1163,71 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
     const value = objects.resolve(v)
     return value instanceof PdfString ? undefined : value
   }
-  /** By the number of their stream. */
-  const out = new Map<number, Attachment>()
-  /** Returns the number of the stream if it was added. `again` is what the same object has added before. */
-  const readFile = async (fs: PdfObject["value"] | undefined, again?: number): Promise<number | undefined> => {
-    const ef = fs instanceof Map ? resolve(fs.get("EF")) : undefined
-    if (!(fs instanceof Map) || !(ef instanceof Map)) return undefined
-    const ref = ef.get("UF") ?? ef.get("F")
-    const streamNum = ref instanceof PdfRef ? ref.num : undefined
-    if (streamNum === undefined || (out.has(streamNum) && streamNum !== again)) return undefined
-    const stream = objects.get(streamNum)
-    if (!stream?.stream || !(stream.value instanceof Map)) return undefined
-    budget.file(out.size + 1)
-    const nameRaw = fs.get("UF") ?? fs.get("F")
+  type Content = Pick<Attachment, "bytes" | "incomplete" | "unsupported">
+  const contents = new Map<number, Content>()
+  const contentOf = async (ref: PdfValue | undefined): Promise<Content> => {
+    const streamNum = ref instanceof PdfRef ? ref.num : -1
+    let content = contents.get(streamNum)
+    if (!content) {
+      content = { bytes: new Uint8Array(), incomplete: true }
+      const stream = objects.get(streamNum)
+      if (stream?.stream && stream.value instanceof Map)
+        try {
+          const { bytes, complete } = await decode(stream.value, stream.stream.data, resolve, budget)
+          content = { bytes, ...(complete ? {} : { incomplete: true }) }
+        } catch (e) {
+          passLimit(e)
+          if (e instanceof UnsupportedFilter) content = { ...content, unsupported: e.filter }
+        }
+      contents.set(streamNum, content)
+    }
+    return content
+  }
+
+  const out: Attachment[] = []
+  const seen = new Set<string>()
+  for (const fs of findFiles(objects, budget)) {
+    const ef = resolve(fs.get("EF")) as PdfDict
     // Many files may share one long name.
-    const fileName = decodeText(nameRaw instanceof PdfRef ? objects.get(nameRaw.num)?.value : nameRaw, true) ?? `attachment-${streamNum}`
-    try {
-      const { bytes, complete } = await decode(stream.value, stream.stream.data, resolve, budget)
-      const rel = name(resolve(fs.get("AFRelationship")))
-      out.set(streamNum, { name: fileName, bytes, ...(rel ? { relationship: rel } : {}), ...(complete ? {} : { incomplete: true }) })
-      return streamNum
-    } catch (e) {
-      passLimit(e) // undecodable attachment: skip
-      return undefined
+    budget.visit(2 * MAX_FILE_NAME)
+    const [uf, f] = [fs.get("UF"), fs.get("F")].map((v) => decodeText(objects.resolve(v), true))
+    const rel = name(resolve(fs.get("AFRelationship")))
+    // Programs differ in which of the two they open.
+    const refs = [ef.get("UF"), ef.get("F")].filter((v) => v !== undefined)
+    const own: Content[] = []
+    for (const ref of refs.length ? refs : [undefined]) {
+      const streamNum = ref instanceof PdfRef ? ref.num : -1
+      const fileName = uf ?? f ?? `attachment-${streamNum}`
+      const key = `${streamNum} ${fileName}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      budget.file(seen.size)
+      const content = await contentOf(ref)
+      if (own[0]) budget.visit(content.bytes.length)
+      if (own[0] && isSame(own[0], content)) continue
+      own.push(content)
+      out.push({ name: fileName, ...(f !== undefined && f !== fileName ? { otherName: f } : {}), ...content, ...(rel ? { relationship: rel } : {}) })
     }
   }
-  for (const n of objects.numbers()) {
-    const added = await readFile(objects.look(n)?.value)
-    if (await objects.findEarlier()) await readFile(objects.look(n)?.value, added)
-    budget.release()
-  }
   if (budget.exceeded) throw budget.exceeded
-  return [...out.values()]
+  return out
 }
 
-const looksLikeInvoice = (b: Uint8Array) => /<(\w+:)?(CrossIndustryInvoice|Invoice|CreditNote)\b/.test(latin1(b.subarray(0, 4096)))
+const isSame = (a: Pick<Attachment, "bytes" | "incomplete">, b: Pick<Attachment, "bytes" | "incomplete">) =>
+  a.bytes === b.bytes || (a.incomplete === b.incomplete && a.bytes.length === b.bytes.length && a.bytes.every((c, i) => c === b.bytes[i]))
+
+const INVOICE = [
+  ["CrossIndustryInvoice", /^urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:\d[\w.]*$/],
+  ["Invoice", /^urn:oasis:names:specification:ubl:schema:xsd:Invoice-\d[\w.]*$/],
+  ["CreditNote", /^urn:oasis:names:specification:ubl:schema:xsd:CreditNote-\d[\w.]*$/],
+] as const
+
+/** Of any version: whether there are rules for it is decided later. */
+const isInvoice = (root: Root | undefined) => root !== undefined && INVOICE.some(([local, namespace]) => root.local === local && namespace.test(root.namespace))
 
 /** Whether the last tag closes the root element. Comments and the like may contain anything, so they are skipped. */
-const isWholeInvoice = (b: Uint8Array) => {
-  const xml = latin1(b)
+const isWhole = (b: Uint8Array, root: Root) => {
+  const xml = decodePart(b)
   let last = ""
   for (let at = xml.indexOf("<"); at >= 0; at = xml.indexOf("<", at)) {
     const close = xml.startsWith("<!--", at) ? "-->" : xml.startsWith("<![CDATA[", at) ? "]]>" : xml.startsWith("<?", at) ? "?>" : ">"
@@ -1035,8 +1236,11 @@ const isWholeInvoice = (b: Uint8Array) => {
     if (close === ">") last = xml.slice(at + 1, end)
     at = end + close.length
   }
-  return /^\/(\w+:)?(CrossIndustryInvoice|Invoice|CreditNote)\s*$/.test(last)
+  return last.trimEnd() === `/${root.tag}`
 }
+
+/** For messages. The PDF may contain anything, so not at full length. */
+const short = (s: string) => (s.length > 100 ? `${s.slice(0, 100)}…` : s)
 
 export const extractInvoiceFromPdf = async (pdf: Uint8Array): Promise<ExtractResult> => {
   try {
@@ -1049,7 +1253,7 @@ export const extractInvoiceFromPdf = async (pdf: Uint8Array): Promise<ExtractRes
 
 /** For messages: the PDF may contain any number of names of any length. */
 const listed = (names: ReadonlyArray<string>) => {
-  const shown = names.slice(0, 10).map((n) => (n.length > 100 ? `${n.slice(0, 100)}…` : n))
+  const shown = names.slice(0, 10).map(short)
   return `${shown.join(", ")}${names.length > shown.length ? ` and ${names.length - shown.length} more` : ""}`
 }
 
@@ -1063,16 +1267,40 @@ const extractInvoice = async (pdf: Uint8Array): Promise<ExtractResult> => {
     if (!encrypted || e instanceof PdfLimitError) throw e
     attachments = []
   }
-  if (encrypted && !attachments.some((a) => looksLikeInvoice(a.bytes))) return { ok: false, error: "the PDF is encrypted; embedded files cannot be read" }
   const names = attachments.map((a) => a.name)
-  const byName = (n: string) => attachments.find((a) => a.name.toLowerCase() === n)
-  const chosen = INVOICE_NAMES.map(byName).find((a) => a && looksLikeInvoice(a.bytes)) ?? attachments.find((a) => a.name.toLowerCase().endsWith(".xml") && looksLikeInvoice(a.bytes))
-  if (!chosen)
-    return {
-      ok: false,
-      error: attachments.length ? `no invoice XML among the PDF's attachments (${listed(names)})` : "the PDF has no embedded files; it is not a ZUGFeRD / Factur-X invoice",
-    }
-  if (chosen.incomplete && !isWholeInvoice(chosen.bytes)) return { ok: false, error: `the invoice in the PDF is cut off or damaged (${listed([chosen.name])})` }
+  const hasName = (a: Attachment, wanted: string) => [a.name, a.otherName].some((n) => n?.trim().toLowerCase() === wanted)
+  // A file with a reserved name is the invoice. If it is none, the PDF is wrong: programs that receive
+  // it would not look at another file, so checking that one would say nothing about this PDF.
+  const reserved = INVOICE_NAMES.find((n) => attachments.some((a) => hasName(a, n)))
+  // The same content may have many names.
+  const checked = new Map<Uint8Array, boolean>()
+  const check = ({ bytes }: Attachment) => {
+    if (!checked.has(bytes)) checked.set(bytes, isInvoice(rootOf(bytes)))
+    return checked.get(bytes)
+  }
+  const isXml = (a: Attachment) => [a.name, a.otherName].some((n) => n?.trim().toLowerCase().endsWith(".xml"))
+  let candidates: Attachment[]
+  if (reserved) candidates = attachments.filter((a) => hasName(a, reserved))
+  else {
+    const invoices = attachments.filter((a) => isXml(a) && check(a))
+    candidates = invoices.filter((a) => a.name === invoices[0]!.name)
+  }
+  const chosen = candidates[0] ?? attachments.find((a) => isXml(a) && a.unsupported)
+  if (chosen && !encrypted) {
+    if (candidates.some((a) => !isSame(a, chosen)))
+      return { ok: false, error: `the PDF contains different files named ${short(reserved ?? chosen.name)}, so it is not clear which one is the invoice` }
+    if (chosen.unsupported) return { ok: false, error: `${short(chosen.name)} in the PDF is compressed with ${short(chosen.unsupported)}, which is not supported` }
+  }
+  const root = chosen && rootOf(chosen.bytes)
+  if (!chosen || !root || !isInvoice(root)) {
+    if (encrypted) return { ok: false, error: "the PDF is encrypted; embedded files cannot be read" }
+    if (!attachments.length) return { ok: false, error: "the PDF has no embedded files; it is not a ZUGFeRD / Factur-X invoice" }
+    if (!chosen) return { ok: false, error: `no invoice XML among the PDF's attachments (${listed(names)})` }
+    if (chosen.incomplete) return { ok: false, error: `the invoice in the PDF is cut off or damaged (${short(chosen.name)})` }
+    const found = root ? `its root element is <${short(root.tag)}>${root.namespace ? ` in the namespace ${short(root.namespace)}` : " without a namespace"}` : "it is not XML"
+    return { ok: false, error: `${short(chosen.name)} in the PDF is not a CII or UBL invoice: ${found}` }
+  }
+  if (chosen.incomplete && !isWhole(chosen.bytes, root)) return { ok: false, error: `the invoice in the PDF is cut off or damaged (${short(chosen.name)})` }
   // Parsed, an element takes up many times the space of its tags.
   let markup = 0
   for (const c of chosen.bytes) if (c === 0x3c /* < */ || c === 0x3d /* = */) markup++
