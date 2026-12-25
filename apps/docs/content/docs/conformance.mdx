@@ -13,7 +13,7 @@ In a few places the KoSIT build of a rule differs from the published file. beleg
 
 ## Compared on every change
 
-Every pull request runs beleglint and the KoSIT validator on more than 4,000 documents: the XRechnung test suite, the EN 16931 examples, generated and mutated invoices, and invoices with unusual values such as no-break spaces, very long numbers and dates that do not exist. For each document, these must agree:
+Every pull request runs beleglint and the KoSIT validator on more than 5,000 documents: the XRechnung test suite, the EN 16931 examples, generated and mutated invoices, and invoices with unusual values such as no-break spaces, very long numbers and dates that do not exist. For each document, these must agree:
 
 - the rule set chosen
 - whether the XML Schema accepts it
@@ -22,11 +22,33 @@ Every pull request runs beleglint and the KoSIT validator on more than 4,000 doc
 
 One difference fails the build. A weekly run repeats this with new random invoices.
 
+The unusual values take turns: each field gets some of them. Before larger changes to the engine, every value is tried in every field.
+
+### Where beleglint is stricter
+
+If a comment or a processing instruction divides the specification identifier, KoSIT looks at the parts, and beleglint at the whole. KoSIT therefore checks `urn:cen.eu:en16931:2017<!-- -->#something` as an EN 16931 invoice, while beleglint reports [`NoMatchingRuleSet`](/docs/errors), or uses the ZUGFeRD profile that the whole identifier names.
+
+## ZUGFeRD profiles
+
+KoSIT has no rules for the profiles MINIMUM, BASIC WL, BASIC and EXTENDED, so it cannot confirm these results. The reference is what the publishers of ZUGFeRD and Factur-X, FeRD and FNFE-MPE, deliver themselves: the same rules compiled to XSLT, run with Saxon, and their XML Schemas, run with Xerces.
+
+Every pull request compares more than 5,000 documents with it, in the same way as above:
+
+- the official sample invoices of ZUGFeRD 2.6 and 2.5, also with the identifiers of the other profiles
+- the CII invoices of the XRechnung test suite and the EN 16931 examples
+- broken invoices made for this, for example with every element that a profile's schema allows, with wrong codes, or with missing amounts
+- the same unusual values as above, by turns in every field that a profile has
+
+Of the 2,431 rules in these files, 1,857 were broken at least once in this comparison. The other 574 cannot be broken in an invoice that the XML Schema accepts, for example because the schema already demands the field. This is [derived from the schemas](https://github.com/strackfeldt/beleglint/blob/main/packages/conformance/src/impossible.ts), and the build fails if one of them is broken after all.
+
+The files come from [a public copy](https://github.com/LandrixSoftware/validator-configuration-zugferd) of the official package, because the original download asks for personal data. Each file is compared with a second copy, in [Mustang](https://github.com/ZUGFeRD/mustangproject).
+
 ## What it does not check
 
 - **PDF/A-3.** From a PDF, only the embedded XML is validated. Use [veraPDF](https://verapdf.org) for the file itself.
 - **Visible content.** beleglint does not compare the PDF pages with the XML.
-- **ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED.** Their rules are not included yet; such files are rejected with [`NoMatchingRuleSet`](/docs/errors).
+- **Extra Factur-X rules for the profile EN 16931.** Such invoices are checked with the EN 16931 rules that KoSIT uses.
+- **ZUGFeRD 1.0.** Such files are rejected with [`NoMatchingRuleSet`](/docs/errors).
 - **The facts.** A valid invoice can still have the wrong price, tax rate or recipient.
 
 Technical limits: at most 1,024 nested elements, no `DOCTYPE`, and no numbers with more than 5,000 digits in rule expressions (the report is then marked incomplete).

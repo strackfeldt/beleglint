@@ -1,8 +1,8 @@
 // The Effect service that loads rule data, on top of a plain RuleSource.
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, Layer } from "effect"
 import { defaultRuleSource } from "#default-rules"
 import { RuleFileError } from "./errors.ts"
-import { Manifest } from "./model.ts"
+import { decodeManifest, type Manifest } from "./model.ts"
 import * as Source from "./rule-source.ts"
 import type { RuleSource } from "./rule-source.ts"
 
@@ -20,11 +20,7 @@ const fail = (path: string) => (e: unknown) => new RuleFileError({ message: e in
 /** Adapt a Promise-based source; the manifest is checked against its schema. */
 export const fromSource = (source: RuleSource): Interface => ({
   manifest: Effect.tryPromise({ try: () => source.manifest(), catch: fail("manifest.json") }).pipe(
-    Effect.flatMap((raw) =>
-      Schema.decodeUnknownEffect(Manifest)(raw).pipe(
-        Effect.mapError((e) => new RuleFileError({ message: `invalid manifest: ${e.message}`, path: "manifest.json" })),
-      ),
-    ),
+    Effect.flatMap((raw) => Effect.try({ try: () => decodeManifest(raw), catch: fail("manifest.json") })),
   ),
   file: (path) => Effect.tryPromise({ try: (signal) => source.file(path, signal), catch: fail(path) }),
 })

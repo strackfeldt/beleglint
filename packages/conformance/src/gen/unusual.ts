@@ -5,8 +5,7 @@
 // Every place of the upstream invoices that has a value gets some of them, by turns, so that every rule
 // that looks at the place meets them. Made anew for each run, always in the same way.
 import type { Element } from "slimdom"
-import { retarget, scenarioIds, syntaxOfText, variantLabel, type CorpusItem } from "../corpus.ts"
-import type { RuleSet } from "beleglint"
+import { retarget, syntaxOfText, variantLabel, type CorpusItem } from "../corpus.ts"
 import { parse, serialize } from "./mutate.ts"
 import { BINARY, DATES, MORE, NUMBERS, TEXTS, URIS, type Change } from "./values.ts"
 
@@ -35,22 +34,25 @@ const WHOLE: ReadonlyArray<readonly [string, (v: string, i: number) => string]> 
 
 /**
  * @param base upstream invoices
- * @param turns how many values a place gets besides those that every place gets
+ * @param identifiers the specification identifiers to give them by turns, for each root element
+ * @param turns how many values a place gets by turns; with Infinity, every value there is for it
+ * @param always whether every element also gets the most telling values, like every attribute; without, a code may only get values that change nothing
  */
-export const unusualVariants = (base: ReadonlyArray<CorpusItem>, ruleSets: ReadonlyArray<RuleSet>, turns = 3): CorpusItem[] => {
-  // Not all scenarios exist for credit notes. An invoice without one would not be checked at all.
-  const ids = new Map([...new Set(ruleSets.map((rs) => rs.syntax))].map((root) => [root, [...scenarioIds(ruleSets.filter((rs) => rs.syntax === root)).values()].flatMap((set) => [...set]).sort()] as const))
+export const unusualVariants = (base: ReadonlyArray<CorpusItem>, identifiers: ReadonlyMap<string, ReadonlySet<string>>, turns = 3, prefix = "unusual/", always = true): CorpusItem[] => {
+  const ids = new Map([...identifiers].map(([root, set]) => [root, [...set].sort()] as const))
   const out: CorpusItem[] = []
   const seen = new Set<string>()
   let turn = 0
-  const add = (item: CorpusItem, root: RuleSet["syntax"], what: string, bytes: Uint8Array) => {
+  const add = (item: CorpusItem, root: string, what: string, bytes: Uint8Array) => {
     // Every rule set in turn; the specification identifier itself is one of the places.
     const choices = ids.get(root)!
     const id = choices[turn % choices.length]!
     const target = /(?:CustomizationID|GuidelineSpecifiedDocumentContextParameter\/ID)/.test(what) ? undefined : retarget(bytes, id)
-    out.push({ name: `unusual/${item.name}#${target ? variantLabel(id) + ":" : ""}${what}`, origin: "unusual", bytes: target ?? bytes })
+    out.push({ name: `${prefix}${item.name}#${target ? variantLabel(id) + ":" : ""}${what}`, origin: "unusual", bytes: target ?? bytes })
   }
-  for (const item of [...base].sort((a, b) => a.bytes.length - b.bytes.length || a.name.localeCompare(b.name))) {
+  // Real invoices first: in one that is rejected anyway, a wrong rejection does not show.
+  const made = (item: CorpusItem) => Number(item.origin !== "upstream")
+  for (const item of [...base].sort((a, b) => made(a) - made(b) || a.bytes.length - b.bytes.length || a.name.localeCompare(b.name))) {
     const text = new TextDecoder().decode(item.bytes)
     const syntax = syntaxOfText(text)
     if (!syntax || text.length > 60_000) continue
@@ -62,12 +64,13 @@ export const unusualVariants = (base: ReadonlyArray<CorpusItem>, ruleSets: Reado
       const old = e.textContent ?? ""
       const value = old.trim()
       const place = pathOf(e)
-      const attempt = (key: string, changes: ReadonlyArray<Change>, always: number, set: (v: string) => void, original: string) => {
+      const attempt = (key: string, changes: ReadonlyArray<Change>, telling: number, set: (v: string) => void, original: string) => {
         if (seen.has(key)) return
         seen.add(key)
         isNew = true
-        const rest = changes.slice(always)
-        for (const [label, change] of [...changes.slice(0, always), ...Array.from({ length: rest.length ? turns : 0 }, () => rest[turn++ % rest.length]!)]) {
+        const first = always || key.includes("@") ? telling : 0
+        const rest = changes.slice(first)
+        for (const [label, change] of [...changes.slice(0, first), ...Array.from({ length: Math.min(turns, rest.length) }, () => rest[turn++ % rest.length]!)]) {
           set(change(original))
           add(item, root, `${key}=${label}`, write(doc))
           turn++

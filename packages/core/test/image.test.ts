@@ -6,11 +6,12 @@ import { AstReader, AstWriter } from "../src/image/ast.ts"
 import { namesNeeded } from "../src/image/without.ts"
 import { imageFile, readImage } from "../src/image/image.ts"
 import { createImages } from "../src/image/write.ts"
-import type { Input, Manifest, Report } from "../src/types.ts"
+import { readManifest } from "../src/manifest.ts"
+import type { Input, Report } from "../src/types.ts"
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")
 const rules = new URL("../../rules/", import.meta.url)
-const manifest = JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")) as Manifest
+const manifest = readManifest(JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")))!
 const read = (path: string) => new Uint8Array(readFileSync(new URL(`data/${path}`, rules)))
 const images = new Map([...createImages(manifest.ruleSets, read)].map(([path, image]) => [path, imageFile(image)]))
 

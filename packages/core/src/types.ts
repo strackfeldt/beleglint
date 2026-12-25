@@ -20,7 +20,7 @@ export interface SchematronStep {
   readonly kind: "schematron"
   readonly name: string
   readonly file: string
-  /** Files reachable via <include> (loaded up front so compilation stays synchronous). */
+  /** Files reachable via <include> or document() (loaded up front so compilation stays synchronous). */
   readonly includes: ReadonlyArray<string>
   readonly phase?: string
 }
@@ -47,6 +47,8 @@ export interface RuleSet {
   readonly origin:
     | { readonly kind: "kosit-scenario"; readonly config: string; readonly scenario: string }
     | { readonly kind: "en16931-standalone" }
+    /** Not part of a KoSIT configuration; `name` says whose rules they are. */
+    | { readonly kind: "publisher"; readonly name: string }
     | { readonly kind: "custom" }
   readonly kositComparable: boolean
 }

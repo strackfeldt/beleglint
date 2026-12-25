@@ -8,7 +8,7 @@ An invalid invoice is a result, not an error. `validate` rejects only if it coul
 | Error | Cause | What to do |
 | --- | --- | --- |
 | `InputError` | Not well-formed XML, a PDF without a readable invoice, or a PDF that [takes up too much memory](#large-pdfs) | Reject the file |
-| `NoMatchingRuleSet` | Unknown specification identifier, or a ZUGFeRD profile beleglint has no rules for | Reject the file, or choose a [rule set](/docs/rule-sets) |
+| `NoMatchingRuleSet` | Unknown specification identifier, such as that of ZUGFeRD 1.0 | Reject the file, or choose a [rule set](/docs/rule-sets) |
 | `RuleSetNotFound` | The `ruleSet` you passed does not exist | Fix the ID or version |
 | `RuleFileError` | A rule file could not be loaded | Check the URL in `error.path`; try again |
 | `RuleSetCompileError` | A rule set could not be compiled | Check your [custom rules](/docs/custom-rules) |

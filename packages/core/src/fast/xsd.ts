@@ -234,8 +234,9 @@ const isValid = (t: Tree, row: number, type: Type | undefined): boolean => {
   const end = t.end[row]!
   const flags = t.flags[row]!
   if (type.text) return content === end && (flags & TEXTS) === 0 && type.text(t.value(row))
-  if ((flags & (NOT_BLANK | CDATA)) !== 0) return false
-  return type.children ? match(t, type.children, content, end) === end : content === end
+  // An element that must be empty cannot even contain white space.
+  if (!type.children) return content === end && t.value(row) === ""
+  return (flags & (NOT_BLANK | CDATA)) === 0 && match(t, type.children, content, end) === end
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -429,7 +430,7 @@ export const schemaFiles = (step: XsdStep, read: (path: string) => string): Sche
 export interface FastSchema {
   /** Whether a document is certainly valid. */
   readonly isValid: (tree: Tree) => boolean
-  /** Values that libxml2 accepts and XML Schema, as KoSIT's validator reads it, does not: of xs:base64Binary and xs:anyURI. */
+  /** Values that libxml2 accepts and XML Schema, as KoSIT's validator reads it, does not: of xs:base64Binary and xs:anyURI, and with a maximum length. */
   readonly errors: (tree: Tree) => ReadonlyArray<{ readonly message: string; readonly line?: number; /** The place and value, as valueOfError gives them for libxml2's error. */ readonly same: string }>
 }
 
@@ -439,6 +440,9 @@ export const valueOfError = (message: string): string | undefined => {
   return m ? m[1]! + normalizeSpace(m[2]!) : undefined
 }
 
+/** The maximum length for the checks that have one. */
+const maxLengths = new WeakMap<Check, number>()
+
 const checkOf = ({ type, facets, fixed }: CheckInfo): Check => {
   let check = BUILT_IN[type]!
   if (facets) {
@@ -446,7 +450,9 @@ const checkOf = ({ type, facets, fixed }: CheckInfo): Check => {
     const max = facets.max ?? Infinity
     const values = new Set(facets.values)
     // Lengths count characters, not UTF-16 units.
+    // Surrogates are left to `errors` below.
     check = (s) => isPlain(s) && (values.size === 0 || values.has(s)) && s.length >= min && s.length <= max && !/[\uD800-\uDFFF]/.test(s)
+    if (max !== Infinity) maxLengths.set(check, max)
   }
   if (fixed === undefined) return check
   const other = check
@@ -523,14 +529,16 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
   const errors = (t: Tree) => {
     const found: Array<{ message: string; line?: number; same: string }> = []
     const check = (row: number, element: number, check: Check | undefined) => {
-      if (check !== isBase64 && check !== isAnyURI) return
+      const max = check && maxLengths.get(check)
+      if (check !== isBase64 && check !== isAnyURI && max === undefined) return
       const value = t.value(row)
       const other = check === isBase64 ? /[^A-Za-z0-9+/= \t\n\r]/u.exec(value)?.[0] : undefined
-      if (check === isBase64 ? other === undefined : isAnyURI(value)) return
+      // Xerces counts UTF-16 units, libxml2 characters.
+      if (max !== undefined ? normalizeSpace(value).length <= max || [...normalizeSpace(value)].length > max : check === isBase64 ? other === undefined : isAnyURI(value)) return
       const { namespace, local } = t.nameOf(t.name[element]!)
       const line = t.nodes ? undefined : t.source.slice(0, t.from[element]).split("\n").length
       const where = `Element '${namespace ? `{${namespace}}` : ""}${local}'${row === element ? "" : `, attribute '${t.nameOf(t.name[row]!).local}'`}`
-      const what = other === undefined ? `'${value}' is not a valid value of the atomic type 'xs:anyURI'.` : `The value contains '${other}', which is not allowed in the atomic type 'xs:base64Binary'.`
+      const what = max !== undefined ? `'${value}' is longer than the ${max} characters that are allowed. Characters such as emoji count as two.` : other === undefined ? `'${value}' is not a valid value of the atomic type 'xs:anyURI'.` : `The value contains '${other}', which is not allowed in the atomic type 'xs:base64Binary'.`
       found.push({ message: `${where}: ${what}`, same: `${where}: ${normalizeSpace(value)}`, ...(line ? { line } : {}) })
     }
     const visit = (row: number, type: Type | undefined) => {

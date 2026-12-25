@@ -38,6 +38,18 @@ const vatTitles = (id: string, name: string): ReadonlyArray<string> => {
   ]
 }
 
+/** See rule-titles.ts. */
+const extendedVatTitles = Object.fromEntries(
+  Object.entries({ ...vatCategories, IG: "IGIC", IP: "IPSI" })
+    .filter(([id]) => id !== "AF" && id !== "AG")
+    .flatMap(([id, name]) => [
+      [`BR-FXEXT-${id}-01`, `Umsatzsteueraufschlüsselung fehlt bei ${name}`],
+      [`BR-FXEXT-${id}-08b`, `Steuerbasisbetrag falsch bei ${name}`],
+      [`BR-FXEXT-${id}-08ini`, `Steuerbasisbetrag weicht von der Summe ab bei ${name}`],
+      [`BR-FXEXT-${id}-08rev`, `Steuerbasisbetrag weicht von der Summe ab bei ${name} mit gleichem Befreiungsgrund`],
+    ]),
+)
+
 export const ruleTitles: Record<string, string> = {
   ...Object.fromEntries(
     Object.entries(vatCategories).flatMap(([id, name]) => vatTitles(id, name).map((title, i) => [`BR-${id}-${String(i + 1).padStart(2, "0")}`, title])),
@@ -156,6 +168,7 @@ export const ruleTitles: Record<string, string> = {
   "BR-CO-22": "Grund für den Zuschlag auf Rechnungsebene fehlt",
   "BR-CO-23": "Grund für den Nachlass auf Positionsebene fehlt",
   "BR-CO-24": "Grund für den Zuschlag auf Positionsebene fehlt",
+  "BR-CO-25": "Fälligkeitsdatum oder Zahlungsbedingungen fehlen",
   "BR-CO-26": "Kennung, Registrierungsnummer oder USt-IdNr. des Verkäufers fehlt",
 
   "BR-DEC-01": "Nachlass auf Rechnungsebene hat mehr als 2 Nachkommastellen",
@@ -267,4 +280,33 @@ export const ruleTitles: Record<string, string> = {
   "PEPPOL-EN16931-R120": "Nettobetrag der Rechnungsposition falsch",
   "PEPPOL-EN16931-R121": "Basismenge muss über null liegen",
   "PEPPOL-EN16931-R130": "Einheit von Basismenge und Menge unterscheidet sich",
+  ...extendedVatTitles,
+  "BR-FXEXT-S-09b": "Steuerbetrag falsch bei Regelsteuersatz",
+  "BR-FXEXT-01": "Text der Bemerkung zur Rechnung fehlt",
+  "BR-FXEXT-02": "Text der Bemerkung zur Rechnungsposition fehlt",
+  "BR-FXEXT-03": "Steuernummer bei diesem Beteiligten nicht erlaubt",
+  "BR-FXEXT-06": "Art der Rechnungsposition fehlt, obwohl sie eine übergeordnete Position hat",
+  "BR-FXEXT-08": "Nettobetrag einer Gruppenposition ist nicht die Summe ihrer Positionen",
+  "BR-FXEXT-11": "übergeordnete Position gibt es nicht",
+  "BR-FXEXT-12": "Nettobetrag fehlt bei einer Gruppenposition innerhalb einer Gruppe",
+  "BR-FXEXT-13": "mehrere Bruttopreise ohne Preisart",
+  "BR-FXEXT-14": "mehrere Nettopreise ohne Preisart",
+  "BR-FXEXT-27": "Typcode steht nicht in seiner Codeliste",
+  "BR-FXEXT-BR-22": "Menge der Rechnungsposition fehlt",
+  "BR-FXEXT-BR-23": "Einheit der Menge fehlt",
+  "BR-FXEXT-BR-24": "Nettobetrag der Rechnungsposition fehlt",
+  "BR-FXEXT-BR-26": "Nettopreis des Artikels fehlt oder ist mehrfach vorhanden",
+  "BR-FXEXT-BR-38": "Grund für Zuschlag oder Abgabe auf Rechnungsebene fehlt",
+  "BR-FXEXT-BR-44": "Grund für Zuschlag oder Abgabe auf Positionsebene fehlt",
+  "BR-FXEXT-BR-54-1": "Name oder Code eines Artikelattributs fehlt",
+  "BR-FXEXT-BR-54-2": "Artikelattribut braucht entweder einen Wert oder einen Messwert",
+  "BR-FXEXT-CII-DT-097a": "Datum und Uhrzeit nicht im Format JJJJMMTTHHMMSS",
+  "BR-FXEXT-CO-04": "Steuerkategorie der Rechnungsposition fehlt",
+  "BR-FXEXT-CO-10": "Summe der Nettobeträge der Positionen falsch",
+  "BR-FXEXT-CO-11": "Summe der Nachlässe auf Rechnungsebene falsch",
+  "BR-FXEXT-CO-12": "Summe der Zuschläge auf Rechnungsebene falsch",
+  "BR-FXEXT-CO-13": "Gesamtbetrag ohne Umsatzsteuer falsch",
+  "BR-FXEXT-CO-15": "Gesamtbetrag mit Umsatzsteuer falsch",
+  "BR-FXEXT-CO-16": "fälliger Betrag falsch",
+  "BR-FXEXT-CO-32": "Nettobetrag der Rechnungsposition passt nicht zu Preis und Menge",
 }

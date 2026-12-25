@@ -49,12 +49,34 @@ const ruleSet = struct<RuleSet>(
     origin: ofKind<RuleSet["origin"]>({
       "kosit-scenario": struct({ kind: oneOf("kosit-scenario"), config: text, scenario: text }),
       "en16931-standalone": struct({ kind: oneOf("en16931-standalone") }),
+      publisher: struct({ kind: oneOf("publisher"), name: text }),
       custom: struct({ kind: oneOf("custom") }),
     }),
     kositComparable: boolean,
   },
   ["validUntil"],
 )
+
+export const KINDS: Readonly<Record<RuleSet["origin"]["kind"], true>> = { "kosit-scenario": true, "en16931-standalone": true, publisher: true, custom: true }
+const isUnknownKind = (ruleSet: unknown): boolean => {
+  const kind = (ruleSet as { origin?: { kind?: unknown } } | null)?.origin?.kind
+  return typeof kind === "string" && !Object.hasOwn(KINDS, kind)
+}
+
+/**
+ * manifest.json as one list of the rule sets that this version knows.
+ *
+ * The publisher's rule sets have a list of their own there: beleglint 0.5.0 ignores the list, but rejects the
+ * whole manifest if `ruleSets` has an origin that it does not know. So that this cannot happen again, those
+ * with an unknown origin are left out here. They then do not exist: nothing selects, lists or finds them.
+ */
+export const knownRuleSets = (raw: unknown): unknown => {
+  if (typeof raw !== "object" || raw === null) return raw
+  const { publisherRuleSets = [], ...rest } = raw as { ruleSets?: unknown; publisherRuleSets?: unknown }
+  if (!Array.isArray(rest.ruleSets)) return raw
+  if (!Array.isArray(publisherRuleSets)) return { ...rest, ruleSets: publisherRuleSets } // which is the error
+  return { ...rest, ruleSets: [...(rest.ruleSets as unknown[]), ...(publisherRuleSets as unknown[])].filter((r) => !isUnknownKind(r)) }
+}
 
 const manifest = struct<Manifest>({
   syncedAt: text,
@@ -66,7 +88,7 @@ const manifest = struct<Manifest>({
 /** The manifest, or undefined if it is not exactly as expected. */
 export const readManifest = (raw: unknown): Manifest | undefined => {
   try {
-    return manifest(raw)
+    return manifest(knownRuleSets(raw))
   } catch (e) {
     if (e === MISMATCH) return undefined
     throw e
