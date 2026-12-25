@@ -7,47 +7,42 @@ export const isUtf8 = (encoding: string | undefined) => encoding === undefined |
 const BROWSER_NAME =
   /^(?:x-(?!sjis$|euc-jp$).*|unicode[12][01]utf8|iso8859\d\d?|iso-?8859-1[04]|iso8859-11|iso-8859-[68]-[ei]|csiso885.*|csisolatin6|latin6|l6|iso-ir-(?:58|157)|logical|visual|koi|koi8-ru|(?:cs)?macintosh|mac|dos-874|chinese|gb_2312-80|csiso58gb231280|cn-big5)$/i
 
+/** What the first bytes say: whether it is UTF-16, or else the encoding in the XML declaration, and where the document starts. */
+const detect = (bytes: Uint8Array): { readonly wide?: string; readonly declared?: string | undefined; readonly start: number } => {
+  const [a, b, c, d] = bytes
+  // Without a BOM, UTF-16 must begin with "<?".
+  const wide = (a === 0xff && b === 0xfe) || (a === 60 && b === 0 && c === 63 && d === 0) ? "utf-16le" : (a === 0xfe && b === 0xff) || (a === 0 && b === 60 && c === 0 && d === 63) ? "utf-16be" : undefined
+  if (wide) return { wide, start: a === 60 || a === 0 ? 0 : 2 }
+  const start = a === 0xef && b === 0xbb && c === 0xbf ? 3 : 0
+  // Up to the first ">".
+  return { start, declared: bytes[start] === 60 && bytes[start + 1] === 63 ? declaredEncoding(new TextDecoder("latin1").decode(bytes.subarray(start, bytes.indexOf(62) + 1))) : undefined }
+}
+
 /**
  * Decode XML bytes honouring the BOM and the XML declaration's encoding. Bytes that the declared encoding does
  * not have are an error, and so is a declaration that cannot be true. Otherwise the BOM counts more.
  */
 export const decodeXml = (bytes: Uint8Array): string => {
-  const [a, b, c, d] = bytes
-  const marked = a === 0xef && b === 0xbb && c === 0xbf
-  // Without a BOM, UTF-16 must begin with "<?".
-  const wide = (a === 0xff && b === 0xfe) || (a === 60 && b === 0 && c === 63 && d === 0) ? "utf-16le" : (a === 0xfe && b === 0xff) || (a === 0 && b === 60 && c === 0 && d === 63) ? "utf-16be" : undefined
+  const { wide, declared, start } = detect(bytes)
   // Only one mark is no part of the document.
-  const read = (encoding: string, start = 0) => new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(bytes.subarray(start))
+  const read = (encoding: string) => new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(bytes.subarray(start))
   if (wide) {
-    const text = read(wide, a === 60 || a === 0 ? 0 : 2)
-    const declared = declaredEncoding(text)?.toLowerCase()
-    if (declared && declared !== "utf-16" && declared !== wide) throw new TypeError(`The document is ${wide.toUpperCase()}, but declares ${declared.toUpperCase()}`)
+    const text = read(wide)
+    const own = declaredEncoding(text)?.toLowerCase()
+    if (own && own !== "utf-16" && own !== wide) throw new TypeError(`The document is ${wide.toUpperCase()}, but declares ${own.toUpperCase()}`)
     return text
   }
-  const start = marked ? 3 : 0
-  // Up to the first ">".
-  const declared = bytes[start] === 60 && bytes[start + 1] === 63 ? declaredEncoding(new TextDecoder("latin1").decode(bytes.subarray(start, bytes.indexOf(62) + 1))) : undefined
-  if (declared === undefined || isUtf8(declared)) return read("utf-8", start)
+  if (declared === undefined || isUtf8(declared)) return read("utf-8")
   if (BROWSER_NAME.test(declared)) throw new RangeError(`The "${declared}" encoding is not supported`)
   const { encoding } = new TextDecoder(declared)
   if (/^utf-16/.test(encoding)) throw new TypeError(`The document declares ${declared}, but is not`)
-  let text = read(declared, start)
+  let text = read(declared)
   // To browsers, ASCII and ISO-8859-1 are other names of windows-1252.
   if (encoding === "windows-1252" && !/1252/.test(declared)) {
     if (/ascii|x3\.4|646/i.test(declared) && bytes.subarray(start).some((b) => b > 0x7f)) throw new TypeError(`The encoded data was not valid for encoding ${declared}`)
     if (bytes.some((b) => b >= 0x80 && b < 0xa0)) text = text.replace(/[^\0-\x7f\xa0-\xff]/g, (_, i: number) => String.fromCharCode(bytes[start + i]!))
   }
-  return marked ? read("utf-8", start) : text
-}
-
-/** The encoding that the BOM or the XML declaration says, and the length of the BOM. */
-const encodingOf = (bytes: Uint8Array): readonly [string, number] => {
-  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return ["utf-8", 3]
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return ["utf-16le", 2]
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return ["utf-16be", 2]
-  if (bytes[0] === 0x3c && bytes[1] === 0) return ["utf-16le", 0]
-  if (bytes[0] === 0 && bytes[1] === 0x3c) return ["utf-16be", 0]
-  return [declaredEncoding(new TextDecoder("latin1").decode(bytes.subarray(0, 200))) ?? "utf-8", 0]
+  return start ? read("utf-8") : text
 }
 
 export interface Root {
@@ -59,10 +54,10 @@ export interface Root {
 
 /** Decode a part of the XML as well as possible: it may be cut off, or its encoding unknown. */
 export const decodePart = (bytes: Uint8Array, end?: number): string => {
-  const [encoding, bom] = encodingOf(bytes)
-  const part = bytes.subarray(bom, end)
+  const { wide, declared, start } = detect(bytes)
+  const part = bytes.subarray(start, end)
   try {
-    return new TextDecoder(encoding).decode(part)
+    return new TextDecoder(wide ?? (start ? "utf-8" : declared)).decode(part)
   } catch {
     return new TextDecoder().decode(part) // the parser reports the encoding
   }
