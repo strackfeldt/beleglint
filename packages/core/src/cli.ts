@@ -2,7 +2,7 @@
 // The `beleglint` command. Not part of the JS API. Loads the validator only once there is something
 // to check, so that --help and --version answer at once.
 import { readdir, readFile, stat } from "node:fs/promises"
-import { join } from "node:path"
+import { join, sep } from "node:path"
 import { buffer } from "node:stream/consumers"
 import { parseArgs } from "node:util"
 import type { BeleglintValidator } from "./index.ts"
@@ -79,6 +79,12 @@ const isSpecial = (path: string) =>
     () => false, // reported when it is read
   )
 
+/** join() shortens link/../name to name, which is another file if "link" is a symbolic link. */
+const child = (dir: string, name: string) => {
+  const parts = dir.split(sep === "/" ? "/" : /[\\/]/) // on Linux and macOS a name may contain "\\"
+  return parts.includes("..") ? `${dir}${parts.at(-1) === "" ? "" : sep}${name}` : join(dir, name)
+}
+
 async function* search(dir: string): AsyncGenerator<string | Result> {
   let entries
   try {
@@ -87,7 +93,7 @@ async function* search(dir: string): AsyncGenerator<string | Result> {
     return yield failure(dir, e)
   }
   for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    const path = join(dir, entry.name)
+    const path = child(dir, entry.name)
     if (entry.isDirectory()) yield* search(path)
     else if (/\.(xml|pdf)$/i.test(entry.name)) yield (await isSpecial(path)) ? { file: path, status: "error", error: { name: "ReadError", message: "not a regular file" } } : path
   }

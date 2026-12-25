@@ -9,6 +9,7 @@
     "create",
     "read",
     "---Umgebungen---",
+    "server",
     "node",
     "browser",
     "cloudflare-workers",
