@@ -143,7 +143,7 @@ const build = (draft: boolean) => {
         bic: account.bic.describe("transfer"),
         accountName: account.accountName.describe("transfer"),
         furtherAccounts: z.array(z.strictObject(account)).optional().describe("transfer: more accounts of the seller to choose from"),
-        cardNumber: z.string().optional().describe("card: only the last 4 to 6 digits, never the full number"),
+        cardNumber: z.string().regex(/^\d{4,6}$/, "Give only the last 4 to 6 digits of the card number").optional().describe("card: only the last 4 to 6 digits, never the full number"),
         cardholder: z.string().optional().describe("card"),
         mandateId: z.string().optional().describe("sepa-direct-debit"),
         creditorId: z.string().optional().describe("sepa-direct-debit"),
@@ -156,7 +156,7 @@ const build = (draft: boolean) => {
     lines: must(z.array(z.strictObject(line))),
     allowances: z.array(z.strictObject({ ...adjustment, vat: must(vat) })).optional(),
     charges: z.array(z.strictObject({ ...adjustment, vat: must(vat) })).optional(),
-    prepaidAmount: decimal.optional(),
+    prepaidAmount: decimal.optional().describe("Already paid by the buyer. Not the VAT of category B, which is added to it"),
     roundingAmount: decimal.optional(),
     expectedTotals: z.strictObject({ net: decimal.optional(), vat: decimal.optional(), gross: decimal.optional(), due: decimal.optional() }).optional().describe("Totals of another system. Any difference is an error."),
     attachments: z

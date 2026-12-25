@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { FilePlusIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 import { showDecimal } from "../shared/decimal"
-import { extras, formatPath, getAt, newDraft, newLine, setAt, withGroups, type Path } from "../shared/draft"
+import { extras, formatPath, getAt, hasRate, newDraft, newLine, setAt, withGroups, type Path } from "../shared/draft"
 import type { Draft, InvoiceIssue, Preview, Syntax } from "../shared/types"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -165,7 +165,7 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
                         // Rate and reason belong to the category; the invoice must not keep the old ones.
                         onSelect={(next) => form.set(["lines", i, "vat"], next === "S" ? { category: next, rate: "19" } : { category: next })}
                       />
-                      {category === "S" ? (
+                      {hasRate(category) ? (
                         <DecimalField path={["lines", i, "vat", "rate"]} label={c.rate} />
                       ) : (
                         category !== "Z" && <TextField path={["lines", i, "vat", "exemptionReason"]} label={c.exemptionReason} className="col-span-4 col-start-1" />
@@ -189,6 +189,9 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
                     <Amount key={`${v.category}${v.rate}${v.exemptionReason}`} name={c.vatOf(showDecimal(v.rate, locale), v.category)} value={money(v.tax)} />
                   ))}
                   <Amount name={c.gross} value={totals && money(totals.gross)} />
+                  {totals?.vatBreakdown.filter((v) => v.category === "B").map((v) => (
+                    <Amount key={v.rate} name={c.splitPayment(showDecimal(v.rate, locale))} value={money(v.tax)} />
+                  ))}
                   <dt>{c.prepaid}</dt>
                   <dd className="w-32">
                     <DecimalField path={["prepaidAmount"]} label={c.prepaid} hideLabel />

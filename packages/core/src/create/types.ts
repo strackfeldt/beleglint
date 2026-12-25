@@ -204,7 +204,7 @@ type SharedPayment =
   | (AnyPayment & {
       readonly method: "card"
       readonly code?: "48" | "54" | "55"
-      /** The last 4 to 6 digits (BT-87). Never the full number: ten characters at most. */
+      /** The last 4 to 6 digits (BT-87), never the full number. */
       readonly cardNumber: string
       /** BT-88 */
       readonly cardholder?: string
@@ -311,7 +311,7 @@ export interface CoreInvoiceInput {
   readonly lines: ReadonlyArray<Line>
   readonly allowances?: ReadonlyArray<Adjustment & { readonly vat: Vat }>
   readonly charges?: ReadonlyArray<Adjustment & { readonly vat: Vat }>
-  /** Already paid, including VAT (BT-113). Only reduces the amount due. */
+  /** Already paid, including VAT (BT-113). Only reduces the amount due. The VAT of category B is added to it. */
   readonly prepaidAmount?: Decimal
   /** BT-114 */
   readonly roundingAmount?: Decimal
@@ -362,6 +362,7 @@ export interface InvoiceTotals {
   readonly net: string
   readonly vat: string
   readonly gross: string
+  /** `prepaidAmount` and the VAT of category B, which the buyer pays to the tax office. */
   readonly prepaid: string
   readonly rounding: string
   readonly due: string
@@ -379,10 +380,11 @@ export interface InvoiceIssue {
   readonly message: string
 }
 
-export interface CreateOptions<P extends Profile = "xrechnung"> {
+/** Which specification the invoice follows. Default "xrechnung"; every other profile must be named. */
+export type ProfileOption<P extends Profile = "xrechnung"> = "xrechnung" extends P ? { readonly profile?: P } : { readonly profile: P }
+
+export type CreateOptions<P extends Profile = "xrechnung"> = ProfileOption<P> & {
   readonly syntax: "ubl" | "cii"
-  /** Which specification the invoice follows. Default "xrechnung". */
-  readonly profile?: P
   /** Check the result with the official rules. Default true. Input checks always run. */
   readonly validate?: boolean
   /** Validator to use. Needed in browsers and Workers, which must say where the rules come from. */

@@ -3,7 +3,7 @@ import { lineId, type Path } from "./check.ts"
 import { formatCents, money, normalise } from "./decimal.ts"
 import type { ProfileDefinition } from "./profiles.ts"
 import { isCreditNote } from "./codes.ts"
-import { compactIban, type Document, noteOf, paymentCode, paymentParts, percentPart, toBase64 } from "./shared.ts"
+import { compactIban, type Document, noteOf, paymentCode, paymentParts, percentPart, prepaidOf, toBase64 } from "./shared.ts"
 import { adjustmentCents, type Calculated, rateOf } from "./totals.ts"
 import { attr, group, leaf, type XmlNode } from "./tree.ts"
 import type { Adjustment, CoreAddress, CoreBuyer, CoreInvoiceInput, CoreSeller, Identifier, Period, Vat } from "./types.ts"
@@ -255,7 +255,7 @@ export const toUbl = (invoice: CoreInvoiceInput, { lineNets, groups, totals }: C
       amount("cbc:TaxInclusiveAmount", totals.gross),
       amount("cbc:AllowanceTotalAmount", invoice.allowances?.length ? totals.allowances : undefined, ["allowances"]),
       amount("cbc:ChargeTotalAmount", invoice.charges?.length ? totals.charges : undefined, ["charges"]),
-      amount("cbc:PrepaidAmount", invoice.prepaidAmount === undefined ? undefined : totals.prepaid, ["prepaidAmount"]),
+      amount("cbc:PrepaidAmount", prepaidOf(invoice, totals), ["prepaidAmount"]),
       amount("cbc:PayableRoundingAmount", invoice.roundingAmount === undefined ? undefined : totals.rounding, ["roundingAmount"]),
       amount("cbc:PayableAmount", totals.due),
     ]),

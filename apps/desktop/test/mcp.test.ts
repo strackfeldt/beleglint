@@ -147,6 +147,17 @@ describe("tools", () => {
     expect(drafts).toHaveLength(1)
   })
 
+  it("turns away a full card number without repeating it", async () => {
+    const before = drafts.length
+    const payment = { method: "card", cardNumber: "4111111111111111" }
+    for (const tool of ["open_draft", "create_invoice"]) {
+      const result = await call(tool, { invoice: { ...invoice, payment } })
+      expect(result.isError).toBe(true)
+      expect(result.text).not.toContain("4111")
+    }
+    expect(drafts).toHaveLength(before)
+  })
+
   it("logs the calls", () => expect(calls).toContainEqual(["open_draft", true]))
 })
 
@@ -159,12 +170,12 @@ describe("preview", () => {
   it.each(["Z", "E", "AE", "K", "G", "O"])("works with VAT category %s", (category) => {
     expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category } }] }).totals?.due).toBe("5.00")
   })
-  it.each(["L", "M", "B"])("works with VAT category %s, which has a rate", (category) => {
-    expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category, rate: "10" } }] }).totals?.due).toBe("5.50")
+  it.each([["L", "5.50"], ["M", "5.50"], ["B", "5.00"]])("works with VAT category %s, which has a rate", (category, due) => {
+    expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category, rate: "10" } }] }).totals?.due).toBe(due)
   })
   it("counts split payment of an allowance", () => {
     const vat = { category: "B", rate: "22" }
-    expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category: "Z" } }], charges: [{ reason: "x", amount: "1", vat }] }).totals?.due).toBe("6.22")
+    expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category: "Z" } }], charges: [{ reason: "x", amount: "1", vat }] }).totals).toMatchObject({ gross: "6.22", due: "6.00" })
   })
   it("ignores fields without an influence on the amounts, however incomplete", () => {
     expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category: "Z" }, period: {}, classifications: [{}], originCountry: "C" }] }).totals?.due).toBe("5.00")

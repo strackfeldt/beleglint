@@ -2,7 +2,7 @@
 import { lineId, type Path } from "./check.ts"
 import { formatCents, money, normalise } from "./decimal.ts"
 import type { ProfileDefinition } from "./profiles.ts"
-import { compactIban, type Document, noteOf, paymentCode, paymentParts, percentPart, toBase64 } from "./shared.ts"
+import { compactIban, type Document, noteOf, paymentCode, paymentParts, percentPart, prepaidOf, toBase64 } from "./shared.ts"
 import { adjustmentCents, type Calculated, rateOf } from "./totals.ts"
 import { attr, group, leaf } from "./tree.ts"
 import type { Adjustment, CoreAddress, CoreBuyer, CoreInvoiceInput, CoreSeller, Identifier, Period, Vat } from "./types.ts"
@@ -283,7 +283,7 @@ export const toCii = (invoice: CoreInvoiceInput, { lineNets, groups, totals }: C
       leaf("ram:TaxTotalAmount", taxCurrency && money(taxCurrency.vat), ["taxCurrency", "vat"], { currencyID: attr(taxCurrency?.currency, ["taxCurrency", "currency"]) }),
       leaf("ram:RoundingAmount", invoice.roundingAmount === undefined ? undefined : totals.rounding, ["roundingAmount"]),
       leaf("ram:GrandTotalAmount", totals.gross),
-      leaf("ram:TotalPrepaidAmount", invoice.prepaidAmount === undefined ? undefined : totals.prepaid, ["prepaidAmount"]),
+      leaf("ram:TotalPrepaidAmount", prepaidOf(invoice, totals), ["prepaidAmount"]),
       leaf("ram:DuePayableAmount", totals.due),
     ]),
     (invoice.precedingInvoices ?? []).map((p, i) =>

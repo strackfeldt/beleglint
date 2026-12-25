@@ -397,6 +397,23 @@ describe("VAT categories L, M and B", () => {
     }
   })
 
+  // As in the guide of the Italian agency AgID: the buyer owes the seller the net amount only.
+  it("states the VAT of B as already paid, once and beside an actual prepayment", async () => {
+    const lines: InvoiceInput["lines"] = [{ ...line, quantity: 1, unitPrice: 100, vat: { category: "B", rate: 22 } }]
+    for (const [input, prepaid, due] of [[{ ...split, lines }, "22.00", "100.00"], [{ ...split, lines, prepaidAmount: 30 }, "52.00", "70.00"]] as const) {
+      const [ubl, cii] = await Promise.all(SYNTAXES.map((syntax) => createInvoice(input, { syntax })))
+      expect(ubl!.totals).toMatchObject({ vat: "22.00", gross: "122.00", prepaid, due })
+      expect([read(ubl!.xml, "LegalMonetaryTotal/PrepaidAmount"), read(ubl!.xml, "LegalMonetaryTotal/PayableAmount")]).toEqual([prepaid, due])
+      const sums = `${S}/SpecifiedTradeSettlementHeaderMonetarySummation`
+      expect([read(cii!.xml, `${sums}/TotalPrepaidAmount`), read(cii!.xml, `${sums}/DuePayableAmount`)]).toEqual([prepaid, due])
+    }
+  })
+
+  it("treats an undefined rate as missing", () => {
+    const input = set(minimal, ["lines", 0, "vat"], { category: "Z", rate: undefined }) as InvoiceInput
+    expect(calculateTotals(input).due).toBe("1140.00")
+  })
+
   it("rejects foreign items with B in UBL, whose rules do not accept them", async () => {
     const input: InvoiceInput = { ...split, lines: [{ ...line, originCountry: "CN", vat: { category: "B", rate: 22 } }] }
     await createInvoice(input, { syntax: "cii" })
@@ -450,6 +467,14 @@ describe("profile en16931", () => {
   it("is not the default", async () => {
     // @ts-expect-error XRechnung needs more fields.
     await expect(createInvoice(core, { syntax: "ubl" })).rejects.toBeInstanceOf(InvoiceInputError)
+    // @ts-expect-error The profile must be named, also if the type argument is.
+    expect(() => calculateTotals<"en16931">(core)).toThrow(InvoiceInputError)
+    // @ts-expect-error
+    await expect(createInvoice<"en16931">(core, { syntax: "ubl" })).rejects.toBeInstanceOf(InvoiceInputError)
+    // @ts-expect-error
+    Beleglint.createInvoice<"en16931">(core, { syntax: "ubl" })
+    expect(calculateTotals(core, { profile: "en16931" }).due).toBe("1356.60")
+    Beleglint.createInvoice(core, { syntax: "ubl", profile: "en16931" })
     // @ts-expect-error A profile only known at run time needs the fields of every profile.
     await createInvoice(core, { syntax: "ubl", profile: "en16931" as Profile })
     const explicit = await createInvoice(minimal, { syntax: "ubl", profile: "xrechnung" })
@@ -544,7 +569,8 @@ describe("calculateTotals()", () => {
       invoice.charges?.forEach((c, i) => put(c.vat, charges[i]!))
       const vat = add([...bases].map(([key, base]) => round(over(times([base, 100n], fraction(key.replace(/^\D+/, ""))), [100n, 1n]))))
       const net = add(nets) - add(allowances) + add(charges)
-      const due = net + vat - round(fraction(invoice.prepaidAmount ?? 0)) + round(fraction(invoice.roundingAmount ?? 0))
+      const split = add([...bases].filter(([key]) => key.startsWith("B")).map(([key, base]) => round(over(times([base, 100n], fraction(key.replace(/^\D+/, ""))), [100n, 1n]))))
+      const due = net + vat - split - round(fraction(invoice.prepaidAmount ?? 0)) + round(fraction(invoice.roundingAmount ?? 0))
       const actual = calculateTotals(invoice)
       expect([actual.net, actual.vat, actual.due].map(cents), `seed ${seed}`).toEqual([net, vat, due])
       expect(actual.lines.map((l) => cents(l.net))).toEqual(nets)
@@ -618,6 +644,10 @@ describe("input checks", () => {
     [cash, "payment.code", "59", ["payment.code BR-DE-25-a"]],
     [card, "payment.cardNumber", undefined, ["payment.cardNumber BR-51"]],
     [card, "payment.cardNumber", "4111111111111111", ["payment.cardNumber BR-51"]],
+    [card, "payment.cardNumber", "hi", ["payment.cardNumber -"]],
+    [card, "payment.cardNumber", "123", ["payment.cardNumber -"]],
+    [card, "payment.cardNumber", "1234567", ["payment.cardNumber -"]],
+    [minimal, "notes", [{ text: "x", subjectCode: "GS7" }], []],
     [card, "payment.cardNumber", 4711, ["payment.cardNumber -"]],
     [card, "payment.code", "58", ["payment.code -"]],
     [card, "payment.iban", "DE02120300000000202051", ["payment.iban -"]],
@@ -705,7 +735,7 @@ describe("input checks", () => {
   })
 
   it("does not repeat a full card number", () => {
-    for (const cardNumber of ["4111 1111 1111 1111", 4111111111111111]) expect(JSON.stringify(inputIssues(set(card, ["payment", "cardNumber"], cardNumber)))).not.toMatch(/4111/)
+    for (const cardNumber of ["4111 1111 1111 1111", 4111111111111111, "41111111"]) expect(JSON.stringify(inputIssues(set(card, ["payment", "cardNumber"], cardNumber)))).not.toMatch(/4111/)
   })
 
   it("reports all problems at once", () => {

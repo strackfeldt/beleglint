@@ -2,6 +2,7 @@ import { createContext, use } from "react"
 import { ruleTitles as germanTitles } from "@beleglint/docs/src/lib/rule-titles.de.ts"
 import { ruleTitles as englishTitles } from "@beleglint/docs/src/lib/rule-titles.ts"
 import type { Locale } from "../../shared/decimal"
+import { hasRate } from "../../shared/draft"
 import type { CheckError, InvoiceIssue } from "../../shared/types"
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -97,7 +98,8 @@ const en = {
     addLine: "Add line",
     removeLine: "Remove line",
     net: "Net total",
-    vatOf: (rate: string, category: string) => (category === "S" ? `VAT ${rate} %` : `VAT (${category})`),
+    vatOf: (rate: string, category: string) => (category === "S" ? `VAT ${rate} %` : hasRate(category) ? `VAT ${rate} % (${category})` : `VAT (${category})`),
+    splitPayment: (rate: string) => `VAT ${rate} % paid by the buyer to the tax office`,
     gross: "Total with VAT",
     prepaid: "Already paid",
     due: "Amount due",
@@ -253,7 +255,8 @@ const de: Text = {
     addLine: "Position hinzufügen",
     removeLine: "Position entfernen",
     net: "Summe netto",
-    vatOf: (rate, category) => (category === "S" ? `USt. ${rate} %` : `USt. (${category})`),
+    vatOf: (rate, category) => (category === "S" ? `USt. ${rate} %` : hasRate(category) ? `USt. ${rate} % (${category})` : `USt. (${category})`),
+    splitPayment: (rate) => `USt. ${rate} %, die der Käufer ans Finanzamt zahlt`,
     gross: "Summe brutto",
     prepaid: "Bereits bezahlt",
     due: "Zu zahlen",

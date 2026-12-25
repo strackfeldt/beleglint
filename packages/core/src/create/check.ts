@@ -310,7 +310,7 @@ const paymentMeansCode = matching(/^([1-9]\d?|ZZZ)$/, 'a UNTDID 4461 code such a
 const cardNumber: Check = (value, path, issues) => {
   if (typeof value !== "string") return issues.add(path, "Expected the last 4 to 6 digits of the card number as text.")
   if (value.trim().length > 10) return issues.add(path, "An invoice must not contain a full card number. Give only its last 4 to 6 digits.", "BR-51")
-  text(value, path, issues)
+  if (!/^\d{4,6}$/.test(value)) issues.add(path, "Expected only the last 4 to 6 digits of the card number.")
 }
 /** Codes that say more than the method "other" can hold. EN 16931 accepts cards and direct debits without details. */
 const otherCode: Check = (value, path, issues) => {
@@ -373,7 +373,7 @@ const attachment: Check = (value, path, issues) => {
   })(value, path, issues)
 }
 
-const noteObject = object<InvoiceNote>({ text: required("text of the note (BT-22)", text), subjectCode: optional(matching(/^[A-Z]{3}$/, 'a UNTDID 4451 code such as "REG"')) })
+const noteObject = object<InvoiceNote>({ text: required("text of the note (BT-22)", text), subjectCode: optional(matching(/^[A-Z0-9]{3}$/, 'a UNTDID 4451 code such as "REG"')) })
 const note: Check = (value, path, issues) => (typeof value === "object" && value !== null ? noteObject : text)(value, path, issues)
 
 /** All codes of EN 16931 are too many to list in a message. */

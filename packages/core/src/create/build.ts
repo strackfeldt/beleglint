@@ -9,7 +9,7 @@ import { profileOf } from "./profiles.ts"
 import type { Document } from "./shared.ts"
 import { calculate, type Calculated, rateOf } from "./totals.ts"
 import { type Serialised, serialise } from "./tree.ts"
-import type { CoreInvoiceInput, CreatedInvoice, CreateOptions, InputFor, InvoiceTotals, Profile } from "./types.ts"
+import type { CoreInvoiceInput, CreatedInvoice, CreateOptions, InputFor, InvoiceTotals, Profile, ProfileOption } from "./types.ts"
 import { toUbl } from "./ubl.ts"
 
 /** What one syntax cannot hold, or its rules do not accept. */
@@ -43,8 +43,10 @@ const checked = (input: CoreInvoiceInput, profile: Profile | undefined, syntax?:
  * example in a form.
  * @throws {InvoiceInputError}
  */
-export const calculateTotals = <P extends Profile = "xrechnung">(input: InputFor<P>, options?: Pick<CreateOptions<P>, "profile">): InvoiceTotals =>
-  checked(input, options?.profile).totals
+export const calculateTotals = <P extends Profile = "xrechnung">(
+  input: InputFor<P>,
+  ...[options]: "xrechnung" extends P ? [options?: ProfileOption<P>] : [options: ProfileOption<P>]
+): InvoiceTotals => checked(input, options?.profile).totals
 
 export interface Built {
   readonly xml: string
@@ -53,7 +55,7 @@ export interface Built {
   readonly finish: (report: Report) => CreatedInvoice
 }
 
-export const build = <P extends Profile>(input: InputFor<P>, options: Pick<CreateOptions<P>, "syntax" | "profile"> | undefined): Built => {
+export const build = (input: CoreInvoiceInput, options: { readonly syntax: CreateOptions["syntax"]; readonly profile?: Profile } | undefined): Built => {
   const syntax = options?.syntax
   if (syntax !== "ubl" && syntax !== "cii") throw new TypeError('createInvoice needs the option syntax: "ubl" or "cii".')
   const calculated = checked(input, options?.profile, syntax)

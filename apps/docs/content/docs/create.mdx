@@ -125,6 +125,8 @@ beleglint does not choose the VAT category; that is a tax decision.
 | `M` | IPSI, Ceuta and Melilla | `rate`; seller VAT ID or tax number |
 | `B` | Split payment, Italy | `rate`; only Italian addresses, in UBL also only items from Italy, and no category `S` in the invoice |
 
+With `B`, the buyer pays the VAT to the tax office. It is therefore added to the amount already paid (`totals.prepaid`), and the amount due is without it. Do not include it in `prepaidAmount`.
+
 A tax representative (`taxRepresentative`) can take the place of the seller's VAT ID or tax number.
 
 For `AE`, `K`, `G` and `O` the exemption code and a German reason are filled in, for example "Steuerschuldnerschaft des Leistungsempfängers". Set `exemptionReason` to use your own text. A small business (§ 19 UStG) uses `E` with its reason.

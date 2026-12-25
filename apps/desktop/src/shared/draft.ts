@@ -34,6 +34,9 @@ export const setAt = (draft: Draft, path: Path, value: unknown): Draft => {
   return { ...draft, lines }
 }
 
+/** The VAT categories that have a rate; the others may need a reason. */
+export const hasRate = (category: unknown): boolean => ["S", "L", "M", "B"].includes(String(category))
+
 export const newLine = () => ({ unit: "C62", vat: { category: "S", rate: "19" } })
 
 /** The payment details that belong to the seller. The debtor's account, the mandate and references belong to one customer or invoice. */

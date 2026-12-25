@@ -1,6 +1,6 @@
 import type { XmlNode } from "./tree.ts"
 import type { Path } from "./check.ts"
-import type { Adjustment, BankAccount, CorePayment, InvoiceNote } from "./types.ts"
+import type { Adjustment, BankAccount, CoreInvoiceInput, CorePayment, InvoiceNote, InvoiceTotals } from "./types.ts"
 
 export interface Document {
   readonly root: XmlNode
@@ -22,6 +22,10 @@ export const paymentParts = (p: CorePayment | undefined): ReadonlyArray<{ readon
 }
 
 export const noteOf = (note: string | InvoiceNote): InvoiceNote => (typeof note === "string" ? { text: note } : note)
+
+/** Already paid (BT-113); VAT category B always has it, for the VAT that the buyer pays to the tax office. */
+export const prepaidOf = (invoice: CoreInvoiceInput, totals: InvoiceTotals): string | undefined =>
+  invoice.prepaidAmount !== undefined || totals.vatBreakdown.some((g) => g.category === "B") ? totals.prepaid : undefined
 
 export const percentPart = (a: Adjustment): Extract<Adjustment, { percent: unknown }> | undefined => ("percent" in a && a.percent !== undefined ? a : undefined)
 

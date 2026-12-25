@@ -125,6 +125,8 @@ beleglint wählt die Steuerkategorie nicht für dich; das ist eine steuerliche E
 | `M` | IPSI, Ceuta und Melilla | `rate`; USt-IdNr. oder Steuernummer des Verkäufers |
 | `B` | Split Payment, Italien | `rate`; nur italienische Anschriften, in UBL auch nur Artikel aus Italien, und keine Kategorie `S` in der Rechnung |
 
+Bei `B` zahlt der Käufer die Umsatzsteuer ans Finanzamt. Sie wird deshalb zum bereits gezahlten Betrag addiert (`totals.prepaid`), und der Zahlbetrag enthält sie nicht. Gib sie nicht in `prepaidAmount` an.
+
 Ein Steuervertreter (`taxRepresentative`) kann die USt-IdNr. oder Steuernummer des Verkäufers ersetzen.
 
 Bei `AE`, `K`, `G` und `O` werden der Befreiungscode und ein deutscher Grund eingetragen, zum Beispiel „Steuerschuldnerschaft des Leistungsempfängers“. Mit `exemptionReason` verwendest du deinen eigenen Text. Kleinunternehmer (§ 19 UStG) nehmen `E` und geben den Grund an.

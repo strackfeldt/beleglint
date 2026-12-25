@@ -14,7 +14,7 @@ const DEFAULT_EXEMPTIONS: Partial<Record<Vat["category"], { readonly reason: str
   O: { reason: "Nicht steuerbare Leistung", code: "VATEX-EU-O" },
 }
 
-export const rateOf = (vat: Vat): string => ("rate" in vat ? normalise(vat.rate) : "0")
+export const rateOf = (vat: Vat): string => ("rate" in vat && vat.rate !== undefined ? normalise(vat.rate) : "0")
 
 export const adjustmentCents = (a: Adjustment): bigint => ("amount" in a && a.amount !== undefined ? cents(exact(a.amount)) : percentOf(a as Extract<Adjustment, { percent: unknown }>))
 const percentOf = (a: Extract<Adjustment, { percent: unknown }>) => cents(exact(a.baseAmount), exact(a.percent), HUNDRED)
@@ -74,7 +74,9 @@ export const calculate = (invoice: CoreInvoiceInput, issues: Issues): Calculated
   const net = lineTotal - allowances + charges
   const vat = sum(groups.map((g) => g.tax))
   const gross = net + vat
-  const prepaid = cents(exact(invoice.prepaidAmount ?? 0))
+  // Split payment: the buyer pays this VAT to the tax office. EN 16931 states it as already paid.
+  const split = sum(groups.filter((g) => g.category === "B").map((g) => g.tax))
+  const prepaid = cents(exact(invoice.prepaidAmount ?? 0)) + split
   const rounding = cents(exact(invoice.roundingAmount ?? 0))
   const due = gross - prepaid + rounding
 
