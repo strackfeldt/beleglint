@@ -94,6 +94,7 @@
     opacity: 0;
     pointer-events: none;
   }
+  &:focus-visible,
   button:focus-visible,
   a:focus-visible,
   summary:focus-visible,
@@ -362,6 +363,19 @@
     }
     dd {
       margin-bottom: 10px;
+    }
+  }
+  @media (max-width: 400px) {
+    .desk {
+      padding: 12px 8px;
+    }
+    .sheet {
+      padding: 18px 12px 24px;
+      font-size: 12px;
+    }
+    .sheet td:nth-child(2):not(:last-child) {
+      padding-inline: 8px;
+      white-space: normal;
     }
   }
   @media (prefers-reduced-motion: reduce) {

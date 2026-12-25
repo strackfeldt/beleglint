@@ -122,152 +122,150 @@ export function Home({ locale }: { locale: Locale }) {
   const sampleTitles = Object.fromEntries(broken.findings.map((f) => [f.ruleId, shortTitle(f.ruleId, locale) ?? ""]))
   return (
     <>
-      <main>
-        <div className="mx-auto w-full max-w-6xl px-4 pt-14 pb-20 md:pt-20 md:pb-28">
-          <h1 className="max-w-4xl text-[44px] leading-[1.02] font-semibold tracking-[-0.04em] text-balance md:text-[64px]">{t.title}</h1>
-          <div className="mt-6 flex flex-wrap items-end justify-between gap-x-12 gap-y-6">
-            <p className={`max-w-xl ${lead}`}>{t.intro}</p>
-            <div className="flex flex-wrap gap-2">
-              <CheckButton>{t.check}</CheckButton>
-              <a href="#desktop" className={button.secondary}>
-                {t.getApp}
-              </a>
-            </div>
+      <div className="mx-auto w-full max-w-6xl px-4 pt-14 pb-20 md:pt-20 md:pb-28">
+        <h1 className="max-w-4xl text-[44px] leading-[1.02] font-semibold tracking-[-0.04em] text-balance md:text-[64px]">{t.title}</h1>
+        <div className="mt-6 flex flex-wrap items-end justify-between gap-x-12 gap-y-6">
+          <p className={`max-w-xl ${lead}`}>{t.intro}</p>
+          <div className="flex flex-wrap gap-2">
+            <CheckButton>{t.check}</CheckButton>
+            <a href="#desktop" className={button.secondary}>
+              {t.getApp}
+            </a>
           </div>
-          <div className="mt-10 max-sm:-mx-2">
-            <Checker locale={locale} sampleTitles={sampleTitles} />
-          </div>
-          <p className="mt-4 text-center text-sm text-fd-muted-foreground">{t.privacy}</p>
         </div>
+        <div className="mt-10 max-sm:-mx-2">
+          <Checker locale={locale} sampleTitles={sampleTitles} />
+        </div>
+        <p className="mt-4 text-center text-sm text-fd-muted-foreground">{t.privacy}</p>
+      </div>
 
-        <Section id="desktop">
-          <div className="grid gap-x-12 gap-y-6 lg:grid-cols-2">
-            <h2 id="desktop-title" className={heading}>
-              {t.desktop}
+      <Section id="desktop">
+        <div className="grid gap-x-12 gap-y-6 lg:grid-cols-2">
+          <h2 id="desktop-title" className={heading}>
+            {t.desktop}
+          </h2>
+          <div>
+            <p className={`mb-6 ${lead}`}>{t.desktopText}</p>
+            <Downloads locale={locale} />
+          </div>
+        </div>
+        <div className="mt-14">
+          <AppTour locale={locale} label={t.tour} stops={t.stops} />
+        </div>
+      </Section>
+
+      <Section id="code">
+        <div className="grid gap-x-12 gap-y-10 lg:grid-cols-[2fr_3fr]">
+          <div className="lg:sticky lg:top-24 lg:self-start">
+            <h2 id="code-title" className={heading}>
+              {t.code}
             </h2>
-            <div>
-              <p className={`mb-6 ${lead}`}>{t.desktopText}</p>
-              <Downloads locale={locale} />
-            </div>
+            <p className={`mt-4 ${lead}`}>{t.codeText}</p>
+            <ServerCodeBlock lang="bash" code="npm install beleglint" />
+            <ul className="mt-6 flex flex-col gap-2">
+              {t.codeLinks.map(([label, url]) => (
+                <li key={url}>
+                  <Link href={localize(locale, url)} className={link}>
+                    {label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
-          <div className="mt-14">
-            <AppTour locale={locale} label={t.tour} stops={t.stops} />
+          <div className="flex min-w-0 flex-col gap-8">
+            {(
+              [
+                [t.validate, "ts", validate],
+                [t.create, "ts", create],
+                [t.terminal, "text", terminal],
+              ] as const
+            ).map(([title, lang, code]) => (
+              <div key={title} className={lang === "text" ? "wrap-code" : undefined}>
+                <h3 className="font-medium">{title}</h3>
+                <ServerCodeBlock lang={lang} code={code} />
+              </div>
+            ))}
           </div>
-        </Section>
+        </div>
+      </Section>
 
-        <Section id="code">
-          <div className="grid gap-x-12 gap-y-10 lg:grid-cols-[2fr_3fr]">
-            <div className="lg:sticky lg:top-24 lg:self-start">
-              <h2 id="code-title" className={heading}>
-                {t.code}
-              </h2>
-              <p className={`mt-4 ${lead}`}>{t.codeText}</p>
-              <ServerCodeBlock lang="bash" code="npm install beleglint" />
-              <ul className="mt-6 flex flex-col gap-2">
-                {t.codeLinks.map(([label, url]) => (
-                  <li key={url}>
-                    <Link href={localize(locale, url)} className={link}>
-                      {label}
-                    </Link>
+      <Section id="trust">
+        <div className="grid gap-x-12 gap-y-6 lg:grid-cols-2">
+          <h2 id="trust-title" className={heading}>
+            {t.trust}
+          </h2>
+          <div>
+            <p className={lead}>{t.trustText}</p>
+            <p className="mt-4">
+              <Link href={localize(locale, "/docs/conformance")} className={link}>
+                {t.conformance}
+              </Link>
+            </p>
+          </div>
+        </div>
+        <div className="mt-14 grid gap-x-12 gap-y-10 md:grid-cols-2">
+          {(
+            [
+              [t.checkedTitle, t.checked, true],
+              [t.notCheckedTitle, t.notChecked, false],
+            ] as const
+          ).map(([title, items, yes]) => (
+            <div key={title}>
+              <h3 className="pb-3 font-medium">{title}</h3>
+              <ul>
+                {items.map((item) => (
+                  <li key={item} className="flex gap-3 border-t py-3 text-[15px]">
+                    <svg aria-hidden="true" viewBox="0 0 16 16" className={`mt-1 size-4 shrink-0 ${yes ? "text-fd-primary" : "text-fd-muted-foreground"}`} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                      <path d={yes ? "m3 8.5 3.2 3.2L13 4.8" : "M4 8h8"} />
+                    </svg>
+                    {item}
                   </li>
                 ))}
               </ul>
             </div>
-            <div className="flex min-w-0 flex-col gap-8">
-              {(
-                [
-                  [t.validate, "ts", validate],
-                  [t.create, "ts", create],
-                  [t.terminal, "text", terminal],
-                ] as const
-              ).map(([title, lang, code]) => (
-                <div key={title} className={lang === "text" ? "wrap-code" : undefined}>
-                  <h3 className="font-medium">{title}</h3>
-                  <ServerCodeBlock lang={lang} code={code} />
-                </div>
-              ))}
-            </div>
-          </div>
-        </Section>
+          ))}
+        </div>
+      </Section>
 
-        <Section id="trust">
-          <div className="grid gap-x-12 gap-y-6 lg:grid-cols-2">
-            <h2 id="trust-title" className={heading}>
-              {t.trust}
-            </h2>
-            <div>
-              <p className={lead}>{t.trustText}</p>
-              <p className="mt-4">
-                <Link href={localize(locale, "/docs/conformance")} className={link}>
-                  {t.conformance}
-                </Link>
-              </p>
-            </div>
-          </div>
-          <div className="mt-14 grid gap-x-12 gap-y-10 md:grid-cols-2">
-            {(
-              [
-                [t.checkedTitle, t.checked, true],
-                [t.notCheckedTitle, t.notChecked, false],
-              ] as const
-            ).map(([title, items, yes]) => (
-              <div key={title}>
-                <h3 className="pb-3 font-medium">{title}</h3>
-                <ul>
-                  {items.map((item) => (
-                    <li key={item} className="flex gap-3 border-t py-3 text-[15px]">
-                      <svg aria-hidden="true" viewBox="0 0 16 16" className={`mt-1 size-4 shrink-0 ${yes ? "text-fd-primary" : "text-fd-muted-foreground"}`} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                        <path d={yes ? "m3 8.5 3.2 3.2L13 4.8" : "M4 8h8"} />
-                      </svg>
-                      {item}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </Section>
-
-        <Section id="rules">
-          <div className="grid gap-x-12 gap-y-6 lg:grid-cols-2">
-            <h2 id="rules-title" className={heading}>
-              {t.rules}
-            </h2>
-            <div>
-              <p className={lead}>{t.rulesText(businessRules.length)}</p>
-              <p className="mt-4">
-                <Link href={localize(locale, "/rules")} className={link}>
-                  {t.allRules}
-                </Link>
-              </p>
-            </div>
-          </div>
-          <ul className="mt-14 grid gap-x-12 md:grid-cols-2">
-            {commonRules.map((id) => (
-              <li key={id} className="border-t">
-                <Link href={localize(locale, `/rules/${id}`)} prefetch={false} className="grid grid-cols-[6rem_1fr] gap-4 py-3 text-[15px] transition-colors hover:bg-fd-muted">
-                  <span className="text-fd-muted-foreground">{id}</span>
-                  <span className="first-letter:uppercase">{shortTitle(id, locale)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Section>
-
-        <section aria-labelledby="closing-title" className="border-t">
-          <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-12 gap-y-8 px-4 py-20 md:py-28">
-            <h2 id="closing-title" className={`max-w-xl ${heading}`}>
-              {t.closing}
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              <CheckButton>{t.check}</CheckButton>
-              <Link href={localize(locale, "/docs")} className={button.secondary}>
-                {t.docs}
+      <Section id="rules">
+        <div className="grid gap-x-12 gap-y-6 lg:grid-cols-2">
+          <h2 id="rules-title" className={heading}>
+            {t.rules}
+          </h2>
+          <div>
+            <p className={lead}>{t.rulesText(businessRules.length)}</p>
+            <p className="mt-4">
+              <Link href={localize(locale, "/rules")} className={link}>
+                {t.allRules}
               </Link>
-            </div>
+            </p>
           </div>
-        </section>
-      </main>
+        </div>
+        <ul className="mt-14 grid gap-x-12 md:grid-cols-2">
+          {commonRules.map((id) => (
+            <li key={id} className="border-t">
+              <Link href={localize(locale, `/rules/${id}`)} prefetch={false} className="grid grid-cols-[6rem_1fr] gap-4 py-3 text-[15px] transition-colors hover:bg-fd-muted">
+                <span className="text-fd-muted-foreground">{id}</span>
+                <span className="first-letter:uppercase">{shortTitle(id, locale)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <section aria-labelledby="closing-title" className="border-t">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-12 gap-y-8 px-4 py-20 md:py-28">
+          <h2 id="closing-title" className={`max-w-xl ${heading}`}>
+            {t.closing}
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            <CheckButton>{t.check}</CheckButton>
+            <Link href={localize(locale, "/docs")} className={button.secondary}>
+              {t.docs}
+            </Link>
+          </div>
+        </div>
+      </section>
       <Footer locale={locale} />
     </>
   )

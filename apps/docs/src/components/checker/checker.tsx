@@ -61,7 +61,11 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
     setResult(r.ok && "report" in r ? { report: r.report } : { error: t.error(r.ok ? { kind: "other", message: "Unexpected answer" } : r.error) })
   }
   const open = async (file: File) => {
-    panel.current?.scrollIntoView({ block: "nearest" })
+    const { current } = panel
+    if (current && current.getBoundingClientRect().top < 0) current.scrollIntoView({ block: "start" })
+    else current?.scrollIntoView({ block: "nearest" })
+    // The file may come from a button further down: continue with the keyboard at the report.
+    if (!current?.contains(document.activeElement)) current?.focus({ preventScroll: true })
     return check({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }, options)
   }
   const reset = () => {
@@ -94,6 +98,8 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
   return (
     <div
       ref={panel}
+      id="checker"
+      tabIndex={-1}
       className="checker"
       data-dragging={dragging || undefined}
       onDragOver={(e) => (e.preventDefault(), setDragging(true))}
