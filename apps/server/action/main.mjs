@@ -57,8 +57,8 @@ const batches = (files) => {
 /** Like beleglint, which reads UTF-16 by its byte order mark. In the other encodings tags look the same. */
 const textOf = (bytes) => new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8").decode(bytes)
 
-/** Asks the file system: with symbolic links, a/../b need not be b. */
-const identityOf = (file) => {
+/** Where a file really is, for GitHub and to tell files apart: with symbolic links, a/../b need not be b. */
+const realPath = (file) => {
   try {
     return realpathSync.native(file)
   } catch {
@@ -79,11 +79,12 @@ const main = async () => {
   for (const batch of batches(files)) {
     const { stdout } = await run(process.execPath, [...process.execArgv, cli, "--json", ...(ruleSet ? ["--rule-set", ruleSet] : []), "--", ...batch])
     if (!stdout) throw new Error("beleglint did not check the files. The log above says why.")
-    for (const result of JSON.parse(stdout).files) results.set(identityOf(result.file), result)
+    for (const result of JSON.parse(stdout).files) results.set(realPath(result.file), result)
   }
 
-  const checked = [...results.values()].map((result) => {
-    const file = relative(process.cwd(), result.file).replaceAll("\\", "/")
+  const root = realPath(process.cwd())
+  const checked = [...results].map(([path, result]) => {
+    const file = relative(root, path).replaceAll("\\", "/")
     const place = result.status !== "error" && result.report.document.source === "xml" && result.report.findings.length ? lineFinder(textOf(readFileSync(result.file))) : () => undefined
     return { file, status: result.status, findings: findingsOf(result, place) }
   })

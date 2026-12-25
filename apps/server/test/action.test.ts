@@ -74,8 +74,10 @@ describe("the action", () => {
     writeFileSync(join(dir, "same.xml"), ubl)
     symlinkSync("archive/sub", join(dir, "current"))
     // The first one is archive/same.xml: ".." is the parent of where the link leads.
-    const { status, summary } = action({ files: "current/../same.xml\nsame.xml" })
+    const { status, stdout, summary } = action({ files: "current/../same.xml\nsame.xml" })
     expect(status).toBe(1)
+    expect(stdout).toContain("::error file=archive/same.xml,")
+    expect(stdout).toContain('"same.xml": valid')
     expect(summary).toContain("1 of 2 valid")
   })
 
