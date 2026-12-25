@@ -33,7 +33,7 @@ const invalid = valid.replace(right, () => wrong)
 
 const trusting = createValidator({ rules: swapped })
 assert.equal((await trusting.validate(invalid)).valid, true, "the swapped file no longer hides the error, so this test shows nothing")
-const verifying = createValidator({ rules: verifiedRules(swapped) })
+const verifying = createValidator({ rules: verifiedRules(swapped, swapped.file) })
 await assert.rejects(verifying.validate(invalid), (e) => e instanceof RuleFileError && /XRechnung-UBL/.test(e.message))
 mixedUp = false
 assert.equal((await verifying.validate(invalid)).valid, false)
@@ -41,9 +41,14 @@ assert.equal((await verifying.validate(valid)).valid, true)
 await Promise.all([trusting.dispose(), verifying.dispose()])
 
 // All shipped files have the checksum of the manifest.
-const verified = verifiedRules(shipped)
+const verified = verifiedRules(shipped, () => assert.fail("a correct file was loaded twice"))
 for (const { path } of (await shipped.manifest()).files) await verified.file(path)
 await assert.rejects(verified.file("not/in/the/manifest.sch"))
+
+// An outdated file from the browser's cache is replaced.
+const outdated = verifiedRules({ ...shipped, file: async () => new Uint8Array(3) }, shipped.file)
+const { path, bytes } = (await shipped.manifest()).files[0]!
+assert.equal((await outdated.file(path)).length, bytes)
 console.log("Rule files: ok")
 
 // --- Trying again after the rules could not be loaded -----------------------------------------

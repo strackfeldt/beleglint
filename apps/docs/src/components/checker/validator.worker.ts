@@ -31,12 +31,15 @@ export interface Ready {
 /** A rule file that takes longer counts as not loaded; otherwise a stalled connection would look like a slow check. */
 const LOAD_LIMIT_MS = 60_000
 
+const rulesWith = (cache: RequestCache) =>
+  rulesFromUrl(new URL("/rules/", self.location.origin).href, {
+    fetch: (url, init) => fetch(url, { ...init, cache, signal: AbortSignal.any([AbortSignal.timeout(LOAD_LIMIT_MS), ...(init?.signal ? [init.signal] : [])]) }),
+  })
+
 const validator = createValidator({
-  rules: verifiedRules(
-    rulesFromUrl(new URL("/rules/", self.location.origin).href, {
-      fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.any([AbortSignal.timeout(LOAD_LIMIT_MS), ...(init?.signal ? [init.signal] : [])]) }),
-    }),
-  ),
+  // vercel.json lets browsers keep rule files for a while. The manifest is always asked for: an old one would
+  // not match the files of a new deployment, and trying again would not help.
+  rules: verifiedRules({ manifest: rulesWith("no-cache").manifest, file: rulesWith("default").file }, rulesWith("reload").file),
 })
 
 const describeError = (e: unknown): CheckError => {
