@@ -1,9 +1,23 @@
 // The site must not go online with a legal notice that is incomplete or shows test values.
 import assert from "node:assert/strict"
-import { chooseOperator, details, problemsOf, testValues, type Operator } from "../src/lib/operator.ts"
-import { pageAddress } from "../src/lib/page-address.ts"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { chooseOperator, problemsOf, testValues, type Operator } from "../src/lib/operator-rules.ts"
+import { pageAddress, shortenReferrer } from "../src/lib/page-address.ts"
 
-// Made up. Only these tests use it.
+// Made up. These tests never look at the real details in lib/operator.ts, so filling them in changes nothing here.
+const unfinished: Operator = {
+  name: "TODO: name",
+  representedBy: "TODO: representative, or null",
+  street: "TODO: street and number",
+  city: "TODO: postcode and city",
+  country: { en: "TODO: country", de: "TODO: Land" },
+  email: "TODO: e-mail address",
+  phone: "TODO: phone number, or null",
+  contactForm: "TODO: address of a contact form, or null",
+  register: "TODO: register entry, or null",
+  vatId: "TODO: VAT ID, or null",
+}
 const complete: Operator = {
   name: "Erika Mustermann",
   representedBy: null,
@@ -24,7 +38,7 @@ assert.deepEqual(chooseOperator(complete, { ...production, VERCEL: "1", VERCEL_E
 assert.deepEqual(chooseOperator({ ...complete, phone: null, contactForm: "https://musterstadt-rechnungen.de/kontakt" }, production).isTestBuild, false)
 
 const incomplete: Record<string, Partial<Record<keyof Operator, unknown>>> = {
-  "nothing filled in": details,
+  "nothing filled in": unfinished,
   "one TODO": { name: "TODO: name" },
   "TODO in German only": { country: { en: "Germany", de: "TODO: Land" } },
   "TODO in English only": { country: { en: "TODO: country", de: "Deutschland" } },
@@ -52,12 +66,20 @@ for (const [field, value] of Object.entries(testValues)) assert.ok(problemsOf({ 
 // Test values: only away from Vercel, and marked. They never mix with real details.
 assert.deepEqual(chooseOperator(complete, test), { operator: testValues, isTestBuild: true })
 for (const env of [{ VERCEL: "1" }, { VERCEL_ENV: "production" }, { VERCEL_ENV: "preview" }, { VERCEL: "1", VERCEL_ENV: "production" }])
-  for (const operator of [details, complete]) assert.throws(() => chooseOperator(operator, { ...test, ...env }), /must not be set on Vercel/)
+  for (const operator of [unfinished, complete]) assert.throws(() => chooseOperator(operator, { ...test, ...env }), /must not be set on Vercel/)
+
+// The command that Vercel runs switches test values off by itself: a project can hide the variables above.
+const { buildCommand } = JSON.parse(readFileSync(join(import.meta.dirname, "../vercel.json"), "utf8")) as { buildCommand: string }
+assert.match(buildCommand, /^OPERATOR_TEST_VALUES= pnpm /)
+assert.throws(() => chooseOperator(unfinished, { ...production, OPERATOR_TEST_VALUES: "" }), /not complete/)
 
 // `next dev` works before the details are there.
-assert.equal(chooseOperator(details, { NODE_ENV: "development" }).operator, details)
+assert.equal(chooseOperator(unfinished, { NODE_ENV: "development" }).operator, unfinished)
 
 assert.equal(pageAddress("https://site.test/de/docs?q=a&b=c#d"), "https://site.test/de/docs")
 assert.equal(pageAddress("https://site.test/#checker"), "https://site.test/")
 assert.equal(pageAddress("https://site.test/docs"), "https://site.test/docs")
+const page = { referrer: "https://other.test/search?q=secret#a" }
+shortenReferrer(page)
+assert.equal(page.referrer, "https://other.test/search")
 console.log("Legal notice: ok")

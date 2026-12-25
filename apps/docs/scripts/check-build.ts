@@ -24,5 +24,7 @@ for (const page of pages) {
 for (const page of ["app/index.html", "app/de.html", "app/_not-found.html", "pages/404.html", "pages/500.html", "app/legal-notice.html", "app/de/privacy.html"]) assert.ok(pages.includes(page), `${page} was not built`)
 
 const { headers } = JSON.parse(readFileSync(join(server, "../routes-manifest.json"), "utf8")) as { headers: ReadonlyArray<{ headers: ReadonlyArray<{ key: string }> }> }
-assert.equal(headers.some((h) => h.headers.some(({ key }) => key === "X-Robots-Tag")), isTestBuild, "the header that keeps search engines out")
+const isSent = (name: string) => headers.some((h) => h.headers.some(({ key }) => key === name))
+assert.ok(isSent("Referrer-Policy"))
+assert.equal(isSent("X-Robots-Tag"), isTestBuild, "the header that keeps search engines out")
 console.log(`${pages.length} pages link to the legal notice and the privacy policy${isTestBuild ? ", marked as a test build" : ""}`)

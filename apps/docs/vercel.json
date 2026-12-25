@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "installCommand": "pnpm install --frozen-lockfile",
-  "buildCommand": "pnpm --filter \"@beleglint/docs...\" build",
+  "buildCommand": "OPERATOR_TEST_VALUES= pnpm --filter \"@beleglint/docs...\" build",
   "headers": [
     { "source": "/rules/(manifest.json|data/.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }] }
   ]

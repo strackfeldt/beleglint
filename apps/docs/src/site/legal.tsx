@@ -3,7 +3,8 @@
 // The privacy policy says what the site really does. Change it together with the code when the site stores
 // something else in the browser, sends other requests, moves to another host or uses another service:
 // - hosting: vercel.json
-// - statistics: site/statistics.tsx, which leaves out the parameters of an address
+// - statistics: site/statistics.tsx and lib/page-address.ts, which leave out the parameters of addresses; the
+//   Referrer-Policy in next.config.mjs
 // - search: app/api/search
 // - storage: "theme" (next-themes in Fumadocs) and "package-manager" (lib/package-managers.ts)
 // - checking: components/checker, components/batch
@@ -150,7 +151,7 @@ function PrivacyEn() {
 
       <h2>Visiting the website</h2>
       <p>
-        The website is hosted by {vercel}. When you open a page, your browser sends technical data to Vercel’s servers: your IP address, the time, the address of the page with its parameters, the browser and operating system, and usually the page you came from. Without the IP address, the
+        The website is hosted by {vercel}. When you open a page, your browser sends technical data to Vercel’s servers: your IP address, the time, the address of the page with its parameters, the browser and operating system, and often the website or page you came from. Without the IP address, the
         page could not be delivered. Vercel also processes this data to keep the service secure and to find faults.
       </p>
       <p>
@@ -173,7 +174,7 @@ function PrivacyEn() {
         calculates a hash, a kind of checksum, from the request. According to Vercel, the statistics are not linked to a person or an IP address.
       </p>
       <p>
-        An address can have parameters, the part after a question mark. Your browser removes them before it sends the address to the statistics, because we do not need them.
+        An address can have parameters, the part after a question mark. Your browser removes them, from the address of the page and of the page you came from, before it sends anything to the statistics, because we do not need them.
       </p>
       <p>
         According to Vercel, a visitor’s session is discarded after 24 hours, so visits on different days are not linked. The recorded page views are kept longer: Vercel stores them for at least the period that our plan lets us look back, between one month and two years, and says that
@@ -287,7 +288,7 @@ function PrivacyDe() {
 
       <h2>Besuch der Website</h2>
       <p>
-        Die Website liegt bei {vercel}. Wenn du eine Seite öffnest, sendet dein Browser technische Daten an die Server von Vercel: deine IP-Adresse, den Zeitpunkt, die Adresse der Seite mit ihren Parametern, Browser und Betriebssystem und meist die Seite, von der du kommst. Ohne die
+        Die Website liegt bei {vercel}. Wenn du eine Seite öffnest, sendet dein Browser technische Daten an die Server von Vercel: deine IP-Adresse, den Zeitpunkt, die Adresse der Seite mit ihren Parametern, Browser und Betriebssystem und oft die Website oder Seite, von der du kommst. Ohne die
         IP-Adresse könnte die Seite nicht ausgeliefert werden. Vercel verarbeitet diese Daten auch, um den Dienst zu schützen und Störungen zu finden.
       </p>
       <p>
@@ -310,7 +311,7 @@ function PrivacyDe() {
         Besuche zu zählen, berechnet Vercel aus der Anfrage einen Hash, eine Art Prüfsumme. Nach Angaben von Vercel ist die Statistik mit keiner Person und keiner IP-Adresse verknüpft.
       </p>
       <p>
-        Eine Adresse kann Parameter haben, das ist der Teil nach einem Fragezeichen. Dein Browser entfernt sie, bevor er die Adresse an die Statistik sendet, denn wir brauchen sie nicht.
+        Eine Adresse kann Parameter haben, das ist der Teil nach einem Fragezeichen. Dein Browser entfernt sie bei beiden Adressen, bevor er etwas an die Statistik sendet, denn wir brauchen sie nicht.
       </p>
       <p>
         Nach Angaben von Vercel wird die Sitzung eines Besuchers nach 24 Stunden verworfen, Besuche an verschiedenen Tagen werden also nicht verknüpft. Die erfassten Seitenaufrufe bleiben länger gespeichert: Vercel bewahrt sie mindestens so lange auf, wie wir nach unserem Tarif zurückblicken
