@@ -1,4 +1,4 @@
-// Reads odd PDFs as an attacker would write them. None may take long, use much memory or throw.
+// Reads odd PDFs as an attacker would write them, and adds invoices to them. None may take long, use much memory or throw.
 // FUZZ_SECONDS is how long random files are tried, FUZZ_SEED the first of them.
 import { type ChildProcess, fork } from "node:child_process"
 import { fileURLToPath } from "node:url"
@@ -20,11 +20,11 @@ interface Outcome {
 }
 
 /** A process that reads one file after the other, and is replaced if one of them stops it. */
-const reader = () => {
+const reader = (mode: "read" | "write") => {
   let child: ChildProcess | undefined
   const start = () =>
     new Promise<ChildProcess>((resolve) => {
-      const c = fork(fileURLToPath(new URL("helpers/read-odd-pdfs.ts", import.meta.url)), { execArgv: ["--conditions=source", "--max-old-space-size=600", "--expose-gc"], stdio: "ignore", serialization: "advanced" })
+      const c = fork(fileURLToPath(new URL("helpers/read-odd-pdfs.ts", import.meta.url)), [mode], { execArgv: ["--conditions=source", "--max-old-space-size=600", "--expose-gc"], stdio: "ignore", serialization: "advanced" })
       c.once("message", () => resolve(c))
     })
   return {
@@ -57,24 +57,25 @@ const reader = () => {
 const problem = ({ result, ms, mb }: Outcome) => (mb === 0 || mb > MAX_MB || ms > MAX_MS || result.length > 1500 ? `${result.slice(0, 200)} (${Math.round(ms)} ms, ${Math.round(mb)} MB)` : undefined)
 
 describe("odd PDFs", () => {
-  it.concurrent.each(Object.keys(known))("%s", { timeout: 90_000 }, async (name) => {
-    const r = reader()
+  const names = Object.keys(known)
+  it.concurrent.each([...names.map((name) => ["read", name] as const), ...names.map((name) => ["write", name] as const)])("%s: %s", { timeout: 90_000 }, async (mode, name) => {
+    const r = reader(mode)
     const outcome = await r.read(known[name]!())
     r.stop()
     expect(problem(outcome)).toBeUndefined()
     expect(outcome.result).not.toBe("ok")
   })
 
-  it(`random ones, for ${SECONDS} seconds`, { timeout: SECONDS * 1000 + 90_000 }, async () => {
+  it.each(["read", "write"] as const)(`%s: random ones, for ${SECONDS} seconds`, { timeout: SECONDS * 1000 + 90_000 }, async (mode) => {
     const end = performance.now() + SECONDS * 1000
     const bad: string[] = []
     let seed = SEED
     await Promise.all(
       Array.from({ length: 2 }, async () => {
-        const r = reader()
+        const r = reader(mode)
         while (performance.now() < end) {
           const current = seed++
-          const file = oddPdf(current)
+          const file = oddPdf(current, mode === "write")
           if (!problem(await r.read(file))) continue
           // Many files in one process add up, so a new one decides.
           r.stop()

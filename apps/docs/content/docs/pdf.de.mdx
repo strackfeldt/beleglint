@@ -1,0 +1,99 @@
+---
+title: ZUGFeRD-PDF erstellen
+description: Eine Rechnung als ZUGFeRD / Factur-X in ein PDF einbetten oder ein lesbares PDF daraus erzeugen, mit PDF/A-3-Kennzeichen nur dann, wenn beleglint keinen Fehler findet.
+---
+
+Eine ZUGFeRD- oder Factur-X-Rechnung ist ein PDF für Menschen, in dem dieselbe Rechnung als XML steckt. `beleglint/pdf` macht sie aus deinem eigenen PDF oder zeichnet die Seiten für dich.
+
+Die Rechnung muss als **CII** vorliegen. `createInvoice` schreibt sie mit [`syntax: "cii"`](/de/docs/create); XML aus anderen Programmen geht auch.
+
+## Die Rechnung in dein PDF einbetten
+
+```js title="embed.mjs"
+import { readFile, writeFile } from "node:fs/promises"
+import { embedInvoice } from "beleglint/pdf"
+
+const { pdf, pdfa, profile } = await embedInvoice(await readFile("rechnung.pdf"), await readFile("rechnung.xml"))
+
+await writeFile("zugferd.pdf", pdf)
+console.log(pdfa, profile) // PDF/A-3b XRECHNUNG
+```
+
+Das PDF bekommt alles, was PDF/A-3 und ZUGFeRD verlangen: das eingebettete XML, die Metadaten und ein Farbprofil. Enthält es schon eine ZUGFeRD-Rechnung, wird diese ersetzt. Andere eingebettete Dateien bleiben.
+
+`embedInvoice` prüft weder die Rechnung noch, ob die Seiten dieselben Beträge zeigen. Um das XML zu prüfen, übergib das Ergebnis an [`validate`](/de/docs).
+
+## Die Seiten zeichnen lassen
+
+Hast du kein eigenes PDF, bekommst du eine schlichte A4-Rechnung auf Deutsch oder Englisch:
+
+```js
+import { createInvoicePdf } from "beleglint/pdf"
+
+const { pdf } = await createInvoicePdf(xml, { language: "de" }) // oder "en"
+```
+
+Die Seiten zeigen, was im XML steht, auch Felder, für die beleglint keine Beschriftung hat; sie stehen mit ihrem technischen Namen unter „Weitere Angaben“. Es fehlen nur die Kennungen des Formats und des Geschäftsprozesses, die für Programme gedacht sind, und der Inhalt angehängter Dateien, von denen nur der Name erscheint. Ein Logo oder Vorlagen gibt es nicht. Für ein eigenes Design erzeuge das PDF selbst und nimm `embedInvoice`.
+
+Die eingebaute Schrift Noto Sans enthält die lateinischen, griechischen und kyrillischen Buchstaben der europäischen Sprachen. Für andere, etwa vietnamesische oder chinesische, übergib eigene TrueType-Schriften als `fonts: { regular, bold }`. Auch manche Zeichen wie `≥`, `→` und Emojis fehlen ihr. Arabische, hebräische, thailändische und indische Schriften werden nicht unterstützt. Ein Zeichen, das sich nicht darstellen lässt, ist ein Fehler und nie ein leeres Kästchen.
+
+## Wenn ein PDF nicht PDF/A-3 werden kann
+
+Manchen PDFs fehlt etwas, das sich nachträglich nicht ergänzen lässt. beleglint liest alle Seiten, Schriften und Bilder und wirft einen `PdfConformanceError`, statt die Datei zu kennzeichnen, wenn etwas gegen PDF/A-3 verstößt. Die üblichen Gründe:
+
+| `code` | Grund | Was hilft |
+| --- | --- | --- |
+| `font-not-embedded` | Das PDF nennt eine Schrift, oft Helvetica, enthält sie aber nicht | Im Programm, das das PDF schreibt, das Einbetten der Schriften einstellen |
+| `color` | CMYK-Farben ohne Profil | In RGB exportieren oder das ICC-Profil als `outputProfile` übergeben |
+| `font`, `image`, `content` | Beschädigt, verboten oder für beleglint nicht prüfbar, zum Beispiel JPEG-2000-Bilder | Das PDF neu exportieren, möglichst als PDF/A |
+| `annotation`, `form`, `structure` | Versteckte Notizen, XFA-Formulare, ausgefüllte Formularfelder, die erst das Anzeigeprogramm zeichnet, Verweise auf Dateien außerhalb des PDFs | Entfernen oder in ein neues PDF drucken |
+
+`error.problems` nennt jeden Grund mit einer englischen Meldung und, wenn bekannt, der Seite. Textverarbeitungen und Browser betten ihre Schriften ein; ihre PDFs funktionieren in der Regel.
+
+Braucht der Empfänger kein PDF/A-3, übergib `allowNonConformant: true`. Dann bekommst du das PDF mit der Rechnung, aber ohne PDF/A-Kennzeichen: `pdfa` ist `undefined`, und `problems` sagt, warum. Eine korrekte ZUGFeRD-Datei ist es dann nicht, denn ZUGFeRD verlangt PDF/A-3.
+
+## Was du bekommst
+
+| Feld | Inhalt |
+| --- | --- |
+| `pdf` | Die Datei, als `Uint8Array` |
+| `pdfa` | `"PDF/A-3b"`, oder `undefined` mit `allowNonConformant` |
+| `profile` | Das ZUGFeRD-Profil, aus der Rechnung gelesen |
+| `fileName` | Name des XML im PDF: `xrechnung.xml` bei XRechnung, sonst `factur-x.xml` |
+| `changes` | Was an deinem PDF entfernt oder geändert wurde, zum Beispiel JavaScript |
+| `warnings` | Was ZUGFeRD nicht erlaubt, zum Beispiel Seiten ohne Text (Scans) |
+| `problems` | Warum die Datei nicht PDF/A-3 ist; leer, wenn sie es ist |
+
+Das Kennzeichen ist immer PDF/A-3**b**. Ist dein PDF als barrierefrei (PDF/UA) oder als PDF/A der Stufe a oder u gekennzeichnet, entfällt das, weil beleglint es nicht prüft.
+
+Mit `date` bekommst du für dieselbe Eingabe dieselben Bytes, zum Beispiel in Tests.
+
+## Profile
+
+Die Spezifikationskennung der Rechnung bestimmt das Profil. MINIMUM, BASIC WL, BASIC, EN 16931, EXTENDED und XRECHNUNG funktionieren. `validate` hat bisher nur Regeln für EN 16931 und XRECHNUNG. MINIMUM und BASIC WL sind in Deutschland keine vollständigen Rechnungen.
+
+Die Dateien folgen ZUGFeRD 2.6 / Factur-X 1.10, gültig ab 4. Januar 2027. Die Vorversion weicht in einem Eintrag ab: Sie empfiehlt in den Metadaten von XRechnungen die Version `1.0`, jetzt ist es die der XRechnung, `3.0`.
+
+## Fehler
+
+| Fehler | Bedeutung |
+| --- | --- |
+| `PdfConformanceError` | Das PDF kann nicht PDF/A-3 werden; siehe `problems` |
+| `PdfInputError` | Die Eingabe ist nicht verwendbar; `reason` sagt, warum |
+
+| `reason` | Bedeutung |
+| --- | --- |
+| `pdf` | Kein PDF oder beschädigt |
+| `encrypted` | Das PDF ist verschlüsselt, was PDF/A nicht erlaubt |
+| `signed` | Das PDF ist signiert, und eine Änderung würde die Signatur ungültig machen. Signiere erst nach dem Einbetten |
+| `size` | Das PDF braucht zu viel Speicher oder Rechenzeit: mehr als 100 MB für einen Teil, entpackt mehr als 200 MB, zu viele Objekte oder mehr als 1.000 angehängte Dateien |
+| `xml` | Keine CII-Rechnung oder kein ZUGFeRD-Profil |
+| `characters` | Der Schrift fehlen Zeichen der Rechnung |
+
+## Browser und Workers
+
+`beleglint/pdf` läuft in Node, Browsern und Cloudflare Workers und braucht keine Regeldateien. Ein PDF liegt während der Verarbeitung mehrfach im Speicher. Das ist bei großen Scans in Workers wichtig, die 128 MB haben.
+
+## Wie es getestet ist
+
+[veraPDF](https://verapdf.org) hat die Ergebnisse für seine eigenen Testdateien, die Beispiele des Mustang-Projekts und PDFs aus Programmen wie LibreOffice und Chrome geprüft. Es bestätigte jede Datei, die beleglint als PDF/A-3b gekennzeichnet hat, mehr als 2.500. beleglint ist strenger: Es lehnte 30 Dateien ab, die veraPDF annehmen würde. Ein Beweis für jedes PDF ist das nicht: Kommt es auf das Kennzeichen an, etwa für ein Archiv, prüfe die Datei auch mit veraPDF.

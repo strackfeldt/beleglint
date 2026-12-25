@@ -1,10 +1,10 @@
 # beleglint
 
-Validate **XRechnung, ZUGFeRD, Factur-X** and other EN 16931 e-invoices in TypeScript, with the same result as the official KoSIT validator, and create XRechnung invoices that pass it. No Java, no upload.
+Validate **XRechnung, ZUGFeRD, Factur-X** and other EN 16931 e-invoices in TypeScript, with the same result as the official KoSIT validator, and create XRechnung invoices that pass it, also as ZUGFeRD PDFs. No Java, no upload.
 
 - **1,293 of 1,293 test invoices match KoSIT.** beleglint and the [KoSIT validator](https://github.com/itplr-kosit/validator) choose the same rules, report the same findings with the same severity, and accept or reject the same invoices. Every change is compared again, and one difference fails the build. [How it works](https://beleglint.vercel.app/docs/conformance)
 - **Official rules.** It runs the published EN 16931 and XRechnung Schematron files and XML Schemas, not a rewrite of them.
-- **Node, browsers and Cloudflare Workers.** Types included, 7.9 MB installed.
+- **Node, browsers and Cloudflare Workers.** Types included, 8.2 MB installed.
 
 **[Documentation](https://beleglint.vercel.app/docs)** · [Try it in your browser](https://beleglint.vercel.app) · [Rule reference](https://beleglint.vercel.app/rules) · [Changelog](https://github.com/strackfeldt/beleglint/blob/main/packages/core/CHANGELOG.md) · [Issues](https://github.com/strackfeldt/beleglint/issues) · [Deutsch](https://beleglint.vercel.app/de/docs)
 
@@ -132,7 +132,20 @@ If something is missing or wrong, it throws and names the input field, for examp
 
 For plain EN 16931, which is also the ZUGFeRD/Factur-X profile EN 16931 (COMFORT), add `profile: "en16931"`. Fields that only XRechnung requires, such as the buyer reference and the seller's contact, are optional then.
 
-It writes XML, not ZUGFeRD PDFs. [Guide with all fields](https://beleglint.vercel.app/docs/create)
+[Guide with all fields](https://beleglint.vercel.app/docs/create)
+
+## Create a ZUGFeRD PDF
+
+`beleglint/pdf` puts a CII invoice into your PDF as ZUGFeRD / Factur-X, or draws a plain PDF from it in German or English:
+
+```js
+import { createInvoicePdf, embedInvoice } from "beleglint/pdf"
+
+const { pdf } = await embedInvoice(yourPdf, xml)
+const { pdf: drawn } = await createInvoicePdf(xml, { language: "de" }) // or "en"
+```
+
+The result is PDF/A-3b. If your PDF cannot become that, for example because a font is not embedded, you get an error with the reasons instead of the label. [Guide](https://beleglint.vercel.app/docs/pdf)
 
 ## Read an invoice
 

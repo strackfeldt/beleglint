@@ -677,12 +677,17 @@ class PdfObjects {
 
   /** The catalog that the newest trailer names. Undefined if the file is too damaged. */
   catalog(): PdfDict | undefined {
+    return this.resolve(this.trailer()?.get("Root")) as PdfDict | undefined
+  }
+
+  /** The newest trailer that names a catalog. */
+  trailer(): PdfDict | undefined {
     for (const trailer of this.trailers()) {
       const root = trailer instanceof Map ? (trailer as PdfDict).get("Root") : undefined
       const catalog = root instanceof PdfRef ? this.look(root) : undefined
       const usable = catalog instanceof Map && catalog.get("Pages") !== undefined
       this.budget.release()
-      if (usable) return this.resolve(root) as PdfDict
+      if (usable) return trailer as PdfDict
     }
     return undefined
   }
@@ -1346,3 +1351,7 @@ const extractInvoice = async (pdf: Uint8Array): Promise<ExtractResult> => {
   if (markup > MAX_MARKUP) return { ok: false, error: `the invoice in the PDF is too large: it has too many tags and attributes` }
   return { ok: true, value: { name: chosen.name, bytes: chosen.bytes, attachments: names } }
 }
+
+// For src/pdf/document.ts, which writes PDFs.
+export { PdfName, PdfObjects, PdfRef, PdfString, Parser, decodeStream, hexBytes, latin1, decodeText }
+export type { PdfValue, PdfDict, PdfObject }
