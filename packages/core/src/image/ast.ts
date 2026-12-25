@@ -1,6 +1,6 @@
 // XPath syntax trees as text: numbers in prefix notation. Reading one is
 // several times faster than parsing the expression, and takes less space than JSON.
-import type { Ast, Axis, Comparison, Mention, NameTest, Step, Test } from "../fast/parse.ts"
+import { NUMBER_TYPES, type Ast, type Axis, type Comparison, type Mention, type NameTest, type Step, type Test } from "../fast/parse.ts"
 
 // The order is the format.
 const KINDS = ["string", "number", "var", "context", "root", "path", "call", "sequence", "and", "or", "union", "compare", "arithmetic", "minus", "map", "cast", "if", "quantified", "absent"] as const
@@ -91,7 +91,7 @@ export class AstWriter {
       case "string":
         return this.put(this.string(e.value))
       case "number":
-        return this.put(this.string(String(e.value)), Number(e.double))
+        return this.put(this.string(String(e.value)), NUMBER_TYPES.indexOf(e.type))
       case "var":
         return this.put(this.string(e.name))
       case "context":
@@ -213,7 +213,7 @@ export class AstReader {
       case "string":
         return { kind, value: this.string() }
       case "number":
-        return { kind, value: Number(this.string()), double: this.next() === 1 }
+        return { kind, value: Number(this.string()), type: NUMBER_TYPES[this.next()]! }
       case "var":
         return { kind, name: this.string() }
       case "context":

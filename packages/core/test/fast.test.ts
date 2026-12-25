@@ -69,6 +69,9 @@ describe("compiled XPath", () => {
     "sum(/r:r/r:i[1]/r:v/xs:decimal(.))",
     "xs:decimal(/r:r/r:i[1]/r:v[1]) + xs:decimal(/r:r/r:i[1]/r:v[2]) = 0.3",
     "round(xs:decimal(/r:r/r:i[2]/r:v[1]) * 100) div 100",
+    "round(xs:decimal(sum(/r:r/r:i[1]/r:v)) * xs:decimal(100)) div xs:decimal(100) = 0.3",
+    "xs:decimal(/r:r/r:i[1]/r:v[1] - 1) < 0.1",
+    "string(1 div 3)",
     "count(//r:i[@n]) - count(/r:r/r:i)",
     "exists(//r:i[@n = '2'][r:b = true()])",
     "every $v in /r:r/r:i[1]/r:v satisfies xs:decimal($v) < 1",
@@ -106,7 +109,7 @@ describe("what fast XPath leaves to fontoxpath", () => {
     expect(compileXPath(expr, namesOf({}), () => undefined)).toBeUndefined()
   })
   // The sum of nothing is an integer, which matters for what is added to it.
-  it.each(["count(/r/v/text())", "empty(/r/w/text())", "matches('a{', 'a{')", "matches('a}', 'a}')", "matches('a]', 'a]')", "matches('a', 'a{,2}')", "matches('0', '[0-\\d]')", "matches('5', '[\\d-z]')", "matches('-', '[a-c-e]')", "matches('-', '[--a]')", "string-length((/r/w, /r/w))", "sum(//missing) + 0.1", "matches('٣', '^\\d$')", "matches('😀', '^.$')"])("%s", (expr) => {
+  it.each(["count(/r/v/text())", "empty(/r/w/text())", "matches('a{', 'a{')", "matches('a}', 'a}')", "matches('a]', 'a]')", "matches('a', 'a{,2}')", "matches('0', '[0-\\d]')", "matches('5', '[\\d-z]')", "matches('-', '[a-c-e]')", "matches('-', '[--a]')", "string-length((/r/w, /r/w))", "sum(//missing) + 0.1", "string(1e23)"])("%s", (expr) => {
     const e = compileXPath(expr, namesOf({}), () => undefined)!
     begin(treeOfDocument(parseDocument("<r><v>1<!-- -->2</v><w><![CDATA[]]></w></r>")))
     try {
@@ -148,7 +151,7 @@ describe("compiled XML Schemas", () => {
     const step = xsdOf(id)
     const check = (s: string) => {
       const bytes = new TextEncoder().encode(s)
-      return { fast: step.isValid!(treeOfDocument(parseDocument(s, bytes, true))), errors: schemaErrors(step.validator, bytes).length }
+      return { fast: step.fast!.isValid(treeOfDocument(parseDocument(s, bytes, true))), errors: schemaErrors(step.validator, bytes).length }
     }
     expect(check(xml)).toEqual({ fast: true, errors: 0 })
 
@@ -184,7 +187,7 @@ describe("compiled XML Schemas", () => {
       try {
         const parsed = parseInput(bytes)
         if (!parsed.ok) throw new Error(parsed.error)
-        fast = step.isValid!(treeOfDocument(parsed.value.doc))
+        fast = step.fast!.isValid(treeOfDocument(parsed.value.doc))
       } catch {
         errors++
         continue
@@ -202,7 +205,7 @@ describe("compiled XML Schemas", () => {
     // The namespaces that invoices use do not need libxml2.
     for (const uri of ["urn:oasis:names:x:Invoice-2", "http://www.w3.org/2000/09/xmldsig#", "http://uri.etsi.org/01903/v1.3.2#"]) {
       const bytes = new TextEncoder().encode(declare(uri))
-      expect(step.isValid!(treeOfDocument(parseDocument(declare(uri), bytes, true)))).toBe(true)
+      expect(step.fast!.isValid(treeOfDocument(parseDocument(declare(uri), bytes, true)))).toBe(true)
     }
   })
 })

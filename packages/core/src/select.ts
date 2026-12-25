@@ -4,6 +4,7 @@ import { treeOfDocument } from "./fast/documents.ts"
 import { matchKey } from "./checksum.ts"
 import { BAIL, begin, compileXPath, finish, joined, type Expr } from "./fast/xpath.ts"
 import { fontoxpath, Missing } from "./lazy.ts"
+import { trim } from "./fast/text.ts"
 import { isShippedMatch } from "./shipped.ts"
 import { namesOf } from "./schematron/program.ts"
 import type { DocumentInfo, RuleSet, Syntax } from "./types.ts"
@@ -44,7 +45,7 @@ const evaluate = <A>(doc: Document, xpath: string, namespaces: Readonly<Record<s
 }
 type EvaluateXPath<A> = (selector: string, contextItem: Document, domFacade: null, variables: null, options: { readonly namespaceResolver: (p: string | null) => string | null }) => A
 
-const str = (expr: string, doc: Document) => evaluate(doc, expr, NS, joined, (x) => x.evaluateXPathToString).trim()
+const str = (expr: string, doc: Document) => trim(evaluate(doc, expr, NS, joined, (x) => x.evaluateXPathToString))
 
 /** ZUGFeRD 2.x / Factur-X profiles by guideline (specification) identifier. */
 export const PROFILES: Readonly<Record<string, string>> = {

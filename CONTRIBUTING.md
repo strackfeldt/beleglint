@@ -30,9 +30,16 @@ cd packages/conformance && node --conditions=source src/cli.ts   # needs Java 21
 
 `packages/conformance` runs beleglint and KoSIT validator 1.6.3 on the XRechnung test suite,
 the EN 16931 examples, every sample retargeted to every KoSIT scenario, generated invoices,
-coverage-guided mutants and random invoices written by `createInvoice` (which KoSIT must accept).
-It compares per document: chosen scenario, XSD validity, per-step set of fired rules with their
-level, and accept/reject. CI posts the numbers as a comment on every pull request.
+coverage-guided mutants, invoices with unusual values (`src/gen/values.ts`: white space that XML does not
+count as such, numbers with more digits than a JavaScript number holds, rare characters, impossible dates) and random
+invoices written by `createInvoice` (which KoSIT must accept). It compares per document: chosen scenario,
+XSD validity, the Schematron steps that ran, how often each rule fired with which level, and accept/reject.
+CI posts the numbers as a comment on every pull request.
+
+- `src/cli.ts --unusual 25` puts every unusual value in every place instead of some by turns (about three minutes).
+- `src/expressions.ts` compares both XPath engines with Saxon, which KoSIT uses, on many small expressions. An engine
+  may say that it cannot evaluate something, but must never give another result. Add an expression there when you
+  change how something is calculated.
 
 The rule files stay unmodified. Where KoSIT's build of a rule differs from the published file, beleglint
 follows KoSIT; the few corrections are listed in [`errata.ts`](packages/core/src/schematron/errata.ts).

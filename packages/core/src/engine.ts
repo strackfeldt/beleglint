@@ -17,8 +17,8 @@ export type CompiledStep =
       readonly kind: "xsd"
       readonly step: XsdStep
       readonly validator: XsdValidator
-      /** Whether a document is certainly valid; if not, `validator` decides. */
-      readonly isValid?: FastSchema | undefined
+      /** Knows whether a document is certainly valid; if not, `validator` decides. */
+      readonly fast?: FastSchema | undefined
     }
   | { readonly kind: "schematron"; readonly step: SchematronStep; readonly schema: CompiledSchematron }
 
@@ -75,7 +75,7 @@ export const compileRuleSet = (
       return {
         kind: "xsd",
         step,
-        isValid: same.isValid,
+        fast: same.fast,
         get validator() {
           return same.validator
         },
@@ -85,11 +85,11 @@ export const compileRuleSet = (
       const image = images.get(step)
       // libxml2 reads all files that the schema leads to, also those that the fast check has no use for.
       const shipped = image !== undefined || (isShippedStep(step) && reachableFiles(step, text).every(isShipped))
-      const isValid = shipped ? compileSchema(image?.kind === "schema" ? openSchema(image) : schemaFiles(step, text)) : undefined
+      const fast = shipped ? compileSchema(image?.kind === "schema" ? openSchema(image) : schemaFiles(step, text)) : undefined
       const compiled: CompiledStep = {
         kind: "xsd",
         step,
-        isValid,
+        fast,
         get validator() {
           try {
             return (validator ??= libxml2.get().compileSchema(step, need))
@@ -151,7 +151,7 @@ export const runRuleSet = (compiled: CompiledRuleSet, bytes: Uint8Array, doc: Do
     const t0 = performance.now()
     if (c.kind === "xsd") {
       const tree = treeOfDocument(doc)
-      const errors = tree.bytes === bytes && c.isValid?.(tree) ? [] : libxml2.get().schemaErrors(c.validator, bytes)
+      const errors = tree.bytes === bytes && c.fast?.isValid(tree) ? [] : [...libxml2.get().schemaErrors(c.validator, bytes), ...(c.fast?.errors(tree) ?? [])]
       for (const err of errors)
         findings.push({ ruleId: "XSD", severity: severityOf(ruleSet, "XSD", "error"), declared: "error", message: err.message, ...(err.line ? { line: err.line } : {}), step: c.step.name })
       xsdFailed ||= errors.length > 0

@@ -50,8 +50,10 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
   }
   const ruleSets = async () => [...(await getManifest()).ruleSets, ...custom.map((c) => c.ruleSet)]
 
-  /** Its files may differ from others of the same path. */
-  const customOf = (rs: RuleSet) => custom.find((c) => ruleSetKey(c.ruleSet) === ruleSetKey(rs))
+  /** Its files may differ from others of the same path, and it may be named like an official one. */
+  const customOf = (rs: RuleSet) => custom.find((c) => c.ruleSet === rs)
+  /** To choose from: of two with the same name and version, the user's own comes first. */
+  const candidates = async () => [...custom.map((c) => c.ruleSet), ...(await getManifest()).ruleSets]
   const loadFile = async (rs: RuleSet, path: string): Promise<Uint8Array> => {
     const f = customOf(rs)?.files[path]
     if (f !== undefined) return typeof f === "string" ? new TextEncoder().encode(f) : f
@@ -130,24 +132,23 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       }
     })
 
-  const cache = new Map<string, { readonly ruleSet: RuleSet; readonly loading: Promise<CompiledRuleSet> }>()
+  const cache = new Map<RuleSet, Promise<CompiledRuleSet>>()
   /** Most rule sets have steps in common with others. Sharing them saves time and memory. */
   const compiledSteps = async (rs: RuleSet): Promise<ReadonlyArray<CompiledStep>> => {
     if (customOf(rs)) return []
-    const others = [...cache.values()].filter((c) => !customOf(c.ruleSet) && c.ruleSet.steps.some((a) => rs.steps.some((b) => isSameStep(a, b))))
-    const loaded = await Promise.all(others.map((c) => c.loading.catch(() => undefined)))
+    const others = [...cache].filter(([other]) => !customOf(other) && other.steps.some((a) => rs.steps.some((b) => isSameStep(a, b))))
+    const loaded = await Promise.all(others.map(([, loading]) => loading.catch(() => undefined)))
     return loaded.flatMap((c) => c?.steps ?? [])
   }
   const compiled = (rs: RuleSet): Promise<CompiledRuleSet> => {
-    const key = ruleSetKey(rs)
-    const found = cache.get(key)
-    const entry = found ?? { ruleSet: rs, loading: loadRuleSet(rs) }
-    if (!found) entry.loading.catch(() => cache.get(key) === entry && cache.delete(key))
+    const found = cache.get(rs)
+    const loading = found ?? loadRuleSet(rs)
+    if (!found) loading.catch(() => cache.get(rs) === loading && cache.delete(rs))
     // The most recently used one is last.
-    cache.delete(key)
-    cache.set(key, entry)
+    cache.delete(rs)
+    cache.set(rs, loading)
     if (cache.size > cacheCapacity) cache.delete(cache.keys().next().value!)
-    return entry.loading
+    return loading
   }
 
   const resolveRequested = (requested: string, all: ReadonlyArray<RuleSet>, date: string) => {
@@ -169,7 +170,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     const today = new Date(started).toISOString().slice(0, 10)
     const date = opts.date ?? info.issueDate ?? today
     const dateSource = opts.date ? "date given by caller" : info.issueDate ? "invoice issue date" : "today; no issue date found"
-    const all = await ruleSets()
+    const all = await candidates()
 
     let chosen: { ruleSet: RuleSet; reason: string; selection: "auto" | "manual" }
     if (opts.ruleSet) {
@@ -211,7 +212,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
 
   /** Load everything a validation with this rule set could need. */
   const warmUp = async (requested: string, now: () => number = Date.now): Promise<void> => {
-    const { ruleSet } = resolveRequested(requested, await ruleSets(), new Date(now()).toISOString().slice(0, 10))
+    const { ruleSet } = resolveRequested(requested, await candidates(), new Date(now()).toISOString().slice(0, 10))
     const c = await compiled(ruleSet)
     await using(ruleSet, () => {
       xmlParser.get()

@@ -1,9 +1,11 @@
 // Conformance harness: beleglint vs. the KoSIT validator on the whole corpus, with gates.
 //
-//   node --conditions=source src/cli.ts [--no-calibration] [--no-shrink] [--limit N] [--filter substr]
+//   node --conditions=source src/cli.ts [--no-calibration] [--no-shrink] [--limit N] [--filter substr] [--unusual N]
+//
+// --unusual: how many unusual values each place of an invoice gets by turns (gen/unusual.ts). 25 is all of them.
 //
 // Gates (exit code 1 if any fails):
-//   parity       0 differences (scenario, XSD validity, per-step (rule, level) sets, accept/reject)
+//   parity       0 differences (scenario, XSD validity, findings per step, rule and level, accept/reject)
 //   reach        every assert of every KoSIT-comparable rule set both held and failed at least once
 //                (minus documented exceptions in reach-exceptions.json and known gaps in
 //                reach-baseline.json; the baseline is a ratchet: new gaps fail, closed gaps are
@@ -19,6 +21,7 @@ import { Effect } from "effect"
 import { parseXmlDocument, serializeToWellFormedString, type Element } from "slimdom"
 import type { RunHooks } from "beleglint/effect"
 import { CORPUS_DIR, createdInvoices, retargetedVariants, upstreamInvoices, type CorpusItem } from "./corpus.ts"
+import { unusualVariants } from "./gen/unusual.ts"
 import { assertKeys, compiled, describe, kositConfigs, diff, isEmpty, loadManifest, runOurs, type Diff } from "./compare.ts"
 import { KOSIT_VALIDATOR, kositConfigDir, startDaemon, type Daemon, type KositResult } from "./kosit.ts"
 
@@ -47,7 +50,7 @@ const program = Effect.gen(function* () {
   const tagOf = (cfg: string) => manifest.sources.find((s) => s.repo === "itplr-kosit/validator-configuration-xrechnung" && s.version === cfg)!.tag
 
   const base = upstreamInvoices()
-  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated"), ...extraCorpus("targeted", "targeted"), ...(yield* Effect.promise(() => createdInvoices(75)))]
+  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated"), ...extraCorpus("targeted", "targeted"), ...unusualVariants(base, manifest.ruleSets, Number(opt("--unusual") ?? 3)), ...(yield* Effect.promise(() => createdInvoices(75)))]
   const filter = opt("--filter")
   if (filter) corpus = corpus.filter((c) => c.name.includes(filter))
   const limit = opt("--limit")
@@ -224,7 +227,7 @@ const markdown = (r: {
     `| Reach | ${ok(r.gates.reach!)} ${r.reach.reached}/${r.reach.asserts} asserts held and failed; never failed: ${r.reach.neverFailed.length}, never held: ${r.reach.neverHeld.length} |`,
     `| Calibration | ${ok(r.gates.calibration!)} ${r.calibration.map((c) => `${c.fault}: ${c.detectedIn}`).join(", ") || "skipped"} |`,
     ``,
-    `KoSIT configurations: ${r.configs.join(", ")}. Corpus: ${r.corpus.documents} documents (${r.corpus.upstream} upstream, rest retargeted/generated/mutated/created).`,
+    `KoSIT configurations: ${r.configs.join(", ")}. Corpus: ${r.corpus.documents} documents (${r.corpus.upstream} upstream, rest retargeted/generated/mutated/unusual values/created).`,
     ``,
     ...(r.diffs.length
       ? [`### Differences (first 50)`, ``, ...r.diffs.slice(0, 50).map((d) => `- \`${d.name}\` (config ${d.config}): ${d.text}`), ``]

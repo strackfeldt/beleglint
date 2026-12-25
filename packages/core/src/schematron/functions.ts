@@ -6,13 +6,13 @@
 // rule-set versions with different `u:` functions can be loaded side by side (fontoxpath's module
 // registry is global).
 //
-// A few functions cannot be evaluated faithfully by fontoxpath (xs:integer is a JS double, so
-// big-integer `mod 97` is wrong). Those have native implementations, pinned to a fingerprint of the
-// upstream definition: if upstream changes the function, compilation fails instead of silently
+// A function that is slow to interpret can have a native implementation, pinned to a fingerprint of
+// the upstream definition: if upstream changes the function, compilation fails instead of silently
 // running stale native code.
 import type { Element, Node } from "../dom.ts"
 import type { UserFunction } from "../fast/xpath.ts"
 import { fontoxpath } from "../lazy.ts"
+import { isBlank } from "../fast/text.ts"
 import { Scope, letPrefix, stringLiteral, type Let } from "./lets.ts"
 import { SchematronCompileError } from "./errors.ts"
 
@@ -89,7 +89,7 @@ const translateSequence = (nodes: ReadonlyArray<Node>): string => {
     const n = nodes[i]!
     if (n.nodeType === 3 || n.nodeType === 4) {
       const text = n.nodeValue ?? ""
-      if (text.trim() !== "") items.push(stringLiteral(text))
+      if (!isBlank(text)) items.push(stringLiteral(text))
       continue
     }
     if (n.nodeType !== 1) continue
@@ -153,7 +153,8 @@ export const translateFunctions = (
 ): CompiledFunctions => {
   const fns = [...fnElements]
   if (fns.length === 0) return { namespaces: {}, moduleImports: {}, native: [], definitions: new Map(), register: () => {} }
-  const suffix = `#beleglint-${fingerprint(schemaKey)}`
+  // fontoxpath knows functions by name only, for all schemas. Included files may differ, too.
+  const suffix = `#beleglint-${fingerprint([schemaKey, ...fns.map((f) => paramsAndBodyText(f) + (f.textContent ?? "")), ...globals.map((g) => `${g.name}=${g.value}`)].join("|"))}`
   // Constant globals referenced from function bodies: bound inside the function (no context item).
   const fnScope = (params: ReadonlySet<string>) => new Scope(globals, [], (l) => l.value, params)
   const globalValue = (name: string) => {

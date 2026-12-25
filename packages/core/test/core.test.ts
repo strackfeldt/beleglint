@@ -193,6 +193,22 @@ describe("custom rule sets", () => {
       }
     })
 
+    it("keeps one with the name of an official one apart from it", async () => {
+      // For the user's own type of invoice. Automatic selection must go on checking others with the official rules.
+      const same = { ...official, match: { xpath: "/*[cbc:ID = 'mine']", namespaces: official.match.namespaces } }
+      const mine = new TextDecoder().decode(en).replace(/<cbc:ID>[^<]*/, "<cbc:ID>mine")
+      const others = new TextDecoder().decode(en).replace(/<cbc:DocumentCurrencyCode>[^<]*/, "<cbc:DocumentCurrencyCode>EUX")
+      const date = official.validFrom
+      for (const order of [["mine", "others"], ["others", "mine"], ["requested", "others"]]) {
+        const v = createValidator({ customRuleSets: [{ ruleSet: same, files: { [file]: own("false()") } }] })
+        for (const which of order) {
+          const r = which === "requested" ? await v.validate(others, { ruleSet: key }) : await v.validate(which === "mine" ? mine : others, { date })
+          const own = r.findings.some((f) => f.ruleId === "OWN")
+          expect([which, own, r.valid]).toEqual([which, which !== "others", false])
+        }
+      }
+    })
+
     it("checks the schema that an official one leads to", async () => {
       const xsd = official.steps.find((s) => s.kind === "xsd")!
       const at = (name: string) => xsd.files.find((f) => f.endsWith(name))!
