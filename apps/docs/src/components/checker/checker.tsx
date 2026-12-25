@@ -10,7 +10,9 @@ import { localize, type Locale } from "@/lib/i18n"
 import type { Samples } from "../../../scripts/generate-samples"
 import samplesJson from "@/generated/samples.json"
 import { InvoiceSheet, type SampleName } from "./invoice-sheet"
-import { handOver, sourcesOf } from "@/components/batch/files"
+import { sourcesOf } from "@/components/batch/files"
+import { HandOverLink } from "@/components/hand-over-link"
+import { handOver, takeOver } from "@/lib/hand-over"
 import { FILE_INPUT } from "./file-input"
 import { Facts, Findings, useTitles, Verdict, type Titles } from "./report"
 import { text, type CheckerText } from "./text"
@@ -21,7 +23,7 @@ const samples = samplesJson as unknown as Samples
 
 interface Invoice {
   readonly name: string
-  readonly bytes: Uint8Array
+  readonly bytes: Uint8Array<ArrayBuffer>
 }
 interface Options {
   readonly ruleSet: string
@@ -69,6 +71,11 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
     if (!current?.contains(document.activeElement)) current?.focus({ preventScroll: true })
     return check({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }, options)
   }
+  // From the viewer, to see what is wrong with an invoice.
+  useEffect(() => {
+    const [file] = takeOver("checker") ?? []
+    if (file instanceof File) void open(file)
+  }, [])
   const reset = () => {
     latest.current++ // ignore a check that is still running
     setInvoice(undefined)
@@ -111,7 +118,7 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
         const sources = sourcesOf(e.dataTransfer)
         const [file] = e.dataTransfer.files
         if (sources.length > 1 || sources.some((s) => "isDirectory" in s && s.isDirectory)) {
-          handOver(sources)
+          handOver("batch", sources)
           router.push(localize(locale, "/batch"))
         } else if (file) void open(file)
       }}
@@ -124,6 +131,9 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
               <button type="button" className="button" onClick={reset}>
                 {t.reset}
               </button>
+              <HandOverLink to="viewer" file={() => new File([invoice.bytes], invoice.name)} locale={locale} className="button outline">
+                {t.read}
+              </HandOverLink>
             </>
           ) : (
             <div className="switch" role="group" aria-label={t.sample}>

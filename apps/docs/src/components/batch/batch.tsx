@@ -6,10 +6,11 @@ import { memo, useEffect, useMemo, useRef, useState, type DragEvent } from "reac
 import { bySeverity } from "@/components/checker/severity"
 import { countsOf, Facts, FindingList, textOf, useTitles, verdictOf, type Titles } from "@/components/checker/report"
 import { text as checkerText } from "@/components/checker/text"
+import { takeOver } from "@/lib/hand-over"
 import type { Locale } from "@/lib/i18n"
 import type { Outcome } from "./check-file"
 import { download, toCsv } from "./csv"
-import { sourcesOf, takeOver, type Source } from "./files"
+import { sourcesOf, type Source } from "./files"
 import { reasonOf, text, type Status } from "./text"
 import { useBatch, type Batch } from "./use-batch"
 import "@/components/checker/checker.css"
@@ -67,7 +68,7 @@ export function BatchChecker({ locale }: { locale: Locale }) {
     void open(sources)
   }
   useEffect(() => {
-    const sources = takeOver()
+    const sources = takeOver("batch")
     if (sources) void open(sources)
   }, [open])
 
