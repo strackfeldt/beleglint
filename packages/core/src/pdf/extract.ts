@@ -7,7 +7,9 @@
 // - decodes stream filters FlateDecode (via DecompressionStream), ASCIIHexDecode, ASCII85Decode,
 //   with PNG/TIFF predictors;
 // - reads file specifications (/EF) and their names (/UF, /F; PDFDocEncoding or UTF-16).
+// - counts what it unpacks and stops at the limits of limits.ts.
 // PDF/A-3 conformance is NOT checked.
+import { Budget, MAX_MARKUP } from "./limits.ts"
 
 export const isPdf = (b: Uint8Array) => {
   // "%PDF-" may be preceded by up to 1 KB of junk.
@@ -62,13 +64,21 @@ const latin1 = (b: Uint8Array) => {
 }
 
 const WS = new Set([0, 9, 10, 12, 13, 32])
+/** Rough sizes in memory: any value, and what a dictionary needs on top. */
+const VALUE = 48
+const DICTIONARY = 250
+const ENTRY = 150 // of a cross-reference table
+const MAX_DEPTH = 500
 const DELIM = new Set([...("()<>[]{}/%".split("").map((c) => c.charCodeAt(0)))])
 
 class Parser {
   readonly b: Uint8Array
   pos: number
-  constructor(b: Uint8Array, pos = 0) {
+  private readonly budget: Budget
+  private depth = 0
+  constructor(b: Uint8Array, budget: Budget, pos = 0) {
     this.b = b
+    this.budget = budget
     this.pos = pos
   }
 
@@ -90,7 +100,17 @@ class Parser {
   }
 
   value(): PdfValue | PdfString {
+    if (++this.depth > MAX_DEPTH) throw new Error("PDF objects are nested too deeply")
+    try {
+      return this.read()
+    } finally {
+      this.depth--
+    }
+  }
+
+  private read(): PdfValue | PdfString {
     this.skipWs()
+    this.budget.object(VALUE)
     const c = this.b[this.pos]
     if (c === undefined) throw new Error("unexpected end of PDF")
     if (c === 0x2f /* / */) {
@@ -144,6 +164,7 @@ class Parser {
 
   dict(): PdfDict {
     this.pos += 2
+    this.budget.object(DICTIONARY)
     const d: PdfDict = new Map()
     for (;;) {
       this.skipWs()
@@ -158,119 +179,155 @@ class Parser {
   }
 
   hexString(): PdfString {
-    this.pos++
-    let hex = ""
-    while (this.pos < this.b.length && this.b[this.pos] !== 0x3e) {
-      const ch = String.fromCharCode(this.b[this.pos]!)
-      if (/[0-9A-Fa-f]/.test(ch)) hex += ch
-      this.pos++
-    }
-    this.pos++
-    if (hex.length % 2) hex += "0"
-    const out = new Uint8Array(hex.length / 2)
-    for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16)
-    return new PdfString(out)
+    const start = ++this.pos
+    while (this.pos < this.b.length && this.b[this.pos] !== 0x3e) this.pos++
+    const digits = this.b.subarray(start, this.pos++)
+    this.budget.object(digits.length / 2)
+    return new PdfString(hexBytes(digits))
   }
 
   literalString(): PdfString {
-    this.pos++
-    const out: number[] = []
+    const start = ++this.pos
+    // The end first, so that the bytes can be counted before they are kept.
     let depth = 1
-    while (this.pos < this.b.length) {
-      const c = this.b[this.pos++]!
-      if (c === 0x5c /* \ */) {
-        const n = this.b[this.pos++]!
-        const map: Record<number, number> = { 0x6e: 10, 0x72: 13, 0x74: 9, 0x62: 8, 0x66: 12, 0x28: 0x28, 0x29: 0x29, 0x5c: 0x5c }
-        if (map[n] !== undefined) out.push(map[n]!)
-        else if (n >= 0x30 && n <= 0x37) {
-          let v = n - 0x30
-          for (let k = 0; k < 2 && this.b[this.pos]! >= 0x30 && this.b[this.pos]! <= 0x37; k++) v = v * 8 + (this.b[this.pos++]! - 0x30)
-          out.push(v & 0xff)
-        } else if (n === 13) {
-          if (this.b[this.pos] === 10) this.pos++
-        } else if (n !== 10) out.push(n)
+    for (; this.pos < this.b.length; this.pos++) {
+      const c = this.b[this.pos]
+      if (c === 0x5c /* \ */) this.pos++
+      else if (c === 0x28) depth++
+      else if (c === 0x29 && --depth === 0) break
+    }
+    const end = Math.min(this.pos, this.b.length)
+    this.pos = end + 1
+    this.budget.object(end - start)
+    const out = new Uint8Array(end - start)
+    let size = 0
+    for (let i = start; i < end; ) {
+      const c = this.b[i++]!
+      if (c !== 0x5c) {
+        out[size++] = c
         continue
       }
-      if (c === 0x28) depth++
-      if (c === 0x29 && --depth === 0) break
-      out.push(c)
+      const n = this.b[i++]
+      if (n === undefined) break
+      const escaped = ESCAPES[n]
+      if (escaped !== undefined) out[size++] = escaped
+      else if (n >= 0x30 && n <= 0x37) {
+        let v = n - 0x30
+        for (let k = 0; k < 2 && this.b[i]! >= 0x30 && this.b[i]! <= 0x37; k++) v = v * 8 + (this.b[i++]! - 0x30)
+        out[size++] = v & 0xff
+      } else if (n === 13) {
+        if (this.b[i] === 10) i++
+      } else if (n !== 10) out[size++] = n
     }
-    return new PdfString(Uint8Array.from(out))
+    return new PdfString(out.slice(0, size))
   }
+}
+const ESCAPES: Readonly<Record<number, number>> = { 0x6e: 10, 0x72: 13, 0x74: 9, 0x62: 8, 0x66: 12, 0x28: 0x28, 0x29: 0x29, 0x5c: 0x5c }
+
+/** Pairs of hexadecimal digits as bytes; anything else is skipped, and a last single digit counts as x0. */
+const hexBytes = (digits: Uint8Array): Uint8Array => {
+  const out = new Uint8Array(Math.ceil(digits.length / 2))
+  let n = 0
+  for (const c of digits) {
+    const v = c >= 0x30 && c <= 0x39 ? c - 0x30 : c >= 0x41 && c <= 0x46 ? c - 0x37 : c >= 0x61 && c <= 0x66 ? c - 0x57 : -1
+    if (v < 0) continue
+    out[n >> 1]! |= n % 2 ? v : v << 4
+    n++
+  }
+  return out.slice(0, Math.ceil(n / 2))
 }
 
 // ---------------------------------------------------------------------------------------------
 // Filters
 
-const inflate = async (data: Uint8Array): Promise<Uint8Array> => {
-  // zlib ("deflate") first; some writers emit raw deflate.
-  for (const format of ["deflate", "deflate-raw"] as const) {
-    try {
-      const ds = new DecompressionStream(format)
-      const out = new Response(new Blob([data as Uint8Array<ArrayBuffer>]).stream().pipeThrough(ds))
-      return new Uint8Array(await out.arrayBuffer())
-    } catch {
-      // try next / fall through
-    }
-  }
-  // Truncated streams: decompress as much as possible.
-  return inflatePartial(data)
-}
-
-/** Best effort for slightly corrupt zlib data: read chunks until the decoder errors. */
-const inflatePartial = async (data: Uint8Array): Promise<Uint8Array> => {
-  const ds = new DecompressionStream("deflate")
+/** Decompress until the end, the first error or a limit. */
+const decompress = async (data: Uint8Array, format: "deflate" | "deflate-raw", budget: Budget): Promise<{ readonly chunks: Uint8Array[]; readonly size: number; readonly complete: boolean }> => {
+  const ds = new DecompressionStream(format)
   const writer = ds.writable.getWriter()
   writer.write(data as Uint8Array<ArrayBuffer>).catch(() => undefined)
   writer.close().catch(() => undefined)
   const reader = ds.readable.getReader()
   const chunks: Uint8Array[] = []
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      chunks.push(value)
+  let size = 0
+  for (;;) {
+    let value: Uint8Array | undefined
+    try {
+      value = (await reader.read()).value
+    } catch {
+      return { chunks, size, complete: false }
     }
-  } catch {
-    // keep what we have
+    if (!value) return { chunks, size, complete: true }
+    size += value.length
+    try {
+      budget.unpack(value.length, size)
+    } catch (e) {
+      // Without this, the rest would still be unpacked.
+      await reader.cancel().catch(() => undefined)
+      throw e
+    }
+    chunks.push(value)
   }
-  if (chunks.length === 0) throw new Error("FlateDecode failed")
-  const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0))
+}
+
+const inflate = async (data: Uint8Array, budget: Budget): Promise<Uint8Array> => {
+  // zlib ("deflate") first; some writers emit raw deflate.
+  let result = await decompress(data, "deflate", budget)
+  if (!result.complete) {
+    const raw = await decompress(data, "deflate-raw", budget)
+    if (raw.complete) result = raw
+    // Else truncated or slightly corrupt zlib data: keep what could be read.
+    else if (result.size === 0) throw new Error("FlateDecode failed")
+  }
+  const out = new Uint8Array(result.size)
   let o = 0
-  for (const c of chunks) {
+  for (const c of result.chunks) {
     out.set(c, o)
     o += c.length
   }
   return out
 }
 
-const asciiHex = (data: Uint8Array) => new Parser(Uint8Array.from([0x3c, ...data.filter((c) => c !== 0x3e), 0x3e])).hexString().bytes
+const asciiHex = (data: Uint8Array, budget: Budget) => {
+  budget.unpack(data.length / 2, data.length / 2)
+  return hexBytes(data)
+}
 
-const ascii85 = (data: Uint8Array): Uint8Array => {
-  const s = latin1(data).replace(/\s+/g, "").replace(/^<~/, "").replace(/~>.*$/, "")
-  const out: number[] = []
-  let group: number[] = []
-  for (const ch of s) {
-    if (ch === "z" && group.length === 0) {
-      out.push(0, 0, 0, 0)
-      continue
+const ascii85 = (data: Uint8Array, budget: Budget): Uint8Array => {
+  let start = 0
+  while (WS.has(data[start] ?? 0) && start < data.length) start++
+  if (data[start] === 0x3c && data[start + 1] === 0x7e) start += 2 // <~
+  // Five characters stand for four bytes, but a single z does, too.
+  let most = 4
+  for (let i = start; i < data.length; i++) most += data[i] === 0x7a ? 4 : 0.8
+  budget.unpack(most, most)
+  const out = new Uint8Array(Math.ceil(most))
+  let size = 0
+  let count = 0
+  let v = 0
+  const put = (n: number) => {
+    for (let k = 0; k < n; k++) out[size++] = (v >>> (24 - 8 * k)) & 255
+    count = v = 0
+  }
+  for (let i = start; i < data.length; i++) {
+    const c = data[i]!
+    if (WS.has(c)) continue
+    if (c === 0x7e) {
+      let next = i + 1
+      while (WS.has(data[next] ?? -1)) next++
+      if (data[next] === 0x3e) break // ~>
     }
-    group.push(ch.charCodeAt(0) - 33)
-    if (group.length === 5) {
-      let v = 0
-      for (const g of group) v = v * 85 + g
-      out.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255)
-      group = []
+    if (c === 0x7a && count === 0) put(4)
+    else {
+      v = v * 85 + c - 33
+      if (++count === 5) put(4)
     }
   }
-  if (group.length) {
-    const n = group.length
-    while (group.length < 5) group.push(84)
-    let v = 0
-    for (const g of group) v = v * 85 + g
-    out.push(...[(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255].slice(0, n - 1))
+  if (count) {
+    const n = count
+    while (count++ < 5) v = v * 85 + 84
+    put(n - 1)
   }
-  return Uint8Array.from(out)
+  return out.slice(0, size)
 }
 
 const unpredict = (data: Uint8Array, parms: PdfDict | undefined): Uint8Array => {
@@ -281,6 +338,7 @@ const unpredict = (data: Uint8Array, parms: PdfDict | undefined): Uint8Array => 
   const columns = num(parms?.get("Columns")) ?? 1
   const bpp = Math.max(1, Math.ceil((colors * bpc) / 8))
   const rowLen = Math.ceil((colors * bpc * columns) / 8)
+  if (!(rowLen > 0)) throw new Error("bad predictor")
   if (predictor === 2) {
     const out = Uint8Array.from(data)
     for (let r = 0; r < out.length; r += rowLen) for (let i = r + bpp; i < Math.min(r + rowLen, out.length); i++) out[i] = (out[i]! + out[i - bpp]!) & 255
@@ -288,6 +346,7 @@ const unpredict = (data: Uint8Array, parms: PdfDict | undefined): Uint8Array => 
   }
   // PNG predictors: each row prefixed by a filter-type byte.
   const rows = Math.floor(data.length / (rowLen + 1))
+  if (rows === 0) return new Uint8Array() // the length of a row is not to be trusted
   const out = new Uint8Array(rows * rowLen)
   let prev = new Uint8Array(rowLen)
   for (let r = 0; r < rows; r++) {
@@ -326,7 +385,7 @@ const paeth = (a: number, b: number, c: number) => {
 const num = (v: PdfValue | undefined) => (typeof v === "number" ? v : undefined)
 const name = (v: PdfValue | undefined) => (v instanceof PdfName ? v.name : undefined)
 
-const decodeStream = async (dict: PdfDict, data: Uint8Array, resolve: (v: PdfValue | undefined) => PdfValue | undefined): Promise<Uint8Array> => {
+const decodeStream = async (dict: PdfDict, data: Uint8Array, resolve: (v: PdfValue | undefined) => PdfValue | undefined, budget: Budget): Promise<Uint8Array> => {
   const f = resolve(dict.get("Filter"))
   const filters = Array.isArray(f) ? f.map((x) => name(resolve(x))) : f ? [name(f)] : []
   const p = resolve(dict.get("DecodeParms"))
@@ -334,9 +393,9 @@ const decodeStream = async (dict: PdfDict, data: Uint8Array, resolve: (v: PdfVal
   let out = data
   for (const [i, filter] of filters.entries()) {
     const parm = parms[i] instanceof Map ? (parms[i] as PdfDict) : undefined
-    if (filter === "FlateDecode" || filter === "Fl") out = unpredict(await inflate(out), parm)
-    else if (filter === "ASCIIHexDecode" || filter === "AHx") out = asciiHex(out)
-    else if (filter === "ASCII85Decode" || filter === "A85") out = ascii85(out)
+    if (filter === "FlateDecode" || filter === "Fl") out = unpredict(await inflate(out, budget), parm)
+    else if (filter === "ASCIIHexDecode" || filter === "AHx") out = asciiHex(out, budget)
+    else if (filter === "ASCII85Decode" || filter === "A85") out = ascii85(out, budget)
     else throw new Error(`unsupported stream filter ${filter}`)
   }
   return out
@@ -357,7 +416,7 @@ const indexOfBytes = (b: Uint8Array, needle: string, from: number) => {
 }
 
 /** Objects via the xref chain (authoritative for incremental updates). Undefined if the chain is unusable. */
-const readObjectsXref = async (b: Uint8Array): Promise<Map<number, PdfObject> | undefined> => {
+const readObjectsXref = async (b: Uint8Array, budget: Budget): Promise<Map<number, PdfObject> | undefined> => {
   const text = latin1(b)
   const sx = text.lastIndexOf("startxref")
   if (sx < 0) return undefined
@@ -373,7 +432,7 @@ const readObjectsXref = async (b: Uint8Array): Promise<Map<number, PdfObject> | 
   const parseObjAt = (offset: number) => {
     const at = objAt(offset)
     if (!at) throw new Error(`no object at offset ${offset}`)
-    const p = new Parser(b, at.off + at.m[0].length)
+    const p = new Parser(b, budget, at.off + at.m[0].length)
     const value = p.value()
     p.skipWs()
     const save = p.pos
@@ -402,7 +461,7 @@ const readObjectsXref = async (b: Uint8Array): Promise<Map<number, PdfObject> | 
       let trailer: PdfDict
       const tableAt = [offset, offset + Math.max(0, header)].find((o) => text.startsWith("xref", o))
       if (tableAt !== undefined) {
-        const p = new Parser(b, tableAt + 4)
+        const p = new Parser(b, budget, tableAt + 4)
         for (;;) {
           p.skipWs()
           const t = p.token()
@@ -411,6 +470,7 @@ const readObjectsXref = async (b: Uint8Array): Promise<Map<number, PdfObject> | 
           p.skipWs()
           const count = Number(p.token())
           for (let i = 0; i < count; i++) {
+            budget.object(ENTRY)
             p.skipWs()
             const off = Number(p.token())
             p.skipWs()
@@ -435,7 +495,7 @@ const readObjectsXref = async (b: Uint8Array): Promise<Map<number, PdfObject> | 
       const o = parseObjAt(off)
       if (!(o.value instanceof Map) || o.streamStart === undefined) throw new Error("bad xref stream")
       const dict = o.value
-      const data = await decodeStream(dict, b.subarray(o.streamStart, o.streamStart + lengthOf(dict, o.streamStart, num)), (v) => v)
+      const data = await decodeStream(dict, b.subarray(o.streamStart, o.streamStart + lengthOf(dict, o.streamStart, num)), (v) => v, budget)
       const w = (dict.get("W") as number[]).map(Number)
       const index = (dict.get("Index") as number[] | undefined) ?? [0, num(dict.get("Size")) ?? 0]
       const rowLen = w[0]! + w[1]! + w[2]!
@@ -449,6 +509,7 @@ const readObjectsXref = async (b: Uint8Array): Promise<Map<number, PdfObject> | 
       for (let i = 0; i < index.length; i += 2)
         for (let k = 0; k < index[i + 1]!; k++, row++) {
           if ((row + 1) * rowLen > data.length) break
+          budget.object(ENTRY)
           const n = index[i]! + k
           const type = field(row, 0, w[0]!, 1)
           const f2 = field(row, w[0]!, w[1]!, 0)
@@ -482,7 +543,7 @@ const readObjectsXref = async (b: Uint8Array): Promise<Map<number, PdfObject> | 
   if (missing.length) {
     // Wrong offsets in the xref table (common in hand-edited or badly written PDFs): fill the gaps
     // from a full scan, keeping every object the xref located correctly.
-    const scanned = await readObjectsScan(b)
+    const scanned = await readObjectsScan(b, budget)
     for (const n of missing) {
       const o = scanned.get(n)
       if (o) objects.set(n, o)
@@ -501,16 +562,16 @@ const readObjectsXref = async (b: Uint8Array): Promise<Map<number, PdfObject> | 
       const s = objects.get(e.stream)
       if (s?.stream && s.value instanceof Map) {
         try {
-          const data = await decodeStream(s.value, s.stream.data, (v) => (v instanceof PdfRef ? (objects.get(v.num)?.value as PdfValue) : v))
+          const data = await decodeStream(s.value, s.stream.data, (v) => (v instanceof PdfRef ? (objects.get(v.num)?.value as PdfValue) : v), budget)
           const count = num(s.value.get("N")) ?? 0
           const first = num(s.value.get("First")) ?? 0
-          const hp = new Parser(data)
+          const hp = new Parser(data, budget)
           const offs: number[] = []
           for (let i = 0; i < count; i++) {
             hp.value()
             offs.push(hp.value() as number)
           }
-          members = offs.map((off) => new Parser(data, first + off).value())
+          members = offs.map((off) => new Parser(data, budget, first + off).value())
         } catch {
           // ignore
         }
@@ -523,14 +584,18 @@ const readObjectsXref = async (b: Uint8Array): Promise<Map<number, PdfObject> | 
   return objects
 }
 
-const readObjects = async (b: Uint8Array): Promise<Map<number, PdfObject>> => (await readObjectsXref(b)) ?? readObjectsScan(b)
+const readObjects = async (b: Uint8Array, budget: Budget): Promise<Map<number, PdfObject>> => {
+  const objects = (await readObjectsXref(b, budget)) ?? (await readObjectsScan(b, budget))
+  if (budget.exceeded) throw budget.exceeded
+  return objects
+}
 
 /** Fallback without xref: scan for "n g obj", skipping stream bodies; later definitions win. */
-const readObjectsScan = async (b: Uint8Array): Promise<Map<number, PdfObject>> => {
+const readObjectsScan = async (b: Uint8Array, budget: Budget): Promise<Map<number, PdfObject>> => {
   const text = latin1(b)
   const matches = [...text.matchAll(OBJ_RE)].filter((m) => m.index === 0 || WS.has(b[m.index - 1]!) || DELIM.has(b[m.index - 1]!))
   const parseAt = (m: RegExpMatchArray) => {
-    const p = new Parser(b, m.index! + m[0].length)
+    const p = new Parser(b, budget, m.index! + m[0].length)
     const value = p.value()
     p.skipWs()
     const save = p.pos
@@ -601,15 +666,15 @@ const readObjectsScan = async (b: Uint8Array): Promise<Map<number, PdfObject>> =
     const dict = o.value
     if (!(dict instanceof Map) || name(dict.get("Type")) !== "ObjStm" || !o.stream) continue
     try {
-      const data = await decodeStream(dict, o.stream.data, (v) => resolveRaw(v))
+      const data = await decodeStream(dict, o.stream.data, (v) => resolveRaw(v), budget)
       const count = num(dict.get("N")) ?? 0
       const first = num(dict.get("First")) ?? 0
-      const hp = new Parser(data)
+      const hp = new Parser(data, budget)
       const pairs: Array<[number, number]> = []
       for (let i = 0; i < count; i++) pairs.push([hp.value() as number, hp.value() as number])
       for (const [objNum, off] of pairs) {
         if (raw.has(objNum) && objects.has(objNum)) continue
-        objects.set(objNum, { value: new Parser(data, first + off).value() })
+        objects.set(objNum, { value: new Parser(data, budget, first + off).value() })
       }
     } catch {
       // ignore broken object stream
@@ -634,7 +699,8 @@ export interface Attachment {
 }
 
 export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> => {
-  const objects = await readObjects(pdf)
+  const budget = new Budget()
+  const objects = await readObjects(pdf, budget)
   const resolve = (v: PdfValue | PdfString | undefined): PdfValue | undefined => {
     for (let i = 0; i < 32 && v instanceof PdfRef; i++) v = objects.get(v.num)?.value
     return v instanceof PdfString ? undefined : v
@@ -655,13 +721,14 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
     const nameRaw = fs.get("UF") ?? fs.get("F")
     const fileName = decodeText(nameRaw instanceof PdfRef ? objects.get(nameRaw.num)?.value : nameRaw) ?? `attachment-${streamNum}`
     try {
-      const bytes = await decodeStream(stream.value, stream.stream.data, resolve)
+      const bytes = await decodeStream(stream.value, stream.stream.data, resolve, budget)
       const rel = name(resolve(fs.get("AFRelationship")))
       out.push({ name: fileName, bytes, ...(rel ? { relationship: rel } : {}) })
     } catch {
       // undecodable attachment: skip
     }
   }
+  if (budget.exceeded) throw budget.exceeded
   return out
 }
 
@@ -687,5 +754,9 @@ export const extractInvoiceFromPdf = async (pdf: Uint8Array): Promise<ExtractRes
       ok: false,
       error: attachments.length ? `no invoice XML among the PDF's attachments (${names.join(", ")})` : "the PDF has no embedded files; it is not a ZUGFeRD / Factur-X invoice",
     }
+  // Parsed, an element takes up many times the space of its tags.
+  let markup = 0
+  for (const c of chosen.bytes) if (c === 0x3c /* < */ || c === 0x3d /* = */) markup++
+  if (markup > MAX_MARKUP) return { ok: false, error: `the invoice in the PDF is too large: it has more than ${MAX_MARKUP / 1e6} million tags and attributes` }
   return { ok: true, value: { name: chosen.name, bytes: chosen.bytes, attachments: names } }
 }

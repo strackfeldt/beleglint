@@ -1,0 +1,101 @@
+// PDFs that are small but describe very much. Each is read in a process of its own, whose memory is measured.
+import { execFile } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { promisify } from "node:util"
+import { deflateRawSync, deflateSync } from "node:zlib"
+import { afterAll, describe, expect, it } from "vitest"
+import { listAttachments } from "../src/pdf/extract.ts"
+import { makePdf } from "./helpers/pdf.ts"
+
+const MB = 1024 * 1024
+const dir = mkdtempSync(join(tmpdir(), "beleglint-limits-"))
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+type Part = string | Uint8Array
+const pdf = (objects: ReadonlyArray<ReadonlyArray<Part>>, end: string | ((offsets: number[]) => string) = "trailer\n<< /Root 1 0 R >>\n%%EOF\n") => {
+  const chunks: Uint8Array[] = []
+  let at = 0
+  const push = (part: Part) => {
+    const bytes = typeof part === "string" ? Buffer.from(part, "latin1") : part
+    chunks.push(bytes)
+    at += bytes.length
+  }
+  push("%PDF-1.7\n")
+  const offsets = objects.map((parts, i) => {
+    const offset = at
+    ;[`${i + 1} 0 obj\n`, ...parts, "\nendobj\n"].forEach(push)
+    return offset
+  })
+  push(typeof end === "string" ? end : end([...offsets, at]))
+  return Buffer.concat(chunks)
+}
+const stream = (entries: string, data: Uint8Array): Part[] => [`<< ${entries} /Length ${data.length} >>\nstream\n`, data, "\nendstream"]
+const attached = (entries: string, data: Uint8Array, copies = 1) => {
+  const files = Array.from({ length: copies }, (_, i) => [[`<< /Type /Filespec /F (${i}.xml) /EF << /F ${2 * i + 3} 0 R >> >>`], stream(entries, data)])
+  return pdf([["<< /Type /Catalog >>"], ...files.flat()])
+}
+const xrefStream = (entries: string, data: Uint8Array) => pdf([["<< /Type /Catalog >>"], stream(`/Type /XRef /Root 1 0 R /Filter /FlateDecode ${entries}`, data)], (o) => `startxref\n${o[1]}\n%%EOF\n`)
+const objectStream = (entries: string, data: Uint8Array) => pdf([["<< /Type /Catalog >>"], stream(`/Type /ObjStm /Filter /FlateDecode ${entries}`, data)])
+
+const zeros = (mb: number) => deflateSync(Buffer.alloc(mb * MB))
+const invoice = (body: string) => Buffer.from(`<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100">${body}</rsm:CrossIndustryInvoice>`)
+
+const read = async (bytes: Uint8Array, name: string) => {
+  const file = join(dir, `${name.replace(/\W/g, "-")}.pdf`)
+  writeFileSync(file, bytes)
+  const code = `import { readFileSync } from "node:fs"
+import { validate } from ${JSON.stringify(new URL("../src/index.ts", import.meta.url).href)}
+const error = await validate(readFileSync(process.argv[1])).then(() => "none", (e) => e.name + ": " + e.message)
+console.log(JSON.stringify({ error, mb: process.resourceUsage().maxRSS / 1024 }))`
+  const { stdout } = await promisify(execFile)(process.execPath, ["--conditions=source", "--max-old-space-size=600", "--input-type=module", "-e", code, file], { timeout: 25_000 })
+  return JSON.parse(stdout) as { error: string; mb: number }
+}
+
+describe("a small PDF cannot use up the memory", () => {
+  const PART = "one of its parts unpacks to more than 100 MB"
+  const TOTAL = "it unpacks to more than 200 MB"
+  const OBJECTS = "it has too many objects"
+  it.concurrent.each<readonly [string, () => Uint8Array, string]>([
+    ["a large part", () => attached("/Filter /FlateDecode", zeros(1000)), PART],
+    ["a large part as raw deflate", () => attached("/Filter /FlateDecode", deflateRawSync(Buffer.alloc(300 * MB))), PART],
+    ["a large part that is cut off", () => attached("/Filter /FlateDecode", zeros(300).subarray(0, -1000)), PART],
+    ["parts that are large together", () => attached("/Filter /FlateDecode", zeros(60), 20), TOTAL],
+    ["chained filters", () => attached("/Filter [/FlateDecode /FlateDecode]", deflateSync(zeros(300))), PART],
+    ["filters whose steps are large together", () => attached("/Filter [/FlateDecode /ASCII85Decode]", deflateSync(Buffer.alloc(14 * MB, "z")), 3), TOTAL],
+    ["ASCII85", () => attached("/Filter [/FlateDecode /ASCII85Decode]", deflateSync(Buffer.alloc(90 * MB, "z"))), PART],
+    ["an object stream", () => objectStream("/N 1 /First 4", zeros(300)), PART],
+    ["an object stream with many objects", () => objectStream("/N 1 /First 4", deflateSync(Buffer.from(`5 0 [${"<<>>".repeat(20_000_000)}]`))), OBJECTS],
+    ["an object stream that repeats one object", () => objectStream("/N 100000 /First 1000000", deflateSync(Buffer.from(Array.from({ length: 100_000 }, (_, i) => `${i + 10} 0 `).join("").padEnd(1_000_000) + `[${"0 ".repeat(100_000)}]`))), OBJECTS],
+    ["an object stream with a long text", () => objectStream("/N 1 /First 4", deflateSync(Buffer.from(`5 0 [${`(${"a".repeat(1_000_000)})`.repeat(90)}]`))), "none"],
+    ["a cross-reference stream", () => xrefStream("/W [1 2 1] /Size 9", zeros(300)), PART],
+    ["a cross-reference stream with many entries", () => xrefStream("/W [1 2 1] /Size 900000000", zeros(90)), OBJECTS],
+    ["a cross-reference stream with empty entries", () => xrefStream("/W [0 0 0] /Size 900000000", zeros(1)), OBJECTS],
+    ["a cross-reference table", () => pdf([["<< /Type /Catalog >>"]], (o) => `xref\n0 900000000000\ntrailer\n<< /Root 1 0 R >>\nstartxref\n${o[1]}\n%%EOF\n`), OBJECTS],
+    ["a predictor with long rows", () => attached("/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4000000000 >>", zeros(1)), "none"],
+    ["a predictor without columns", () => attached("/Filter /FlateDecode /DecodeParms << /Predictor 2 /Columns 0 >>", zeros(1)), "none"],
+    ["an invoice of many elements", () => attached("/Filter /FlateDecode", deflateSync(invoice("<a>1</a>".repeat(10_000_000)))), "more than 4 million tags"],
+  ])("%s", async (name, make, expected) => {
+    const { error, mb } = await read(make(), name)
+    if (expected === "none") expect(error).toMatch(/^beleglint\/InputError: .*(no embedded files|no invoice XML)/)
+    else expect(error).toMatch(/^beleglint\/InputError: .*too large: /)
+    if (expected !== "none") expect(error).toContain(expected)
+    expect(mb).toBeLessThan(600)
+  })
+
+  it("reads objects that are nested without end", async () => {
+    expect((await read(pdf([["[".repeat(1_000_000)]]), "nested")).error).toContain("no embedded files")
+  })
+})
+
+describe("large but real", () => {
+  it("reads an invoice next to 90 MB of other attachments", async () => {
+    const xml = readFileSync(new URL("fixtures/xrechnung.cii.xml", import.meta.url))
+    const noise = new Uint8Array(45 * MB)
+    for (let i = 0; i < noise.length; i += 65536) crypto.getRandomValues(noise.subarray(i, i + 65536))
+    const large = await makePdf([{ name: "plan-1.pdf", bytes: noise }, { name: "xrechnung.xml", bytes: xml }, { name: "plan-2.pdf", bytes: noise }], { compress: true }) // prettier-ignore
+    const files = await listAttachments(large)
+    expect(files.map((f) => f.bytes.length)).toEqual([noise.length, xml.length, noise.length])
+  })
+})
