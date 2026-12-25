@@ -23,7 +23,7 @@ const needs = <T extends z.ZodObject>(schema: T, kind: "oneOf" | "anyOf", ...gro
       },
       `Needs ${kind === "oneOf" ? "either " : ""}${groups.map((group) => group.join(" with ")).join(" or ")}`,
     )
-    .meta({ allOf: [...((schema.meta()?.["allOf"] as Array<object> | undefined) ?? []), { [kind]: groups.map((required) => ({ required })) }] })
+    .meta({ allOf: [...((schema.meta()?.["allOf"] as Array<object> | undefined) ?? []), { [kind]: groups.map((required) => ({ required, ...(kind === "oneOf" ? { not: { anyOf: groups.filter((g) => g !== required).flat().map((key) => ({ required: [key] })) } } : {}) })) }] })
 
 const build = (draft: boolean) => {
   /** A field an invoice must have. In a draft the user can still fill it in. */

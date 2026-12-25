@@ -675,6 +675,7 @@ describe("input checks", () => {
     [minimal, "payment.code", "99", ["payment.code -"]],
     [minimal, "seller.vatId", "D", ["seller.vatId BR-CO-09"]],
     [minimal, "seller.vatId", "A 123", ["seller.vatId BR-CO-09"]],
+    [minimal, "seller.vatId", " 123456", ["seller.vatId BR-CO-09"]],
     [full, "allowances.0.vat", { category: "S", rate: 0 }, ["allowances[0].vat.rate BR-S-06"]],
     [full, "charges.0.vat", { category: "L", rate: -1 }, ["charges[0].vat.rate BR-IG-07"]],
     [{ ...full, seller: { ...full.seller, vatId: "DE1" } }, "allowances.0.vat", { category: "O" }, ["seller.vatId BR-O-03", "buyer.vatId BR-O-03", "taxRepresentative BR-O-03", "lines[0].vat.category BR-O-11"]],
@@ -795,6 +796,7 @@ describe("what only one syntax can hold", () => {
     ["a foreign item with split payment", "cii", { ...split, seller: { ...minimal.seller, vatId: "IT12345678901", address: italian }, buyer: { ...minimal.buyer, address: italian } }, "lines[0].originCountry BR-B-01"],
     ["a rate below 0.5 % (M)", "cii", one({ category: "M", rate: "0.25" }), "lines[0].vat.rate BR-CO-17"],
     ["a rate below 0.5 % (L)", "cii", one({ category: "L", rate: "0.499" }), "lines[0].vat.rate BR-CO-17"],
+    ["a space before the VAT ID", "ubl", { ...minimal, seller: { ...minimal.seller, vatId: " DE123456789" } }, "seller.vatId BR-CO-09"],
     ["a payee with the seller's trading name", "cii", withPayee({ tradingName: "Muster" }, { name: "Muster" }), "payee.name BR-17"],
     ["a payee with the seller's identifier in another scheme", "cii", withPayee({ identifiers: [{ value: "123", scheme: "0088" }] }, { identifier: { value: "123", scheme: "0002" } }), "payee.identifier BR-17"],
     ["several preceding invoices", "ubl", { ...minimal, precedingInvoices: [{ number: "1" }, { number: "2" }] }, "precedingInvoices[1] -"],
@@ -819,6 +821,15 @@ describe("what only one syntax can hold", () => {
     ["negative VAT that is zero in the second currency, without XRechnung", correction(0), "en16931"],
   ])("both can hold %s", async (_, input, profile = "xrechnung") => {
     for (const syntax of SYNTAXES) expect((await createInvoice(input as InvoiceInput, { syntax, profile })).report?.valid).toBe(true)
+  })
+
+  it.each(["1000", "125"])("neither can hold a standard rate below 0.5 %% with VAT of 0.50 or more (%s)", async (unitPrice) => {
+    for (const syntax of SYNTAXES) {
+      const error = await createInvoice(one({ category: "S", rate: "0.4" }, { unitPrice }) as InvoiceInput, { syntax }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(InvoiceInputError)
+      expect(brief((error as InvoiceInputError).issues)).toEqual(["lines[0].vat.rate BR-CO-17"])
+      expect((error as InvoiceInputError).message).not.toContain("Use CII")
+    }
   })
 
   // A rejection by the rules would mean that an input check is missing.

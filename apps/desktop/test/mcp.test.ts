@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import type { CoreInvoiceInput, InvoiceInput } from "beleglint/create"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -182,8 +183,17 @@ describe("schema", () => {
     ["B without a rate", { lines: [{ ...line, vat: { category: "B" } }] }],
     ["E without a reason", { lines: [{ ...line, vat: { category: "E" } }] }],
     ["a charge without a reason", { charges: [{ amount: 10, vat: line.vat }] }],
+    ["an amount and only a percentage", { charges: [{ reason: "x", amount: 10, percent: 5, vat: line.vat }] }],
+    ["an amount and only a base amount", { charges: [{ reason: "x", amount: 10, baseAmount: 5, vat: line.vat }] }],
+    ["a percentage without its base amount", { charges: [{ reason: "x", percent: 5, vat: line.vat }] }],
     ["an amount and a percentage", { lines: [{ ...line, charges: [{ reason: "x", amount: 10, percent: 5, baseAmount: 5 }] }] }],
-  ])("rejects %s in an invoice, but not in a draft", (_, change) => {
+  ])("rejects %s in an invoice, but not in a draft", async (_, change) => {
+    // What the client sees must say the same as the check here.
+    const { tools } = await client.listTools()
+    const published = (name: string) => new AjvJsonSchemaValidator().getValidator(tools.find((t) => t.name === name)!.inputSchema as never)
+    const create = published("create_invoice")
+    expect(create({ invoice }).valid).toBe(true)
+    expect(create({ invoice: { ...invoice, ...change } }).valid).toBe(false)
     expect(invoiceSchema.safeParse({ ...invoice, ...change }).success).toBe(false)
     expect(draftSchema.safeParse({ ...invoice, ...change }).success).toBe(true)
   })

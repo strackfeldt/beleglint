@@ -50,6 +50,12 @@ describe("newDraft", () => {
     const iban = { method: "transfer", iban: "DE1", furtherAccounts: [{ iban: "DE2" }] }
     expect(next(iban).payment).toEqual(iban)
   })
+  it("does not pay the payee of the previous invoice", () => {
+    const payment = { method: "transfer", code: "30", accountId: "00123", accountName: "Factor", furtherAccounts: [{ iban: "DE2" }] }
+    const draft = newDraft("2026-12-25", { seller, payee: { name: "Factor" }, payment })
+    expect(draft.payment).toEqual({ method: "transfer" })
+    expect(draft).not.toHaveProperty("payee")
+  })
   it("replaces the card of the previous customer by a transfer", () => {
     expect(next({ method: "card", code: "54", cardNumber: "4711", cardholder: "x" }).payment).toEqual({ method: "transfer" })
   })

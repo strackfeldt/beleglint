@@ -7,6 +7,15 @@ import { creditorIdOf, noteOf } from "./shared.ts"
 import { type Calculated, rateOf } from "./totals.ts"
 import type { CoreInvoiceInput } from "./types.ts"
 
+/** The rule rounds the rate to a whole number, and then expects no VAT for 0. In CII it leaves out L and M. */
+const checkLowRates = (groups: Calculated["groups"], syntax: "ubl" | "cii", issues: Issues) => {
+  for (const { category, rate, tax, path } of groups) {
+    const ciiAccepts = category === "L" || category === "M"
+    if (rate === "0" || minus(exact(rate), exact("0.5")).units >= 0n || (tax < 50n && tax >= -50n) || (syntax === "cii" && ciiAccepts)) continue
+    issues.add([...path, "rate"], `The official ${ciiAccepts ? "UBL " : ""}rules only accept a rate below 0.5 % if its VAT is less than 0.50.${ciiAccepts ? " Use CII." : ""}`, "BR-CO-17")
+  }
+}
+
 const checkUbl = (invoice: CoreInvoiceInput, { groups }: Calculated, issues: Issues) => {
   const { seller, payee, payment } = invoice
 
@@ -27,10 +36,7 @@ const checkUbl = (invoice: CoreInvoiceInput, { groups }: Calculated, issues: Iss
       if (originCountry !== undefined && originCountry !== "IT") issues.add(["lines", i, "originCountry"], "With VAT category B, the official UBL rules only accept items from Italy. Use CII, or leave the country out.", "BR-B-01")
     })
 
-  // The rule rounds the rate to a whole number, and then expects no VAT for 0.
-  for (const { rate, tax, path } of groups)
-    if (rate !== "0" && minus(exact(rate), exact("0.5")).units < 0n && (tax >= 50n || tax < -50n))
-      issues.add([...path, "rate"], `The official UBL rules only accept a rate below 0.5 % if its VAT is less than 0.50. Use CII.`, "BR-CO-17")
+  checkLowRates(groups, "ubl", issues)
 
   // The rule compares these without regard to what kind of name or identifier they are.
   if (!payee) return
@@ -43,8 +49,13 @@ const checkUbl = (invoice: CoreInvoiceInput, { groups }: Calculated, issues: Iss
   if (payeeCreditorId !== undefined && sellerIds.includes(payeeCreditorId)) issues.add(["payment", "creditorId"], clash, "BR-17")
 }
 
-const checkCii = (invoice: CoreInvoiceInput, { totals }: Calculated, issues: Issues) => {
+const checkCii = (invoice: CoreInvoiceInput, { totals, groups }: Calculated, issues: Issues) => {
   const { seller, payee, taxCurrency } = invoice
+
+  for (const party of ["seller", "buyer", "taxRepresentative"] as const)
+    if (/^\s/.test(invoice[party]?.vatId ?? "")) issues.add([party, "vatId"], "The official CII rules do not accept a space before the VAT ID. Remove it.", "BR-CO-09")
+
+  checkLowRates(groups, "cii", issues)
 
   if ((invoice.precedingInvoices?.length ?? 0) > 1) issues.add(["precedingInvoices", 1], "CII holds one preceding invoice. Use UBL to refer to several.")
 

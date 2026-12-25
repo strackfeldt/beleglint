@@ -149,9 +149,9 @@ const address = (ids: { city?: string; postalCode?: string; country: string }) =
     country: required("country code", country, ids.country),
   })
 
-/** The rules check the country prefix, but the UBL rule accepts a single letter, also before a space. */
+/** The rules check the country prefix, but the UBL rule accepts a single letter beside a space. A space before a whole prefix is left to `checkSyntax`. */
 const vatId: Check = (value, path, issues) => {
-  if (typeof value === "string" && /^\s*(\S\s|\S{1,2}\s*$)/.test(value)) issues.add(path, `Expected a VAT ID with country prefix, such as "DE123456789"; got ${show(value)}.`, "BR-CO-09")
+  if (typeof value === "string" && /^\s*(\S\s|\S{1,2}\s*$)|^\s+(?!1A|[A-Z]{2})\S/.test(value)) issues.add(path, `Expected a VAT ID with country prefix, such as "DE123456789"; got ${show(value)}.`, "BR-CO-09")
   else text(value, path, issues)
 }
 

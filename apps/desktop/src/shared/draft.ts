@@ -43,9 +43,10 @@ export const newLine = () => ({ unit: "C62", vat: { category: "S", rate: "19" } 
  * The payment details that belong to the seller. The debtor's account, the mandate and references belong to one
  * customer or invoice. So does a card, which the form cannot edit either; a transfer takes its place.
  */
-const sellerPayment = (payment: unknown): Container => {
-  if (getAt(payment, ["method"]) === "card") return { method: "transfer" }
-  // The payee is not kept, so neither is its identifier.
+const sellerPayment = ({ payment, payee }: Draft): Container => {
+  const method = getAt(payment, ["method"])
+  // With a payee, such as a factoring company, the accounts of a transfer are theirs. The payee is not kept.
+  if (method === "card" || (method === "transfer" && !isEmpty(payee))) return { method: "transfer" }
   const debit = getAt(payment, ["creditorIdOwner"]) === "payee" ? [] : ["creditorId"]
   const own = ["method", "code", "iban", "accountId", "bic", "accountName", "furtherAccounts", ...debit].flatMap((key) => {
     const value = getAt(payment, [key])
@@ -60,7 +61,7 @@ export const newDraft = (today: string, previous: Draft = {}): Draft => ({
   issueDate: today,
   seller: previous.seller ?? { address: { country: "DE" }, electronicAddress: { scheme: "EM" } },
   buyer: { address: { country: "DE" }, electronicAddress: { scheme: "EM" } },
-  payment: sellerPayment(previous.payment),
+  payment: sellerPayment(previous),
   lines: [newLine()],
 })
 

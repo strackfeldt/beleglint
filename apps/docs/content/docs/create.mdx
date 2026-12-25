@@ -239,12 +239,13 @@ Not in UBL:
 - A note with three characters between its first two number signs, such as `#REG#…` or `Order #123# cancelled`. UBL has no field for the subject of a note, so EN 16931 puts the code before the text, and this text would be read as a code. Give a code as `subjectCode`.
 - `dueDate` in a credit note without `payment`, because it is stated there
 - `originCountry` other than Italy with VAT category `B`
-- A VAT rate below 0.5 % if its VAT is 0.50 or more
+- A VAT rate below 0.5 % with category `L` or `M` if its VAT is 0.50 or more. With `S` and `B`, neither syntax accepts it.
 - A payee with the trading name of the seller, or with the value of one of the seller's identifiers, even in another scheme
 
 Not in CII:
 
 - More than one entry in `precedingInvoices`
+- A space before a `vatId`
 - Rate 0 for VAT category `L`
 - `taxCurrency.vat` of 0 if the VAT total is negative, or the other way round (XRechnung only)
 - A payee with the value of the seller's `registrationId`, even in another scheme

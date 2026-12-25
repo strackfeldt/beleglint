@@ -239,12 +239,13 @@ Nicht in UBL:
 - Eine Bemerkung mit drei Zeichen zwischen den ersten beiden Rauten, etwa `#REG#…` oder `Auftrag #123# storniert`. UBL hat kein Feld für das Thema einer Bemerkung, deshalb stellt EN 16931 den Code vor den Text, und dieser Text würde als Code gelesen. Gib einen Code als `subjectCode` an.
 - `dueDate` in einer Gutschrift ohne `payment`, weil es dort steht
 - Ein anderer `originCountry` als Italien bei Steuerkategorie `B`
-- Ein Steuersatz unter 0,5 %, wenn die Steuer 0,50 oder mehr beträgt
+- Ein Steuersatz unter 0,5 % bei Kategorie `L` oder `M`, wenn die Steuer 0,50 oder mehr beträgt. Bei `S` und `B` lassen ihn beide Syntaxen nicht zu.
 - Ein Zahlungsempfänger mit dem Handelsnamen des Verkäufers oder dem Wert einer seiner Kennungen, auch in einem anderen Schema
 
 Nicht in CII:
 
 - Mehr als ein Eintrag in `precedingInvoices`
+- Ein Leerzeichen vor einer `vatId`
 - Ein Satz von 0 bei Steuerkategorie `L`
 - `taxCurrency.vat` von 0 bei negativer Umsatzsteuer oder umgekehrt (nur XRechnung)
 - Ein Zahlungsempfänger mit dem Wert der `registrationId` des Verkäufers, auch in einem anderen Schema
