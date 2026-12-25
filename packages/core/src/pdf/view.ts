@@ -5,6 +5,7 @@ import { INVOICE_CODES, isCreditNote } from "../create/codes.ts"
 import { exact, format, minus } from "../create/decimal.ts"
 import type { Document, Element } from "../dom.ts"
 import { prepaidAmount } from "../read/values.ts"
+import { FACTORED, WITHOUT_CLAIM } from "./claims.ts"
 import { LABELS, type Labels, type Language } from "./labels.ts"
 
 export type Pairs = ReadonlyArray<readonly [label: string, value: string]>
@@ -49,13 +50,6 @@ export interface InvoiceView {
   readonly amounts: ReadonlySet<string>
 }
 
-/**
- * Types that claim no payment, such as a pro forma invoice, a valuation or a document for customs, or that do not say
- * clearly who pays, such as a commission note or the reversal of a debit.
- */
-const WITHOUT_CLAIM = new Set(["102", "130", "202", "203", "204", "325", "382", "456", "457", "458", "553", "751", "817", "870", "935"])
-/** Types whose claim was sold to someone else, who is named as the payee. */
-const FACTORED = new Set(["393", "396", "472", "473", "501", "502"])
 /** For the programs that exchange the invoice; they say nothing about the invoice itself. The guide names them. */
 const TECHNICAL = new Set(["GuidelineSpecifiedDocumentContextParameter", "BusinessProcessSpecifiedDocumentContextParameter"])
 /** How a value is written, not what it says. */
@@ -432,8 +426,21 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
       ])
       return { account: pairs.filter(([, value]) => isShort(value)), texts: each(pairs.filter(([, value]) => !isShort(value))) }
     })
+  // --- Who owes whom -----------------------------------------------------------------------------
+  const typeCode = r.text(head, "TypeCode")
+  const credit = isCreditNote(typeCode)
+  const amountDue = sum("DuePayableAmount")
+  const isNegative = amountDue.startsWith("−")
+  const debtor = credit === isNegative ? "buyer" : "seller"
+  const claims = !WITHOUT_CLAIM.includes(typeCode) && (credit || (INVOICE_CODES as ReadonlyArray<string>).includes(typeCode))
+  // An address or a phone number does not say who it is.
+  const isIdentified = payee.name !== "" || payee.groups.flat().some(([label]) => [t.tradingName, t.id, t.registration].includes(label))
+  /** Someone other than the seller is to be paid, but the invoice does not say who. */
+  const lacksPayee = claims && debtor === "buyer" && !(amountDue && isZero(amountDue)) && !isIdentified && (payee.groups.length > 0 || FACTORED.includes(typeCode))
+
   // Who gets the money stands next to the account, as it is not the seller.
-  const first = present([[t.payee, payee.name], ...(means[0]?.account ?? [])])
+  const payeeName = payee.name || (lacksPayee ? t.missing : "")
+  const first = present([[t.payee, payeeName], ...(means[0]?.account ?? [])])
   const accounts: Groups = [first, ...(means[0]?.texts ?? []), ...means.slice(1).flatMap((m) => [m.account, ...m.texts])].filter((pairs) => pairs.length)
   const payment: Groups = [
     ...accounts,
@@ -459,7 +466,6 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
   const ofKind = (code: string) => documents.filter((d) => d.kind === code).map(documentText).join("\n")
   const project = r.first(agreement, "SpecifiedProcuringProject")
   const projectName = r.text(project, "Name")
-  const typeCode = r.text(head, "TypeCode")
   const invoiceNumber = r.text(head, "ID")
   const summary = present([
     [t.date, date(head, "IssueDateTime")],
@@ -480,10 +486,9 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     [t.accounting, r.texts(settlement, "ReceivableSpecifiedTradeAccountingAccount/ID").join("\n")],
   ])
   const notes = r.all(head, "IncludedNote").map(note).filter(Boolean).map(discount)
-  const credit = isCreditNote(typeCode)
 
   const sections = [
-    { title: t.payment, groups: payment, ...(payee.name ? { payee: { pair: [t.payee, payee.name] as const, groups: accounts.length } } : {}) },
+    { title: t.payment, groups: payment, ...(payeeName ? { payee: { pair: [t.payee, payeeName] as const, groups: accounts.length } } : {}) },
     // The name alone stands above.
     ...(payee.groups.flat().some(([label]) => label !== t.name) ? [payee] : []),
     other(t.shipTo, r.first(delivery, "ShipToTradeParty")),
@@ -492,14 +497,8 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     other(t.representative, r.first(agreement, "SellerTaxRepresentativeTradeParty")),
     { title: t.attachments, groups: documents.filter((d) => d.kind !== "50" && d.kind !== "130").map((d, i) => [[String(i + 1), documentText(d)] as const]) },
   ]
-  const amountDue = sum("DuePayableAmount")
   const payable = [credit ? t.credited : t.payable, `${amountDue} ${currency}`.trim()] as const
-  const isNegative = amountDue.startsWith("−")
-  const debtor = credit === isNegative ? "buyer" : "seller"
-  const hasPayee = payee.groups.flat().length > 0
-  const isUnclear = debtor === "buyer" && FACTORED.has(typeCode) && !hasPayee
-  const claims = !isUnclear && !isZero(amountDue) && !WITHOUT_CLAIM.has(typeCode) && (credit || (INVOICE_CODES as ReadonlyArray<string>).includes(typeCode))
-  const owed = claims ? t.owed[debtor](isNegative ? `${amountDue.slice(1)} ${currency}`.trim() : undefined, hasPayee) : ""
+  const owed = claims && !isZero(amountDue) && !lacksPayee ? t.owed[debtor](isNegative ? `${amountDue.slice(1)} ${currency}`.trim() : undefined, isIdentified) : ""
   // The label of the VAT total in that currency names it already.
   const taxCurrency = r.first(settlement, "TaxCurrencyCode")
   if (r.all(sums, "TaxTotalAmount").some((e) => e.getAttribute("currencyID") === taxCurrency?.textContent?.trim())) r.value(taxCurrency)

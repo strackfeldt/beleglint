@@ -674,6 +674,32 @@ describe("createInvoicePdf()", () => {
     expect(owed(negative(xml.replace(">380<", ">381<")), "en")).toBe("The amount due is negative: the buyer owes 100.00 EUR, to be paid to the payee named below.")
   })
 
+  it("shows the payee as missing if only details such as an address are known", async () => {
+    const xml = await cii(minimal)
+    const view = (type: string, details: string, language: "de" | "en" = "en", due = "100") => {
+      const payee = details && `<ram:PayeeTradeParty>${details}</ram:PayeeTradeParty>`
+      const changed = xml.replace(">380<", `>${type}<`).replace(/(<ram:DuePayableAmount[^>]*>)[^<]*/, `$1${due}`).replace("<ram:SpecifiedTradeSettlementPaymentMeans>", `${payee}$&`)
+      const { owed, sections } = viewOf(parseXmlDocument(changed) as never, language)
+      return [owed, sections[0]!.groups[0]!.filter(([label]) => label === LABELS[language].payee).map(([, value]) => value)]
+    }
+    const address = "<ram:PostalTradeAddress><ram:CityName>Köln</ram:CityName></ram:PostalTradeAddress>"
+    const contact = "<ram:DefinedTradeContact><ram:PersonName>Erika</ram:PersonName></ram:DefinedTradeContact>"
+    const tax = '<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">DE1</ram:ID></ram:SpecifiedTaxRegistration>'
+    for (const details of [address, contact, tax]) {
+      expect(view("380", details), details).toEqual(["", ["missing"]])
+      expect(view("393", details, "de"), details).toEqual(["", ["fehlt"]])
+      expect(view("381", details, "en", "-100"), details).toEqual(["", ["missing"]])
+      // Nothing to pay for the buyer, so nobody is missing.
+      expect(view("381", details), details).toEqual(["The seller owes the buyer this amount.", []])
+      expect(view("380", details, "en", "0"), details).toEqual(["", []])
+      expect(view("325", details), details).toEqual(["", []])
+    }
+    // A factored invoice has a payee, even if it says nothing about it.
+    expect(view("393", "")).toEqual(["", ["missing"]])
+    expect(view("380", "")).toEqual(["The buyer owes the seller this amount.", []])
+    for (const identity of ["<ram:ID>P-4711</ram:ID>", "<ram:SpecifiedLegalOrganization><ram:ID>HRB 4711</ram:ID></ram:SpecifiedLegalOrganization>"]) expect(view("380", address + identity), identity).toEqual(["The buyer owes this amount, to be paid to the payee named below.", []])
+  })
+
   it("does not call an amount paid if it may be VAT for the tax office", async () => {
     const italian = { postalCode: "00184", city: "Roma", country: "IT" }
     const xml = await cii({ ...minimal, prepaidAmount: "50.00", seller: { ...minimal.seller, address: italian }, buyer: { ...minimal.buyer, address: italian }, lines: [{ ...minimal.lines[0]!, vat: { category: "B", rate: 22 } }] } as unknown as typeof minimal)
@@ -691,7 +717,7 @@ describe("createInvoicePdf()", () => {
       const pages = await drawn(xml.replace("<ram:SpecifiedTradeSettlementPaymentMeans>", `<ram:PayeeTradeParty>${detail}</ram:PayeeTradeParty>$&`))
       const texts = pages.flat().map((p) => p.text)
       expect(texts.filter((s) => s.includes(shown)), detail).toHaveLength(1)
-      expect(texts.filter((s) => s === "Payee"), detail).toHaveLength(1)
+      expect(texts.filter((s) => s === "Payee"), detail).toHaveLength(detail === address ? 2 : 1) // and once as missing
     }
   })
 
