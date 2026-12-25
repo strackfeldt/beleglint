@@ -57,6 +57,7 @@ describe("a small PDF cannot use up the memory", () => {
   const PART = "one of its parts unpacks to more than 100 MB"
   const TOTAL = "it unpacks to more than 200 MB"
   const OBJECTS = "it has too many objects"
+  const WORK = "reading it takes too much work"
   it.concurrent.each<readonly [string, () => Uint8Array, string]>([
     ["a large part", () => attached("/Filter /FlateDecode", zeros(1000)), PART],
     ["a large part as raw deflate", () => attached("/Filter /FlateDecode", deflateRawSync(Buffer.alloc(300 * MB))), PART],
@@ -67,7 +68,10 @@ describe("a small PDF cannot use up the memory", () => {
     ["ASCII85", () => attached("/Filter [/FlateDecode /ASCII85Decode]", deflateSync(Buffer.alloc(90 * MB, "z"))), PART],
     ["an object stream", () => objectStream("/N 1 /First 4", zeros(300)), PART],
     ["an object stream with many objects", () => objectStream("/N 1 /First 4", deflateSync(Buffer.from(`5 0 [${"<<>>".repeat(20_000_000)}]`))), OBJECTS],
-    ["an object stream that repeats one object", () => objectStream("/N 100000 /First 1000000", deflateSync(Buffer.from(Array.from({ length: 100_000 }, (_, i) => `${i + 10} 0 `).join("").padEnd(1_000_000) + `[${"0 ".repeat(100_000)}]`))), OBJECTS],
+    ["an object stream that repeats one object", () => objectStream("/N 100000 /First 1000000", deflateSync(Buffer.from(Array.from({ length: 100_000 }, (_, i) => `${i + 10} 0 `).join("").padEnd(1_000_000) + `[${"0 ".repeat(100_000)}]`))), WORK],
+    ["an object stream with many short texts", () => objectStream("/N 1 /First 4", deflateSync(Buffer.from(`5 0 [${"()".repeat(5_900_000)}]`))), OBJECTS],
+    ["an object stream with many short hexadecimal texts", () => objectStream("/N 1 /First 4", deflateSync(Buffer.from(`5 0 [${"<>".repeat(5_900_000)}]`))), OBJECTS],
+    ["an object stream with nested lists", () => objectStream("/N 1 /First 4", deflateSync(Buffer.from(`5 0 [${"[[[[[[[0]]]]]]]".repeat(700_000)}]`))), OBJECTS],
     ["an object stream with a long text", () => objectStream("/N 1 /First 4", deflateSync(Buffer.from(`5 0 [${`(${"a".repeat(1_000_000)})`.repeat(90)}]`))), "none"],
     ["a cross-reference stream", () => xrefStream("/W [1 2 1] /Size 9", zeros(300)), PART],
     ["a cross-reference stream with many entries", () => xrefStream("/W [1 2 1] /Size 900000000", zeros(90)), OBJECTS],
@@ -164,6 +168,21 @@ describe("a cut-off invoice", () => {
 })
 
 describe("large but real", () => {
+  /** What a word processor writes for each paragraph of an accessible PDF. */
+  const tagged = async (count: number, end: (offsets: number[]) => string) => {
+    const xml = readFileSync(new URL("fixtures/xrechnung.cii.xml", import.meta.url))
+    const element = (i: number) => [`<< /Type /StructElem /S /P /P ${i} 0 R /Pg 3 0 R /K [<< /Type /MCR /MCID ${i} /Pg 3 0 R >>] /ID (node${i}) /A << /O /Layout /Placement /Block >> >>`]
+    const files = [["<< /Type /Filespec /F (xrechnung.xml) /EF << /F 3 0 R >> >>"], stream("/Type /EmbeddedFile", xml)]
+    return extractInvoiceFromPdf(pdf([["<< /Type /Catalog /AF [2 0 R] /Names << /EmbeddedFiles << /Names [(xrechnung.xml) 2 0 R] >> >> >>"], ...files, ...Array.from({ length: count }, (_, i) => element(i))], end))
+  }
+  const table = (offsets: number[]) => `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(0, -1).map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Root 1 0 R >>\nstartxref\n${offsets.at(-1)}\n%%EOF\n`
+
+  it("reads PDFs with hundreds of thousands of objects", async () => {
+    expect((await tagged(341_000, table)).ok).toBe(true)
+    expect((await tagged(170_000, (o) => table(o.map((at, i) => (i === 9 ? at + 1 : at))))).ok).toBe(true)
+    expect((await tagged(170_000, () => "trailer\n<< /Root 1 0 R >>\n%%EOF\n")).ok).toBe(true)
+  })
+
   it("reads an invoice next to 90 MB of other attachments", async () => {
     const xml = readFileSync(new URL("fixtures/xrechnung.cii.xml", import.meta.url))
     const noise = new Uint8Array(45 * MB)

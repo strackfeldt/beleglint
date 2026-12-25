@@ -37,6 +37,21 @@ const xrefStream = (entries: string, data: Part) => file([CATALOG, packed(`/Type
 const table = (rows: string, offset: number) => `xref\n${rows}trailer\n<< /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`
 const filespec = (name: string, content: string) => [`<< /Type /Filespec /F ${name} /EF << /F ${content} >> >>`]
 
+/** Numbers that V8 looks for in the same place of a Map with this many places: its hash of a small number is no secret. */
+const colliding = (count: number, places: number) => {
+  const out: number[] = []
+  for (let n = 1; out.length < count && n < 99_999_999; n++) {
+    let h = (~n + (n << 15)) | 0
+    h ^= h >>> 12
+    h = (h + (h << 2)) | 0
+    h ^= h >>> 4
+    h = Math.imul(h, 2057)
+    h ^= h >>> 16
+    if (((h & 0x3fffffff) & (places - 1)) === 0) out.push(n)
+  }
+  return out
+}
+
 /** Raw deflate data that unpacks to itself, so filters can repeat without end. The idea is from Russ Cox, "Zip Files All The Way Down". */
 const quine = Buffer.from("001400ebff001400ebff001400ebff001400ebff001400ebff000000ffff000000ffff001400ebff001400ebff000000ffff000000ffff001400ebff428821c400001400ebff428821c400001400ebff428821c400001400ebff428821c400001400ebff000000ffff000000ffff428821c400010000ffff000000ffff000000ffff428821c400010000ffff", "hex")
 
@@ -59,6 +74,17 @@ export const known: Readonly<Record<string, () => Uint8Array>> = {
   "a name as long as allowed, many times": () => members(200_000, `/${"a".repeat(99_000)}`),
   "a long number": () => members(1, `${"1".repeat(300_000)}x`),
   "a number as long as allowed, many times": () => members(100_000, `${"1".repeat(99_000)}x`),
+  "many short texts": () => members(1, `[${"()".repeat(5_900_000)}]`),
+  "short texts, many times": () => members(20_000, `[${"()".repeat(100_000)}]`),
+  "many nested lists": () => members(1, `[${"[[[[[[[0]]]]]]]".repeat(700_000)}]`),
+  "dictionaries with long names": () => members(1, `<<${Array.from({ length: 6000 }, (_, i) => `/${String(i).padStart(16_400, "a")} 0`).join("")}>>`),
+  "dictionaries with names as long as allowed": () => members(1, `<<${Array.from({ length: 25_000 }, (_, i) => `/${String(i).padStart(4000, "a")} 0`).join("")}>>`),
+  "dictionaries with numbers as names": () => members(1, `<<${Array.from({ length: 200_000 }, (_, i) => `/${1 + i * 65_536} 0`).join("")}>>`),
+  "numbers of objects that a Map puts in one place": () => {
+    const numbers = colliding(16_384, 4096)
+    const head = numbers.map((n) => `${n} 0 `).join("")
+    return file([CATALOG, packed(`/Type /ObjStm /N ${numbers.length} /First ${head.length}`, `${head}0`)])
+  },
   "digits instead of objects": () => file([CATALOG, ["1".repeat(MB)]]),
   "numbers and spaces instead of objects": () => file([CATALOG, [`1${" ".repeat(1000)}`.repeat(1000)], ["1 ".repeat(MB)]]),
   "widths that cancel each other out": () => xrefStream("/Size 9 /W [1000000000000 -1000000000000 0]", "a".repeat(100)),
@@ -122,8 +148,8 @@ export const oddPdf = (seed: number): Uint8Array => {
       case 1: return number()
       case 2: return `/${word()}`
       case 3: return ref()
-      case 4: return `[${times(`${inner()} `, size(depth ? 20 : 100_000))}${pick("]", "]", "")}`
-      case 5: return `<<${Array.from({ length: size(8) }, () => `/${key()} ${inner()}`).join(" ")}${pick(">>", ">>", ">", "")}`
+      case 4: return `[${times(`${pick("()", "<>", "[0]", "[[[[0]]]]", "<<>>", "/a", inner(), inner(), inner())} `, size(depth ? 20 : 3_000_000))}${pick("]", "]", "")}`
+      case 5: return r() < 0.2 ? `<<${Array.from({ length: size(5000) }, (_, i) => `/${pick("a", "1", "é").repeat(pick(0, size(20_000)))}${i} 0`).join("")}>>` : `<<${Array.from({ length: size(8) }, () => `/${key()} ${inner()}`).join(" ")}${pick(">>", ">>", ">", "")}`
       case 6: return `(${pick("a", "\\(", "\\101", "((", "\\").repeat(size(300_000))}${pick(")", ")", "")}`
       case 7: return `<${pick("41", "4 ", "zz", "FEFF").repeat(size(300_000))}${pick(">", ">", "")}`
       case 8: return `${pick(" ", "\n", "%\n", "\0", "% a").repeat(size(2_000_000))}${inner()}`

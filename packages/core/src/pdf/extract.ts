@@ -64,13 +64,28 @@ const latin1 = (b: Uint8Array) => {
 }
 
 const WS = new Set([0, 9, 10, 12, 13, 32])
-/** Rough sizes in memory: any value, and what a dictionary needs on top. */
-const VALUE = 48
-const DICTIONARY = 250
-const ENTRY = 150 // of a cross-reference table
+/**
+ * Sizes in memory, measured with Node 26 and rounded up. A value takes a place in the list or dictionary
+ * it belongs to; the others are what each kind takes on top, without its characters.
+ */
+const VALUE = 24
+const NAME = 48
+const REFERENCE = 48
+const STRING = 280 // most of it for a Uint8Array of its own
+const ARRAY = 32
+const FIRST_ITEM = 160 // room for more is made at once
+const DICTIONARY = 200
+const ENTRY = 150 // of a table of objects
 const MAX_DEPTH = 500
-/** PDF allows names of 127 bytes, but a number may have any number of digits. The test files of veraPDF have one with 65,571. */
+/** A number may have any number of digits. The test files of veraPDF have one with 65,571. */
 const MAX_TOKEN = 100_000
+/**
+ * PDF allows 127 bytes. Names are the keys of dictionaries, and from 16,384 characters on V8 only looks
+ * at the length of a text to find its place in a Map: many such names would all be in the same one.
+ */
+const MAX_NAME = 4000
+/** With more digits, objects could be numbered so that a Map finds many of them in the same place. PDF/A allows 8,388,607 objects. */
+const MAX_NUMBER = 99_999_999
 const DELIM = new Set([...("()<>[]{}/%".split("").map((c) => c.charCodeAt(0)))])
 /** What ends a name or number, as a table, as every byte of them is looked up. */
 const STOP = Uint8Array.from({ length: 256 }, (_, c) => (WS.has(c) || DELIM.has(c) ? 1 : 0))
@@ -99,13 +114,13 @@ class Parser {
     }
   }
 
-  token(): string {
+  token(most = MAX_TOKEN): string {
     const start = this.pos
-    const end = Math.min(this.b.length, start + MAX_TOKEN + 1)
+    const end = Math.min(this.b.length, start + most + 1)
     while (this.pos < end && !STOP[this.b[this.pos]!]) this.pos++
     const length = this.pos - start
     this.budget.visit(length)
-    if (length > MAX_TOKEN) throw new Error("a name or number is too long")
+    if (length > most) throw new Error("a name or number is too long")
     this.budget.object(length)
     return latin1(this.b.subarray(start, this.pos))
   }
@@ -126,7 +141,8 @@ class Parser {
     if (c === undefined) throw new Error("unexpected end of PDF")
     if (c === 0x2f /* / */) {
       this.pos++
-      return new PdfName(this.token().replace(/#([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))))
+      this.budget.object(NAME)
+      return new PdfName(this.token(MAX_NAME).replace(/#([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))))
     }
     if (c === 0x3c /* < */) {
       if (this.b[this.pos + 1] === 0x3c) return this.dict()
@@ -135,6 +151,7 @@ class Parser {
     if (c === 0x28 /* ( */) return this.literalString()
     if (c === 0x5b /* [ */) {
       this.pos++
+      this.budget.object(ARRAY)
       const arr: PdfValue[] = []
       for (;;) {
         this.skipWs()
@@ -142,6 +159,7 @@ class Parser {
           this.pos++
           return arr
         }
+        if (!arr.length) this.budget.object(FIRST_ITEM)
         arr.push(this.value() as PdfValue)
       }
     }
@@ -163,6 +181,7 @@ class Parser {
           this.skipWs()
           if (this.b[this.pos] === 0x52 /* R */ && (WS.has(this.b[this.pos + 1] ?? 32) || DELIM.has(this.b[this.pos + 1] ?? 32))) {
             this.pos++
+            this.budget.object(REFERENCE)
             return new PdfRef(Number(tok), Number(gen))
           }
         }
@@ -194,7 +213,7 @@ class Parser {
     while (this.pos < this.b.length && this.b[this.pos] !== 0x3e) this.pos++
     const digits = this.b.subarray(start, this.pos++)
     this.budget.visit(digits.length)
-    this.budget.object(digits.length / 2)
+    this.budget.object(STRING + digits.length / 2)
     return new PdfString(hexBytes(digits))
   }
 
@@ -202,16 +221,21 @@ class Parser {
     const start = ++this.pos
     // The end first, so that the bytes can be counted before they are kept.
     let depth = 1
+    let plain = true
     for (; this.pos < this.b.length; this.pos++) {
       const c = this.b[this.pos]
-      if (c === 0x5c /* \ */) this.pos++
+      if (c === 0x5c /* \ */) {
+        this.pos++
+        plain = false
+      }
       else if (c === 0x28) depth++
       else if (c === 0x29 && --depth === 0) break
     }
     const end = Math.min(this.pos, this.b.length)
     this.pos = end + 1
     this.budget.visit(end - start)
-    this.budget.object(end - start)
+    this.budget.object(STRING + end - start)
+    if (plain) return new PdfString(Uint8Array.prototype.slice.call(this.b, start, end))
     const out = new Uint8Array(end - start)
     let size = 0
     for (let i = start; i < end; ) {
@@ -493,7 +517,7 @@ function* objectStarts(text: string, b: Uint8Array): Generator<{ readonly num: n
     const isSpace = (c: number) => WS.has(c)
     if (!back(isSpace) || !back(isDigit) || !back(isSpace)) continue
     const digits = back(isDigit)
-    if (digits < 1 || digits > 10 || (i > 0 && !WS.has(b[i - 1]!) && !DELIM.has(b[i - 1]!))) continue
+    if (digits < 1 || digits > String(MAX_NUMBER).length || (i > 0 && !WS.has(b[i - 1]!) && !DELIM.has(b[i - 1]!))) continue
     yield { num: Number(text.slice(i, i + digits)), start: i, end }
   }
 }
@@ -509,276 +533,352 @@ const measure = (b: Uint8Array, start: number, budget: Budget) => {
   return length
 }
 
-/** Objects via the xref chain (authoritative for incremental updates). Undefined if the chain is unusable. */
-const readObjectsXref = async (b: Uint8Array, budget: Budget): Promise<Map<number, PdfObject> | undefined> => {
-  const text = latin1(b)
-  const sx = text.lastIndexOf("startxref")
-  if (sx < 0) return undefined
-  const header = text.indexOf("%PDF-")
-  const entries = new Map<number, { type: 1; offset: number } | { type: 2; stream: number; index: number }>()
-  const objAt = (offset: number) => {
-    for (const off of [offset, offset + Math.max(0, header)]) {
-      const m = /^(\d+)\s+(\d+)\s+obj\b/.exec(text.slice(off, off + 40))
-      if (m) return { off, m }
-    }
-    return undefined
-  }
-  const parseObjAt = (offset: number) => {
-    const at = objAt(offset)
-    if (!at) throw new Error(`no object at offset ${offset}`)
-    const p = new Parser(b, budget, at.off + at.m[0].length)
-    const value = p.value()
-    p.skipWs()
-    const save = p.pos
-    let streamStart: number | undefined
-    if (p.token() === "stream") {
-      if (b[p.pos] === 13) p.pos++
-      if (b[p.pos] === 10) p.pos++
-      streamStart = p.pos
-    } else p.pos = save
-    return { num: Number(at.m[1]), value, streamStart }
-  }
-  const lengthOf = (dict: PdfDict, start: number, resolveNum: (v: PdfValue | undefined) => number | undefined) => {
-    const l = int(resolveNum(dict.get("Length")))
-    const endsAt = (pos: number) => /^\s{0,3}endstream/.test(latin1(b.subarray(pos, pos + 12)))
-    if (l !== undefined && start + l <= b.length && endsAt(start + l)) return l
-    return measure(b, start, budget)
-  }
-  try {
-    let offset: number | undefined = Number(/startxref\s+(\d+)/.exec(text.slice(sx))?.[1])
-    const visited = new Set<number>()
-    while (offset !== undefined && !Number.isNaN(offset) && !visited.has(offset)) {
-      visited.add(offset)
-      let trailer: PdfDict
-      const tableAt = [offset, offset + Math.max(0, header)].find((o) => text.startsWith("xref", o))
-      if (tableAt !== undefined) {
-        const p = new Parser(b, budget, tableAt + 4)
-        for (;;) {
-          p.skipWs()
-          const t = p.token()
-          if (t === "trailer") break
-          if (!/^\d+$/.test(t)) throw new Error("bad xref table")
-          p.skipWs()
-          const count = Number(p.token())
-          for (let i = 0; i < count; i++) {
-            budget.object(ENTRY)
-            p.skipWs()
-            const off = Number(p.token())
-            p.skipWs()
-            p.token()
-            p.skipWs()
-            const kind = p.token()
-            const n = Number(t) + i
-            if (kind === "n" && !entries.has(n)) entries.set(n, { type: 1, offset: off })
-            else if (kind === "f" && !entries.has(n)) entries.set(n, { type: 1, offset: -1 })
-          }
-        }
-        trailer = p.value() as PdfDict
-        const stm = int(trailer.get("XRefStm"))
-        if (stm !== undefined) await readXrefStream(stm)
-      } else {
-        trailer = await readXrefStream(offset)
-      }
-      const prev = int(trailer.get("Prev"))
-      offset = prev
-    }
-    async function readXrefStream(off: number): Promise<PdfDict> {
-      const o = parseObjAt(off)
-      if (!(o.value instanceof Map) || o.streamStart === undefined) throw new Error("bad xref stream")
-      const dict = o.value
-      const data = await decodeStream(dict, b.subarray(o.streamStart, o.streamStart + lengthOf(dict, o.streamStart, num)), (v) => v, budget)
-      const ints = (v: PdfValue | undefined, most: number) => {
-        if (!Array.isArray(v) || !v.every((x) => (int(x) ?? Infinity) <= most)) throw new Error("bad xref stream")
-        return v as number[]
-      }
-      const w = ints(dict.get("W"), 8)
-      if (w.length < 3) throw new Error("bad xref stream")
-      const index = dict.has("Index") ? ints(dict.get("Index"), Number.MAX_SAFE_INTEGER) : [0, int(dict.get("Size")) ?? 0]
-      const rowLen = w[0]! + w[1]! + w[2]!
-      const field = (row: number, start: number, len: number, dflt: number) => {
-        if (len === 0) return dflt
-        let v = 0
-        for (let k = 0; k < len; k++) v = v * 256 + data[row * rowLen + start + k]!
-        return v
-      }
-      let row = 0
-      for (let i = 0; i < index.length; i += 2)
-        for (let k = 0; k < index[i + 1]!; k++, row++) {
-          if ((row + 1) * rowLen > data.length) break
-          budget.object(ENTRY)
-          const n = index[i]! + k
-          const type = field(row, 0, w[0]!, 1)
-          const f2 = field(row, w[0]!, w[1]!, 0)
-          const f3 = field(row, w[0]! + w[1]!, w[2]!, 0)
-          if (entries.has(n)) continue
-          if (type === 1) entries.set(n, { type: 1, offset: f2 })
-          else if (type === 2) entries.set(n, { type: 2, stream: f2, index: f3 })
-          else entries.set(n, { type: 1, offset: -1 })
-        }
-      return dict
-    }
-  } catch (e) {
-    passLimit(e)
-    return undefined
-  }
-  if (entries.size === 0) return undefined
-
-  // Load objects.
-  const direct = new Map<number, { value: PdfValue | PdfString; streamStart?: number }>()
-  for (const [n, e] of entries) {
-    if (e.type !== 1 || e.offset < 0) continue
-    try {
-      const o = parseObjAt(e.offset)
-      if (o.num === n) direct.set(n, { value: o.value, ...(o.streamStart !== undefined ? { streamStart: o.streamStart } : {}) })
-    } catch (e) {
-      passLimit(e) // missing object: ignore
-    }
-  }
-  const missing = [...entries].filter(([n, e]) => e.type === 1 && e.offset >= 0 && !direct.has(n)).map(([n]) => n)
-  const resolveNum = (v: PdfValue | undefined) => (v instanceof PdfRef ? num(direct.get(v.num)?.value as PdfValue) : num(v))
-  const objects = new Map<number, PdfObject>()
-  if (missing.length) {
-    // Wrong offsets in the xref table (common in hand-edited or badly written PDFs): fill the gaps
-    // from a full scan, keeping every object the xref located correctly.
-    const scanned = await readObjectsScan(b, budget)
-    for (const n of missing) {
-      const o = scanned.get(n)
-      if (o) objects.set(n, o)
-    }
-  }
-  for (const [n, o] of direct) {
-    if (o.streamStart !== undefined && o.value instanceof Map) objects.set(n, { value: o.value, stream: { data: b.subarray(o.streamStart, o.streamStart + lengthOf(o.value, o.streamStart, resolveNum)) } })
-    else objects.set(n, { value: o.value })
-  }
-  const objStms = new Map<number, Array<PdfValue | PdfString>>()
-  for (const [n, e] of entries) {
-    if (e.type !== 2) continue
-    let members = objStms.get(e.stream)
-    if (!members) {
-      members = []
-      const s = objects.get(e.stream)
-      if (s?.stream && s.value instanceof Map) {
-        try {
-          const data = await decodeStream(s.value, s.stream.data, (v) => (v instanceof PdfRef ? (objects.get(v.num)?.value as PdfValue) : v), budget)
-          const count = int(s.value.get("N")) ?? 0
-          const first = int(s.value.get("First")) ?? 0
-          const hp = new Parser(data, budget)
-          const offs: number[] = []
-          for (let i = 0; i < count; i++) {
-            hp.value()
-            offs.push(hp.value() as number)
-          }
-          members = offs.map((off) => new Parser(data, budget, first + off).value())
-        } catch (e) {
-          passLimit(e)
-        }
-      }
-      objStms.set(e.stream, members)
-    }
-    const v = members[e.index]
-    if (v !== undefined) objects.set(n, { value: v })
-  }
-  return objects
+/** Where an object is: after its "12 0 obj", or in an object stream. */
+type Place = { readonly at: number; readonly stream?: { readonly start: number; readonly length: number } } | { readonly container: Container; readonly offset: number }
+interface Container {
+  readonly data: Uint8Array
+  /** Where its objects start, by their index. */
+  readonly offsets: ReadonlyArray<number | undefined>
+  /** Their numbers, if the file has to be read without its cross-reference table. */
+  readonly numbers: ReadonlyArray<number | undefined>
 }
 
-const readObjects = async (b: Uint8Array, budget: Budget): Promise<Map<number, PdfObject>> => {
-  const objects = (await readObjectsXref(b, budget)) ?? (await readObjectsScan(b, budget))
-  if (budget.exceeded) throw budget.exceeded
-  return objects
-}
+/**
+ * The objects of a file. Only their places are kept; an object is read when it is asked for. Large tagged
+ * PDFs have hundreds of thousands, of which an invoice needs a handful.
+ */
+class PdfObjects {
+  private readonly b: Uint8Array
+  private readonly text: string
+  /** Offsets may not count what stands before it. */
+  private readonly header: number
+  private readonly budget: Budget
+  private places = new Map<number, Place>()
+  private readonly containers = new Map<Place, Container | undefined>()
+  private readonly kept = new Map<number, PdfObject | undefined>()
+  /** Places from a scan of the file, for objects that the table places wrongly. */
+  private scanned: Map<number, Place> | undefined
 
-/** Fallback without xref: scan for "n g obj", skipping stream bodies; later definitions win. */
-const readObjectsScan = async (b: Uint8Array, budget: Budget): Promise<Map<number, PdfObject>> => {
-  const text = latin1(b)
-  const matches: Array<{ readonly num: number; readonly start: number; readonly end: number }> = []
-  for (const m of objectStarts(text, b)) {
-    budget.object(64)
-    matches.push(m)
+  private constructor(b: Uint8Array, budget: Budget) {
+    this.b = b
+    this.text = latin1(b)
+    this.header = Math.max(0, this.text.indexOf("%PDF-"))
+    this.budget = budget
   }
-  const parseAt = (m: { readonly end: number }) => {
-    const p = new Parser(b, budget, m.end)
-    const value = p.value()
-    p.skipWs()
-    const save = p.pos
-    const kw = p.token()
-    let streamStart: number | undefined
-    if (kw === "stream") {
-      if (b[p.pos] === 13) p.pos++
-      if (b[p.pos] === 10) p.pos++
-      streamStart = p.pos
-    } else p.pos = save
-    return { value, ...(streamStart !== undefined ? { streamStart } : {}) }
+
+  static async open(b: Uint8Array, budget: Budget): Promise<PdfObjects> {
+    const objects = new PdfObjects(b, budget)
+    const table = await objects.readTable()
+    if (table) await objects.usePlaces(table)
+    else objects.places = objects.scanned = await objects.scan()
+    if (budget.exceeded) throw budget.exceeded
+    return objects
   }
-  // Pass 1 (naive, may include objects inside uncompressed embedded PDFs): only to resolve
-  // indirect /Length values.
-  const naive = new Map<number, PdfValue | PdfString>()
-  for (const m of matches) {
-    try {
-      naive.set(m.num, parseAt(m).value)
-    } catch (e) {
-      passLimit(e)
-    }
+
+  /** An object, which then stays in memory. */
+  get(n: number): PdfObject | undefined {
+    if (this.kept.has(n) || !this.places.has(n)) return this.kept.get(n)
+    this.kept.set(n, undefined) // for one that needs itself
+    const object = this.budget.keep(() => this.read(n))
+    this.kept.set(n, object)
+    return object
   }
-  const endsAt = (pos: number) => {
-    let q = pos
-    while (WS.has(b[q] ?? 0) && q < pos + 4) q++
-    return latin1(b.subarray(q, q + 9)) === "endstream"
-  }
-  // Pass 2: sequential, skipping stream bodies so embedded files' objects are not mistaken for ours.
-  const raw = new Map<number, { value: PdfValue | PdfString; streamStart?: number; length?: number }>()
-  let skipUntil = 0
-  for (const m of matches) {
-    if (m.start < skipUntil) continue
-    let o: { value: PdfValue | PdfString; streamStart?: number }
-    try {
-      o = parseAt(m)
-    } catch (e) {
-      passLimit(e)
-      continue
-    }
-    let length: number | undefined
-    if (o.streamStart !== undefined && o.value instanceof Map) {
-      const l = o.value.get("Length")
-      const stated = int(l instanceof PdfRef ? naive.get(l.num) : l)
-      length = stated !== undefined && o.streamStart + stated <= b.length && endsAt(o.streamStart + stated) ? stated : measure(b, o.streamStart, budget)
-      skipUntil = o.streamStart + length
-    }
-    raw.set(m.num, { ...o, ...(length !== undefined ? { length } : {}) })
-  }
-  const resolveRaw = (v: PdfValue | undefined): PdfValue | undefined => {
-    for (let i = 0; i < 32 && v instanceof PdfRef; i++) v = raw.get(v.num)?.value as PdfValue | undefined
+
+  /** What a value stands for, following references. */
+  resolve(v: PdfValue | PdfString | undefined): PdfValue | PdfString | undefined {
+    for (let i = 0; i < 32 && v instanceof PdfRef; i++) v = this.get(v.num)?.value
     return v
   }
-  const objects = new Map<number, PdfObject>()
-  for (const [n, o] of raw) {
-    if (o.streamStart === undefined || !(o.value instanceof Map)) {
-      objects.set(n, { value: o.value })
-      continue
+
+  /** All objects, one at a time: each is forgotten when the next one is read. */
+  *[Symbol.iterator](): Generator<PdfObject> {
+    for (const n of this.places.keys()) {
+      const object = this.kept.get(n) ?? this.read(n)
+      if (object) yield object
+      this.budget.release()
     }
-    const data = b.subarray(o.streamStart, o.streamStart + (o.length ?? 0))
-    objects.set(n, { value: o.value, stream: { data } })
   }
-  // Expand object streams; objects defined directly in the file take precedence (incremental updates).
-  for (const o of [...objects.values()]) {
-    const dict = o.value
-    if (!(dict instanceof Map) || name(dict.get("Type")) !== "ObjStm" || !o.stream) continue
+
+  private read(n: number): PdfObject | undefined {
+    const place = this.places.get(n)
+    const object = place && this.readAt(place)
+    if (object || !place || this.places === this.scanned || !this.scanned) return object
+    const other = this.scanned.get(n)
+    return other && this.readAt(other)
+  }
+
+  /** Undefined if there is no readable object. */
+  private readAt(place: Place): PdfObject | undefined {
     try {
-      const data = await decodeStream(dict, o.stream.data, (v) => resolveRaw(v), budget)
+      if ("container" in place) {
+        return { value: new Parser(place.container.data, this.budget, place.offset).value() }
+      }
+      const { value, streamStart } = this.parse(place.at)
+      if (streamStart === undefined || !(value instanceof Map)) return { value }
+      const { start, length } = place.stream ?? { start: streamStart, length: this.lengthOf(value, streamStart, (n) => this.numberAt(this.places.get(n))) }
+      return { value, stream: { data: this.b.subarray(start, start + length) } }
+    } catch (e) {
+      passLimit(e)
+      return undefined
+    }
+  }
+
+  /** The value at a place, and where the data of its stream starts. */
+  private parse(at: number): { readonly value: PdfValue | PdfString; readonly streamStart?: number } {
+    const { b } = this
+    const p = new Parser(b, this.budget, at)
+    const value = p.value()
+    p.skipWs()
+    if (!this.text.startsWith("stream", p.pos) || !STOP[b[p.pos + 6] ?? 0]) return { value }
+    p.pos += 6
+    if (b[p.pos] === 13) p.pos++
+    if (b[p.pos] === 10) p.pos++
+    return { value, streamStart: p.pos }
+  }
+
+  /** A length that is an object of its own. */
+  private numberAt(place: Place | undefined): number | undefined {
+    if (!place || "container" in place) return undefined
+    const p = new Parser(this.b, this.budget, place.at)
+    p.skipWs()
+    const digits = p.token()
+    return /^\d+$/.test(digits) ? int(Number(digits)) : undefined
+  }
+
+  /** The stated length of a stream if it ends there, or else the distance to its end. */
+  private lengthOf(dict: PdfDict, start: number, lookUp: (n: number) => number | undefined): number {
+    const v = dict.get("Length")
+    const stated = v instanceof PdfRef ? lookUp(v.num) : int(v)
+    if (stated !== undefined && start + stated <= this.b.length && /^\s{0,4}endstream/.test(this.text.slice(start + stated, start + stated + 13))) return stated
+    return measure(this.b, start, this.budget)
+  }
+
+  private async openContainer(place: Place | undefined): Promise<Container | undefined> {
+    // Only streams of the file itself can hold objects.
+    if (!place || "container" in place) return undefined
+    if (this.containers.has(place)) return this.containers.get(place)
+    this.containers.set(place, undefined) // what cannot be read is not tried again
+    const object = this.readAt(place)
+    if (!object?.stream || !(object.value instanceof Map)) return undefined
+    const dict = object.value
+    try {
+      const data = await decodeStream(dict, object.stream.data, (v) => this.resolve(v) as PdfValue | undefined, this.budget)
       const count = int(dict.get("N")) ?? 0
       const first = int(dict.get("First")) ?? 0
-      const hp = new Parser(data, budget)
-      const pairs: Array<[number, number]> = []
-      for (let i = 0; i < count; i++) pairs.push([hp.value() as number, hp.value() as number])
-      for (const [objNum, off] of pairs) {
-        if (raw.has(objNum) && objects.has(objNum)) continue
-        objects.set(objNum, { value: new Parser(data, budget, first + off).value() })
+      const p = new Parser(data, this.budget)
+      const [numbers, offsets]: Array<Array<number | undefined>> = [[], []]
+      const sum = (v: number | undefined) => (v === undefined ? undefined : first + v)
+      for (let i = 0; i < count; i++) {
+        this.budget.keep(() => this.budget.object(2 * VALUE))
+        numbers!.push(int(p.value()))
+        offsets!.push(sum(int(p.value())))
+        this.budget.release()
       }
+      const container = { data, offsets: offsets!, numbers: numbers! }
+      this.containers.set(place, container)
+      return container
     } catch (e) {
-      passLimit(e) // ignore broken object stream
+      passLimit(e)
+      return undefined
     }
   }
-  return objects
+
+  // --- Cross-reference table ---------------------------------------------------------------------
+
+  /** Places by the table (authoritative for incremental updates). Undefined if it is unusable. */
+  private async readTable(): Promise<Map<number, TableEntry> | undefined> {
+    const { b, text, header, budget } = this
+    const sx = text.lastIndexOf("startxref")
+    if (sx < 0) return undefined
+    const entries = new Map<number, TableEntry>()
+    const add = (n: number, entry: TableEntry) => {
+      if (n <= MAX_NUMBER && !entries.has(n)) entries.set(n, entry)
+    }
+    const count = () => budget.keep(() => budget.object(ENTRY))
+    try {
+      let offset: number | undefined = Number(/startxref\s+(\d+)/.exec(text.slice(sx, sx + 1000))?.[1])
+      const visited = new Set<number>()
+      while (offset !== undefined && !Number.isNaN(offset) && !visited.has(offset)) {
+        visited.add(offset)
+        count()
+        let trailer: PdfDict
+        const tableAt = [offset, offset + header].find((o) => text.startsWith("xref", o))
+        if (tableAt !== undefined) {
+          const p = new Parser(b, budget, tableAt + 4)
+          for (;;) {
+            p.skipWs()
+            const t = p.token()
+            if (t === "trailer") break
+            if (!/^\d+$/.test(t)) throw new Error("bad xref table")
+            p.skipWs()
+            const rows = Number(p.token())
+            for (let i = 0; i < rows; i++) {
+              count()
+              p.skipWs()
+              const off = Number(p.token())
+              p.skipWs()
+              p.token()
+              p.skipWs()
+              const kind = p.token()
+              if (kind === "n") add(Number(t) + i, { offset: off })
+              else if (kind === "f") add(Number(t) + i, { offset: -1 })
+              budget.release()
+            }
+          }
+          trailer = p.value() as PdfDict
+          const stm = int(trailer.get("XRefStm"))
+          if (stm !== undefined) await this.readTableStream(stm, count, add)
+        } else trailer = await this.readTableStream(offset, count, add)
+        offset = int(trailer.get("Prev"))
+        budget.release()
+      }
+    } catch (e) {
+      passLimit(e)
+      return undefined
+    } finally {
+      budget.release()
+    }
+    return entries.size ? entries : undefined
+  }
+
+  /** Like a table, but packed. Returns its trailer. */
+  private async readTableStream(offset: number, count: () => void, add: (n: number, entry: TableEntry) => void): Promise<PdfDict> {
+    const { dict, data } = await this.streamAt(offset)
+    const ints = (v: PdfValue | undefined, most: number) => {
+      if (!Array.isArray(v) || !v.every((x) => (int(x) ?? Infinity) <= most)) throw new Error("bad xref stream")
+      return v as number[]
+    }
+    const w = ints(dict.get("W"), 8)
+    if (w.length < 3) throw new Error("bad xref stream")
+    const index = dict.has("Index") ? ints(dict.get("Index"), Number.MAX_SAFE_INTEGER) : [0, int(dict.get("Size")) ?? 0]
+    const rowLen = w[0]! + w[1]! + w[2]!
+    const field = (row: number, start: number, len: number, dflt: number) => {
+      if (len === 0) return dflt
+      let v = 0
+      for (let k = 0; k < len; k++) v = v * 256 + data[row * rowLen + start + k]!
+      return v
+    }
+    let row = 0
+    for (let i = 0; i < index.length; i += 2)
+      for (let k = 0; k < index[i + 1]!; k++, row++) {
+        if ((row + 1) * rowLen > data.length) break
+        count()
+        const n = index[i]! + k
+        const type = field(row, 0, w[0]!, 1)
+        const f2 = field(row, w[0]!, w[1]!, 0)
+        if (type === 1) add(n, { offset: f2 })
+        else if (type === 2) add(n, { container: f2, index: field(row, w[0]! + w[1]!, w[2]!, 0) })
+        else add(n, { offset: -1 })
+      }
+    return dict
+  }
+
+  /** The stream that starts at an offset, for the table itself. */
+  private async streamAt(offset: number) {
+    const at = this.startAt(offset)
+    const o = at && this.parse(at.end)
+    if (!o || !(o.value instanceof Map) || o.streamStart === undefined) throw new Error("no stream")
+    const length = this.lengthOf(o.value, o.streamStart, () => undefined)
+    return { dict: o.value, data: await decodeStream(o.value, this.b.subarray(o.streamStart, o.streamStart + length), (v) => v, this.budget) }
+  }
+
+  /** The object that starts at an offset. */
+  private startAt(offset: number): { readonly num: number; readonly end: number } | undefined {
+    this.budget.visit(40)
+    for (const off of [offset, offset + this.header]) {
+      const m = /^(\d+)\s+(\d+)\s+obj\b/.exec(this.text.slice(off, off + 40))
+      if (m) return { num: Number(m[1]), end: off + m[0].length }
+    }
+    return undefined
+  }
+
+  private async usePlaces(entries: ReadonlyMap<number, TableEntry>): Promise<void> {
+    const missing: number[] = []
+    const direct = new Map<number, Place>()
+    for (const [n, e] of entries) {
+      if ("container" in e || e.offset < 0) continue
+      const at = this.startAt(e.offset)
+      if (at?.num === n) direct.set(n, { at: at.end })
+      else missing.push(n)
+    }
+    if (missing.length) {
+      // Wrong offsets (common in hand-edited or badly written PDFs): fill the gaps from a scan of the
+      // file, keeping every object that the table places correctly.
+      this.scanned = await this.scan()
+      for (const n of missing) {
+        const place = this.scanned.get(n)
+        if (place) this.places.set(n, place)
+      }
+    }
+    for (const [n, place] of direct) this.places.set(n, place)
+    for (const [n, e] of entries) {
+      if (!("container" in e)) continue
+      const container = await this.openContainer(this.places.get(e.container))
+      const offset = container?.offsets[e.index]
+      if (container && offset !== undefined) this.places.set(n, { container, offset })
+      this.budget.release()
+    }
+  }
+
+  // --- Without a table -----------------------------------------------------------------------------
+
+  /** Look for "n g obj", skipping the data of streams, where other PDFs may be; later definitions win. */
+  private async scan(): Promise<Map<number, Place>> {
+    const { budget } = this
+    const starts = [...this.countStarts()]
+    // Where a length may be that is an object of its own.
+    const last = new Map(starts.map((m) => [m.num, { at: m.end }]))
+    const places = new Map<number, Place>()
+    const streams = new Set<number>()
+    let skipUntil = 0
+    for (const { num: n, start, end: at } of starts) {
+      if (start < skipUntil) continue
+      budget.release()
+      let o: ReturnType<PdfObjects["parse"]>
+      try {
+        o = this.parse(at)
+      } catch (e) {
+        passLimit(e)
+        continue
+      }
+      streams.delete(n)
+      if (o.streamStart === undefined || !(o.value instanceof Map)) {
+        places.set(n, { at })
+        continue
+      }
+      const length = this.lengthOf(o.value, o.streamStart, (num) => this.numberAt(last.get(num)))
+      skipUntil = o.streamStart + length
+      places.set(n, { at, stream: { start: o.streamStart, length } })
+      if (name(o.value.get("Type")) === "ObjStm") streams.add(n)
+    }
+    budget.release()
+    // Objects of the file itself come before those in object streams (incremental updates).
+    const direct = new Set(places.keys())
+    const usual = this.places
+    this.places = places // for what the streams refer to
+    for (const n of streams) {
+      const container = await this.openContainer(places.get(n))
+      container?.numbers.forEach((num, i) => {
+        const offset = container.offsets[i]
+        if (num === undefined || offset === undefined || num > MAX_NUMBER || direct.has(num)) return
+        budget.keep(() => budget.object(ENTRY))
+        places.set(num, { container, offset })
+      })
+      budget.release()
+    }
+    this.places = usual
+    this.kept.clear() // an object may have another place in the table
+    return places
+  }
+
+  private *countStarts() {
+    for (const m of objectStarts(this.text, this.b)) {
+      this.budget.keep(() => this.budget.object(2 * ENTRY))
+      yield m
+    }
+  }
 }
+type TableEntry = { readonly offset: number } | { readonly container: number; readonly index: number }
 
 /** Without its middle, as the end of a file name says what the file is. The even numbers keep UTF-16 intact. */
 const shorten = (b: Uint8Array) => (b.length > 2000 ? Uint8Array.from([...b.subarray(0, 1000), ...b.subarray(b.length - 1000 + (b.length % 2))]) : b)
@@ -803,14 +903,14 @@ export interface Attachment {
 /** Rejects with an error named `PdfLimitError` if the PDF takes up too much memory. */
 export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> => {
   const budget = new Budget(pdf.length)
-  const objects = await readObjects(pdf, budget)
+  const objects = await PdfObjects.open(pdf, budget)
   const resolve = (v: PdfValue | PdfString | undefined): PdfValue | undefined => {
-    for (let i = 0; i < 32 && v instanceof PdfRef; i++) v = objects.get(v.num)?.value
-    return v instanceof PdfString ? undefined : v
+    const value = objects.resolve(v)
+    return value instanceof PdfString ? undefined : value
   }
   const out: Attachment[] = []
   const seen = new Set<number>()
-  for (const o of objects.values()) {
+  for (const o of objects) {
     const fs = o.value
     if (!(fs instanceof Map)) continue
     const ef = resolve(fs.get("EF"))

@@ -7,15 +7,15 @@ const MB = 1024 * 1024
 export const MAX_STREAM = 100 * MB
 /** What all parts may unpack to together. */
 export const MAX_UNPACKED = 200 * MB
-/** Estimated size of the objects in memory. */
-export const MAX_OBJECTS = 300 * MB
+/** Estimated size of the objects that are in memory at the same time. */
+export const MAX_OBJECTS = 250 * MB
 /**
  * Tags and attributes of the invoice, estimated by counting "<" and "=". A line usually has 50 to 100, and very
  * detailed ones 270, so 10,000 lines always fit. Validating an invoice of this size takes about 1 GB.
  */
 export const MAX_MARKUP = 3_000_000
 
-/** Bytes and values that reading may look at: a fixed amount, and more for each byte of the file and of what it unpacks to. Real PDFs need up to 5 for each byte. */
+/** Bytes and values that reading may look at: a fixed amount, and more for each byte of the file and of what it unpacks to. Real PDFs need a small part of it. */
 const VISITS = 100 * MB
 const VISITS_PER_BYTE = 10
 const VISITS_PER_UNPACKED_BYTE = 5
@@ -31,7 +31,9 @@ export class PdfLimitError extends Error {
 /** Counts for one document. Once a limit is reached, everything that follows fails, too. */
 export class Budget {
   private unpackedBytes = 0
-  private objectBytes = 0
+  /** Objects that stay in memory, and those that are only looked at. */
+  private keptBytes = 0
+  private passingBytes = 0
   private visits = 0
   /** Set when a limit was reached. Code that ignores damaged parts must look here at the end. */
   exceeded: PdfLimitError | undefined
@@ -50,10 +52,28 @@ export class Budget {
     if (this.unpackedBytes > this.maxUnpacked) this.stop(`it unpacks to more than ${this.maxUnpacked / MB} MB`)
   }
 
-  /** Count an object of about this size. */
+  /** Count an object of about this size, until `release`. */
   object(bytes: number) {
-    this.objectBytes += bytes
-    if (this.objectBytes > MAX_OBJECTS) this.stop("it has too many objects")
+    this.passingBytes += bytes
+    // Creating something takes longer than looking at it.
+    this.visit(bytes / 8)
+    if (this.keptBytes + this.passingBytes > MAX_OBJECTS) this.stop("it has too many objects")
+  }
+
+  /** Whatever `read` counts stays in memory. */
+  keep<T>(read: () => T): T {
+    const before = this.passingBytes
+    try {
+      return read()
+    } finally {
+      this.keptBytes += this.passingBytes - before
+      this.passingBytes = before
+    }
+  }
+
+  /** The objects that were only looked at are no longer needed. */
+  release() {
+    this.passingBytes = 0
   }
 
   /**
