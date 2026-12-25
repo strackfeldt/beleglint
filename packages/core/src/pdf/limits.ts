@@ -35,6 +35,9 @@ export const MAX_FILTERS = 16
 /** Attached files. */
 export const MAX_FILES = 1000
 
+/** What writing may unpack and compare in all, as it reads shared parts more than once. */
+export const MAX_WORK = 1000 * MB
+
 export class PdfLimitError extends Error {
   override readonly name = "PdfLimitError"
 }
@@ -50,8 +53,10 @@ export class Budget {
   exceeded: PdfLimitError | undefined
   private readonly fileSize: number
   private readonly maxUnpacked: number
+  private readonly visitsPerUnpacked: number
 
-  constructor(fileSize: number, maxUnpacked = MAX_UNPACKED) {
+  constructor(fileSize: number, maxUnpacked = MAX_UNPACKED, visitsPerUnpacked = VISITS_PER_UNPACKED_BYTE) {
+    this.visitsPerUnpacked = visitsPerUnpacked
     this.fileSize = fileSize
     this.maxUnpacked = maxUnpacked
   }
@@ -93,7 +98,7 @@ export class Budget {
    */
   visit(count: number) {
     this.visits += count
-    if (this.visits > Math.min(MAX_VISITS, VISITS + VISITS_PER_BYTE * this.fileSize + VISITS_PER_UNPACKED_BYTE * this.unpackedBytes)) this.stop("reading it takes too much work")
+    if (this.visits > Math.min(MAX_VISITS, VISITS + VISITS_PER_BYTE * this.fileSize + this.visitsPerUnpacked * this.unpackedBytes)) this.stop("reading it takes too much work")
   }
 
   file(count: number) {

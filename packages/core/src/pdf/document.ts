@@ -1,0 +1,238 @@
+// A PDF as objects that can be changed and written again. Reading is that of extract.ts; writing
+// starts a new file with every object still in use, which also repairs what PDF/A forbids in the
+// file structure (offsets, line ends, stream lengths, LZW, leftovers of earlier versions).
+import { decodeStream, latin1, Parser, type PdfDict, PdfName, type PdfObject, PdfObjects, PdfRef, PdfString, type PdfValue } from "./extract.ts"
+import { Budget, MAX_WORK, type PdfLimitError } from "./limits.ts"
+
+export { PdfName, PdfRef, PdfString, Parser, latin1 }
+export type { PdfDict }
+
+/** extract.ts types strings separately because it treats them as no value. */
+export type Value = PdfValue | PdfString
+export interface Stream {
+  readonly dict: PdfDict
+  data: Uint8Array
+}
+
+export const nameOf = (v: Value | undefined): string | undefined => (v instanceof PdfName ? v.name : undefined)
+export const isDict = (v: Value | undefined): v is PdfDict => v instanceof Map
+
+const encoder = new TextEncoder()
+export const concat = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
+  const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0))
+  let at = 0
+  for (const c of chunks) {
+    out.set(c, at)
+    at += c.length
+  }
+  return out
+}
+
+export const deflate = async (data: Uint8Array): Promise<Uint8Array> =>
+  new Uint8Array(await new Response(new Blob([data as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer())
+
+/** Values of a dictionary, without the entries that are undefined. */
+export const dict = (entries: Readonly<Record<string, Value | undefined>>): PdfDict =>
+  new Map(Object.entries(entries).filter((e): e is [string, PdfValue] => e[1] !== undefined))
+export const pdfName = (name: string) => new PdfName(name)
+/** A text string: ASCII as it is, anything else as UTF-16. */
+export const text = (s: string): PdfString => {
+  if (/^[\x20-\x7e]*$/.test(s)) return new PdfString(encoder.encode(s))
+  const out = new Uint8Array(2 + s.length * 2)
+  out.set([0xfe, 0xff])
+  for (let i = 0; i < s.length; i++) out.set([s.charCodeAt(i) >> 8, s.charCodeAt(i) & 255], 2 + i * 2)
+  return new PdfString(out)
+}
+
+const writeNumber = (n: number) => {
+  if (Number.isInteger(n) && Math.abs(n) < 1e15) return String(n)
+  const s = String(n)
+  return s.includes("e") ? n.toFixed(10).replace(/\.?0+$/, "") : s
+}
+const writeName = (name: string) => `/${name.replace(/[^!-~]|[()<>[\]{}/%#]/g, (c) => `#${c.charCodeAt(0).toString(16).padStart(2, "0")}`)}`
+const DIGITS = Uint8Array.from("0123456789abcdef", (c) => c.charCodeAt(0))
+const hex = (b: Uint8Array) => {
+  const out = new Uint8Array(b.length * 2)
+  b.forEach((c, i) => {
+    out[i * 2] = DIGITS[c >> 4]!
+    out[i * 2 + 1] = DIGITS[c & 15]!
+  })
+  return latin1(out)
+}
+const writeString = (b: Uint8Array) =>
+  b.every((c) => c >= 0x20 && c <= 0x7e) ? `(${latin1(b).replace(/[\\()]/g, "\\$&")})` : `<${hex(b)}>`
+
+export const writeValue = (v: Value, ref: (r: PdfRef) => string): string => {
+  if (v === null) return "null"
+  if (typeof v === "number") return writeNumber(v)
+  if (typeof v !== "object") return String(v)
+  if (v instanceof PdfName) return writeName(v.name)
+  if (v instanceof PdfRef) return ref(v)
+  if (v instanceof PdfString) return writeString(v.bytes)
+  if (Array.isArray(v)) return `[${v.map((x) => writeValue(x, ref)).join(" ")}]`
+  return `<<${[...v].map(([k, x]) => `${writeName(k)} ${writeValue(x, ref)}`).join(" ")}>>`
+}
+
+export class PdfDocument {
+  readonly objects: Map<number, { value: PdfValue | PdfString; stream?: { data: Uint8Array } }>
+  readonly root: PdfRef
+  readonly info: PdfValue | undefined
+  readonly id: PdfString | undefined
+  private next: number
+  private readonly budget: Budget
+  /** For what is read again. */
+  readonly work: Budget
+  private readonly decoded = new Set<PdfDict>()
+
+  constructor(objects: Map<number, PdfObject>, trailer: PdfDict, budget = new Budget(0), fileSize = 0) {
+    // Reading the same part again must not allow for more work.
+    this.work = new Budget(fileSize, MAX_WORK, 0)
+    this.budget = budget
+    this.objects = objects as PdfDocument["objects"]
+    this.root = trailer.get("Root") as PdfRef
+    this.info = trailer.get("Info")
+    const id = this.get(trailer.get("ID"))
+    const first = Array.isArray(id) ? (this.get(id[0]) as Value) : undefined
+    this.id = first instanceof PdfString && first.bytes.length ? first : undefined
+    this.next = Math.max(0, ...objects.keys()) + 1
+  }
+
+  /** What a value stands for, following references. */
+  get(v: Value | undefined): Value | undefined {
+    for (let i = 0; i < 32 && v instanceof PdfRef; i++) v = this.objects.get(v.num)?.value
+    // Any number of objects may share one long list, and whoever asks for it goes through it.
+    if (Array.isArray(v)) this.work.visit(v.length)
+    return v instanceof PdfRef || v === null ? undefined : v
+  }
+  dict(v: Value | undefined): PdfDict | undefined {
+    const d = this.get(v)
+    return isDict(d) ? d : undefined
+  }
+  array(v: Value | undefined): PdfValue[] | undefined {
+    const a = this.get(v)
+    return Array.isArray(a) ? a : undefined
+  }
+  name(v: Value | undefined): string | undefined {
+    return nameOf(this.get(v))
+  }
+  number(v: Value | undefined): number | undefined {
+    const n = this.get(v)
+    return typeof n === "number" ? n : undefined
+  }
+  stream(v: Value | undefined): Stream | undefined {
+    for (let i = 0; i < 32 && v instanceof PdfRef; i++) {
+      const o = this.objects.get(v.num)
+      if (o?.stream && isDict(o.value)) {
+        const s = o.stream
+        return { dict: o.value, get data() { return s.data }, set data(d) { s.data = d } } // prettier-ignore
+      }
+      v = o?.value
+    }
+    return undefined
+  }
+  decode(s: Stream): Promise<Uint8Array> {
+    const budget = this.decoded.has(s.dict) ? this.work : this.budget
+    this.decoded.add(s.dict)
+    return decodeStream(s.dict, s.data, (v) => this.get(v) as PdfValue | undefined, budget)
+  }
+  /** Count something that stays in memory. */
+  keep(bytes: number) {
+    this.budget.keep(() => this.budget.object(bytes))
+  }
+  /** Set once a limit is reached. Whoever ignores damaged parts must look here at the end. */
+  get exceeded(): PdfLimitError | undefined {
+    return this.budget.exceeded ?? this.work.exceeded
+  }
+
+  add(value: Value, data?: Uint8Array): PdfRef {
+    this.objects.set(this.next, { value, ...(data ? { stream: { data } } : {}) })
+    return new PdfRef(this.next++, 0)
+  }
+  async addCompressed(entries: PdfDict, data: Uint8Array): Promise<PdfRef> {
+    entries.set("Filter", pdfName("FlateDecode"))
+    return this.add(entries, await deflate(data))
+  }
+
+  /** The numbers of all objects in use, in the order they are found. */
+  used(): number[] {
+    const found = new Set<number>()
+    const visit = (v: Value) => {
+      if (v instanceof PdfRef) {
+        if (this.objects.has(v.num)) found.add(v.num)
+      } else if (Array.isArray(v)) v.forEach(visit)
+      else if (isDict(v)) for (const x of v.values()) visit(x)
+    }
+    visit(this.root)
+    if (this.info) visit(this.info)
+    for (const n of found) visit(this.objects.get(n)!.value) // grows while it runs
+    return [...found]
+  }
+
+  write(): Uint8Array {
+    const order = this.used()
+    const numbers = new Map(order.map((n, i) => [n, i + 1]))
+    const ref = (r: PdfRef) => (numbers.has(r.num) ? `${numbers.get(r.num)} 0 R` : "null")
+    // The comment of four high bytes marks the file as binary.
+    const chunks: Uint8Array[] = [Uint8Array.from([...encoder.encode("%PDF-1.7\n%"), 0xe2, 0xe3, 0xcf, 0xd3, 10])]
+    let at = chunks[0]!.length
+    const push = (chunk: Uint8Array | string) => {
+      const bytes = typeof chunk === "string" ? encoder.encode(chunk) : chunk
+      chunks.push(bytes)
+      at += bytes.length
+    }
+    const offsets: number[] = []
+    for (const n of order) {
+      const { value, stream } = this.objects.get(n)!
+      offsets.push(at)
+      push(`${numbers.get(n)} 0 obj\n`)
+      if (stream) {
+        push(`${writeValue(new Map([...(value as PdfDict), ["Length", stream.data.length]]), ref)}\nstream\n`)
+        push(stream.data)
+        push("\nendstream")
+      } else push(writeValue(value, ref))
+      push("\nendobj\n")
+    }
+    const id = new PdfString(fingerprint(chunks))
+    const start = at
+    push(`xref\n0 ${order.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`)
+    const trailer = dict({ Size: order.length + 1, Root: this.root, Info: this.info, ID: [this.id ?? id, id] as unknown as PdfValue })
+    push(`trailer\n${writeValue(trailer, ref)}\nstartxref\n${start}\n%%EOF\n`)
+    return concat(chunks)
+  }
+}
+
+/** 16 bytes that tell files apart. No secret, so a plain hash (FNV-1a with four seeds) will do. */
+const fingerprint = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
+  const h = [0x811c9dc5, 0x01000193, 0x9e3779b9, 0x7f4a7c15]
+  for (const chunk of chunks)
+    for (let i = 0; i < chunk.length; i++) {
+      const k = i & 3
+      h[k] = Math.imul(h[k]! ^ chunk[i]! ^ (h[(k + 1) & 3]! >>> 15), 0x01000193)
+    }
+  return Uint8Array.from(h.flatMap((x) => [x >>> 24, (x >>> 16) & 255, (x >>> 8) & 255, x & 255]))
+}
+
+/** The trailer, or in its place the last catalog. */
+const trailerOf = (file: PdfObjects, objects: ReadonlyMap<number, PdfObject>): PdfDict | undefined => {
+  const trailer = file.trailer()
+  if (trailer) return trailer
+  for (const [num, o] of [...objects].reverse()) if (o.value instanceof Map && nameOf(o.value.get("Type")) === "Catalog") return new Map([["Root", new PdfRef(num, 0)]])
+  return undefined
+}
+
+/** Undefined if the bytes hold no readable catalog. Throws a PdfLimitError if they describe too much. The trailer says whether the file is encrypted. */
+export const openPdf = async (bytes: Uint8Array): Promise<{ readonly doc: PdfDocument; readonly encrypted: boolean } | undefined> => {
+  const budget = new Budget(bytes.length)
+  const file = await PdfObjects.open(bytes, budget)
+  const objects = new Map<number, PdfObject>()
+  for (const { num } of file.all()) {
+    const object = file.get(num)
+    if (object) objects.set(num, object)
+  }
+  const trailer = trailerOf(file, objects)
+  if (budget.exceeded) throw budget.exceeded
+  // In an encrypted file with object streams not even the catalog is readable.
+  const encrypted = trailer ? trailer.get("Encrypt") !== undefined : /\/Encrypt\s/.test(latin1(bytes.subarray(Math.max(0, bytes.length - 4096))))
+  if (!trailer) return encrypted ? { doc: new PdfDocument(new Map(), new Map(), budget, bytes.length), encrypted } : undefined
+  return { doc: new PdfDocument(objects, trailer, budget, bytes.length), encrypted }
+}

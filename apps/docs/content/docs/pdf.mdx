@@ -1,0 +1,99 @@
+---
+title: Create a ZUGFeRD PDF
+description: Put an invoice into a PDF as ZUGFeRD / Factur-X, or have a readable PDF made from it, with the PDF/A-3 label only if beleglint finds no fault.
+---
+
+A ZUGFeRD or Factur-X invoice is a PDF for people with the same invoice as XML inside. `beleglint/pdf` makes one from your own PDF, or draws the pages for you.
+
+It needs the invoice as **CII**. `createInvoice` writes it with [`syntax: "cii"`](/docs/create); XML from another program works too.
+
+## Add the invoice to your PDF
+
+```js title="embed.mjs"
+import { readFile, writeFile } from "node:fs/promises"
+import { embedInvoice } from "beleglint/pdf"
+
+const { pdf, pdfa, profile } = await embedInvoice(await readFile("invoice.pdf"), await readFile("invoice.xml"))
+
+await writeFile("zugferd.pdf", pdf)
+console.log(pdfa, profile) // PDF/A-3b XRECHNUNG
+```
+
+The PDF gets everything PDF/A-3 and ZUGFeRD need: the embedded XML, the metadata and a colour profile. If it already contains a ZUGFeRD invoice, that one is replaced. Other embedded files stay.
+
+`embedInvoice` checks neither the invoice nor whether the pages show the same amounts. To check the XML, pass the result to [`validate`](/docs).
+
+## Have the pages drawn
+
+Without a PDF of your own, get a plain A4 invoice in German or English:
+
+```js
+import { createInvoicePdf } from "beleglint/pdf"
+
+const { pdf } = await createInvoicePdf(xml, { language: "en" }) // or "de"
+```
+
+The pages show what the XML contains, including fields beleglint has no label for; these appear under "Further information" with their technical name. Left out are the identifiers of the format and the business process, which are for programs, and the content of attached files, of which only the name is shown. There is no logo and no template. For your own design, create the PDF yourself and use `embedInvoice`.
+
+The built-in font, Noto Sans, has the Latin, Greek and Cyrillic letters of the European languages. For others, such as Vietnamese or Chinese, pass your own TrueType fonts as `fonts: { regular, bold }`. It also lacks some signs, such as `≥`, `→` and emoji. Arabic, Hebrew, Thai and Indian scripts are not supported. A character that cannot be shown is an error, never an empty box.
+
+## When a PDF cannot become PDF/A-3
+
+Some PDFs lack something that cannot be added afterwards. beleglint reads all pages, fonts and images, and throws a `PdfConformanceError` instead of labelling the file if it finds something that PDF/A-3 forbids. The usual reasons:
+
+| `code` | Reason | What to do |
+| --- | --- | --- |
+| `font-not-embedded` | The PDF names a font, often Helvetica, without containing it | Set the program that writes the PDF to embed its fonts |
+| `color` | CMYK colours without a profile | Export in RGB, or pass the ICC profile as `outputProfile` |
+| `font`, `image`, `content` | Damaged, forbidden, or not checkable by beleglint, such as JPEG 2000 images | Export the PDF again, if possible as PDF/A |
+| `annotation`, `form`, `structure` | Hidden notes, XFA forms, filled form fields that only the PDF viewer draws, links to files outside the PDF | Remove them, or print to a new PDF |
+
+`error.problems` lists each one with a message and, if known, the page. Word processors and browsers embed their fonts, so their PDFs usually work.
+
+If the recipient does not need PDF/A-3, pass `allowNonConformant: true`. You then get the PDF with the invoice, but without the PDF/A label: `pdfa` is `undefined` and `problems` says why. It is then not a correct ZUGFeRD file, because ZUGFeRD requires PDF/A-3.
+
+## What you get
+
+| Field | Content |
+| --- | --- |
+| `pdf` | The file, as `Uint8Array` |
+| `pdfa` | `"PDF/A-3b"`, or `undefined` with `allowNonConformant` |
+| `profile` | The ZUGFeRD profile, read from the invoice |
+| `fileName` | Name of the XML in the PDF: `xrechnung.xml` for XRechnung, otherwise `factur-x.xml` |
+| `changes` | What was removed or changed in your PDF, such as JavaScript |
+| `warnings` | What ZUGFeRD does not allow, such as pages without text (scans) |
+| `problems` | Why the file is not PDF/A-3; empty if it is |
+
+The label is always PDF/A-3**b**. If your PDF is marked as accessible (PDF/UA) or as PDF/A level a or u, that mark is dropped, because beleglint does not check it.
+
+Set `date` to get the same bytes for the same input, for example in tests.
+
+## Profiles
+
+The specification identifier of the invoice decides the profile. MINIMUM, BASIC WL, BASIC, EN 16931, EXTENDED and XRECHNUNG work. `validate` has rules only for EN 16931 and XRECHNUNG so far. MINIMUM and BASIC WL are not full invoices in Germany.
+
+The files follow ZUGFeRD 2.6 / Factur-X 1.10, in force from 4 January 2027. The previous version differs in one entry: it recommends the version `1.0` in the metadata of XRechnung files, now it is that of XRechnung, `3.0`.
+
+## Errors
+
+| Error | Meaning |
+| --- | --- |
+| `PdfConformanceError` | The PDF cannot become PDF/A-3; see `problems` |
+| `PdfInputError` | The input cannot be used; `reason` says why |
+
+| `reason` | Meaning |
+| --- | --- |
+| `pdf` | Not a PDF, or damaged |
+| `encrypted` | The PDF is encrypted, which PDF/A does not allow |
+| `signed` | The PDF is signed, and a change would break the signature. Sign after adding the invoice |
+| `size` | The PDF takes up too much memory or work: more than 100 MB for one part, 200 MB unpacked, too many objects or more than 1,000 attached files |
+| `xml` | Not a CII invoice, or not a ZUGFeRD profile |
+| `characters` | The font lacks characters of the invoice |
+
+## Browsers and Workers
+
+`beleglint/pdf` runs in Node, browsers and Cloudflare Workers, and needs no rule files. A PDF is held in memory several times while it is processed. That matters for large scans in Workers, which have 128 MB.
+
+## How it is tested
+
+[veraPDF](https://verapdf.org) checked the results for its own test files, the samples of the Mustang project and PDFs from programs such as LibreOffice and Chrome. It confirmed every file that beleglint labelled PDF/A-3b, more than 2,500. beleglint is the stricter one: it refused 30 files that veraPDF would accept. That is no proof for every PDF: if the label matters to you, for example for an archive, check the file with veraPDF, too.

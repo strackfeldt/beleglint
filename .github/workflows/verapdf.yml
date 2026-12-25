@@ -1,0 +1,29 @@
+# veraPDF, the reference validator for PDF/A, confirms the files that beleglint labels PDF/A-3b.
+name: verapdf
+on:
+  pull_request:
+    paths: [packages/core/**, pnpm-lock.yaml, .github/workflows/verapdf.yml]
+  push:
+    branches: [main]
+    paths: [packages/core/**, pnpm-lock.yaml, .github/workflows/verapdf.yml]
+permissions:
+  contents: read
+concurrency:
+  group: verapdf-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verapdf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      IMAGE: verapdf/cli@sha256:63368707c56282f201d51c04b6697e0f25ba80fae48a855955cecb31512f2d88 # 1.30.4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: docker pull "$IMAGE"
+      - run: pnpm --filter beleglint exec vitest run test/pdf-verapdf.test.ts
+        env:
+          VERAPDF: docker run --rm --network none -v {}:{}:ro ${{ env.IMAGE }}
