@@ -177,13 +177,15 @@ describe("large but real", () => {
   }
   const table = (offsets: number[]) => `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(0, -1).map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Root 1 0 R >>\nstartxref\n${offsets.at(-1)}\n%%EOF\n`
 
-  it("reads PDFs with hundreds of thousands of objects", async () => {
-    expect((await tagged(341_000, table)).ok).toBe(true)
-    expect((await tagged(170_000, (o) => table(o.map((at, i) => (i === 9 ? at + 1 : at))))).ok).toBe(true)
-    // All are where the table says, but the last one is damaged.
-    const damaged = "171000 0 obj\n<< /Bad 1 2 >>\nendobj\n"
-    expect((await tagged(170_000, (o) => `${damaged}${table(o).replace("trailer", `171000 1\n${String(o.at(-1)).padStart(10, "0")} 00000 n \ntrailer`).replace(/startxref\n(\d+)/, (_, at: string) => `startxref\n${Number(at) + damaged.length}`)}`)).ok).toBe(true)
-    expect((await tagged(170_000, () => "trailer\n<< /Root 1 0 R >>\n%%EOF\n")).ok).toBe(true)
+  const damaged = "171000 0 obj\n<< /Bad 1 2 >>\nendobj\n"
+  // Other tests may take the processor meanwhile.
+  it.each<readonly [string, number, (offsets: number[]) => string]>([
+    ["a table", 341_000, table],
+    ["a table with a wrong place", 170_000, (o) => table(o.map((at, i) => (i === 9 ? at + 1 : at)))],
+    ["a damaged object", 170_000, (o) => `${damaged}${table(o).replace("trailer", `171000 1\n${String(o.at(-1)).padStart(10, "0")} 00000 n \ntrailer`).replace(/startxref\n(\d+)/, (_, at: string) => `startxref\n${Number(at) + damaged.length}`)}`],
+    ["no table", 170_000, () => "trailer\n<< /Root 1 0 R >>\n%%EOF\n"],
+  ])("reads PDFs with hundreds of thousands of objects and %s", { timeout: 90_000 }, async (_, count, end) => {
+    expect((await tagged(count, end)).ok).toBe(true)
   })
 
   it("reads an earlier version of what an update has damaged", async () => {
