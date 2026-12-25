@@ -114,10 +114,9 @@ describe("when a limit is reached", () => {
 
 describe("text filters", () => {
   it("count what they unpack to, not how it is written", async () => {
-    // With the spaces, both would be over the limit of 100 MB.
-    const spaced = (text: string, times: number) => Buffer.alloc(text.length * times, text)
-    const hex = attached("/Filter [/FlateDecode /ASCIIHexDecode]", deflateSync(spaced("41 \n", 25 * MB)))
-    expect((await listAttachments(hex))[0]!.bytes.length).toBe(25 * MB)
+    // Two files of 75 MB of digits and spaces and 25 MB of content: 200 MB, which is just allowed.
+    const hex = attached("/Filter [/FlateDecode /ASCIIHexDecode]", deflateSync(Buffer.alloc(75 * MB, "41 ")), 2)
+    expect((await listAttachments(hex)).map((f) => f.bytes.length)).toEqual([25 * MB, 25 * MB])
     const ascii85 = attached("/Filter /ASCII85Decode", Buffer.from("<~z 87cURD]i,\"Ebo80 z~ >"))
     expect(Buffer.from((await listAttachments(ascii85))[0]!.bytes).toString("latin1")).toBe("\0\0\0\0Hello World!\0\0\0\0")
   })
