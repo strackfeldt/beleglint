@@ -217,6 +217,11 @@ for (const [what, count] of Object.entries(survived)) assert.ok(count >= 3, `too
       assert.match(html, /<button[^>]* disabled=""/, topic)
     }
   }
+  // An amount in the terms is no due date, so nothing about the payment changes.
+  const terms = change(sample, [/<cbc:DueDate>.*?<\/cbc:DueDate>/, ""], [/<cac:PaymentTerms>.*?<\/cac:PaymentTerms>|(?=<cac:TaxTotal>)/s, '<cac:PaymentTerms><cbc:Note>Bald</cbc:Note><cbc:Amount currencyID="EUR">1297.00</cbc:Amount></cac:PaymentTerms>'])
+  const quiet = await convertInvoice(Buffer.from(terms), "cii")
+  assert.ok(quiet.xml !== undefined && quiet.differences.length === 1)
+  assert.deepEqual(quiet.changed, [])
   // Two amounts that differ only in the currency
   const currencies = change(sample, [/<cbc:PayableAmount.*?<\/cbc:PayableAmount>/, '$&<cbc:PayableAmount currencyID="USD">1297.00</cbc:PayableAmount>'])
   assert.match(render({ converted: await convertInvoice(Buffer.from(currencies), "cii"), original: await readInvoice(currencies), locale: "en" }), /1297\.00 \(currencyID USD\)/)

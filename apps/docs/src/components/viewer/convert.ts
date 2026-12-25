@@ -2,7 +2,7 @@
 // difference is reported. Whether the result follows the rules is checked by the caller.
 import { createInvoice, InvoiceInputError, type InvoiceInput, type InvoiceIssue } from "beleglint/create"
 import { compareInvoices, readInvoice, type Difference, type ReadResult } from "beleglint/read"
-import { paymentFacts, type Topic } from "./payment.ts"
+import { paymentFacts, placeOf, type Topic } from "./payment.ts"
 
 export type Target = "ubl" | "cii"
 export type Converted = {
@@ -25,9 +25,10 @@ const changedPayment = (before: ReadResult, after: ReadResult, differences: Read
   const changed = new Set<Topic>()
   if (direction !== undefined && direction !== paymentFacts(after).direction) changed.add("kind")
   // Stated only where or how it cannot be read: the new file would look as if there were none.
-  if (!dueDate && doubts.due) changed.add("due")
+  const states = (topic: Topic, isMeant: (place: string, term?: string) => boolean) => doubts[topic]?.entries.some(({ location, term }) => isMeant(placeOf(location), term))
+  if (!dueDate && states("due", (place) => /Date/.test(place))) changed.add("due")
   if (!payee && doubts.payee) changed.add("payee")
-  if (doubts.account && (!payment || (!hasAccount && doubts.account.entries.some(({ term }) => term === "BT-84" || term === "BT-87" || term === "BT-91")))) changed.add("account")
+  if (!hasAccount && states("account", (place, term) => (payment ? term === "BT-84" || term === "BT-87" || term === "BT-91" : !/(PaymentReference|PaymentID|CreditorReferenceID)$/.test(place)))) changed.add("account")
   for (const { path: [part, field, detail] } of differences) {
     if ((part === "totals" && field === "due") || (part === "invoice" && field === "currency")) changed.add("amount")
     if (part !== "invoice") continue
