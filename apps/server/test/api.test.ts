@@ -126,6 +126,7 @@ describe("/v1/create", () => {
   it("takes every way to pay and every kind of VAT, reason and note", async () => {
     const [line] = invoice.lines
     const others = [directDebit, card, cash, { ...invoice, payment: { method: "transfer", accountId: "0532013000", furtherAccounts: [{ iban: "DE02120300000000202051" }] } }]
+    others.push({ ...invoice, payment: { method: "transfer", code: "30", iban: "DE02120300000000202051", furtherAccounts: [{ accountId: "0532013000" }] } } as never)
     for (const vat of [{ category: "Z" }, { category: "E", exemptionCode: "VATEX-EU-132" }, { category: "L", rate: 7 }, { category: "M", rate: "4" }]) others.push({ ...invoice, lines: [{ ...line, vat }] } as never)
     others.push({ ...invoice, lines: [{ ...line, charges: [{ reasonCode: "FC", amount: "1.00" }] }], notes: ["a", { text: "b" }] } as never)
     for (const other of others) {
@@ -179,6 +180,12 @@ describe("/v1/create", () => {
       [{ lines: [] }, ["lines"]],
       [{ lines: [{ ...line, vat: { category: "Z", rate: 0 } }] }, ["lines", 0, "vat", "rate"]],
       [{ payment: { method: "transfer" } }, ["payment", "iban"]],
+      [{ payment: { method: "transfer", iban: "DE02120300000000202051", furtherAccounts: [{ accountId: "0532013000" }] } }, ["payment", "furtherAccounts", 0, "accountId"]],
+      [{ payment: { method: "transfer", code: "58", accountId: "0532013000" } }, ["payment", "accountId"]],
+      [{ payment: { method: "other", code: "54" } }, ["payment", "code"]],
+      [{ taxPointDate: "2026-01-31", taxPointEvent: "issue" }, ["taxPointEvent"]],
+      [{ lines: [{ ...line, priceDiscount: "1.00" }] }, ["lines", 0, "grossPrice"]],
+      [{ seller: { ...invoice.seller, vatId: undefined, taxNumber: "123/456" } }, ["seller", "vatId"]],
       [{ payment: { method: "card", cardNumber: "4111111111111111" } }, ["payment", "cardNumber"]],
       [{ lines: [{ ...line, charges: [{ amount: "1.00" }] }] }, ["lines", 0, "charges", 0, "reason"]],
       [{ lines: [{ ...line, vat: { category: "E" } }] }, ["lines", 0, "vat", "exemptionReason"]],

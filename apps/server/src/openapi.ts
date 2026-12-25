@@ -197,7 +197,7 @@ const seller = input<Seller>({
   legalInfo: may(text("Further legal information (BT-33).")),
   identifiers: may(list(ref("Identifier"))),
   contact: must(input<Seller["contact"]>({ name: must(text()), phone: must(text()), email: must(text()) })),
-})
+}, anyOf("vatId", "registrationId", "identifiers"))
 const buyer = input<Buyer>({
   ...party,
   identifier: may(ref("Identifier")),
@@ -244,17 +244,19 @@ type PaymentOf<M> = Extract<Payment, { method: M }>
 const anyPayment = { text: may(text("The payment means in words (BT-82).")), reference: may(text("For the bank statement (BT-83).")) }
 const bank = { bic: may(text()), accountName: may(text()) }
 const accountId = must(text("Number of an account without an IBAN."))
-const furtherAccounts = may(
-  list({ oneOf: [input<IbanAccount>({ iban: must(text()), ...bank }), input<OtherAccount>({ accountId, ...bank })] }, { description: "More accounts to choose from. With code 58, all of them need an IBAN." }),
-)
+const ibanAccount = input<IbanAccount>({ iban: must(text()), ...bank })
+const moreAccounts = { description: "More accounts to choose from." }
+const furtherAccounts = may(list({ oneOf: [ibanAccount, input<OtherAccount>({ accountId, ...bank })] }, moreAccounts))
+/** SEPA knows accounts by their IBAN only. */
+const otherTransferCodes = TRANSFER_CODES.filter((code) => code !== "58")
+const ibanTransfer = { method: must(only("transfer")), iban: must(text()), ...bank, ...anyPayment }
 const payment: Schema = {
   oneOf: [
-    input<IbanTransfer>(
-      { method: must(only("transfer")), code: may(oneOf(TRANSFER_CODES, "58 (default) is a SEPA credit transfer, 30 any other.")), iban: must(text()), ...bank, furtherAccounts, ...anyPayment },
-      { title: "Credit transfer to an IBAN" },
-    ),
+    input<IbanTransfer>({ ...ibanTransfer, code: may(only("58")), furtherAccounts: may(list(ibanAccount, moreAccounts)) }, { title: "SEPA credit transfer" }),
+    // Here the code is required, although it is optional in the type: without one, it is a SEPA credit transfer.
+    { ...input<IbanTransfer>({ ...ibanTransfer, code: may(oneOf(otherTransferCodes, "30 is any credit transfer.")), furtherAccounts }, { title: "Other credit transfer to an IBAN" }), required: ["method", "code", "iban"] },
     input<OtherTransfer>(
-      { method: must(only("transfer")), code: may(oneOf(TRANSFER_CODES.filter((code) => code !== "58"), "Default 30, any credit transfer.")), accountId, ...bank, furtherAccounts, ...anyPayment },
+      { method: must(only("transfer")), code: may(oneOf(otherTransferCodes, "Default 30, any credit transfer.")), accountId, ...bank, furtherAccounts, ...anyPayment },
       { title: "Credit transfer to another account" },
     ),
     input<PaymentOf<"card">>(
@@ -279,7 +281,7 @@ const payment: Schema = {
       },
       { title: "Direct debit" },
     ),
-    input<PaymentOf<"other">>({ method: must(only("other")), code: must(text('UNTDID 4461 code, for example "10" for cash.')), ...anyPayment }, { title: "Other" }),
+    input<PaymentOf<"other">>({ method: must(only("other")), code: must({ ...text('UNTDID 4461 code, for example "10" for cash. Transfers, cards and direct debits have their own method.'), not: { enum: ["30", "58", "48", "54", "55", "49", "59"] } }), ...anyPayment }, { title: "Other" }),
   ],
 }
 const period = input<Period>({ start: may(date()), end: may(date()) }, { minProperties: 1 })
@@ -310,7 +312,7 @@ const line = input<Line>({
   invoicedObject: may(ref("InvoicedObject")),
   accountingReference: may(text("Where the buyer books the line (BT-133).")),
   orderLineId: may(text("Line of the buyer's order (BT-132).")),
-})
+}, { dependentRequired: { priceDiscount: ["grossPrice"] } })
 
 const document = { id: must(text()), description: may(text()), url: may(text("Where the document is (BT-124).")) }
 const invoice = input<InvoiceInput>({
@@ -369,7 +371,7 @@ const invoice = input<InvoiceInput>({
       { description: "Totals of your own system. Any difference, even one cent, rejects the invoice." },
     ),
   ),
-})
+}, { not: { required: ["taxPointDate", "taxPointEvent"] } })
 
 // ---------------------------------------------------------------------------------------------
 
