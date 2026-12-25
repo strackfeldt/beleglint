@@ -3,13 +3,16 @@
 // The invoice checker on the home page. It starts with a sample that scripts/generate-samples.ts has
 // checked, and validates other files in a Web Worker with the rule files that scripts/copy-rules.mjs
 // puts under /rules/.
+import { useRouter } from "next/navigation"
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react"
-import type { Finding, Report, RuleSet } from "beleglint"
+import type { Report, RuleSet } from "beleglint"
 import { localize, type Locale } from "@/lib/i18n"
 import type { Samples } from "../../../scripts/generate-samples"
 import samplesJson from "@/generated/samples.json"
 import { InvoiceSheet, type SampleName } from "./invoice-sheet"
+import { handOver, sourcesOf } from "@/components/batch/files"
 import { FILE_INPUT } from "./file-input"
+import { Facts, Findings, useTitles, Verdict, type Titles } from "./report"
 import { text, type CheckerText } from "./text"
 import { useValidator } from "./use-validator"
 import "./checker.css"
@@ -24,7 +27,6 @@ interface Options {
   readonly ruleSet: string
   readonly date: string
 }
-type Titles = Readonly<Record<string, string>>
 type Result = { readonly report: Report } | { readonly error: string }
 
 /** `sampleTitles`: titles of the rules in the sample, which are on the page from the start. */
@@ -39,14 +41,10 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
   const [sample, setSample] = useState<SampleName>("broken")
   /** The rule whose place in the sample is highlighted. */
   const [active, setActive] = useState<string>()
-  const [titles, setTitles] = useState(sampleTitles)
+  const titles = useTitles(locale, sampleTitles)
+  const router = useRouter()
   const latest = useRef(0)
   const panel = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const load = locale === "de" ? import("@/lib/rule-titles.de") : import("@/lib/rule-titles")
-    void load.then((m) => setTitles(m.ruleTitles))
-  }, [locale])
 
   useEffect(() => {
     void call({ kind: "ruleSets" }).then((r) => r.ok && "ruleSets" in r && setRuleSets(r.ruleSets))
@@ -107,8 +105,12 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
       onDrop={(e) => {
         e.preventDefault()
         setDragging(false)
-        const file = e.dataTransfer.files[0]
-        if (file) void open(file)
+        const sources = sourcesOf(e.dataTransfer)
+        const [file] = e.dataTransfer.files
+        if (sources.length > 1 || sources.some((s) => "isDirectory" in s && s.isDirectory)) {
+          handOver(sources)
+          router.push(localize(locale, "/batch"))
+        } else if (file) void open(file)
       }}
     >
       <div className="panel">
@@ -162,129 +164,6 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
         </p>
       </div>
     </div>
-  )
-}
-
-function Verdict({ kind, title, text }: { kind: "valid" | "invalid" | "incomplete" | "busy"; title: string; text: string }) {
-  return (
-    <div className={`verdict ${kind}`}>
-      <p className="title">{title}</p>
-      <p>{text}</p>
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------------------------
-
-const ORDER = { error: 0, warning: 1, information: 2 } as const
-
-/** Rules with a page in the rule reference; XML Schema errors have none. */
-const ruleUrl = (id: string, locale: Locale) => (/^(BR|PEPPOL|CII|UBL)-/.test(id) ? localize(locale, `/rules/${id}`) : undefined)
-/** Most messages repeat the rule ID, as "[BR-01]-An Invoice shall …". */
-const textOf = (f: Finding) => f.message.replace(/^\[[^\]]+\]\s*-?\s*/, "")
-
-interface FindingsProps {
-  readonly report: Report
-  readonly locale: Locale
-  readonly titles: Titles
-  readonly active?: string | undefined
-  readonly onActive?: (rule: string | undefined) => void
-}
-
-function Findings({ report, locale, titles, active, onActive }: FindingsProps) {
-  const t = text[locale]
-  const findings = report.findings.toSorted((a, b) => ORDER[a.severity] - ORDER[b.severity])
-  const { error, warning, information } = report.counts
-  const counts = [error && t.errors(error), warning && t.warnings(warning), information && t.notes(information)].filter(Boolean).join(", ")
-  const verdict = !report.complete ? "incomplete" : report.valid ? "valid" : "invalid"
-  return (
-    <>
-      <Verdict kind={verdict} title={t.verdicts[verdict]} text={`${counts || t.noFindings}${verdict === "incomplete" ? `. ${t.incomplete}` : ""}`} />
-
-      {report.problems.length > 0 && (
-        <ul className="problems">
-          {report.problems.map((p, i) => (
-            <li key={i}>
-              {p.ruleId && <code>{p.ruleId}</code>} {t.problem} {p.error}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {findings.length > 0 && (
-        <ol className="findings">
-          {findings.map((f, i) => {
-            const url = ruleUrl(f.ruleId, locale)
-            const title = titles[f.ruleId]
-            return (
-              <li
-                key={i}
-                data-active={(active !== undefined && active === f.ruleId) || undefined}
-                onMouseEnter={() => onActive?.(f.ruleId)}
-                onMouseLeave={() => onActive?.(undefined)}
-                onFocus={() => onActive?.(f.ruleId)}
-                onBlur={() => onActive?.(undefined)}
-              >
-                <p className="rule">
-                  <span className={`severity ${f.severity}`}>{t.severities[f.severity]}</span> {url ? <a href={url}>{f.ruleId}</a> : <span>{f.ruleId}</span>}
-                </p>
-                {title && <p className="problem">{title}</p>}
-                <p className={title ? "muted" : undefined}>{textOf(f)}</p>
-                {f.location && <code>{f.location}</code>}
-                {f.line && <p className="muted">{t.line(f.line)}</p>}
-              </li>
-            )
-          })}
-        </ol>
-      )}
-    </>
-  )
-}
-
-function Facts({ report, t }: { report: Report; t: CheckerText }) {
-  const { ruleSet, document, steps } = report
-  return (
-    <dl>
-      {ruleSet && (
-        <>
-          <dt>{t.ruleSet}</dt>
-          <dd>
-            {ruleSet.title}
-            <code>
-              {ruleSet.id}@{ruleSet.version}
-            </code>
-          </dd>
-        </>
-      )}
-      {document.attachment && (
-        <>
-          <dt>{t.embeddedFile}</dt>
-          <dd>{document.attachment}</dd>
-        </>
-      )}
-      {document.specificationId && (
-        <>
-          <dt>{t.specification}</dt>
-          <dd>
-            {document.profile}
-            <code>{document.specificationId}</code>
-          </dd>
-        </>
-      )}
-      <dt>{t.steps}</dt>
-      <dd>
-        <ul>
-          {steps.map((s) => (
-            <li key={s.name}>
-              {s.name}: <span className={s.status}>{t.statuses[s.status]}</span>
-              {s.reason && <span className="muted"> ({t.reason(s.reason)})</span>}
-            </li>
-          ))}
-        </ul>
-      </dd>
-      <dt>{t.time}</dt>
-      <dd>{Math.round(report.durationMs)} ms</dd>
-    </dl>
   )
 }
 

@@ -1,0 +1,204 @@
+/* The list of many invoices, in the panel of the checker (checker.css). */
+.checker.batch {
+  .title {
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  .title:focus {
+    outline: none;
+  }
+
+  .start {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 72px 24px 56px;
+    text-align: center;
+  }
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .choices .button {
+    position: relative;
+    height: 40px;
+    padding-inline: 20px;
+    font-size: 15px;
+    line-height: 40px;
+  }
+  .native {
+    max-width: 30rem;
+    margin-top: 24px;
+    font-size: 13px;
+    text-wrap: pretty;
+  }
+
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px 24px;
+    padding: 24px 24px 20px;
+  }
+  .summary {
+    flex: 1 1 260px;
+    min-width: 0;
+  }
+  .summary p + p {
+    margin-top: 6px;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .progress {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  progress {
+    flex: 0 1 320px;
+    min-width: 0;
+    height: 6px;
+    overflow: hidden;
+    border: 0;
+    border-radius: 999px;
+    appearance: none;
+    background: var(--color-fd-accent);
+  }
+  progress::-webkit-progress-bar {
+    background: var(--color-fd-accent);
+  }
+  progress::-webkit-progress-value {
+    background: var(--color-fd-primary);
+  }
+  progress::-moz-progress-bar {
+    background: var(--color-fd-primary);
+  }
+
+  .switch {
+    flex-wrap: wrap;
+    padding: 0 12px 12px;
+  }
+  .number {
+    margin-inline-start: 2px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
+  }
+
+  .files > li {
+    border-top: 1px solid var(--line);
+  }
+  .files summary {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 24px;
+    padding: 13px 24px;
+    cursor: pointer;
+    list-style: none;
+  }
+  .files summary::-webkit-details-marker {
+    display: none;
+  }
+  .files summary:hover,
+  .files [open] > summary {
+    background: var(--color-fd-muted);
+  }
+  .files summary:focus-visible {
+    outline-offset: -2px;
+  }
+  .file {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 0 16px;
+    min-width: 0;
+  }
+  .path {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .path .muted {
+    font-weight: 400;
+  }
+  .detail {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    overflow-wrap: anywhere;
+  }
+  .status {
+    font-weight: 500;
+  }
+  .status.valid {
+    color: var(--ok);
+  }
+  .status.invalid {
+    color: var(--bad);
+  }
+  .status.incomplete {
+    color: var(--warn);
+  }
+  .status.failed {
+    color: var(--muted);
+  }
+
+  .details {
+    padding: 8px 0 24px;
+    border-top: 1px solid var(--line);
+  }
+  .details .findings li + li {
+    border-top-color: color-mix(in oklab, transparent, var(--line) 60%);
+  }
+  .note {
+    padding: 10px 24px;
+    overflow-wrap: anywhere;
+  }
+  .how dl {
+    margin-top: 0;
+  }
+  .none {
+    padding: 24px;
+    border-top: 1px solid var(--line);
+  }
+  .more {
+    padding: 16px 24px;
+    border-top: 1px solid var(--line);
+    text-align: center;
+  }
+
+  @media (max-width: 640px) {
+    .start {
+      padding: 44px 16px 36px;
+    }
+    .head {
+      padding: 20px 16px 16px;
+    }
+    .switch {
+      padding-inline: 6px;
+    }
+    .files summary {
+      flex-direction: column-reverse;
+      padding-inline: 16px;
+    }
+    .details .note,
+    .details .problems,
+    .details .findings li,
+    .details .how {
+      padding-inline: 16px;
+    }
+  }
+}
