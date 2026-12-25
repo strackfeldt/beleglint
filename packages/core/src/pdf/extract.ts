@@ -789,8 +789,19 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
 
 const looksLikeInvoice = (b: Uint8Array) => /<(\w+:)?(CrossIndustryInvoice|Invoice|CreditNote)\b/.test(latin1(b.subarray(0, 4096)))
 
-/** Whether the root element is closed. */
-const isWholeInvoice = (b: Uint8Array) => /<\/(\w+:)?(CrossIndustryInvoice|Invoice|CreditNote)\s*>[^<]*(<(!--|\?)[^<]*)*$/.test(latin1(b.subarray(-4096)))
+/** Whether the last tag closes the root element. Comments and the like may contain anything, so they are skipped. */
+const isWholeInvoice = (b: Uint8Array) => {
+  const xml = latin1(b)
+  let last = ""
+  for (let at = xml.indexOf("<"); at >= 0; at = xml.indexOf("<", at)) {
+    const close = xml.startsWith("<!--", at) ? "-->" : xml.startsWith("<![CDATA[", at) ? "]]>" : xml.startsWith("<?", at) ? "?>" : ">"
+    const end = xml.indexOf(close, at + (close === "-->" ? 4 : 1))
+    if (end < 0) return false
+    if (close === ">") last = xml.slice(at + 1, end)
+    at = end + close.length
+  }
+  return /^\/(\w+:)?(CrossIndustryInvoice|Invoice|CreditNote)\s*$/.test(last)
+}
 
 export const extractInvoiceFromPdf = async (pdf: Uint8Array): Promise<ExtractResult> => {
   // Encrypted PDFs (even with an empty user password) encrypt embedded streams too.

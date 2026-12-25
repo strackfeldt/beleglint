@@ -37,6 +37,6 @@ import { createInvoice } from "beleglint/effect"
 const created = createInvoice(input, { syntax: "ubl" }).pipe(Effect.provide(BeleglintLive))
 ```
 
-See [Create an invoice](/docs/create) for the input. The entry also exports the parts the validator is made of, such as `compileSchematron`, `runSchematron`, `selectRuleSet` and `extractInvoiceFromPdf`. They may change between minor versions. For a PDF [beyond the limits](/docs/errors#large-pdfs), `extractInvoiceFromPdf` returns `ok: false` with the reason, and `listAttachments` rejects with an error named `PdfLimitError`. The document that `parseInput` and `parseInputAsync` return is read-only; to edit or serialize the XML, use a separate DOM library.
+See [Create an invoice](/docs/create) for the input. The entry also exports the parts the validator is made of, such as `compileSchematron`, `runSchematron`, `selectRuleSet` and `extractInvoiceFromPdf`. They may change between minor versions. For a PDF [beyond the limits](/docs/errors#large-pdfs), `extractInvoiceFromPdf` returns `ok: false` with the reason. `listAttachments` rejects with an error named `PdfLimitError` if the PDF unpacks to too much or has too many objects; it does not check the size of the invoice. The document that `parseInput` and `parseInputAsync` return is read-only; to edit or serialize the XML, use a separate DOM library.
 
 The main entry, `beleglint`, does not need `effect` to be installed.

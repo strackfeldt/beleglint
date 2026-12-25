@@ -127,15 +127,17 @@ describe("a cut-off invoice", () => {
   const cut = (bytes: number, more = "") => attached("/Filter /FlateDecode", deflateSync(Buffer.concat([xml, Buffer.from(more)])).subarray(0, -bytes))
 
   it("is read if only the checksum is missing", async () => {
-    for (const more of ["", "\n<!-- end --><?end?>\n"]) {
+    for (const more of ["", "\n<!-- end --><?end?>\n", "<!-- total < 100 --><!-- <a> -->"]) {
       const result = await extractInvoiceFromPdf(cut(2, more))
       expect(result.ok && result.value.bytes.length).toBe(xml.length + more.length)
     }
   })
 
   it("is an error if XML is missing", async () => {
-    const many = "<!-->>>>>>>>>".repeat(200) // must not take long
-    expect((await extractInvoiceFromPdf(cut(2, `${many}<a`))).ok).toBe(false)
+    // Closed only in a comment.
+    const open = Buffer.from(xml.toString().replace(/<\/(rsm:CrossIndustryInvoice)>\s*$/, "<!-- </$1> -->"))
+    expect((await extractInvoiceFromPdf(attached("/Filter /FlateDecode", deflateSync(open).subarray(0, -2)))).ok).toBe(false)
+    for (const more of ["<!-- a", "<!--".repeat(50_000), "<a", "<?a >"]) expect((await extractInvoiceFromPdf(cut(2, more))).ok).toBe(false)
     for (const bytes of [10, 1000]) {
       expect((await listAttachments(cut(bytes)))[0]!.incomplete).toBe(true)
       expect(await extractInvoiceFromPdf(cut(bytes))).toEqual({ ok: false, error: "the invoice in the PDF is cut off or damaged (0.xml)" })
