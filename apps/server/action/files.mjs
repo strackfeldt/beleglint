@@ -72,7 +72,7 @@ export const findFiles = (lines) => {
       throw unreadable(dir || ".", e)
     }
   }
-  /** Links are not followed, because they can lead in a circle. */
+  /** While searching a directory, links are not followed, because they can lead in a circle. Those that a line or a "*" in it names are. */
   const isLinkedDirectory = (entry, path) => {
     if (!entry.isSymbolicLink() || !isDirectory(path)) return false
     links.add(path)

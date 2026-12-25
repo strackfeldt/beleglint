@@ -83,7 +83,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
       const refuse = (error: ApiError) => {
         if (refused) return
         refused = true
-        if (connection) connection.refuse = undefined
+        if (connection?.refuse === refuse) connection.refuse = undefined // else a later request is being read
         grow(0)
         reject(error)
       }
@@ -102,7 +102,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
       })
       request.once("end", () => {
         if (refused) return
-        if (connection) connection.refuse = undefined
+        if (connection?.refuse === refuse) connection.refuse = undefined // else a later request is being read
         grow(size)
         resolve(new Uint8Array(buffer))
       })
@@ -211,12 +211,11 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
     if (!connection || !socket.writable) return void socket.destroy()
     if (connection.last !== undefined) return // reported before
     const error = connectionError(e)
-    if (connection.refuse) {
-      connection.last = "" // the request gets its answer the usual way
-      return connection.refuse(error)
-    }
-    // A request that has been refused already gets no second answer.
-    connection.last = connection.request && !connection.request.complete ? "" : rawAnswer(error)
+    // Part of a request whose body is still to come: it gets its answer the usual way, and no second
+    // one if it has been refused already.
+    const unfinished = connection.request?.complete === false
+    connection.last = unfinished ? "" : rawAnswer(error)
+    if (unfinished && connection.refuse) return connection.refuse(error)
     if (connection.unanswered > 0) return
     if (connection.last) socket.write(connection.last)
     socket.destroySoon()

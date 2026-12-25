@@ -104,6 +104,12 @@ describe("the action", () => {
     writeFileSync(join(dir, "linking/a.xml"), ubl)
     symlinkSync(join(dir, "far/away/bills"), join(dir, "linking/more"), "dir")
     for (const files of ["linking", "linking/**/*.xml"]) expect(action({ files })).toMatchObject({ status: 0, stdout: expect.stringMatching(/^::warning::Symbolic links .* 1 not searched, for example "linking\/more"/) })
+    // "*" stands for the name of the link, so it is searched like any other match.
+    for (const files of ["linking/*", "linking/*/*.xml"]) {
+      const { status, stdout } = action({ files })
+      expect([status, stdout]).toEqual([1, expect.stringContaining('"far/away/bills/same.xml": invalid')])
+      expect(stdout).not.toContain("::warning::Symbolic")
+    }
     const named = action({ files: "linking\nlinking/more" })
     expect(named.status).toBe(1)
     expect(named.stdout).not.toContain("::warning::Symbolic")

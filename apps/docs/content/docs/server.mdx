@@ -208,7 +208,7 @@ The job fails if an invoice is invalid, not fully checked or not an invoice at a
 
 | Input | |
 | --- | --- |
-| `files` | Files, directories or patterns, one per line. Directories are searched for `.xml` and `.pdf` files. Patterns can use `*`, `**`, `?`, `[…]` and `{a,b}` and also find hidden files. Symbolic links to directories are not followed unless you name them; a warning says so. |
+| `files` | Files, directories or patterns, one per line. Directories are searched for `.xml` and `.pdf` files. Patterns can use `*`, `**`, `?`, `[…]` and `{a,b}` and also find hidden files. Searching a directory, also with `**`, does not follow symbolic links to other directories; a warning says so. To check the invoices there, name the link. |
 | `rule-set` | Use this [rule set](/docs/rule-sets) for all files instead of choosing by invoice |
 | `version` | Version of beleglint on npm, default `latest` |
 

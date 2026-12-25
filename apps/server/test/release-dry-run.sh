@@ -7,12 +7,12 @@ work=$(mktemp -d)
 registry=beleglint-release-registry
 builder=beleglint-release-builder
 finish() {
-  kill "$github" 2>/dev/null || true
+  if [ -n "$github" ]; then kill "$github" 2>/dev/null || true; fi
   docker rm --force --volumes "$registry" >/dev/null 2>&1 || true
   docker buildx rm "$builder" >/dev/null 2>&1 || true
   rm -r "$work"
 }
-github=0
+github=
 trap finish EXIT
 
 docker run -d --name "$registry" -p 127.0.0.1:5055:5000 registry:3 >/dev/null

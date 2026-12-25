@@ -50,6 +50,12 @@ describe("time", () => {
     }
   })
 
+  it("answers a body that stops after a complete request on the same connection", async () => {
+    const good = `${head("/v1/validate", `Content-Length: ${Buffer.byteLength(ubl)}`)}${ubl}`
+    const { answer } = server.raw(`${good}${head("/v1/validate", "Content-Length: 5")}ab`)
+    expect((await answer).match(/HTTP\/1\.1 \d+/g)).toEqual(["HTTP/1.1 200", "HTTP/1.1 408"])
+  })
+
   it("closes a connection that does not read its answer", async () => {
     // Many answers on one connection, until the buffers on the way are full
     const { socket, answer } = server.raw("")

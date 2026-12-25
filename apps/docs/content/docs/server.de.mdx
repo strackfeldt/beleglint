@@ -208,7 +208,7 @@ Der Job schlägt fehl, wenn eine Rechnung ungültig, nicht vollständig geprüft
 
 | Eingabe | |
 | --- | --- |
-| `files` | Dateien, Verzeichnisse oder Muster, eines je Zeile. In Verzeichnissen wird nach `.xml`- und `.pdf`-Dateien gesucht. Muster können `*`, `**`, `?`, `[…]` und `{a,b}` enthalten und finden auch versteckte Dateien. Symbolischen Links auf Verzeichnisse folgt die Action nur, wenn du sie nennst; eine Warnung weist darauf hin. |
+| `files` | Dateien, Verzeichnisse oder Muster, eines je Zeile. In Verzeichnissen wird nach `.xml`- und `.pdf`-Dateien gesucht. Muster können `*`, `**`, `?`, `[…]` und `{a,b}` enthalten und finden auch versteckte Dateien. Beim Durchsuchen eines Verzeichnisses, auch mit `**`, folgt die Action symbolischen Links auf andere Verzeichnisse nicht; eine Warnung weist darauf hin. Nenne den Link, um die Rechnungen dort zu prüfen. |
 | `rule-set` | Diesen [Regelsatz](/de/docs/rule-sets) für alle Dateien verwenden, statt ihn je Rechnung zu wählen |
 | `version` | Version von beleglint auf npm, Standard `latest` |
 
