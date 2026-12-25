@@ -1,0 +1,21 @@
+# The GitHub Action: `uses: strackfeldt/beleglint@<ref>`. It installs the beleglint command from npm and
+# shows its results (apps/server/action). Guide: apps/docs/content/docs/server.mdx
+name: beleglint
+description: Check e-invoices (XRechnung, ZUGFeRD, Factur-X, EN 16931) in a repository with the official rules.
+branding:
+  icon: check-circle
+  color: green
+inputs:
+  files:
+    description: Files, directories or glob patterns, one per line. Directories are searched for .xml and .pdf files.
+    required: true
+  rule-set:
+    description: Use this rule set ("id" or "id@version") for all files instead of choosing by invoice.
+    required: false
+  version:
+    description: Version of beleglint on npm. The default uses the newest rules; pin a version to decide yourself when results may change.
+    required: false
+    default: latest
+runs:
+  using: node24
+  main: apps/server/action/main.mjs

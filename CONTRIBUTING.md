@@ -10,6 +10,7 @@
 | `packages/perf` | — | performance tests, also against other validators |
 | `apps/docs` | — | the website in English and German: invoice checker, documentation and rule reference |
 | `apps/desktop` | — | the desktop app: check and create invoices, with a local MCP server |
+| `apps/server` | — | the HTTP server and its container image; `action/` is the GitHub Action (`action.yml`) |
 | `examples/cloudflare-worker` | — | beleglint in a Worker, tested in CI |
 
 ## Set up

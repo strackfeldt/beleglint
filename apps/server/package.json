@@ -1,0 +1,29 @@
+{
+  "name": "@beleglint/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Check and create e-invoices over HTTP, on your own server.",
+  "homepage": "https://beleglint.vercel.app/docs/server",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "beleglint": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "ajv": "8.20.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
