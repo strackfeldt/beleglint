@@ -167,7 +167,8 @@ describe("a cut-off invoice", () => {
   })
 })
 
-describe("large but real", () => {
+// They take seconds alone, but busy machines need many times as long.
+describe("large but real", { timeout: 120_000 }, () => {
   /** What a word processor writes for each paragraph of an accessible PDF. */
   const tagged = async (count: number, end: (offsets: number[]) => string) => {
     const xml = readFileSync(new URL("fixtures/xrechnung.cii.xml", import.meta.url))
@@ -261,7 +262,7 @@ describe("large but real", () => {
     expect(files.map((f) => f.bytes.length)).toEqual([noise.length, xml.length, noise.length])
   })
 
-  it("validates an invoice of 10,000 lines with many details", { timeout: 120_000 }, async () => {
+  it("validates an invoice of 10,000 lines with many details", async () => {
     const source = readFileSync(new URL("fixtures/xrechnung.cii.xml", import.meta.url), "utf8")
     const details = "<ram:ApplicableProductCharacteristic><ram:Description>Farbe</ram:Description><ram:Value>blau</ram:Value></ram:ApplicableProductCharacteristic>".repeat(36)
     const line = /<ram:IncludedSupplyChainTradeLineItem>.*?<\/ram:IncludedSupplyChainTradeLineItem>/s.exec(source)![0].replace("</ram:SpecifiedTradeProduct>", `${details}$&`)
