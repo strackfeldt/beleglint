@@ -3,6 +3,7 @@
 //   node scripts/sync.ts            download what the policy needs, verify, write data + manifest
 //   node scripts/sync.ts --verify   offline: check every file in data/ against manifest.json
 //   node scripts/sync.ts --check    exit 10 if upstream has releases the manifest does not cover
+//   node scripts/sync.ts --news     print upstream releases that a sync does not handle, as title<TAB>text
 //   node scripts/sync.ts --corpus   download only the conformance corpus, at the versions in manifest.json
 //
 // Sources (all GitHub releases, verified against GitHub's SHA-256 asset digests):
@@ -495,11 +496,50 @@ const corpusOnly = async () => {
   console.log(`corpus: ${[ts, en, samples].map((s) => `${s.repo}@${s.tag}`).join(", ")}`)
 }
 
+/**
+ * --news: what needs a person, because new files are not enough or a sync would not even notice:
+ * another version of the XRechnung specification (also as a prerelease), a release whose files are named
+ * differently, a new XRechnung repository of KoSIT, and new Peppol rules.
+ */
+const news = async () => {
+  const manifest = JSON.parse(readFileSync(MANIFEST, "utf8")) as { sources: Source[]; ruleSets: RuleSetDef[] }
+  const { PEPPOL_VERSIONS } = await import("../../core/src/peppol-rules.ts")
+  const found: Array<{ title: string; text: string }> = []
+  const all = async (repo: string) => (await gh<Release[]>(`repos/${repo}/releases?per_page=30`)).filter((r) => !r.draft)
+
+  const specs = new Set(manifest.ruleSets.map((r) => /^xrechnung-(\d+\.\d+)/.exec(r.spec)?.[1]))
+  for (const repo of [REPOS.config, REPOS.xrechnung, REPOS.testsuite]) {
+    const synced = manifest.sources.filter((s) => s.repo === repo).map((s) => s.publishedAt).sort().at(-1) ?? ""
+    for (const r of await all(repo)) {
+      if (r.published_at <= synced) continue
+      const names = r.assets.map((a) => a.name).join(" ")
+      const spec = /xrechnung[-_](\d+\.\d+)/.exec(names)?.[1]
+      if (spec && !specs.has(spec)) found.push({ title: `XRechnung ${spec}: ${repo} ${r.tag_name}`, text: `${r.html_url} is for XRechnung ${spec}, which beleglint does not support yet${r.prerelease ? " (prerelease)" : ""}.` })
+      else if (!r.prerelease && (!spec || (repo === REPOS.config && !specOf(r)))) found.push({ title: `Unknown file names: ${repo} ${r.tag_name}`, text: `The sync does not recognise the files of ${r.html_url} and skips it. Adapt packages/rules/scripts/sync.ts.` })
+    }
+  }
+
+  const known = new Set<string>([REPOS.config, REPOS.xrechnung, REPOS.testsuite, "itplr-kosit/xrechnung-visualization"])
+  for (const { full_name } of await gh<Array<{ full_name: string }>>("orgs/itplr-kosit/repos?per_page=100"))
+    if (/xrechnung/i.test(full_name) && !known.has(full_name)) found.push({ title: `New repository: ${full_name}`, text: `https://github.com/${full_name} may have rules or tests that beleglint needs.` })
+
+  const isNewer = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true }) > 0
+  for (const r of await all("OpenPEPPOL/peppol-bis-invoice-3")) {
+    const version = r.tag_name.replace(/^v/, "")
+    if (isNewer(version, PEPPOL_VERSIONS[0]!.version) && !PEPPOL_VERSIONS.some((v) => v.version === version))
+      found.push({ title: `Peppol BIS Billing ${version}`, text: `${r.html_url} is not in PEPPOL_VERSIONS of packages/core/src/peppol-rules.ts yet. CONTRIBUTING.md says how to add it.` })
+  }
+  for (const { title, text: line } of found) console.log([title, line].map((s) => s.replace(/[^\w .,:;/()+-]/g, "")).join("\t"))
+}
+
+/** XRechnung specification version of a KoSIT configuration release. */
+const specOf = (r: Release) => /^xrechnung-(\d+(?:\.\d+)+)-validator-configuration/.exec(r.assets.find((a) => /validator-configuration.*\.zip$/.test(a.name))?.name ?? "")?.[1]
+
 const main = async () => {
   if (process.argv.includes("--verify")) return verify()
   if (process.argv.includes("--corpus")) return corpusOnly()
+  if (process.argv.includes("--news")) return news()
 
-  const specOf = (r: Release) => /^xrechnung-(\d+(?:\.\d+)+)-validator-configuration/.exec(r.assets.find((a) => /validator-configuration.*\.zip$/.test(a.name))?.name ?? "")?.[1]
   const cfgReleases: Release[] = []
   for (const r of await releases(REPOS.config)) {
     const spec = specOf(r)
