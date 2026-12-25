@@ -1,7 +1,7 @@
 // What the readable invoice shows, taken from the CII document. Every element that is read is
 // remembered, and so is every attribute. What nobody read ends up under "Further information", so
 // nothing in the XML can be missing from the pages, whatever its profile (BR-HYBRID-17).
-import { isCreditNote } from "../create/codes.ts"
+import { INVOICE_CODES, isCreditNote } from "../create/codes.ts"
 import { exact, format, minus } from "../create/decimal.ts"
 import type { Document, Element } from "../dom.ts"
 import { prepaidAmount } from "../read/values.ts"
@@ -35,6 +35,8 @@ export interface InvoiceView {
   readonly adjustments: ReadonlyArray<readonly [label: string, details: string, amount: string]>
   readonly totals: Pairs
   readonly payable: readonly [label: string, value: string]
+  /** Who owes whom. Empty if nothing is due, or the type of the document is unknown. */
+  readonly owed: string
   readonly vat: ReadonlyArray<{ readonly rate: string; readonly taxable: string; readonly tax: string; readonly reason: string }>
   readonly sections: ReadonlyArray<{ readonly title: string; readonly groups: Groups }>
   /** Every number that has a meaning here, as it is written, but without its sign. It must be legible and never break. */
@@ -150,7 +152,9 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
   }
   /** At least two decimals, and more only if they are not zero. */
   const money = (s: string) => number(s, 2)
-  const negative = (s: string) => (s.startsWith("−") ? s.slice(1) : /^[0.,]*$/.test(s) || s === "" ? s : `−${s}`)
+  const isZero = (s: string) => /^−?[0.,]*$/.test(s)
+  /** An amount that is taken off. A negative one is added, and without its own sign beside it, it would look like a positive one. */
+  const takenOff = (label: string, s: string): readonly [string, string] => (s.startsWith("−") ? [`${label} (${t.negative(s)})`, `+${s.slice(1)}`] : [label, isZero(s) ? s : `−${s}`])
   /** Without zeros that say nothing: 19.00 → 19. */
   const short = (s: string) => number(s)
   const dateText = (s: string): string => {
@@ -246,12 +250,14 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     const [code, rate] = [r.text(e, "CategoryCode"), decimal(r.text(e, "RateApplicablePercent"))]
     return { ...(code ? { category: code } : {}), ...(rate === undefined ? {} : { rate }) } as { readonly category?: "B"; readonly rate?: string }
   }
-  const adjustment = (e: Element) => {
+  const adjustment = (e: Element, allowance = t.allowance) => {
     const charge = ["true", "1"].includes(r.text(e, "ChargeIndicator/Indicator") ?? "")
     const [percent, base, amount] = [r.text(e, "CalculationPercent"), r.text(e, "BasisAmount"), money(r.text(e, "ActualAmount"))]
     const [reason, code] = [r.text(e, "Reason"), r.text(e, "ReasonCode")]
     const calculation = percent ? (base ? t.of(short(percent), money(base)) : `${short(percent)} %`) : base ? money(base) : ""
-    return { charge, label: `${reason || (charge ? t.charge : t.allowance)}${code && ` (${code})`}`, plain: !reason && !code, calculation, amount: charge ? amount : negative(amount) }
+    const name = `${reason || (charge ? t.charge : code ? t.allowance : allowance)}${code && ` (${code})`}`
+    const [label, signed] = charge ? [name, amount] : takenOff(name, amount)
+    return { label, calculation, amount: signed }
   }
   const lines = r.all(trade, "IncludedSupplyChainTradeLineItem").map((line): LineView => {
     const product = r.first(line, "SpecifiedTradeProduct")
@@ -272,7 +278,7 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     // The gross price only matters if it differs from the net price.
     const grossAmount = r.text(gross, "ChargeAmount")
     const grossPer = per(gross)
-    const discounts = r.all(gross, "AppliedTradeAllowanceCharge").map(adjustment)
+    const discounts = r.all(gross, "AppliedTradeAllowanceCharge").map((e) => adjustment(e, t.discount))
     const details = [
       ...r.texts(product, "Description"),
       ...r.all(product, "ApplicableProductCharacteristic").map((c) => `${r.text(c, "Description")}: ${r.text(c, "Value")}`),
@@ -289,7 +295,7 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
       ...labelled(t.object, r.all(settled, "AdditionalReferencedDocument").map(lineObject).join(", ")),
       ...labelled(t.linePeriod, period(settled, "BillingSpecifiedPeriod")),
       ...(discounts.length || (grossAmount && [money(grossAmount), grossPer].filter(Boolean).join("\n") !== price) ? labelled(t.grossPrice, [money(grossAmount), grossPer].filter(Boolean).join(" ")) : []),
-      ...discounts.map((d) => `${d.plain ? t.discount : d.label}: ${[d.calculation, d.amount].filter(Boolean).join(", ")}`),
+      ...discounts.map((d) => `${d.label}: ${[d.calculation, d.amount].filter(Boolean).join(", ")}`),
       ...r.all(settled, "SpecifiedTradeAllowanceCharge").map((e) => adjustment(e)).map((a) => `${a.label}: ${[a.calculation, a.amount].filter(Boolean).join(", ")}`),
       ...labelled(t.accounting, r.texts(settled, "ReceivableSpecifiedTradeAccountingAccount/ID").join(", ")),
       ...r.all(line, "AssociatedDocumentLineDocument/IncludedNote").map(note).filter(Boolean),
@@ -317,7 +323,6 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     const a = adjustment(e)
     return [a.label, [a.calculation, category(r.first(e, "CategoryTradeTax"))].filter(Boolean).join(", "), a.amount] as const
   })
-  const isZero = (s: string) => /^−?[0.,]*$/.test(s)
   const optional = (label: string, value: string): Array<readonly [string, string]> => (isZero(value) ? [] : [[label, value]])
   const taxes = r.all(sums, "TaxTotalAmount").map((e): readonly [string, string] => {
     const other = r.attribute(e, "currencyID")
@@ -345,7 +350,7 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
    */
   const paidBefore = (): Array<readonly [string, string]> => {
     const stated = r.text(sums, "TotalPrepaidAmount")
-    const shown = negative(money(stated))
+    const shown = money(stated)
     if (isZero(shown)) return []
     const groups = r.all(settlement, "ApplicableTradeTax")
     const parts = [
@@ -357,25 +362,25 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
       return { ...vatOf(e), ...(taxable === undefined ? {} : { taxable }), ...(tax === undefined ? {} : { tax }) }
     })
     const split = breakdown.filter((g) => g.category === "B")
-    if (!split.length && !parts.some((p) => p.vat.category === "B")) return [[t.prepaid, shown]]
+    if (!split.length && !parts.some((p) => p.vat.category === "B")) return [takenOff(t.prepaid, shown)]
 
     const prepaid = decimal(stated)
     const total = r.all(sums, "TaxTotalAmount").find((e) => [currency, ""].includes(e.getAttribute("currencyID")?.trim() ?? ""))
     const calculable = (s: string | undefined): s is string => s !== undefined && s.length <= 100
     if (calculable(prepaid) && split.length && split.every((g) => calculable(g.tax))) {
       const left = split.reduce((rest, g) => minus(rest, exact(g.tax!)), exact(prepaid))
-      if (left.units === 0n) return [[t.splitVat, shown]]
+      if (left.units === 0n) return [takenOff(t.splitVat, shown)]
       const [vat, gross, rounding, due] = [r.value(total), r.text(sums, "GrandTotalAmount"), r.text(sums, "RoundingAmount"), r.text(sums, "DuePayableAmount")].map(decimal)
       const paid = prepaidAmount({ prepaid, ...(vat === undefined ? {} : { vat }), ...(gross === undefined ? {} : { gross }), ...(rounding === undefined ? {} : { rounding }), ...(due === undefined ? {} : { due }) }, breakdown, parts)
       // More VAT than was deducted in all cannot be a part of it.
       if (paid !== undefined && paid.startsWith("-") === prepaid.startsWith("-"))
-        return [[t.splitVat, negative(money(format(minus(exact(prepaid), exact(paid)))))], [t.prepaid, negative(money(paid))]] // prettier-ignore
+        return [takenOff(t.splitVat, money(format(minus(exact(prepaid), exact(paid))))), takenOff(t.prepaid, money(paid))] // prettier-ignore
     }
-    return [[t.prepaidOrSplitVat, shown]]
+    return [takenOff(t.prepaidOrSplitVat, shown)]
   }
   const totals = present([
     [t.lineTotal, lineTotal],
-    ...optional(t.allowances, negative(allowanceTotal)),
+    ...optional(...takenOff(t.allowances, allowanceTotal)),
     ...optional(t.charges, chargeTotal),
     [t.net, sum("TaxBasisTotalAmount")],
     ...taxes.filter(([label]) => label === t.vatTotal),
@@ -469,7 +474,10 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     other(t.representative, r.first(agreement, "SellerTaxRepresentativeTradeParty")),
     { title: t.attachments, groups: documents.filter((d) => d.kind !== "50" && d.kind !== "130").map((d, i) => [[String(i + 1), documentText(d)] as const]) },
   ]
-  const payable = [credit ? t.credited : t.payable, `${sum("DuePayableAmount")} ${currency}`.trim()] as const
+  const amountDue = sum("DuePayableAmount")
+  const payable = [credit ? t.credited : t.payable, `${amountDue} ${currency}`.trim()] as const
+  const direction = credit ? "credit" : (INVOICE_CODES as ReadonlyArray<string>).includes(typeCode) ? "invoice" : undefined
+  const owed = direction && !isZero(amountDue) ? t.owed[direction](amountDue.startsWith("−") ? `${amountDue.slice(1)} ${currency}`.trim() : undefined) : ""
   // The label of the VAT total in that currency names it already.
   const taxCurrency = r.first(settlement, "TaxCurrencyCode")
   if (r.all(sums, "TaxTotalAmount").some((e) => e.getAttribute("currencyID") === taxCurrency?.textContent?.trim())) r.value(taxCurrency)
@@ -488,6 +496,7 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     adjustments,
     totals,
     payable,
+    owed,
     vat,
     sections: [...sections, { title: t.other, groups: each(rest) }].filter((s) => s.groups.length).map(({ title, groups }) => ({ title, groups })),
     amounts,

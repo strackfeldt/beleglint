@@ -114,7 +114,7 @@ class Canvas {
   amountsIn(text: string): string[] {
     return text.split(/\s+/).filter((word) => {
       let [from, to] = [0, word.length]
-      while ("(−".includes(word[from] ?? " ")) from++
+      while ("(−+".includes(word[from] ?? " ")) from++
       while (to > from && "%),.".includes(word[to - 1]!)) to--
       return this.amounts.has(word.slice(from, to))
     })
@@ -389,9 +389,10 @@ const drawTotals = (c: Canvas, v: InvoiceView) => {
   const [sum, ...rest] = v.totals.map(([label, value]) => row(label, value))
   const start = [...(sum ? [sum] : []), ...v.adjustments.map(([name, details, amount]) => row(name, amount, { size: 8, grey: true }, details))]
   const payable = row(v.payable[0], v.payable[1], { bold: true, size: 11, whole: true })
+  const owed: Cells[] = v.owed ? [[{ text: v.owed, x: from, width: RIGHT - from, size: 8, grey: true }]] : []
   // The amount to pay stays on one page with the sums it follows from, and with everything else if there is space.
   const height = (rows: ReadonlyArray<Cells>) => rows.reduce((h, cells) => h + c.height(cells), 0)
-  const end = height([...rest, payable]) + 7
+  const end = height([...rest, payable, ...owed]) + 7
   const all = height(start) + end
   c.y += 8
   if (all <= BOTTOM - TOP) c.need(all)
@@ -402,6 +403,7 @@ const drawTotals = (c: Canvas, v: InvoiceView) => {
   c.rule(c.y, from, RIGHT, 0)
   c.y += 3
   c.row(payable)
+  for (const cells of owed) c.row(cells)
   c.y += 14
 }
 

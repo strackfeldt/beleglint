@@ -85,8 +85,15 @@ const en = {
   /** If it is not clear how much is which. */
   prepaidOrSplitVat: "Already paid, or VAT that the buyer pays to the tax office (split payment)",
   rounding: "Rounding",
+  /** Beside something that is taken off, but negative, so that it is added. */
+  negative: (amount: string) => `negative: ${amount}`,
   payable: "Amount due",
   credited: "Amount credited",
+  /** A negative amount turns it around, so it is repeated without its sign. */
+  owed: {
+    invoice: (negative: string | undefined) => (negative === undefined ? "The buyer owes the seller this amount." : `The amount of this invoice is negative: the seller owes the buyer ${negative}.`),
+    credit: (negative: string | undefined) => (negative === undefined ? "The seller owes the buyer this amount." : `The amount of this credit note is negative: the buyer owes the seller ${negative}.`),
+  },
   vatBreakdown: "VAT breakdown",
   rate: "Rate",
   taxable: "Taxable amount",
@@ -196,8 +203,13 @@ const de: Labels = {
   splitVat: "USt., die der Käufer an das Finanzamt zahlt (Split Payment)",
   prepaidOrSplitVat: "Bereits bezahlt oder USt., die der Käufer an das Finanzamt zahlt (Split Payment)",
   rounding: "Rundung",
+  negative: (amount) => `negativ: ${amount}`,
   payable: "Zu zahlen",
   credited: "Gutschriftbetrag",
+  owed: {
+    invoice: (negative) => (negative === undefined ? "Diesen Betrag schuldet der Käufer dem Verkäufer." : `Der Betrag dieser Rechnung ist negativ: Der Verkäufer schuldet dem Käufer ${negative}.`),
+    credit: (negative) => (negative === undefined ? "Diesen Betrag schuldet der Verkäufer dem Käufer." : `Der Betrag dieser Gutschrift ist negativ: Der Käufer schuldet dem Verkäufer ${negative}.`),
+  },
   vatBreakdown: "Umsatzsteuer nach Sätzen",
   rate: "Satz",
   taxable: "Nettobetrag",
