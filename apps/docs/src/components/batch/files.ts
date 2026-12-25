@@ -70,16 +70,18 @@ export const collect = async (sources: ReadonlyArray<Source>, signal: AbortSigna
   return { files: files.sort((a, b) => byPath.compare(a.path, b.path)), skipped }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Several files dropped on the checker of the home page are checked on the page for many invoices.
-
-let waiting: ReadonlyArray<Source> | undefined
-
-export const handOver = (sources: ReadonlyArray<Source>) => void (waiting = sources)
-
-export const takeOver = () => {
-  const sources = waiting
-  // Not at once: in development React runs effects twice, and the second run needs the files, too.
-  setTimeout(() => (waiting = undefined))
-  return sources
-}
+/** Unlike `file.arrayBuffer()`, this can be ended: a read from a network drive may never finish. */
+export const readBytes = (file: File, signal: AbortSignal) =>
+  new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
+    signal.throwIfAborted()
+    const reader = new FileReader()
+    const stop = () => {
+      reject(signal.reason)
+      reader.abort()
+    }
+    signal.addEventListener("abort", stop)
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer))
+    reader.onerror = () => reject(reader.error)
+    reader.onloadend = () => signal.removeEventListener("abort", stop)
+    reader.readAsArrayBuffer(file)
+  })

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { deflateSync } from "node:zlib"
 import { unstable_startWorker } from "wrangler"
 
 const fixture = (name) => readFileSync(join(import.meta.dirname, "../../../packages/core/test/fixtures", name), "utf8")
@@ -35,6 +36,17 @@ try {
   console.log("ok schema error: XSD")
   assert.equal((await check("not xml")).status, 422)
   console.log("ok unreadable input: 422")
+
+  // Workers drop unpacked data at the end of a cut-off stream. It must be read in full or be an error.
+  const cutOff = (bytes) => {
+    const data = deflateSync(fixture("xrechnung.cii.xml")).subarray(0, -bytes)
+    return check(Buffer.concat([Buffer.from(`%PDF-1.7\n1 0 obj\n<< /Type /Filespec /F (xrechnung.xml) /EF << /F 2 0 R >> >>\nendobj\n2 0 obj\n<< /Filter /FlateDecode /Length ${data.length} >>\nstream\n`), data, Buffer.from("\nendstream\nendobj\n")]))
+  }
+  assert.equal((await cutOff(2)).json.valid, true)
+  const { status, json } = await cutOff(1000)
+  assert.equal(status, 422)
+  assert.match(json.message, /cut off or damaged/)
+  console.log("ok cut-off PDF: read in full or 422")
 
   // One at a time: two of wrangler's servers in one process block each other.
   await worker.dispose()

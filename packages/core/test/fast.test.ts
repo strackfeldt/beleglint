@@ -40,6 +40,16 @@ describe("parseTree", () => {
     expect(rows(tree!)).toEqual(rows(treeOf(parseXmlDocument(xml))))
   })
 
+  it("reads very large documents, and leaves their schema check to libxml2", () => {
+    const xml = `<a>${'<b c="1">2</b>'.repeat(600_000)}</a>`
+    const tree = parseTree(xml)!
+    const full = treeOf(parseXmlDocument(xml))
+    expect(tree.plain).toBe(false)
+    expect(tree.size).toBe(full.size)
+    for (const column of ["parent", "end", "attrs"] as const) expect(Buffer.compare(Buffer.from(tree[column].slice(0, tree.size).buffer), Buffer.from(full[column].slice(0, full.size).buffer))).toBe(0)
+    expect(tree.value(tree.size - 2)).toBe("2")
+  })
+
   it.each(["", "<a>", "<a></b>", "<a/><b/>", "<a b='1' b='2'/>", "<a b=1/>", "<p:a/>", "<a>&nope;</a>", "<a>]]></a>", "<a><!-- -- --></a>", "<a>\u0001</a>", "<a b='<'/>", "<!DOCTYPE a><a/>", '<a xmlns:x="u" xmlns:y="u" x:b="1" y:b="2"/>', `<a ${Array.from({ length: 40 }, (_, i) => `b${i % 39}="1"`).join(" ")}/>`])(
     "leaves %j to the full parser",
     (xml) => {

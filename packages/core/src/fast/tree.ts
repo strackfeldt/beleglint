@@ -3,7 +3,7 @@
 // rule evaluation linear in the size of the invoice.
 //
 // parseTree reads the XML that invoices consist of. It never reports an error: whatever it does not
-// read with certainty (malformed input, DOCTYPE, unusual names, very large files) yields undefined
+// read with certainty (malformed input, DOCTYPE, unusual names) yields undefined
 // and is left to the full parser in xml.ts, whose result treeOf turns into the same table.
 import type { Attr, Document, Element, Node } from "../dom.ts"
 
@@ -274,8 +274,8 @@ const textBetween = (s: string, from: number, to: number): string => {
   return out
 }
 
-/** Beyond this, libxml2's limits could matter. */
-const MAX_LENGTH = 8_000_000
+/** Beyond this, libxml2's limits could matter: the document is read here, but its schema check is left to libxml2. */
+const PLAIN_LENGTH = 8_000_000
 const MAX_DEPTH = 200
 const MAX_NAME = 1000
 /** URIs that are certainly valid; libxml2 checks those of namespaces, and rejects relative ones. */
@@ -332,7 +332,7 @@ const namespaceOf = (scope: Scope | undefined, prefix: string): string | undefin
 
 export const parseTree = (xml: string): Tree | undefined => {
   let s = xml
-  if (s.length > MAX_LENGTH || INVALID.test(s) || (SURROGATE.test(s) && LONE_SURROGATE.test(s))) return undefined
+  if (INVALID.test(s) || (SURROGATE.test(s) && LONE_SURROGATE.test(s))) return undefined
   if (s.indexOf("\r") >= 0) s = s.replace(/\r\n?/g, "\n")
   const length = s.length
   let encoding: string | undefined
@@ -345,7 +345,7 @@ export const parseTree = (xml: string): Tree | undefined => {
     i = m[0].length
   }
   const t = new Tree(s, Math.max(64, length >> 4))
-  t.plain = encoding === undefined || /^utf-8$/i.test(encoding)
+  t.plain = length <= PLAIN_LENGTH && (encoding === undefined || /^utf-8$/i.test(encoding))
   // "]]>" may only end a CDATA section; look closer only if it occurs at all.
   let cdataEnd = s.indexOf("]]>")
   // The next one from the current position on; searching again for every value would be quadratic.

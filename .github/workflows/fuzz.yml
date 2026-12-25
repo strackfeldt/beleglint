@@ -29,6 +29,13 @@ jobs:
         env:
           SEED: ${{ inputs.seed }}
           GITHUB_TOKEN: ${{ github.token }}
+      - name: Odd PDFs
+        if: "!cancelled()"
+        working-directory: packages/core
+        run: FUZZ_SEED="${SEED:-$(date +%G%V)}00000" pnpm vitest run test/pdf-odd.test.ts
+        env:
+          SEED: ${{ inputs.seed }}
+          FUZZ_SECONDS: 600
       - name: Report
         if: failure() && hashFiles('packages/conformance/results/fuzz-issue.md') != ''
         run: |

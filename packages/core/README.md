@@ -91,7 +91,7 @@ The 1,099 invoices are 114 official samples and 985 variants made to test belegl
 
 The specification identifier and issue date of the invoice decide which rules apply; `report.ruleSet` says which and why. To choose yourself, pass `{ ruleSet: "xrechnung-cii" }`, or pin a version with `{ ruleSet: "en16931-cii@1.3.17" }`.
 
-An invalid invoice does not throw. `validate` rejects only if there is nothing to check, for example with `InputError` (not XML, or a PDF without an invoice) or `NoMatchingRuleSet` (unknown specification or profile). All error classes are exported.
+An invalid invoice does not throw. `validate` rejects only if there is nothing to check, for example with `InputError` (not XML, a PDF without an invoice, or one that takes up too much memory) or `NoMatchingRuleSet` (unknown specification or profile). All error classes are exported.
 
 ## Create an invoice
 

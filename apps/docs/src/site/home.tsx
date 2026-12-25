@@ -42,6 +42,7 @@ const en = {
   getApp: "Get the desktop app",
   privacy: "XML or PDF. Your invoice is checked in this browser tab and never uploaded.",
   many: "Check many at once",
+  read: "Just read one",
   desktop: "On your computer",
   desktopText: "The desktop app does the same without a browser, for whole folders at once. It also writes invoices, and works with your AI assistant.",
   tour: "Parts of the desktop app",
@@ -87,6 +88,7 @@ const text: Localized<typeof en> = {
     getApp: "Desktop-App holen",
     privacy: "XML oder PDF. Deine Rechnung wird in diesem Browser-Tab geprüft und nie hochgeladen.",
     many: "Viele auf einmal prüfen",
+    read: "Nur eine lesen",
     desktop: "Auf deinem Computer",
     desktopText: "Die Desktop-App kann dasselbe ohne Browser, auch für ganze Ordner auf einmal. Sie schreibt außerdem Rechnungen und arbeitet mit deinem KI-Assistenten zusammen.",
     tour: "Bereiche der Desktop-App",
@@ -158,6 +160,9 @@ export function Home({ locale }: { locale: Locale }) {
           {t.privacy}{" "}
           <Link href={localize(locale, "/batch")} className={`${link} whitespace-nowrap`}>
             {t.many}
+          </Link>{" "}
+          <Link href={localize(locale, "/viewer")} className={`${link} ms-2 whitespace-nowrap`}>
+            {t.read}
           </Link>
         </p>
       </div>
