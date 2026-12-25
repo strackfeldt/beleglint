@@ -37,6 +37,6 @@ import { createInvoice } from "beleglint/effect"
 const created = createInvoice(input, { syntax: "ubl" }).pipe(Effect.provide(BeleglintLive))
 ```
 
-Die Eingabe beschreibt [Rechnung erstellen](/de/docs/create). Der Einstiegspunkt exportiert auch die Teile, aus denen der Validator besteht, etwa `compileSchematron`, `runSchematron`, `selectRuleSet` und `extractInvoiceFromPdf`. Sie können sich zwischen Minor-Versionen ändern. Das Dokument, das `parseInput` und `parseInputAsync` zurückgeben, lässt sich nur lesen; zum Bearbeiten oder Serialisieren des XML nimm eine eigene DOM-Bibliothek.
+Die Eingabe beschreibt [Rechnung erstellen](/de/docs/create). Der Einstiegspunkt exportiert auch die Teile, aus denen der Validator besteht, etwa `compileSchematron`, `runSchematron`, `selectRuleSet` und `extractInvoiceFromPdf`. Sie können sich zwischen Minor-Versionen ändern. Bei einem PDF [jenseits der Grenzen](/de/docs/errors#große-pdfs) gibt `extractInvoiceFromPdf` `ok: false` mit dem Grund zurück. `listAttachments` schlägt mit einem Fehler namens `PdfLimitError` fehl, wenn das PDF entpackt zu groß ist oder zu viele Objekte hat; die Größe der Rechnung prüft es nicht. Das Dokument, das `parseInput` und `parseInputAsync` zurückgeben, lässt sich nur lesen; zum Bearbeiten oder Serialisieren des XML nimm eine eigene DOM-Bibliothek.
 
 Für den Haupteinstiegspunkt `beleglint` muss `effect` nicht installiert sein.

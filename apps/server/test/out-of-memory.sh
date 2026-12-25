@@ -7,17 +7,19 @@ work=$(mktemp -d)
 samples=$(dirname "$0")/../../docs/public/samples
 trap 'docker rm --force "$name" >/dev/null 2>&1 || true; rm -r "$work"' EXIT
 
-# A PDF of 2 MB that unpacks to 2 GB. The limit of the worker is out of reach on purpose.
+# A small PDF whose invoice and other attachment unpack to 95 MB each. beleglint reads that much, but it
+# needs more than the container has. The limit of the worker is out of reach on purpose.
 node -e '
-  const block = require("zlib").deflateRawSync(Buffer.alloc(1 << 20, 32), { finishFlush: 3 }) // ends on a full byte
-  const data = Buffer.concat([Buffer.from([0x78, 0x9c]), ...Array(2000).fill(block)])
-  const text = (s) => Buffer.from(s.join("\n") + "\n")
+  const root = "CrossIndustryInvoice"
+  const data = require("zlib").deflateSync(Buffer.concat([Buffer.from(`<${root} xmlns="urn:un:unece:uncefact:data:standard:${root}:100">`), Buffer.alloc(95 << 20, 32), Buffer.from(`</${root}>`)]))
+  const text = (...s) => Buffer.from(s.join("\n") + "\n")
+  const stream = (n) => [text(`${n} 0 obj`, `<< /Type /EmbeddedFile /Length ${data.length} /Filter /FlateDecode >>`, "stream"), data, text("", "endstream", "endobj")]
   process.stdout.write(Buffer.concat([
-    text(["%PDF-1.7", "1 0 obj", "<< /Type /Catalog /Names << /EmbeddedFiles << /Names [(factur-x.xml) 2 0 R] >> >> >>", "endobj",
-      "2 0 obj", "<< /Type /Filespec /F (factur-x.xml) /EF << /F 3 0 R >> >>", "endobj",
-      "3 0 obj", `<< /Type /EmbeddedFile /Length ${data.length} /Filter /FlateDecode >>`, "stream"]),
-    data, text(["", "endstream", "endobj", "trailer", "<< /Root 1 0 R >>", "%%EOF"])]))
-' > "$work/bomb.pdf"
+    text("%PDF-1.7", "1 0 obj", "<< /Type /Catalog /Pages 2 0 R /AF [3 0 R 4 0 R] >>", "endobj", "2 0 obj", "<< /Type /Pages /Kids [] /Count 0 >>", "endobj",
+      "3 0 obj", "<< /Type /Filespec /F (plan.bin) /EF << /F 5 0 R >> >>", "endobj",
+      "4 0 obj", "<< /Type /Filespec /F (factur-x.xml) /EF << /F 6 0 R >> >>", "endobj"),
+    ...stream(5), ...stream(6), text("trailer", "<< /Root 1 0 R >>", "%%EOF")]))
+' > "$work/large.pdf"
 
 docker run -d --name "$name" --restart unless-stopped --read-only --cap-drop ALL --memory 400m --memory-swap 400m \
   -e BELEGLINT_WORKERS=1 -e BELEGLINT_WORKER_MEMORY_MB=8192 -p 127.0.0.1::8080 "$1" >/dev/null
@@ -29,7 +31,7 @@ valid() {
   done
 }
 test "$(valid)" = true
-if curl -s --max-time 60 --data-binary @"$work/bomb.pdf" "http://$(docker port "$name" 8080)/v1/validate"; then
+if curl -s --max-time 60 --data-binary @"$work/large.pdf" "http://$(docker port "$name" 8080)/v1/validate"; then
   echo "The file did not reach the limit."
   exit 1
 fi

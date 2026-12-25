@@ -25,7 +25,7 @@ const errorClass = <E extends Tagged<FailureKind>>(kind: FailureKind) => {
   return TaggedError as unknown as ErrorClass<E>
 }
 
-/** The input is neither well-formed XML nor a PDF with an embedded invoice. */
+/** The input is neither well-formed XML nor a PDF with an embedded invoice, or the PDF takes up too much memory. */
 export interface InputError extends Tagged<"InputError"> {}
 export const InputError = errorClass<InputError>("InputError")
 
