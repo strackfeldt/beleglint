@@ -1,0 +1,203 @@
+// The API as its description promises it: every answer is compared with /openapi.json.
+import { Ajv2020 } from "ajv/dist/2020.js"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { full } from "../../../packages/core/test/helpers/invoices.ts"
+import { makePdf } from "../../../packages/core/test/helpers/pdf.ts"
+import { errorCodes } from "../src/errors.ts"
+import { openapi } from "../src/openapi.ts"
+import { operations } from "../src/operations.ts"
+import { fixture, invoice, launch, start, ubl, wrongTotal, type Running } from "./helpers/server.ts"
+
+let server: Running
+beforeAll(async () => {
+  server = await start()
+})
+afterAll(() => server.stop())
+
+/** In answers, too, a property that is not described is an error here. */
+const strict = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(strict)
+  if (typeof value !== "object" || value === null) return value
+  const copy = Object.fromEntries(Object.entries(value).map(([key, v]) => [key, strict(v)]))
+  return "properties" in copy && copy.type === "object" ? { additionalProperties: false, ...copy } : copy
+}
+const ajv = new Ajv2020({ strict: false, validateFormats: false })
+ajv.addSchema(strict(openapi) as object, "api")
+const check = (pointer: string, value: unknown) => {
+  const matches = ajv.getSchema(`api#${pointer}`)
+  if (!matches) throw new Error(`the description has no ${pointer}`)
+  return matches(value) ? [] : matches.errors
+}
+const escape = (text: string) => encodeURIComponent(text.replaceAll("~", "~0").replaceAll("/", "~1"))
+
+const seen = new Set<string>()
+/** The body, after comparing it with the description of this path and status. */
+const body = async (response: Response) => {
+  const path = new URL(response.url).pathname
+  const method = response.url.includes("/v1/") ? "post" : "get"
+  const value = await response.json()
+  expect(response.headers.get("content-type")).toBe("application/json")
+  expect(response.headers.get("cache-control")).toBe("no-store")
+  expect(check(`/paths/${escape(path)}/${method}/responses/${response.status}/content/${escape("application/json")}/schema`, value)).toEqual([])
+  if (value.error) {
+    seen.add(value.error.code)
+    expect(errorCodes[value.error.code as keyof typeof errorCodes]).toBe(response.status)
+    const { description } = (openapi.paths as any)[path][method].responses[response.status]
+    expect(description).toContain(`\`${value.error.code}\``)
+  }
+  return value
+}
+const failed = async (response: Response) => (await body(response)).error
+
+describe("/v1/validate", () => {
+  it("accepts a valid invoice", async () => {
+    const response = await server.validate(ubl)
+    expect(response.status).toBe(200)
+    expect(await body(response)).toMatchObject({ valid: true, complete: true, document: { source: "xml", syntax: "ubl-invoice" } })
+  })
+
+  it("reports what is wrong with an invalid one, with status 200", async () => {
+    const response = await server.validate(wrongTotal)
+    expect(response.status).toBe(200)
+    const report = await body(response)
+    expect(report.valid).toBe(false)
+    expect(report.findings).toMatchObject([{ ruleId: "BR-CO-16", severity: "error" }])
+  })
+
+  it("says that an invoice with schema errors is not fully checked", async () => {
+    expect(await body(await server.validate(ubl.replace("<cbc:ID>", "<cbc:Bogus/><cbc:ID>")))).toMatchObject({ valid: false, complete: false })
+  })
+
+  it("reads the XML in a PDF, whatever type the client gives", async () => {
+    const pdf = await makePdf([{ name: "factur-x.xml", bytes: new TextEncoder().encode(fixture("xrechnung.cii.xml")) }], { compress: true })
+    for (const type of ["application/pdf", "application/x-www-form-urlencoded", "text/plain"]) {
+      const response = await server.post("/v1/validate", pdf as Uint8Array<ArrayBuffer>, { headers: { "content-type": type } })
+      expect(await body(response)).toMatchObject({ valid: true, document: { source: "pdf", attachment: "factur-x.xml" } })
+    }
+  })
+
+  it("uses the rule set and date asked for", async () => {
+    const { ruleSet } = await body(await server.validate(ubl, "?ruleSet=en16931-ubl-invoice@1.3.17&date=2026-12-31"))
+    expect(ruleSet).toMatchObject({ id: "en16931-ubl-invoice", version: "1.3.17", selection: "manual" })
+  })
+
+  it("does not ignore a wrong option", async () => {
+    for (const query of ["?ruleset=en16931-ubl-invoice", "?date=31.12.2026", "?date=2026-02-30", "?date=2026-01-01&date=2026-01-02", "?ruleSet="])
+      expect(await failed(await server.validate(ubl, query)), query).toMatchObject({ code: "bad-request" })
+    expect(await failed(await server.validate(ubl, "?ruleSet=nonsense"))).toMatchObject({ code: "unknown-rule-set", message: expect.stringContaining("xrechnung-cii@") })
+  })
+
+  it("refuses what is not an invoice", async () => {
+    for (const content of ["", "hello", "<a", "%PDF-1.7 nothing", new Uint8Array([0, 255, 254, 1]), `<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>`])
+      expect(await failed(await server.validate(content)), String(content)).toMatchObject({ code: "not-an-invoice" })
+    const unknown = ubl.replace("urn:cen.eu:en16931:2017", "urn:example:unknown")
+    expect(await failed(await server.validate(unknown))).toMatchObject({ code: "no-matching-rules", specificationId: "urn:example:unknown" })
+  })
+
+  it("explains forms and compression, which it does not take", async () => {
+    const form = new FormData()
+    form.set("file", new Blob([ubl]), "invoice.xml")
+    expect(await failed(await server.validate(form))).toMatchObject({ code: "unsupported-media-type" })
+    expect(await failed(await server.post("/v1/validate", ubl, { headers: { "content-encoding": "gzip" } }))).toMatchObject({ code: "unsupported-media-type" })
+  })
+})
+
+describe("/v1/create", () => {
+  const { attachments, ...rest } = full
+  const complete = { ...rest, attachments: attachments!.map((a) => ({ ...a, content: Buffer.from(a.content).toString("base64") })) }
+  const described = (request: unknown) => check("/components/schemas/CreateRequest", request)
+
+  it("creates a valid invoice in both syntaxes, with every field there is", async () => {
+    for (const input of [invoice, complete])
+      for (const syntax of ["ubl", "cii"]) {
+        expect(described({ syntax, invoice: input })).toEqual([])
+        const response = await server.create({ syntax, invoice: input })
+        expect(response.status).toBe(200)
+        const { xml, report } = await body(response)
+        expect(report.valid).toBe(true)
+        expect(await body(await server.validate(xml))).toMatchObject({ valid: true })
+        if (input === complete) expect(xml).toContain(complete.attachments[0]!.content)
+      }
+  })
+
+  it("calculates the totals", async () => {
+    expect((await body(await server.create({ syntax: "ubl", invoice }))).totals).toMatchObject({ net: "1140.00", vat: "216.60", due: "1356.60" })
+  })
+
+  it("names the field that is wrong, as the description does", async () => {
+    const [line] = invoice.lines
+    const wrong: Array<[object, Array<string | number>]> = [
+      [{ lines: [{ ...line, unit: undefined }] }, ["lines", 0, "unit"]],
+      [{ colour: "red" }, ["colour"]],
+      [{ lines: [] }, ["lines"]],
+      [{ lines: [{ ...line, vat: { category: "Z", rate: 0 } }] }, ["lines", 0, "vat", "rate"]],
+      [{ payment: { method: "transfer" } }, ["payment", "iban"]],
+    ]
+    for (const [change, path] of wrong) {
+      const request = JSON.parse(JSON.stringify({ syntax: "ubl", invoice: { ...invoice, ...change } }))
+      expect(described(request), String(path)).not.toEqual([])
+      expect(await failed(await server.create(request))).toMatchObject({ code: "invalid-input", issues: [{ path, source: "input" }] })
+    }
+    // Rules a schema cannot express
+    const badFile = { ...invoice, attachments: [{ ...complete.attachments[0], content: "no base64!" }] }
+    expect(await failed(await server.create({ syntax: "ubl", invoice: badFile }))).toMatchObject({ code: "invalid-input", issues: [{ path: ["attachments", 0, "content"] }] })
+    const differs = { ...invoice, expectedTotals: { due: "1356.61" } }
+    expect(await failed(await server.create({ syntax: "ubl", invoice: differs }))).toMatchObject({ code: "invalid-input", issues: [{ source: "totals" }] })
+  })
+
+  it("returns no invoice that breaks an official rule", async () => {
+    const request = { syntax: "ubl", invoice: { ...invoice, lines: [{ ...invoice.lines[0], unit: "Stunden" }], buyer: { ...invoice.buyer, address: { ...invoice.buyer.address, country: "XX" } } } }
+    const error = await failed(await server.create(request))
+    expect(error).toMatchObject({ code: "rejected" })
+    expect(error.issues).toContainEqual(expect.objectContaining({ source: "rule", path: ["buyer", "address", "country"] }))
+  })
+
+  it("refuses a body that is not a request", async () => {
+    for (const text of ["", "{", "[]", "null", '"x"', '{"syntax":"ubl"}', '{"syntax":"pdf","invoice":{}}', '{"syntax":"ubl","invoice":[]}', '{"syntax":"ubl","invoice":{},"validate":false}'])
+      expect(await failed(await server.post("/v1/create", text)), text).toMatchObject({ code: "bad-request" })
+  })
+})
+
+describe("the rest", () => {
+  it("describes itself, with a server path for every operation", async () => {
+    const response = await fetch(`${server.url}/openapi.json`)
+    expect(await response.json()).toEqual(JSON.parse(JSON.stringify(openapi)))
+    expect(Object.keys(openapi.paths).filter((path) => path.startsWith("/v1/"))).toEqual(Object.keys(operations))
+    for (const [, name] of JSON.stringify(openapi).matchAll(/"#\/components\/schemas\/([^"]+)"/g)) expect(openapi.components.schemas).toHaveProperty(name!)
+  })
+
+  it("answers its health check", async () => {
+    const response = await fetch(`${server.url}/health`)
+    expect(await body(response)).toMatchObject({ status: "ok" })
+    expect((await fetch(`${server.url}/health`, { method: "HEAD" })).status).toBe(200)
+  })
+
+  it("answers wrong addresses and methods", async () => {
+    for (const path of ["/", "/v1", "/v1/validate/", "/constructor", "//v1/validate"]) {
+      const response = await fetch(server.url + path)
+      expect(response.status, path).toBe(404)
+      const value = await response.json()
+      expect(check("/components/schemas/Error", value)).toEqual([])
+      seen.add(value.error.code)
+    }
+    for (const [method, path, allow] of [["GET", "/v1/validate", "POST"], ["POST", "/health", "GET, HEAD"]] as const) {
+      const response = await fetch(server.url + path, { method })
+      expect([response.status, response.headers.get("allow")]).toEqual([405, allow])
+      seen.add((await response.json()).error.code)
+    }
+  })
+
+  it("explains a wrong setting and does not start", async () => {
+    const wrong = launch({ BELEGLINT_PORT: "abc" })
+    expect(await wrong.exit).toEqual([1, null])
+    expect(wrong.output).toBe('BELEGLINT_PORT must be a whole number from 0 to 65535, not "abc"\n')
+    const taken = launch({ BELEGLINT_PORT: new URL(server.url).port })
+    expect(await taken.exit).toEqual([1, null])
+    expect(taken.output).toContain("already in use")
+  })
+
+  it("listens on this computer only", () => expect(new URL(server.url).hostname).toBe("127.0.0.1"))
+
+  // The others belong to limits.test.ts; `internal` cannot be caused from outside.
+  it("had every other error in these tests", () => expect(Object.keys(errorCodes).filter((code) => !seen.has(code))).toEqual(["too-large", "limit-exceeded", "internal", "busy"]))
+})

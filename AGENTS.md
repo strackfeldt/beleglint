@@ -7,7 +7,7 @@
 Everything is released through changesets: **a change without a changeset does not reach users.** At the end of
 each task, decide whether it needs one, and commit it together with the change.
 
-Add a changeset if someone who uses a released package or the desktop app would notice the change:
+Add a changeset if someone who uses a released package, the desktop app or the server would notice the change:
 
 | Change | Package | Bump |
 | --- | --- | --- |
@@ -16,9 +16,9 @@ Add a changeset if someone who uses a released package or the desktop app would 
 | Something that worked before stops working or must be used differently | the one that changed | `minor` while the version is 0.x, then `major` |
 | Website, tests, CI, examples, refactoring, wording in the repository | none | no changeset |
 
-The packages are `beleglint` (`packages/core`), `@beleglint/rules` (`packages/rules`) and `@beleglint/desktop`
-(`apps/desktop`). A new version of a package also releases the packages that depend on it, so a fix in
-`packages/core` reaches the desktop app without a changeset for the app.
+The packages are `beleglint` (`packages/core`), `@beleglint/rules` (`packages/rules`), `@beleglint/desktop`
+(`apps/desktop`) and `@beleglint/server` (`apps/server`). A new version of a package also releases the packages
+that depend on it, so a fix in `packages/core` reaches the desktop app and the server without a changeset for them.
 
 Write `.changeset/<short-name>.md` by hand; `pnpm changeset` asks questions and needs a terminal:
 

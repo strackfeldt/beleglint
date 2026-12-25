@@ -1,0 +1,50 @@
+// A worker thread: checking an invoice blocks the thread it runs in, and an invoice made to use up
+// time or memory must not take the server down. pool.ts ends the thread when it exceeds a limit.
+import { parentPort, workerData } from "node:worker_threads"
+import { ApiError } from "./errors.ts"
+import { operations, warmUp } from "./operations.ts"
+
+export interface Job {
+  readonly path: string
+  readonly query: string
+  readonly body: Uint8Array<ArrayBuffer>
+}
+/** `trace`: an error nobody expected; the thread may be in a bad state. `exhausted`: out of memory or stack. */
+export type Message = { readonly ready: true } | { readonly exhausted: true } | { readonly trace: string } | { readonly status: number; readonly body: Uint8Array<ArrayBuffer> }
+
+const port = parentPort!
+const send = (message: Message, transfer: ArrayBuffer[] = []) => port.postMessage(message, transfer)
+const answer = (status: number, value: unknown) => {
+  const body = new TextEncoder().encode(JSON.stringify(value))
+  send({ status, body }, [body.buffer])
+}
+
+/** Where an error happened, without its message, which may quote the invoice. */
+const traceOf = (e: unknown): string => {
+  if (!(e instanceof Error)) return "unknown error"
+  const stack = e.stack ?? ""
+  const end = stack.indexOf(e.message) + e.message.length
+  const frames = stack.includes(e.message) ? stack.slice(end).split("\n").filter((line) => /^ {4}at /.test(line)) : []
+  return [e.constructor.name, ...frames].join("\n")
+}
+
+// The heap has a limit of its own (resourceLimits in pool.ts), but the bytes a compressed PDF
+// unpacks to are outside of it. Half as much is plenty for them: an invoice of 10 MB needs 80 MB.
+const { memoryMb } = workerData as { memoryMb: number }
+setInterval(() => {
+  if (process.memoryUsage().arrayBuffers > (memoryMb / 2) * 1024 * 1024) send({ exhausted: true })
+}, 20).unref()
+
+port.on("message", async ({ path, query, body }: Job) => {
+  try {
+    answer(200, await operations[path]!(body, new URLSearchParams(query)))
+  } catch (e) {
+    if (e instanceof ApiError) answer(e.status, e.body)
+    // Stack overflow, or a string or buffer that would be too long
+    else if (e instanceof RangeError) send({ exhausted: true })
+    else send({ trace: traceOf(e) })
+  }
+})
+
+await warmUp()
+send({ ready: true })

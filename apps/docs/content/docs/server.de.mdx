@@ -1,0 +1,198 @@
+---
+title: Server und GitHub Action
+description: Rechnungen aus PHP, Python, Java oder jeder anderen Sprache über HTTP prüfen und erstellen, oder die Rechnungen in einem Repository prüfen.
+---
+
+Der beleglint-Server prüft und erstellt Rechnungen über HTTP. Er läuft auf deinem eigenen Rechner oder Server und liefert dieselben Ergebnisse wie das npm-Paket.
+
+## 1. Server starten
+
+Baue das Image und starte es:
+
+```sh
+docker build -t beleglint-server -f apps/server/Dockerfile https://github.com/strackfeldt/beleglint.git
+docker run -d --name beleglint --read-only --cap-drop ALL --memory 3g -p 127.0.0.1:8080:8080 beleglint-server
+```
+
+Das Image gibt es für amd64 und arm64. Es läuft ohne Root-Rechte und hat einen Health-Check.
+
+> **Der Server hat keine Anmeldung.** Wer ihn erreicht, kann ihn benutzen. Lass ihn in deinem eigenen Netz oder setze einen Proxy mit Anmeldung und TLS davor. Durch `127.0.0.1:` im Befehl oben ist er nur von diesem Rechner aus erreichbar.
+
+## 2. Rechnung prüfen
+
+Sende die Datei selbst, XML oder PDF, als Inhalt der Anfrage. Probier es mit der [fehlerhaften Beispielrechnung](/samples/broken.xml):
+
+```sh
+curl --data-binary @broken.xml http://127.0.0.1:8080/v1/validate
+```
+
+Die Antwort ist der [Prüfbericht](/de/docs/report) als JSON. Eine ungültige Rechnung ist eine normale Antwort mit Status 200 und `"valid": false`.
+
+```php title="check.php"
+<?php
+$answer = json_decode(file_get_contents('http://127.0.0.1:8080/v1/validate', false, stream_context_create([
+    'http' => [
+        'method' => 'POST',
+        'header' => 'Content-Type: application/octet-stream',
+        'content' => file_get_contents($argv[1]),
+        'timeout' => 90,
+        'ignore_errors' => true, // Antwort auch lesen, wenn sich die Datei nicht prüfen lässt
+    ],
+])), true);
+
+if (isset($answer['error'])) {
+    exit($answer['error']['message'] . PHP_EOL);
+}
+echo $answer['valid'] ? 'gültig' : 'nicht gültig', PHP_EOL;
+foreach ($answer['findings'] as $finding) {
+    echo $finding['severity'], ' ', $finding['ruleId'], ' ', $finding['message'], PHP_EOL;
+}
+```
+
+```python title="check.py"
+import json
+import sys
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+with open(sys.argv[1], "rb") as file:
+    request = Request("http://127.0.0.1:8080/v1/validate", data=file.read())
+try:
+    with urlopen(request, timeout=90) as response:
+        report = json.load(response)
+except HTTPError as error:  # Die Datei lässt sich nicht prüfen
+    sys.exit(json.load(error)["error"]["message"])
+
+print("gültig" if report["valid"] else "nicht gültig")
+for finding in report["findings"]:
+    print(finding["severity"], finding["ruleId"], finding["message"])
+```
+
+```sh
+php check.php broken.xml
+python3 check.py broken.xml
+```
+
+Um die Regeln selbst zu wählen, hänge `?ruleSet=xrechnung-cii` oder `?date=2026-12-31` an die Adresse an; siehe [Regelsätze](/de/docs/rule-sets).
+
+## 3. Rechnung erstellen
+
+Die Anfrage nennt die Syntax, `ubl` oder `cii`, und hat dieselben Felder wie [`createInvoice`](/de/docs/create):
+
+```json title="invoice.json"
+{
+  "syntax": "ubl",
+  "invoice": {
+    "number": "RE-2026-0042",
+    "issueDate": "2026-12-22",
+    "dueDate": "2027-01-05",
+    "buyerReference": "04011000-12345-34",
+    "seller": {
+      "name": "Muster GmbH",
+      "vatId": "DE123456789",
+      "address": { "line1": "Hauptstraße 1", "postalCode": "10115", "city": "Berlin", "country": "DE" },
+      "electronicAddress": { "scheme": "EM", "value": "rechnung@example.com" },
+      "contact": { "name": "Erika Musterfrau", "phone": "+49 30 1234567", "email": "rechnung@example.com" }
+    },
+    "buyer": {
+      "name": "Beispiel AG",
+      "address": { "postalCode": "20095", "city": "Hamburg", "country": "DE" },
+      "electronicAddress": { "scheme": "EM", "value": "einkauf@example.com" }
+    },
+    "delivery": { "date": "2026-12-18" },
+    "payment": { "method": "transfer", "iban": "DE02120300000000202051" },
+    "lines": [
+      { "name": "Beratung", "quantity": 12, "unit": "HUR", "unitPrice": "95.00", "vat": { "category": "S", "rate": 19 } }
+    ]
+  }
+}
+```
+
+```sh
+curl --data-binary @invoice.json http://127.0.0.1:8080/v1/create
+```
+
+Die Antwort enthält die Rechnung in `xml`, die berechneten Summen in `totals`, Warnungen in `issues` und den Prüfbericht in `report`. Die Datei eines Anhangs (`content`) wird als Base64 gesendet.
+
+## Die API
+
+Der Server beschreibt sich selbst unter `/openapi.json` (OpenAPI 3.1). Daraus kannst du einen Client erzeugen, zum Beispiel für Java oder C#.
+
+Schlägt eine Anfrage fehl, ist die Antwort `{ "error": { "code", "message" } }`. Werte im Programm `code` aus; `message` ist für Menschen.
+
+| Status | `code` | Bedeutung |
+| --- | --- | --- |
+| 400 | `bad-request`, `unknown-rule-set` | Die Anfrage ist falsch, zum Beispiel eine unbekannte Option |
+| 404, 405, 415 | `not-found`, `method-not-allowed`, `unsupported-media-type` | Falsche Adresse, Methode oder falsches Format; Formulare (`multipart/form-data`) werden nicht angenommen |
+| 413 | `too-large` | Die Datei ist größer als erlaubt |
+| 422 | `not-an-invoice`, `no-matching-rules` | Die Datei lässt sich nicht prüfen, siehe [Fehler](/de/docs/errors) |
+| 422 | `invalid-input`, `rejected` | Die Rechnung lässt sich nicht erstellen; `issues` nennt die Felder |
+| 422 | `limit-exceeded` | Die Verarbeitung braucht zu viel Zeit oder Speicher |
+| 500 | `internal` | Ein Fehler im Server. Bitte [melde ihn](https://github.com/strackfeldt/beleglint/issues). |
+| 503 | `busy` | Zu viele Anfragen auf einmal. Versuch es gleich noch einmal. |
+
+In Antworten können neue Felder dazukommen. Alles andere, was dein Programm stören würde, bekommt eine neue Adresse, `/v2/…`.
+
+## Einstellungen
+
+Umgebungsvariablen, zum Beispiel `docker run -e BELEGLINT_WORKERS=2 …`:
+
+| Variable | Standard | |
+| --- | --- | --- |
+| `BELEGLINT_WORKERS` | Prozessoren, höchstens 4 | So viele Rechnungen werden gleichzeitig verarbeitet |
+| `BELEGLINT_MAX_BODY_MB` | 10 | Größte Anfrage |
+| `BELEGLINT_TIMEOUT_SECONDS` | 30 | Längste Wartezeit und längste Verarbeitungszeit |
+| `BELEGLINT_TRANSFER_SECONDS` | 60 | Längste Zeit, um eine Anfrage zu senden und die Antwort zu empfangen |
+| `BELEGLINT_WORKER_MEMORY_MB` | 512 | Speicher für einen Worker. Erhöhe ihn zusammen mit der größten Anfrage. |
+| `BELEGLINT_HOST`, `BELEGLINT_PORT` | `127.0.0.1`, 8080 | Adresse außerhalb des Containers. Im Container lässt du beide unverändert. |
+
+Bei kleinen Rechnungen braucht der Server etwa 200 MB. Sehr große oder bösartige Dateien können je Worker bis zu 700 MB belegen.
+
+## Was mit den Rechnungen passiert
+
+Sie bleiben im Arbeitsspeicher, bis sie beantwortet sind. Der Server speichert nichts, sendet nichts weiter und hat keine Telemetrie. Er protokolliert Zeitpunkt, Methode, Pfad, Status, Größe und Dauer einer Anfrage, nie ihren Inhalt oder den Text eines Fehlers.
+
+## Ohne Docker
+
+Du brauchst Node ab Version 22.18 und [pnpm](https://pnpm.io):
+
+```sh
+git clone https://github.com/strackfeldt/beleglint.git
+cd beleglint
+pnpm install
+pnpm --filter beleglint build
+pnpm --filter @beleglint/server start
+```
+
+Er ist dann nur unter `127.0.0.1` erreichbar.
+
+## GitHub Action
+
+Die Action prüft Rechnungen in einem Repository, zum Beispiel die, die deine Tests erzeugen:
+
+```yaml title=".github/workflows/invoices.yml"
+name: invoices
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: strackfeldt/beleglint@main
+        with:
+          files: |
+            invoices/
+            examples/**/*.pdf
+```
+
+Der Job schlägt fehl, wenn eine Rechnung ungültig, nicht vollständig geprüft oder gar keine Rechnung ist. Befunde erscheinen an ihrer Zeile in den Änderungen eines Pull Requests, und alle zusammen in der Zusammenfassung des Jobs. GitHub zeigt höchstens zehn Fehler und zehn Warnungen eines Schritts als Anmerkung.
+
+| Eingabe | |
+| --- | --- |
+| `files` | Dateien, Verzeichnisse oder Muster, eines je Zeile. In Verzeichnissen wird nach `.xml`- und `.pdf`-Dateien gesucht. |
+| `rule-set` | Diesen [Regelsatz](/de/docs/rule-sets) für alle Dateien verwenden, statt ihn je Rechnung zu wählen |
+| `version` | Version von beleglint auf npm, Standard `latest` |
+
+Neue offizielle Regeln gelten normalerweise, sobald sie veröffentlicht sind. Das Ergebnis kann sich also ändern, ohne dass du etwas geändert hast. Wenn du selbst entscheiden willst, wann du aktualisierst, setze `version` und verwende statt `main` den vollständigen Commit-SHA.
+
+Der Runner braucht Node.js mit npm. Die Runner von GitHub haben beides.
