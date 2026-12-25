@@ -1,6 +1,8 @@
 // Finds the invoices in what was dropped or chosen. Only handles to the files are kept here;
 // use-batch.ts reads a file when it is its turn.
 
+import { orAbort } from "./abort.ts"
+
 /** Larger files are left out: a few of them at once could use up the memory of the tab. */
 export const MAX_BYTES = 50 * 1024 * 1024
 
@@ -44,7 +46,7 @@ export const collect = async (sources: ReadonlyArray<Source>, signal: AbortSigna
       try {
         // Each call returns only some of the entries, and none at the end.
         for (;;) {
-          const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject))
+          const batch = await orAbort(new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject)), signal)
           if (!batch.length) return
           for (const child of batch) if (!isHidden(child.name)) await visit(child)
         }
@@ -53,7 +55,8 @@ export const collect = async (sources: ReadonlyArray<Source>, signal: AbortSigna
         files.push({ path: `${path}/` }) // shown as a folder that could not be opened
       }
     } else if (isInvoice(entry.name)) {
-      const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject)).catch(() => undefined)
+      const file = await orAbort(new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject)), signal).catch(() => undefined)
+      signal.throwIfAborted()
       add(entry.name, path, file)
     } else add(entry.name, path)
   }

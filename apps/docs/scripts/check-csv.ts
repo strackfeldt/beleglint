@@ -10,6 +10,11 @@ assert.equal(cell("a,=1.xml"), `"a,'=1.xml"`)
 assert.equal(cell("a;=1.xml", ","), `"a;'=1.xml"`)
 assert.equal(cell('a,"=1.xml'), `"a,'""=1.xml"`)
 
+// Two files may differ only in spaces.
+assert.equal(cell(" invoice.xml"), '" invoice.xml"')
+assert.equal(cell("invoice .xml "), '"invoice .xml "')
+assert.equal(cell("  =1.xml"), `"'  =1.xml"`)
+
 // Ordinary values stay as they are.
 assert.equal(cell("2026/RE-0042, Teil 2.xml"), '"2026/RE-0042, Teil 2.xml"')
 assert.equal(cell('the "unit"'), '"the ""unit"""')

@@ -129,6 +129,7 @@
   .path {
     font-weight: 500;
     overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
   .path .muted {
     font-weight: 400;

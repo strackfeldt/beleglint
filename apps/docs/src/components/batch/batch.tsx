@@ -7,10 +7,11 @@ import { bySeverity } from "@/components/checker/severity"
 import { countsOf, Facts, FindingList, textOf, useTitles, verdictOf, type Titles } from "@/components/checker/report"
 import { text as checkerText } from "@/components/checker/text"
 import type { Locale } from "@/lib/i18n"
+import type { Outcome } from "./check-file"
 import { download, toCsv } from "./csv"
 import { sourcesOf, takeOver, type Source } from "./files"
 import { reasonOf, text, type Status } from "./text"
-import { useBatch, type Batch, type Outcome } from "./use-batch"
+import { useBatch, type Batch } from "./use-batch"
 import "@/components/checker/checker.css"
 import "./batch.css"
 
@@ -33,7 +34,7 @@ const csvOf = ({ files, outcomes }: Batch, locale: Locale, titles: Titles) => {
     const { report } = outcome
     const { error, warning, information } = report.counts
     // A rule often fires on many lines of an invoice; once is enough here.
-    const findings = new Set(report.findings.toSorted(bySeverity).map((f) => `${f.ruleId}: ${titles[f.ruleId] ?? textOf(f)}`))
+    const findings = new Set(report.findings.toSorted(bySeverity).map((f) => `${f.ruleId}: ${titles[f.ruleId] ?? textOf(f).trim()}`))
     const hidden = hiddenOf(outcome)
     return [
       path,
@@ -43,7 +44,7 @@ const csvOf = ({ files, outcomes }: Batch, locale: Locale, titles: Titles) => {
       information,
       [...findings, ...(hidden > 0 ? [t.hiddenShort(hidden)] : [])].join("; "),
       report.ruleSet ? `${report.ruleSet.id}@${report.ruleSet.version}` : "",
-      report.document.specificationId ?? "",
+      report.document.specificationId?.trim() ?? "",
     ]
   })
   return toCsv([t.columns, ...rows], t.separator)

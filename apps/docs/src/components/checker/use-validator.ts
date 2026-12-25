@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react"
+import { renewing } from "./renewing"
 import type { CheckError, Ready, Request, Response } from "./validator.worker.ts"
 
 type Omitted<T> = T extends unknown ? Omit<T, "id"> : never
@@ -38,9 +39,9 @@ export const startValidator = () => {
 
 /** Runs the validator in a Web Worker and returns a function that sends it requests. */
 export const useValidator = () => {
-  const ref = useRef<ReturnType<typeof startValidator>>(null)
+  const ref = useRef<ReturnType<typeof renewing>>(null)
   useEffect(() => {
-    const validator = (ref.current = startValidator())
+    const validator = (ref.current = renewing(startValidator))
     return validator.stop
   }, [])
   return useCallback((request: Omitted<Request>) => ref.current!.call(request), [])

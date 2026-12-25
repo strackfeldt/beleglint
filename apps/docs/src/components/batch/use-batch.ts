@@ -1,20 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { Report } from "beleglint"
 import { startValidator } from "@/components/checker/use-validator"
 import type { CheckError } from "@/components/checker/validator.worker.ts"
-import { collect, MAX_BYTES, type Picked, type Source } from "./files"
+import { checkFile, type Outcome } from "./check-file"
+import { collect, type Picked, type Source } from "./files"
 
-/** Generous, because the first file also waits for the rules to load. */
-const TIME_LIMIT_MS = 120_000
-/** Findings kept for each file; an unusual file can have many thousands. */
-const MAX_FINDINGS = 100
 /** Each has a worker with its own copy of the rules. */
 const LANES = 3
 /** How often the page shows new results. */
 const REFRESH_MS = 200
-
-export type BatchError = CheckError | { readonly kind: "unreadable" | "size" | "timeout" }
-export type Outcome = { readonly report: Report } | { readonly error: BatchError }
 
 /** `collecting`: looking for invoices in the folders. `stopped`: some files are not checked yet. */
 export type Phase = "idle" | "collecting" | "running" | "stopped" | "done"
@@ -29,40 +22,6 @@ export interface Batch {
 }
 
 const NOTHING: Batch = { phase: "idle", files: [], skipped: 0, outcomes: [] }
-
-type Validator = ReturnType<typeof startValidator>
-
-/** Rejects when `signal` aborts, for promises that would never settle then. */
-const orAbort = <T>(promise: Promise<T>, signal: AbortSignal) => {
-  const { promise: aborted, reject } = Promise.withResolvers<never>()
-  const onAbort = () => reject(signal.reason)
-  signal.addEventListener("abort", onAbort)
-  return Promise.race([promise, aborted]).finally(() => signal.removeEventListener("abort", onAbort))
-}
-
-const checkFile = async (validator: Validator, { file }: Picked, signal: AbortSignal): Promise<Outcome> => {
-  signal.throwIfAborted()
-  if (!file) return { error: { kind: "unreadable" } }
-  if (file.size > MAX_BYTES) return { error: { kind: "size" } }
-
-  const check = async (): Promise<Outcome> => {
-    let bytes: Uint8Array<ArrayBuffer>
-    try {
-      bytes = new Uint8Array(await file.arrayBuffer())
-    } catch {
-      return { error: { kind: "unreadable" } } // moved, changed or deleted since it was chosen
-    }
-    const r = await validator.call({ kind: "validate", bytes, options: {}, maxFindings: MAX_FINDINGS }, [bytes.buffer])
-    return r.ok && "report" in r ? { report: r.report } : { error: r.ok ? { kind: "other", message: "Unexpected answer" } : r.error }
-  }
-  // Reading can take forever, too, for example from a network drive.
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<Outcome>((resolve) => {
-    // If the worker has not even started, the file is not to blame.
-    timer = setTimeout(() => resolve({ error: { kind: validator.isReady() ? "timeout" : "start" } }), TIME_LIMIT_MS)
-  })
-  return orAbort(Promise.race([check(), late]), signal).finally(() => clearTimeout(timer))
-}
 
 /** Checks many files, a few at a time, and holds the results. */
 export const useBatch = () => {

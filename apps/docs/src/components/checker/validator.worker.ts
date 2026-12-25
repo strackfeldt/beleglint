@@ -2,6 +2,7 @@
 // the files of the rule set a document needs — and compiled rule sets stay cached in the worker.
 import { createValidator, InputError, NoMatchingRuleSet, RuleFileError, RuleSetCompileError, RuleSetNotFound, rulesFromUrl, type Report, type RuleSet, type ValidateOptions } from "beleglint"
 import { bySeverity } from "./severity"
+import { verifiedRules } from "./verified-rules"
 
 export type Request =
   | { readonly id: number; readonly kind: "validate"; readonly bytes: Uint8Array; readonly options: ValidateOptions; readonly maxFindings?: number }
@@ -31,9 +32,11 @@ export interface Ready {
 const LOAD_LIMIT_MS = 60_000
 
 const validator = createValidator({
-  rules: rulesFromUrl(new URL("/rules/", self.location.origin).href, {
-    fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.any([AbortSignal.timeout(LOAD_LIMIT_MS), ...(init?.signal ? [init.signal] : [])]) }),
-  }),
+  rules: verifiedRules(
+    rulesFromUrl(new URL("/rules/", self.location.origin).href, {
+      fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.any([AbortSignal.timeout(LOAD_LIMIT_MS), ...(init?.signal ? [init.signal] : [])]) }),
+    }),
+  ),
 })
 
 const describeError = (e: unknown): CheckError => {

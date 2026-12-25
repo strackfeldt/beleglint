@@ -4,7 +4,7 @@
 // checked, and validates other files in a Web Worker with the rule files that scripts/copy-rules.mjs
 // puts under /rules/.
 import { useRouter } from "next/navigation"
-import { useEffect, useMemo, useRef, useState, type DragEvent } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react"
 import type { Report, RuleSet } from "beleglint"
 import { localize, type Locale } from "@/lib/i18n"
 import type { Samples } from "../../../scripts/generate-samples"
@@ -46,9 +46,10 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
   const latest = useRef(0)
   const panel = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
+  const loadRuleSets = useCallback(() => {
     void call({ kind: "ruleSets" }).then((r) => r.ok && "ruleSets" in r && setRuleSets(r.ruleSets))
   }, [call])
+  useEffect(loadRuleSets, [loadRuleSets])
 
   const check = async (next: Invoice, { ruleSet, date }: Options) => {
     const run = ++latest.current
@@ -56,6 +57,7 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
     setResult(undefined)
     const r = await call({ kind: "validate", bytes: next.bytes, options: { ...(ruleSet ? { ruleSet } : {}), ...(date ? { date } : {}) } })
     if (run !== latest.current) return // another file was chosen in the meantime
+    if (r.ok && !ruleSets.length) loadRuleSets() // they could not be loaded when the page was opened
     setResult(r.ok && "report" in r ? { report: r.report } : { error: t.error(r.ok ? { kind: "other", message: "Unexpected answer" } : r.error) })
   }
   const open = async (file: File) => {

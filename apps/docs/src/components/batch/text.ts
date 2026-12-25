@@ -1,7 +1,7 @@
 import { count, text as checker } from "@/components/checker/text"
 import type { Locale, Localized } from "@/lib/i18n"
 import { MAX_BYTES } from "./files"
-import type { BatchError } from "./use-batch"
+import type { BatchError } from "./check-file"
 
 export type Status = "invalid" | "incomplete" | "failed" | "valid"
 

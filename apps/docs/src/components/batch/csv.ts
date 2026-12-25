@@ -12,7 +12,7 @@ const FORMULA = /(^|[,;|])([\s"'\p{Cf}]*)(?=[=+\-@\uFF1D\uFF0B\uFF0D\uFF20])/gu
 
 const cell = (value: string | number) => {
   if (typeof value === "number") return String(value)
-  const line = value.replace(/[\p{Cc}\u2028\u2029]+/gu, " ").trim()
+  const line = value.replace(/[\p{Cc}\u2028\u2029]+/gu, " ")
   const cut = line.length > MAX_CELL ? `${line.slice(0, MAX_CELL)}…` : line
   return `"${cut.replace(FORMULA, "$1'$2").replaceAll('"', '""')}"`
 }
