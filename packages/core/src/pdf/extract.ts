@@ -44,11 +44,31 @@ class PdfRef {
   }
 }
 type PdfDict = Map<string, PdfValue>
-/** A PDF string: raw bytes (decoding depends on use). */
+/**
+ * A PDF string: raw bytes (decoding depends on use). They are only taken out of the file when they are needed,
+ * which is for a few of them: V8 needs hundreds of bytes for each array, and is slow to free many small ones.
+ */
 class PdfString {
-  readonly bytes: Uint8Array
-  constructor(bytes: Uint8Array) {
-    this.bytes = bytes
+  private source: Uint8Array
+  private start: number
+  private end: number
+  private read: ((written: Uint8Array) => Uint8Array) | undefined
+  /** `read` turns what is written between `start` and `end` into the bytes that it stands for. */
+  constructor(source: Uint8Array, start = 0, end = source.length, read?: (written: Uint8Array) => Uint8Array) {
+    this.source = source
+    this.start = start
+    this.end = end
+    this.read = read
+  }
+
+  get bytes(): Uint8Array {
+    const written = this.source.subarray(this.start, this.end)
+    if (!this.read) return written
+    this.source = this.read(written)
+    this.start = 0
+    this.end = this.source.length
+    this.read = undefined
+    return this.source
   }
 }
 
@@ -71,7 +91,7 @@ const WS = new Set([0, 9, 10, 12, 13, 32])
 const VALUE = 24
 const NAME = 48
 const REFERENCE = 48
-const STRING = 280 // most of it for a Uint8Array of its own
+const STRING = 280 // most of it for a Uint8Array of its own, once its bytes are needed
 const ARRAY = 32
 const FIRST_ITEM = 160 // room for more is made at once
 const DICTIONARY = 200
@@ -247,7 +267,7 @@ class Parser {
     const digits = this.b.subarray(start, this.pos++)
     this.budget.visit(digits.length)
     this.budget.object(STRING + digits.length / 2)
-    return new PdfString(hexBytes(digits))
+    return new PdfString(this.b, start, start + digits.length, hexBytes)
   }
 
   literalString(): PdfString {
@@ -268,31 +288,35 @@ class Parser {
     this.pos = end + 1
     this.budget.visit(end - start)
     this.budget.object(STRING + end - start)
-    if (plain) return new PdfString(Uint8Array.prototype.slice.call(this.b, start, end))
-    const out = new Uint8Array(end - start)
-    let size = 0
-    for (let i = start; i < end; ) {
-      const c = this.b[i++]!
-      if (c !== 0x5c) {
-        out[size++] = c
-        continue
-      }
-      const n = this.b[i++]
-      if (n === undefined) break
-      const escaped = ESCAPES[n]
-      if (escaped !== undefined) out[size++] = escaped
-      else if (n >= 0x30 && n <= 0x37) {
-        let v = n - 0x30
-        for (let k = 0; k < 2 && this.b[i]! >= 0x30 && this.b[i]! <= 0x37; k++) v = v * 8 + (this.b[i++]! - 0x30)
-        out[size++] = v & 0xff
-      } else if (n === 13) {
-        if (this.b[i] === 10) i++
-      } else if (n !== 10) out[size++] = n
-    }
-    return new PdfString(out.slice(0, size))
+    return new PdfString(this.b, start, end, plain ? undefined : unescape)
   }
 }
 const ESCAPES: Readonly<Record<number, number>> = { 0x6e: 10, 0x72: 13, 0x74: 9, 0x62: 8, 0x66: 12, 0x28: 0x28, 0x29: 0x29, 0x5c: 0x5c }
+
+/** What a string with backslashes stands for. */
+const unescape = (written: Uint8Array): Uint8Array => {
+  const out = new Uint8Array(written.length)
+  let size = 0
+  for (let i = 0; i < written.length; ) {
+    const c = written[i++]!
+    if (c !== 0x5c) {
+      out[size++] = c
+      continue
+    }
+    const n = written[i++]
+    if (n === undefined) break
+    const escaped = ESCAPES[n]
+    if (escaped !== undefined) out[size++] = escaped
+    else if (n >= 0x30 && n <= 0x37) {
+      let v = n - 0x30
+      for (let k = 0; k < 2 && written[i]! >= 0x30 && written[i]! <= 0x37; k++) v = v * 8 + (written[i++]! - 0x30)
+      out[size++] = v & 0xff
+    } else if (n === 13) {
+      if (written[i] === 10) i++
+    } else if (n !== 10) out[size++] = n
+  }
+  return out.slice(0, size)
+}
 
 /** Pairs of hexadecimal digits as bytes; anything else is skipped, and a last single digit counts as x0. */
 const hexBytes = (digits: Uint8Array): Uint8Array => {
@@ -966,14 +990,15 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
   }
   /** By the number of their stream. */
   const out = new Map<number, Attachment>()
-  const readFile = async (fs: PdfObject["value"] | undefined, again = false) => {
+  /** Returns the number of the stream if it was added. `again` is what the same object has added before. */
+  const readFile = async (fs: PdfObject["value"] | undefined, again?: number): Promise<number | undefined> => {
     const ef = fs instanceof Map ? resolve(fs.get("EF")) : undefined
-    if (!(fs instanceof Map) || !(ef instanceof Map)) return
+    if (!(fs instanceof Map) || !(ef instanceof Map)) return undefined
     const ref = ef.get("UF") ?? ef.get("F")
     const streamNum = ref instanceof PdfRef ? ref.num : undefined
-    if (streamNum === undefined || (!again && out.has(streamNum))) return
+    if (streamNum === undefined || (out.has(streamNum) && streamNum !== again)) return undefined
     const stream = objects.get(streamNum)
-    if (!stream?.stream || !(stream.value instanceof Map)) return
+    if (!stream?.stream || !(stream.value instanceof Map)) return undefined
     budget.file(out.size + 1)
     const nameRaw = fs.get("UF") ?? fs.get("F")
     // Many files may share one long name.
@@ -982,13 +1007,15 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
       const { bytes, complete } = await decode(stream.value, stream.stream.data, resolve, budget)
       const rel = name(resolve(fs.get("AFRelationship")))
       out.set(streamNum, { name: fileName, bytes, ...(rel ? { relationship: rel } : {}), ...(complete ? {} : { incomplete: true }) })
+      return streamNum
     } catch (e) {
       passLimit(e) // undecodable attachment: skip
+      return undefined
     }
   }
   for (const n of objects.numbers()) {
-    await readFile(objects.look(n)?.value)
-    if (await objects.findEarlier()) await readFile(objects.look(n)?.value, true)
+    const added = await readFile(objects.look(n)?.value)
+    if (await objects.findEarlier()) await readFile(objects.look(n)?.value, added)
     budget.release()
   }
   if (budget.exceeded) throw budget.exceeded

@@ -11,7 +11,7 @@ export const MAX_UNPACKED = 200 * MB
 export const MAX_OBJECTS = 250 * MB
 /**
  * Of those that are only looked at. The runtime may not free the last one before the next one is read. The largest
- * object of our 3,088 sample PDFs takes 0.7 MB. With everything at its limit, Node takes up to 700 MB.
+ * object of our 3,088 sample PDFs takes 0.7 MB. The worst files we know take up 520 MB in all with Node 22, and 660 MB with Node 24 and 26.
  */
 const MAX_PASSING = 60 * MB
 /**
@@ -25,8 +25,9 @@ const VISITS = 100 * MB
 const VISITS_PER_BYTE = 10
 const VISITS_PER_UNPACKED_BYTE = 5
 /**
- * But never more than this, as a small file can unpack to a lot of nothing. Counted so that a visit takes 25 ns at
- * most, this is about 10 seconds. A tagged PDF of 340,000 objects whose table is wrong needs nearly all of it.
+ * But never more than this, as a small file can unpack to a lot of nothing. Counted so that a visit takes 35 ns at
+ * most with Node 22 and 24, and 25 ns with 26, so the worst files take 10 to 14 seconds. A tagged PDF of 340,000
+ * objects whose table is wrong needs nearly all of it.
  */
 const MAX_VISITS = 400_000_000
 /** Filters of one part. Real PDFs have one or two. */

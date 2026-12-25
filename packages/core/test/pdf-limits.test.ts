@@ -180,8 +180,9 @@ describe("large but real", () => {
   it("reads PDFs with hundreds of thousands of objects", async () => {
     expect((await tagged(341_000, table)).ok).toBe(true)
     expect((await tagged(170_000, (o) => table(o.map((at, i) => (i === 9 ? at + 1 : at))))).ok).toBe(true)
-    // Object 9 is not where the table says, but the last one is damaged.
-    expect((await tagged(170_000, (o) => `171000 0 obj\n<< /Bad 1 2 >>\nendobj\n${table(o).replace("trailer", `171000 1\n${String(o.at(-1)).padStart(10, "0")} 00000 n \ntrailer`).replace(/startxref\n(\d+)/, (_, at: string) => `startxref\n${Number(at) + 40}`)}`)).ok).toBe(true)
+    // All are where the table says, but the last one is damaged.
+    const damaged = "171000 0 obj\n<< /Bad 1 2 >>\nendobj\n"
+    expect((await tagged(170_000, (o) => `${damaged}${table(o).replace("trailer", `171000 1\n${String(o.at(-1)).padStart(10, "0")} 00000 n \ntrailer`).replace(/startxref\n(\d+)/, (_, at: string) => `startxref\n${Number(at) + damaged.length}`)}`)).ok).toBe(true)
     expect((await tagged(170_000, () => "trailer\n<< /Root 1 0 R >>\n%%EOF\n")).ok).toBe(true)
   })
 
@@ -217,6 +218,9 @@ describe("large but real", () => {
     expect(await read(updated(objects, [[3, "<< /Bad 1 2 >>\nstream\n\nendstream"]]))).toEqual(first)
     expect(await read(updated([catalog, [spec(3).replace("<< /F 3 0 R >>", "4 0 R")], stream("", xml(1)), ["<< /F 3 0 R >>"]], [[4, "<< /F 3 0 R /Bad 1 2 >>"]]))).toEqual(first)
     expect(await read(updated([catalog, [spec(3).replace("(factur-x.xml)", "4 0 R")], stream("", xml(1)), ["(factur-x.xml)"]], [[4, "<< /Bad 1 2 >>"]]))).toEqual(first)
+    // Another name for the same file does not replace the first one.
+    const copy = spec(3).replace("(factur-x.xml)", "(copy.dat)").replace("<< /F 3 0 R >>", "5 0 R")
+    expect(await read(updated([...objects, [copy], ["<< /F 3 0 R >>"]], [[2, spec(3)], [4, copy], [5, "<< /Bad 1 2 >>"]]))).toEqual(first) // prettier-ignore
     // An object with the same number in an attached PDF is not an earlier version.
     expect(await read(updated([...objects, stream("", inner)], [[2, bad]]))).toEqual(first)
     // In an object stream: the object, or the whole stream.
