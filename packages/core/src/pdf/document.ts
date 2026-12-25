@@ -73,6 +73,9 @@ export const writeValue = (v: Value, ref: (r: PdfRef) => string): string => {
   return `<<${[...v].map(([k, x]) => `${writeName(k)} ${writeValue(x, ref)}`).join(" ")}>>`
 }
 
+/** The number of the first new object of a document. */
+export const FIRST = -1
+
 export class PdfDocument {
   readonly objects: Map<number, { value: PdfValue | PdfString; stream?: { data: Uint8Array } }>
   readonly root: PdfRef
@@ -81,7 +84,8 @@ export class PdfDocument {
   readonly id: PdfString | undefined
   /** Set when a chain of references was not followed to its end. What stands there was then not checked. */
   unread = false
-  private next: number
+  /** The number of the next new object. They are negative, as a file may refer to any other number, also to an object it does not have. */
+  private next = FIRST
   private readonly budget: Budget
   /** For what is read again. */
   readonly work: Budget
@@ -97,9 +101,6 @@ export class PdfDocument {
     const first = Array.isArray(id) ? (this.get(id[0]) as Value) : undefined
     // Programs write 16 or 32 bytes. Anything much longer is no identity, and PDF/A limits texts.
     this.id = first instanceof PdfString && first.bytes.length > 0 && first.bytes.length <= 255 ? first : undefined
-    let last = 0
-    for (const n of objects.keys()) if (n > last) last = n
-    this.next = last + 1
     // It has to be an object of its own.
     const info = trailer.get("Info")
     this.info = isDict(info) ? this.add(info) : this.dict(info) ? info : undefined
@@ -168,7 +169,7 @@ export class PdfDocument {
   }
   add(value: Value, data?: Uint8Array): PdfRef {
     this.objects.set(this.next, { value, ...(data ? { stream: { data } } : {}) })
-    return new PdfRef(this.next++, 0)
+    return new PdfRef(this.next--, 0)
   }
   async addCompressed(entries: PdfDict, data: Uint8Array): Promise<PdfRef> {
     entries.set("Filter", pdfName("FlateDecode"))

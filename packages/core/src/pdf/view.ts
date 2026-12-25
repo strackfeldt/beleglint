@@ -461,8 +461,8 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
 
   const sections = [
     { title: t.payment, groups: payment },
-    // The name stands above.
-    ...(payee.groups.flat().length > 1 ? [payee] : []),
+    // The name alone stands above.
+    ...(payee.groups.flat().some(([label]) => label !== t.name) ? [payee] : []),
     other(t.shipTo, r.first(delivery, "ShipToTradeParty")),
     { title: t.seller, groups: partyGroups(seller) },
     { title: t.buyerDetails, groups: each(buyer.details) },

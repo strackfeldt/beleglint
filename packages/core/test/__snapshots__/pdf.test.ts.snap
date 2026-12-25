@@ -50,6 +50,7 @@ exports[`embedInvoice() > never claims PDF/A-3 when it is not true > small PDFs 
   "composite font without types": "PDF/A-3b",
   "composite font without widths": "font",
   "compressed content with a line end after it": "PDF/A-3b",
+  "content and annotations that are missing": "PDF/A-3b",
   "content behind many references": "structure",
   "content that is a number": "content",
   "content that is cut off": "content",
