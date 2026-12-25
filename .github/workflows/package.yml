@@ -28,3 +28,6 @@ jobs:
       - run: pnpm --filter @beleglint/desktop build
       - run: pnpm --filter @beleglint/docs test
       - run: pnpm --filter @beleglint/docs build
+        env:
+          # The legal notice needs the operator's real details only when it is deployed; Vercel refuses this.
+          OPERATOR_TEST_VALUES: "1"

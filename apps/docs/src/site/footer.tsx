@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { localize, type Locale, type Localized } from "@/lib/i18n"
+import { LegalLinks } from "./legal-links"
 import { appName, repoUrl } from "@/lib/shared"
 
 type Column = { readonly title: string; readonly links: ReadonlyArray<readonly [label: string, url: string]> }
@@ -49,6 +50,7 @@ export function Footer({ locale }: { locale: Locale }) {
             </ul>
           </nav>
         ))}
+        <LegalLinks locale={locale} className="border-t pt-6 text-fd-muted-foreground sm:col-span-3 lg:col-span-4" />
       </div>
     </footer>
   )
