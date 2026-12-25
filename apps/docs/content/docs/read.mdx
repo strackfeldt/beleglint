@@ -1,0 +1,112 @@
+---
+title: Read an invoice
+description: Turn received UBL, CII and ZUGFeRD invoices into a plain object, with exact amounts and a list of everything that did not fit.
+---
+
+`readInvoice` from `beleglint/read` turns a received e-invoice into a plain object. It takes what `validate` takes: a UBL invoice or credit note, a CII invoice, or a ZUGFeRD/Factur-X PDF.
+
+```js title="read.mjs"
+import { readFile } from "node:fs/promises"
+import { readInvoice } from "beleglint/read"
+
+const { invoice, totals, unmapped } = await readInvoice(await readFile("invoice.xml"))
+
+console.log(invoice.number, invoice.seller?.name, totals.due)
+for (const { term, location, value } of unmapped) console.log("No field for", term ?? location, value)
+```
+
+Reading does not check the invoice. It works on invalid and incomplete ones, too; to know whether to accept an invoice, [validate](/docs) it as well.
+
+## What you get
+
+| Field | Content |
+| --- | --- |
+| `invoice` | The fields [`createInvoice`](/docs/create) takes, as far as the document has them |
+| `totals` | Line amounts, VAT breakdown and document totals, as the document states them |
+| `unmapped` | Everything else the document says |
+| `document` | Syntax, specification identifier, business process, and for a PDF the names of the embedded files |
+
+## Any field can be missing
+
+A received invoice may lack anything, even its number or seller. A missing field is not in the object, and nothing is filled in: `createInvoice` would take a missing `currency` as `"EUR"`, `readInvoice` leaves it out. In TypeScript every field is optional, except for `lines`, which can be empty.
+
+A field that is there has a usable value:
+
+- **Decimals are strings** with the digits of the document, such as `"95.00"`. Calculate with a decimal library, not with floating point.
+- **Dates exist** and are written `"YYYY-MM-DD"`. A date such as 30 February is in `unmapped` instead.
+- **Amounts are in `invoice.currency`.** Amounts in another currency are in `unmapped`.
+- **Codes and text are not checked.** `typeCode` or a unit can be any text.
+
+Text comes from someone else, so escape it before you show it as HTML.
+
+## Totals
+
+`totals` contains the amounts written in the document, right or wrong. `totals.lines` has an entry for each of `invoice.lines`, in the same order. beleglint calculates none of them; whether they add up is a question for `validate`.
+
+An allowance or charge has `percent` and `baseAmount` only if they give the stated amount to the cent. Otherwise it has the stated `amount`, and the percentage is in `unmapped`.
+
+The reason for a VAT exemption is part of the VAT breakdown. `readInvoice` also sets it on the lines with that category, where `createInvoice` expects it.
+
+## What does not fit
+
+E-invoices can say more than the object has fields for. All of it is in `unmapped`:
+
+```js
+{
+  location: "/ubl:Invoice[1]/cbc:AccountingCost[1]",
+  value: "4711",
+  reason: "no-field",
+  term: "BT-19",
+}
+```
+
+| `reason` | Meaning |
+| --- | --- |
+| `no-field` | The object has no field for this |
+| `repeated` | The field holds one value and the document has more, for example a second bank account |
+| `unsupported-value` | The field cannot hold the value: a malformed date or number, or an unknown VAT category |
+| `conflict` | It contradicts a value next to it, for example an amount in another currency |
+
+`location` is an XPath like that of a finding. `attributes` has the attributes of the element, if there are any. `term` is the EN 16931 term, if it is one of those below. Comments, processing instructions and empty elements are not reported.
+
+These terms have no field yet:
+
+- Gross price and price discount (BT-147, BT-148), card payments (BT-87, BT-88), the payee (BG-10) and the tax representative (BG-11)
+- VAT accounting currency and VAT in it (BT-6, BT-111), VAT date (BT-7, BT-8), and the VAT categories `L`, `M` and `B`
+- References to sales order, receipt, despatch, tender and invoiced object (BT-14 to BT-18, BT-128), and accounting references (BT-19, BT-133)
+- Note subject codes in CII (BT-21), the delivery location ID (BT-71), links to external documents (BT-124)
+- Standard item ID, classification, origin and attributes of an item (BT-157 to BT-161)
+- Sub-lines of the XRechnung extension
+
+## Write it again
+
+To convert an invoice from one syntax to the other, pass the object to `createInvoice`, with the stated totals as `expectedTotals`. A difference is then an error, not a silent correction:
+
+```js
+import { createInvoice } from "beleglint/create"
+import { readInvoice } from "beleglint/read"
+
+const { invoice, totals, unmapped } = await readInvoice(bytes)
+if (unmapped.length) throw new Error("Some content would be lost")
+
+const { net, vat, gross, due } = totals
+const { xml } = await createInvoice({ ...invoice, expectedTotals: { net, vat, gross, due } }, { syntax: "cii" })
+```
+
+`createInvoice` writes XRechnung and requires its mandatory fields. If the received invoice lacks one, the error names it. In TypeScript, assert the type first (`invoice as InvoiceInput`); `createInvoice` checks every field when it runs.
+
+## Errors
+
+`readInvoice` rejects only with an `InputError`, if the input is not well-formed XML, not a UBL or CII invoice, or a PDF without one. The class is exported from `beleglint/read`, too.
+
+## Browsers and Workers
+
+Reading needs no rule files and no setup:
+
+```js
+import { readInvoice } from "beleglint/read"
+
+const { invoice } = await readInvoice(await file.arrayBuffer())
+```
+
+`beleglint/effect` exports a `readInvoice` that returns an Effect and fails with an `InputError`.

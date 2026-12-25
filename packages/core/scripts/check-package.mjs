@@ -38,12 +38,26 @@ try {
   }
   visit("index.d.ts")
   visit("create.d.ts")
+  visit("read.d.ts")
 
   // Creating an invoice, as in the README.
   const create = /```js\n([^`]*createInvoice\([^`]*)```/.exec(readFileSync(join(core, "README.md"), "utf8"))?.[1]
   assert.ok(create, "no createInvoice example in README.md")
   writeFileSync(join(dir, "create.mjs"), create)
   assert.equal(run("node", ["create.mjs"]), "1140.00 216.60 1356.60\n")
+
+  // Reading an invoice, as in the README, and without loading what validates one.
+  const read = /```js\n([^`]*readInvoice\([^`]*)```/.exec(readFileSync(join(core, "README.md"), "utf8"))?.[1]
+  assert.ok(read, "no readInvoice example in README.md")
+  writeFileSync(join(dir, "read.mjs"), read)
+  copyFileSync(join(core, "test/fixtures/en16931.ubl.xml"), join(dir, "invoice.xml"))
+  assert.equal(run("node", ["read.mjs"]), "INV/2026/99 Lieferant e.K. 9319.09\n")
+  for (const entry of ["read.js", "workerd/read.js"]) {
+    const { metafile } = await build({ absWorkingDir: dist, entryPoints: [entry], bundle: true, splitting: true, format: "esm", write: false, metafile: true, outdir: "out", external: ["node:*", "#*", "*.wasm"], logLevel: "error" })
+    const main = Object.values(metafile.outputs).find((o) => o.entryPoint === entry)
+    const loaded = main.imports.filter((i) => i.kind === "import-statement" && !i.external).reduce((n, i) => n + metafile.outputs[i.path].bytes, main.bytes)
+    assert.ok(loaded < 100_000, `${entry} loads ${loaded} bytes at once`)
+  }
 
   // The quick start of the README, on the valid fixture and with the change the README suggests.
   const example = /```js\n(.*?validate\(.*?)```/s.exec(readFileSync(join(core, "README.md"), "utf8"))?.[1]

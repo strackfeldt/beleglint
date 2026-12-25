@@ -1,0 +1,26 @@
+// beleglint/read: turn received e-invoices into plain objects. Does not load the rules or the engine.
+import type { Failure } from "./core.ts"
+import { xmlParser } from "./lazy.ts"
+import { toPublicError } from "./public-errors.ts"
+import { read } from "./read/read.ts"
+import type { ReadResult } from "./read/types.ts"
+import type { Input } from "./types.ts"
+
+export type * from "./read/types.ts"
+export type { Input, Syntax } from "./types.ts"
+export { InputError } from "./public-errors.ts"
+
+xmlParser.loadWith(() => import("./xml.ts"))
+
+/**
+ * Read an XML invoice (string or bytes) or a ZUGFeRD/Factur-X PDF. Works on invoices that break rules
+ * or lack fields: `invoice` has what the document states, and `unmapped` lists everything that has no
+ * place in it. The invoice is not validated.
+ *
+ * Rejects with an `InputError` if the input is not an invoice.
+ */
+export const readInvoice = async (input: Input): Promise<ReadResult> => {
+  const result = await read(input)
+  if (!result.ok) throw toPublicError({ error: "InputError", message: result.error, fields: {} } as Failure)
+  return result.value
+}

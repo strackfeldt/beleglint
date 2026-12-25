@@ -132,6 +132,22 @@ If something is missing or wrong, it throws and names the input field, for examp
 
 It writes XML, not ZUGFeRD PDFs. [Guide with all fields](https://beleglint.vercel.app/docs/create)
 
+## Read an invoice
+
+`beleglint/read` turns a received invoice, as UBL, CII or ZUGFeRD PDF, into a plain object with the fields of `createInvoice`. It loads no rules, and it also reads invoices that are invalid or incomplete:
+
+```js
+import { readFile } from "node:fs/promises"
+import { readInvoice } from "beleglint/read"
+
+const { invoice, totals, unmapped } = await readInvoice(await readFile("invoice.xml"))
+
+console.log(invoice.number, invoice.seller?.name, totals.due)
+for (const { term, location, value } of unmapped) console.log("No field for", term ?? location, value)
+```
+
+Any field can be missing. Amounts are exact strings, and `totals` has them as the document states them, never recalculated. `unmapped` lists everything that has no place in the object, so nothing is dropped silently. [Guide](https://beleglint.vercel.app/docs/read)
+
 ## Browsers
 
 Copy the rule files to your public folder and load them from there. Reuse the validator: it keeps compiled rules.

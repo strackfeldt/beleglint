@@ -1,0 +1,112 @@
+---
+title: Rechnung auslesen
+description: Empfangene UBL-, CII- und ZUGFeRD-Rechnungen in ein einfaches Objekt umwandeln, mit exakten Beträgen und einer Liste von allem, was nicht hineinpasst.
+---
+
+`readInvoice` aus `beleglint/read` macht aus einer empfangenen E-Rechnung ein einfaches Objekt. Es nimmt dasselbe wie `validate`: eine Rechnung oder Gutschrift in UBL, eine Rechnung in CII oder ein ZUGFeRD-/Factur-X-PDF.
+
+```js title="read.mjs"
+import { readFile } from "node:fs/promises"
+import { readInvoice } from "beleglint/read"
+
+const { invoice, totals, unmapped } = await readInvoice(await readFile("rechnung.xml"))
+
+console.log(invoice.number, invoice.seller?.name, totals.due)
+for (const { term, location, value } of unmapped) console.log("Kein Feld für", term ?? location, value)
+```
+
+Beim Auslesen wird die Rechnung nicht geprüft. Es klappt auch mit ungültigen und unvollständigen Rechnungen; ob du eine Rechnung annehmen kannst, sagt dir erst die [Prüfung](/de/docs).
+
+## Was du bekommst
+
+| Feld | Inhalt |
+| --- | --- |
+| `invoice` | Die Felder, die [`createInvoice`](/de/docs/create) nimmt, soweit das Dokument sie enthält |
+| `totals` | Positionsbeträge, Umsatzsteueraufschlüsselung und Gesamtbeträge, wie sie im Dokument stehen |
+| `unmapped` | Alles andere, was im Dokument steht |
+| `document` | Syntax, Spezifikationskennung, Geschäftsprozess und bei einem PDF die Namen der eingebetteten Dateien |
+
+## Jedes Feld kann fehlen
+
+Einer empfangenen Rechnung kann alles fehlen, sogar Nummer oder Verkäufer. Ein fehlendes Feld steht nicht im Objekt, und nichts wird ergänzt: `createInvoice` nimmt für eine fehlende `currency` `"EUR"` an, `readInvoice` lässt sie weg. In TypeScript ist jedes Feld optional, nur `lines` gibt es immer, eventuell leer.
+
+Ist ein Feld da, ist der Wert brauchbar:
+
+- **Dezimalzahlen sind Strings** mit den Ziffern des Dokuments, zum Beispiel `"95.00"`. Rechne mit einer Dezimalbibliothek, nicht mit Gleitkommazahlen.
+- **Ein Datum gibt es wirklich**, geschrieben als `"YYYY-MM-DD"`. Der 30. Februar steht stattdessen in `unmapped`.
+- **Beträge sind in `invoice.currency`.** Beträge in einer anderen Währung stehen in `unmapped`.
+- **Codes und Texte sind ungeprüft.** `typeCode` oder eine Einheit kann beliebiger Text sein.
+
+Die Texte stammen von anderen. Maskiere sie, bevor du sie als HTML anzeigst.
+
+## Summen
+
+`totals` enthält die Beträge aus dem Dokument, ob richtig oder falsch. `totals.lines` hat für jede Position in `invoice.lines` einen Eintrag, in derselben Reihenfolge. beleglint berechnet davon nichts; ob die Summen stimmen, sagt dir `validate`.
+
+Ein Nachlass oder Zuschlag hat nur dann `percent` und `baseAmount`, wenn sie auf den Cent genau den angegebenen Betrag ergeben. Sonst hat er den angegebenen `amount`, und der Prozentsatz steht in `unmapped`.
+
+Der Grund einer Steuerbefreiung steht in der Umsatzsteueraufschlüsselung. `readInvoice` setzt ihn auch an den Positionen dieser Kategorie, wo `createInvoice` ihn erwartet.
+
+## Was nicht hineinpasst
+
+E-Rechnungen können mehr enthalten, als das Objekt Felder hat. All das steht in `unmapped`:
+
+```js
+{
+  location: "/ubl:Invoice[1]/cbc:AccountingCost[1]",
+  value: "4711",
+  reason: "no-field",
+  term: "BT-19",
+}
+```
+
+| `reason` | Bedeutung |
+| --- | --- |
+| `no-field` | Das Objekt hat dafür kein Feld |
+| `repeated` | Das Feld fasst einen Wert, das Dokument hat mehrere, zum Beispiel ein zweites Bankkonto |
+| `unsupported-value` | Das Feld kann den Wert nicht aufnehmen: ein fehlerhaftes Datum, eine fehlerhafte Zahl oder eine unbekannte Steuerkategorie |
+| `conflict` | Es widerspricht einem Wert daneben, zum Beispiel ein Betrag in einer anderen Währung |
+
+`location` ist ein XPath wie bei einem Befund der Prüfung. `attributes` enthält die Attribute des Elements, falls es welche hat. `term` ist der Begriff aus EN 16931, falls es einer der folgenden ist. Kommentare, Verarbeitungsanweisungen und leere Elemente werden nicht gemeldet.
+
+Für diese Begriffe gibt es noch kein Feld:
+
+- Bruttopreis und Preisnachlass (BT-147, BT-148), Kartenzahlung (BT-87, BT-88), abweichender Zahlungsempfänger (BG-10) und Steuervertreter (BG-11)
+- Währung der Umsatzsteuerbuchung und die Steuer in dieser Währung (BT-6, BT-111), Zeitpunkt der Steuer (BT-7, BT-8) und die Steuerkategorien `L`, `M` und `B`
+- Verweise auf Auftrag, Wareneingang, Lieferschein, Ausschreibung und abgerechnetes Objekt (BT-14 bis BT-18, BT-128) sowie Buchungsreferenzen (BT-19, BT-133)
+- Betreffcodes von Bemerkungen in CII (BT-21), Kennung des Lieferorts (BT-71), Links zu externen Dokumenten (BT-124)
+- Standardkennung, Klassifizierung, Herkunft und Eigenschaften eines Artikels (BT-157 bis BT-161)
+- Unterpositionen der XRechnung-Extension
+
+## Wieder schreiben
+
+Um eine Rechnung in die andere Syntax umzuwandeln, übergib das Objekt an `createInvoice`, mit den angegebenen Summen als `expectedTotals`. So ist eine Abweichung ein Fehler und keine stille Korrektur:
+
+```js
+import { createInvoice } from "beleglint/create"
+import { readInvoice } from "beleglint/read"
+
+const { invoice, totals, unmapped } = await readInvoice(bytes)
+if (unmapped.length) throw new Error("Ein Teil des Inhalts ginge verloren")
+
+const { net, vat, gross, due } = totals
+const { xml } = await createInvoice({ ...invoice, expectedTotals: { net, vat, gross, due } }, { syntax: "cii" })
+```
+
+`createInvoice` schreibt XRechnungen und verlangt deren Pflichtfelder. Fehlt der empfangenen Rechnung eines, nennt der Fehler es. In TypeScript musst du den Typ vorher angeben (`invoice as InvoiceInput`); `createInvoice` prüft jedes Feld zur Laufzeit.
+
+## Fehler
+
+`readInvoice` schlägt nur mit einem `InputError` fehl: wenn die Eingabe kein wohlgeformtes XML ist, keine Rechnung in UBL oder CII, oder ein PDF ohne Rechnung. Auch `beleglint/read` exportiert die Klasse.
+
+## Browser und Workers
+
+Zum Auslesen braucht es keine Regeldateien und keine Einrichtung:
+
+```js
+import { readInvoice } from "beleglint/read"
+
+const { invoice } = await readInvoice(await file.arrayBuffer())
+```
+
+`beleglint/effect` exportiert ein `readInvoice`, das einen Effect zurückgibt und mit `InputError` fehlschlägt.
