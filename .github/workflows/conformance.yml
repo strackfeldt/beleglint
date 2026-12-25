@@ -41,6 +41,9 @@ jobs:
         working-directory: packages/conformance
         run: node --conditions=source src/characters.ts && node --conditions=source src/expressions.ts
         env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: Test the comparison itself
+        run: pnpm --filter @beleglint/conformance test
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
       - name: Compare with KoSIT
         working-directory: packages/conformance
         run: node --conditions=source src/cli.ts

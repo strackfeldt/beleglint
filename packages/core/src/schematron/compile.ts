@@ -195,7 +195,7 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
   const inline = codeLists(globals, (href) => {
     if (!options.resolveInclude) throw new SchematronCompileError(`document('${href}') but no include resolver given`)
     return options.resolveInclude(href, options.path ?? "").content
-  })
+  }, (text) => schema.getElementsByTagNameNS("*", "*").some((e) => e.attributes.some((a) => a.value.includes(text)) || e.childNodes.some((c) => c.nodeType !== 1 && c.nodeValue?.includes(text))))
 
   const functions = translateFunctions(
     schema.getElementsByTagNameNS(XSL_NS, "function"),

@@ -1,17 +1,21 @@
 // Conformance harness, with gates: beleglint vs. the KoSIT validator on the whole corpus, and for the
 // ZUGFeRD profiles, which KoSIT does not cover, vs. the publisher's own compiled rules (zugferd.ts).
 //
-//   node --conditions=source src/cli.ts [--no-calibration] [--no-shrink] [--limit N] [--filter substr] [--unusual N]
+//   node --conditions=source src/cli.ts [--no-calibration] [--no-shrink] [--limit N] [--filter substr] [--part 1/4] [--unusual N|all]
 //
-// --unusual: how many unusual values each place of an invoice gets by turns (gen/unusual.ts). 25 is all of them.
+// --unusual: how many unusual values each place of an invoice gets by turns (gen/unusual.ts), or all there are.
+// --part: only every fourth document, from the first. Parts can run side by side, each with a KOSIT_BASE_PORT and --results of its own.
 //
 // Gates (exit code 1 if any fails):
 //   parity       0 differences (scenario, XSD validity, findings per step, rule and level, accept/reject)
 //   reach        every assert of every KoSIT-comparable rule set both held and failed at least once
 //                (minus documented exceptions in reach-exceptions.json and known gaps in
 //                reach-baseline.json; the baseline is a ratchet: new gaps fail, closed gaps are
-//                reported so the baseline can shrink. --update-reach-baseline rewrites it.)
-//   coverage     what the invoices with odd XML are made from is accepted, and each group reaches the rules in the reference
+//                reported so the baseline can shrink, and asserts that are gone fail. --update-reach-baseline rewrites it.)
+//   coverage     what the invoices with odd XML are made from is accepted, each group of gates.ts is there and
+//                reaches the rules in the reference, which accepts official samples of each kind
+//   selection    with all rule sets together, beleglint chooses the one of KoSIT, or else that of the publisher,
+//                if the whole identifier of the document names it (selection.ts)
 //   created      KoSIT accepts every invoice written by createInvoice
 //   calibration  each deliberately broken engine variant produces at least one difference
 //   zugferd      parity, reach and calibration for the ZUGFeRD profiles, with a corpus and a
@@ -19,7 +23,7 @@
 //
 // Writes results/conformance.json and results/conformance.md (PR comment).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Effect } from "effect"
 import { parseXmlDocument, serializeToWellFormedString, type Element } from "slimdom"
@@ -28,28 +32,28 @@ import type { Manifest } from "beleglint"
 import { CORPUS_DIR, createdInvoices, retargetedVariants, scenarioIdsByRoot, syntaxOfText, upstreamInvoices, type CorpusItem } from "./corpus.ts"
 import { malformedVariants, nationalVariants } from "./gen/malformed.ts"
 import { unusualVariants } from "./gen/unusual.ts"
+import { assertUnique, isEqual, isReached, KOSIT_GROUPS, missingGroups, partOf, reachOf, ZUGFERD_GROUPS, type Baseline, type Coverage, type Group, type Unreachable } from "./gates.ts"
+import { zugferdCases } from "./gen/zugferd-cases.ts"
+import { identifierVariants } from "./gen/identifiers.ts"
+import { identifiersWithRules, selectionDifferences } from "./selection.ts"
 import { assertKeys, compiled, describe, kositConfigs, diff, isEmpty, loadManifest, runOurs, type Diff } from "./compare.ts"
 import { KOSIT_VALIDATOR, kositConfigDir, startDaemon, type Daemon, type KositResult } from "./kosit.ts"
-import { profileOf, ZUGFERD, zugferdConfigDir, zugferdCorpus, zugferdUnusual } from "./zugferd.ts"
+import { profileOf, SCENARIOS, smallestSample, unreachableAsserts, ZUGFERD, zugferdConfigDir, zugferdCorpus, zugferdUnusual } from "./zugferd.ts"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const RESULTS = join(HERE, "../results")
 const args = process.argv.slice(2)
 const flag = (name: string) => args.includes(name)
 const opt = (name: string) => {
   const i = args.indexOf(name)
   return i >= 0 ? args[i + 1] : undefined
 }
+const RESULTS = resolve(HERE, "..", opt("--results") ?? "results")
+/** Whether only some documents are compared, so that some groups are missing on purpose. */
+const isPartial = ["--filter", "--limit", "--part"].some(flag)
 
 type Fault = NonNullable<RunHooks["fault"]>
 const FAULTS: Fault[] = ["every-rule-matches", "first-node-only", "float-decimals", "warnings-as-errors"]
 
-interface Group {
-  documents: number
-  schema: number
-  rules: number
-  accepted: number
-}
 const textOf = (bytes: Uint8Array) => new TextDecoder(bytes[0] === 0xff || bytes[1] === 0 ? "utf-16le" : bytes[0] === 0xfe || bytes[0] === 0 ? "utf-16be" : "utf-8").decode(bytes)
 
 const extraCorpus = (dir: string, origin: CorpusItem["origin"]): CorpusItem[] => {
@@ -66,9 +70,10 @@ interface Pair {
 }
 
 /** Every document with every configuration: what the reference reports, and where beleglint differs. */
-const compareAll = (pairs: ReadonlyArray<Pair>, daemons: ReadonlyMap<string, Daemon>, manifest: Manifest, reference: string, kindOf: (text: string) => string | undefined = syntaxOfText) =>
+const compareAll = (pairs: ReadonlyArray<Pair>, daemons: ReadonlyMap<string, Daemon>, manifest: Manifest, reference: string, expectedGroups: ReadonlyArray<string>, kindOf: (text: string) => string | undefined = syntaxOfText) =>
   Effect.gen(function* () {
     // Reference results are kept for the calibration.
+    assertUnique(pairs.map(({ key }) => key))
     const t0 = Date.now()
     const expected = new Map<string, KositResult>()
     yield* Effect.forEach(pairs, ({ item, cfg, key }) => Effect.promise(() => daemons.get(cfg)!.validate(item.bytes)).pipe(Effect.map((r) => expected.set(key, r))), { concurrency: 8, discard: true })
@@ -86,9 +91,9 @@ const compareAll = (pairs: ReadonlyArray<Pair>, daemons: ReadonlyMap<string, Dae
     }
     for (const [name, g] of Object.entries(groups)) yield* Effect.log(`${reference}, ${name}: ${g.documents} documents, ${g.schema} reached the schema, ${g.rules} the rules, ${g.accepted} accepted`)
     const badSeeds = pairs.filter(({ item, key }) => /\/as-it-is/.test(item.name) && !(expected.get(key)!.accept && expected.get(key)!.steps.has("val-sch.1"))).map(({ key }) => key)
-    const unchecked = opt("--filter") || opt("--limit") ? [] : Object.entries(groups).filter(([name, g]) => !name.endsWith(" other") && g.rules === 0).map(([name]) => name)
-    const isCovered = badSeeds.length + unchecked.length === 0
-    if (!isCovered) yield* Effect.log(`coverage: not accepted: ${badSeeds.join(", ") || "none"}; groups that never reach the rules: ${unchecked.join(", ") || "none"}`)
+    const missing = isPartial ? [] : missingGroups(groups, expectedGroups)
+    const isCovered = badSeeds.length + missing.length === 0
+    if (!isCovered) yield* Effect.log(`coverage: not accepted: ${badSeeds.join(", ") || "none"}; groups: ${missing.join("; ") || "as expected"}`)
 
     // beleglint, with coverage.
     const coverage = new Map<string, { pass: number; fail: number }>()
@@ -100,8 +105,8 @@ const compareAll = (pairs: ReadonlyArray<Pair>, daemons: ReadonlyMap<string, Dae
     }
     const oursMs = Date.now() - t1
     const comparisons = pairs.length
-    const matchRate = (comparisons - diffs.length) / comparisons
-    yield* Effect.log(`parity with ${reference}: ${comparisons - diffs.length}/${comparisons} (${(matchRate * 100).toFixed(2)} %), beleglint ${oursMs} ms total`)
+    const matchRate = comparisons ? (comparisons - diffs.length) / comparisons : 0
+    yield* Effect.log(comparisons ? `parity with ${reference}: ${comparisons - diffs.length}/${comparisons} (${(matchRate * 100).toFixed(2)} %), beleglint ${oursMs} ms total` : `parity with ${reference}: nothing was compared`)
 
     // Calibration: deliberately broken engines must be caught.
     const calibration: Array<{ fault: string; detectedIn: number }> = []
@@ -118,26 +123,23 @@ const compareAll = (pairs: ReadonlyArray<Pair>, daemons: ReadonlyMap<string, Dae
     return { expected, coverage, diffs, comparisons, matchRate, calibration, groups, isCovered }
   })
 
-/** Whether every assert held and failed at least once, except what the baseline lists. */
-const reachOf = (allAsserts: ReadonlySet<string>, coverage: ReadonlyMap<string, { pass: number; fail: number }>, exceptions: Readonly<Record<string, string>>, file: string) =>
+/** Compares with the baseline of an earlier run, or writes it. */
+const reach = (asserts: ReadonlySet<string>, coverage: Coverage, exceptions: Readonly<Record<string, string>>, file: string, unreachable?: Unreachable) =>
   Effect.gen(function* () {
-    const neverFailed = [...allAsserts].filter((id) => !(coverage.get(id)?.fail ?? 0) && !exceptions[id]).sort()
-    const neverHeld = [...allAsserts].filter((id) => !(coverage.get(id)?.pass ?? 0) && !exceptions[id]).sort()
-    const reached = [...allAsserts].filter((id) => (coverage.get(id)?.fail ?? 0) > 0 && (coverage.get(id)?.pass ?? 0) > 0).length
-    yield* Effect.log(`reach: ${reached}/${allAsserts.size} asserts both held and failed; never failed: ${neverFailed.length}, never held: ${neverHeld.length}`)
     const path = join(HERE, "..", file)
-    if (flag("--update-reach-baseline")) writeFileSync(path, JSON.stringify({ neverFailed, neverHeld }, null, 2) + "\n")
-    const baseline = existsSync(path)
-      ? (JSON.parse(readFileSync(path, "utf8")) as { neverFailed: string[]; neverHeld: string[] })
-      : { neverFailed: [], neverHeld: [] }
-    const newGaps = [
-      ...neverFailed.filter((id) => !baseline.neverFailed.includes(id)).map((id) => `${id} (never failed)`),
-      ...neverHeld.filter((id) => !baseline.neverHeld.includes(id)).map((id) => `${id} (never held)`),
-    ]
-    const closedGaps = baseline.neverFailed.filter((id) => !neverFailed.includes(id)).length + baseline.neverHeld.filter((id) => !neverHeld.includes(id)).length
-    if (newGaps.length) yield* Effect.log(`reach: ${newGaps.length} new gaps not in ${file}: ${newGaps.join(", ")}`)
-    if (closedGaps) yield* Effect.log(`reach: ${closedGaps} baseline gaps are now covered; run with --update-reach-baseline to shrink the baseline`)
-    return { neverFailed, neverHeld, reached, newGaps }
+    const none = { asserts: 0, neverFailed: [], neverHeld: [] }
+    if (flag("--update-reach-baseline")) {
+      const { neverFailed, neverHeld } = reachOf(asserts, coverage, exceptions, none, unreachable)
+      writeFileSync(path, JSON.stringify({ asserts: asserts.size, neverFailed, neverHeld }, null, 2) + "\n")
+    }
+    const r = reachOf(asserts, coverage, exceptions, existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Baseline) : none, unreachable)
+    const impossible = unreachable ? ` (${r.cannotFail} cannot fail and ${r.cannotHold} cannot hold, because of the schema)` : ""
+    yield* Effect.log(`reach: ${r.reached}/${asserts.size} asserts both held and failed, ${r.failed} failed${impossible}; of the others, never failed: ${r.neverFailed.length}, never held: ${r.neverHeld.length}`)
+    if (r.happened.length) yield* Effect.log(`reach: impossible according to impossible.ts, and yet: ${r.happened.join(", ")}`)
+    if (r.newGaps.length) yield* Effect.log(`reach: ${r.newGaps.length} new gaps not in ${file}: ${r.newGaps.join(", ")}`)
+    if (r.gone.length + r.fewer) yield* Effect.log(`reach: there are ${r.fewer} asserts fewer than before; gone from ${file}: ${r.gone.join(", ") || "none"}`)
+    if (r.closedGaps.length) yield* Effect.log(`reach: ${r.closedGaps.length} baseline gaps are now covered; run with --update-reach-baseline to shrink the baseline`)
+    return r
   })
 
 const program = Effect.gen(function* () {
@@ -149,12 +151,17 @@ const program = Effect.gen(function* () {
   // Accepted by KoSIT, so that what is made of them gets as far as the rules. The gate "coverage" checks that.
   const seed = (name: string) => new TextDecoder().decode(base.find((i) => i.name === name)!.bytes)
   const [ubl, cii] = [seed("en16931/test/testfiles/ubl-tc434-test-1.xml"), seed("xrechnung-testsuite/standard/01.01a-INVOICE_uncefact.xml")]
-  const turns = Number(opt("--unusual") ?? 3)
-  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated"), ...extraCorpus("targeted", "targeted"), ...malformedVariants(ubl), ...nationalVariants(ubl, cii), ...unusualVariants(base, scenarioIdsByRoot(manifest.ruleSets), turns), ...(yield* Effect.promise(() => createdInvoices(75)))]
+  const creditNote = seed("en16931/ubl/examples/ubl-tc434-creditnote1.xml")
+  const turns = opt("--unusual") === "all" ? Infinity : Number(opt("--unusual") ?? 3)
+  if (!(turns >= 1)) return yield* Effect.die("--unusual expects a number or \"all\"")
+  const seeds: Readonly<Record<string, string>> = { "ubl-invoice": ubl, "ubl-creditnote": creditNote, cii }
+  const identifiers = identifierVariants(identifiersWithRules(manifest), (root, id) => smallestSample(id) ?? seeds[root]!)
+  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated"), ...extraCorpus("targeted", "targeted"), ...malformedVariants(ubl), ...nationalVariants(ubl, cii), ...identifiers, ...unusualVariants(base, scenarioIdsByRoot(manifest.ruleSets), turns), ...(yield* Effect.promise(() => createdInvoices(75)))]
   const filter = opt("--filter")
   if (filter) corpus = corpus.filter((c) => c.name.includes(filter))
   const limit = opt("--limit")
   if (limit) corpus = corpus.slice(0, Number(limit))
+  corpus = partOf(corpus, opt("--part"))
   yield* Effect.log(`corpus: ${corpus.length} documents (${base.length} upstream); configs: ${configs.join(", ")}`)
 
   // One KoSIT daemon per configuration, stopped when the program ends.
@@ -171,19 +178,26 @@ const program = Effect.gen(function* () {
   // The ZUGFeRD profiles, with the publisher's rules in the place of a KoSIT configuration.
   const zfConfig = ZUGFERD
   let zfCorpus = [...zugferdCorpus(base), ...extraCorpus("mutated-zugferd", "mutated")]
-  zfCorpus.push(...zugferdUnusual(zfCorpus.filter((i) => i.origin !== "retargeted"), turns))
+  const zfCases = zugferdCases(zfCorpus)
+  const zfIdentifiers = identifiers.filter((i) => i.name.startsWith("identifiers/cii/"))
+  zfCorpus.push(...zugferdUnusual(zfCorpus.filter((i) => i.origin !== "retargeted"), turns), ...zfIdentifiers, ...zfCases)
   if (filter) zfCorpus = zfCorpus.filter((c) => c.name.includes(filter))
   if (limit) zfCorpus = zfCorpus.slice(0, Number(limit))
+  zfCorpus = partOf(zfCorpus, opt("--part"))
   const zfDir = yield* Effect.promise(() => zugferdConfigDir())
   const zfDaemon = yield* Effect.acquireRelease(
-    Effect.promise(() => startDaemon(zfDir, Number(process.env.KOSIT_BASE_PORT ?? 8100) + configs.length)),
+    Effect.promise(() => startDaemon(zfDir, Number(process.env.KOSIT_BASE_PORT ?? 8100) + configs.length, SCENARIOS)),
     (d) => Effect.sync(() => d.stop()),
   )
   daemons.set(zfConfig, zfDaemon)
 
   const pairs: Pair[] = corpus.flatMap((item) => configs.map((cfg) => ({ item, cfg, key: `${cfg}|${item.name}` })))
-  const { expected: kosit, coverage, diffs, comparisons, matchRate, calibration, groups, isCovered } = yield* compareAll(pairs, daemons, manifest, "KoSIT")
-  const zf = yield* compareAll(zfCorpus.map((item) => ({ item, cfg: zfConfig, key: `${zfConfig}|${item.name}` })), daemons, manifest, "ZUGFeRD as published", profileOf)
+  const { expected: kosit, coverage, diffs, comparisons, matchRate, calibration, groups, isCovered } = yield* compareAll(pairs, daemons, manifest, "KoSIT", KOSIT_GROUPS)
+  const zf = yield* compareAll(zfCorpus.map((item) => ({ item, cfg: zfConfig, key: `${zfConfig}|${item.name}` })), daemons, manifest, "ZUGFeRD as published", ZUGFERD_GROUPS, profileOf)
+
+  // Which rule set beleglint chooses from all of them, which neither comparison above looks at.
+  const selection = yield* Effect.promise(() => selectionDifferences(manifest, pairs.filter(({ cfg }) => cfg === configs[0]).map(({ item, key }) => ({ item, kosit: kosit.get(key)! })), zfCorpus.map((item) => ({ item, published: zf.expected.get(`${zfConfig}|${item.name}`)! }))))
+  yield* Effect.log(`selection: ${selection.compared - selection.differences.length}/${selection.compared} as expected; ${selection.stricter} that KoSIT takes for another specification are left to the publisher's rules or to none${selection.differences.length ? `; differences: ${selection.differences.slice(0, 20).join("; ")}` : ""}`)
 
   // Parity only says that both agree. Invoices from createInvoice must also be accepted.
   const created = pairs.filter(({ item }) => item.origin === "created")
@@ -195,9 +209,10 @@ const program = Effect.gen(function* () {
     ? (JSON.parse(readFileSync(join(HERE, "../reach-exceptions.json"), "utf8")) as Record<string, string>)
     : {}
   const allAsserts = assertKeys(manifest, configs[0]!)
-  const { neverFailed, neverHeld, reached, newGaps } = yield* reachOf(allAsserts, coverage, exceptions, "reach-baseline.json")
+  const kositReach = yield* reach(allAsserts, coverage, exceptions, "reach-baseline.json")
+  const { neverFailed, neverHeld, reached } = kositReach
   const zfAsserts = assertKeys(manifest, zfConfig)
-  const zfReach = yield* reachOf(zfAsserts, zf.coverage, {}, "reach-baseline-zugferd.json")
+  const zfReach = yield* reach(zfAsserts, zf.coverage, {}, "reach-baseline-zugferd.json", unreachableAsserts(manifest))
 
   // Shrink a few mismatches to minimal failing invoices (greedy element removal, KoSIT as oracle).
   const shrunk: Array<{ name: string; config: string; xml: string; diff: string }> = []
@@ -209,13 +224,15 @@ const program = Effect.gen(function* () {
     }
 
   const gates = {
-    parity: diffs.length === 0,
+    compared: comparisons + zf.comparisons > 0,
+    parity: isEqual(comparisons, diffs.length, isPartial),
     created: createdRejected.length === 0,
     coverage: isCovered && zf.isCovered,
-    reach: newGaps.length === 0,
+    selection: isEqual(selection.compared, selection.differences.length, isPartial),
+    reach: isReached(kositReach, allAsserts.size),
     calibration: calibration.every((c) => c.detectedIn > 0),
-    zugferdParity: zf.diffs.length === 0,
-    zugferdReach: zfReach.newGaps.length === 0,
+    zugferdParity: isEqual(zf.comparisons, zf.diffs.length, isPartial),
+    zugferdReach: isReached(zfReach, zfAsserts.size),
     zugferdCalibration: zf.calibration.every((c) => c.detectedIn > 0),
   }
   const generatedAt = new Date().toISOString()
@@ -232,6 +249,7 @@ const program = Effect.gen(function* () {
     reach: { asserts: allAsserts.size, reached, neverFailed, neverHeld, exceptions: Object.keys(exceptions).length },
     created: { documents: created.length, rejected: createdRejected },
     calibration,
+    selection,
     zugferd: {
       config: zfConfig,
       corpus: { documents: zfCorpus.length, byOrigin: countBy(zfCorpus, (c) => c.origin) },
@@ -240,7 +258,7 @@ const program = Effect.gen(function* () {
       accepted: [...zf.expected.values()].filter((r) => r.accept).length,
       schematronRan: [...zf.expected.values()].filter((r) => r.steps.has("val-sch.1")).length,
       diffs: zf.diffs.map((d) => ({ ...d, text: describe(d.diff) })),
-      reach: { asserts: zfAsserts.size, reached: zfReach.reached, neverFailed: zfReach.neverFailed, neverHeld: zfReach.neverHeld },
+      reach: { asserts: zfAsserts.size, reached: zfReach.reached, failed: zfReach.failed, cannotFail: zfReach.cannotFail, cannotHold: zfReach.cannotHold, neverFailed: zfReach.neverFailed, neverHeld: zfReach.neverHeld },
       calibration: zf.calibration,
     },
     gates,
@@ -300,12 +318,13 @@ const markdown = (r: {
   reach: { asserts: number; reached: number; neverFailed: string[]; neverHeld: string[] }
   created: { documents: number; rejected: string[] }
   calibration: Array<{ fault: string; detectedIn: number }>
+  selection: { compared: number; differences: string[] }
   zugferd: {
     config: string
     comparisons: number
     groups: Record<string, Group>
     diffs: Array<{ name: string; config: string; text: string }>
-    reach: { asserts: number; reached: number; neverFailed: string[] }
+    reach: { asserts: number; failed: number; cannotFail: number; neverFailed: string[]; neverHeld: string[] }
     calibration: Array<{ fault: string; detectedIn: number }>
   }
   gates: Record<string, boolean>
@@ -320,6 +339,7 @@ const markdown = (r: {
     `| Parity | ${ok(r.gates.parity!)} ${r.comparisons - r.diffs.length}/${r.comparisons} comparisons match (${(r.matchRate * 100).toFixed(2)} %) |`,
     `| Created | ${ok(r.gates.created!)} KoSIT accepts ${r.created.documents - r.created.rejected.length}/${r.created.documents} invoices written by createInvoice${r.created.rejected.length ? `; rejected: ${r.created.rejected.slice(0, 20).join(", ")}` : ""} |`,
     `| Reach | ${ok(r.gates.reach!)} ${r.reach.reached}/${r.reach.asserts} asserts held and failed; never failed: ${r.reach.neverFailed.length}, never held: ${r.reach.neverHeld.length} |`,
+    `| Selection from all rule sets | ${ok(r.gates.selection!)} ${r.selection.compared - r.selection.differences.length}/${r.selection.compared} documents as expected${r.selection.differences.length ? `; not: ${r.selection.differences.slice(0, 20).join("; ")}` : ""} |`,
     `| Calibration | ${ok(r.gates.calibration!)} ${r.calibration.map((c) => `${c.fault}: ${c.detectedIn}`).join(", ") || "skipped"} |`,
     ``,
     `KoSIT configurations: ${r.configs.join(", ")}. Corpus: ${r.corpus.documents} documents (${r.corpus.upstream} upstream, rest retargeted/generated/mutated/unusual values/created).`,
@@ -338,7 +358,7 @@ const markdown = (r: {
     `| Gate | Result |`,
     `|---|---|`,
     `| Parity | ${ok(r.gates.zugferdParity!)} ${r.zugferd.comparisons - r.zugferd.diffs.length}/${r.zugferd.comparisons} documents match |`,
-    `| Reach | ${ok(r.gates.zugferdReach!)} ${r.zugferd.reach.reached}/${r.zugferd.reach.asserts} asserts held and failed; never failed: ${r.zugferd.reach.neverFailed.length} |`,
+    `| Reach | ${ok(r.gates.zugferdReach!)} ${r.zugferd.reach.failed} of ${r.zugferd.reach.asserts} asserts failed at least once, ${r.zugferd.reach.cannotFail} cannot in an invoice that is valid against the schema; not tested: ${r.zugferd.reach.neverFailed.length} never failed, ${r.zugferd.reach.neverHeld.length} never held |`,
     `| Calibration | ${ok(r.gates.zugferdCalibration!)} ${r.zugferd.calibration.map((c) => `${c.fault}: ${c.detectedIn}`).join(", ") || "skipped"} |`,
     ``,
     ...(r.diffs.length + r.zugferd.diffs.length

@@ -8,7 +8,7 @@ import { parseInputAsync, UnreadableError } from "./input.ts"
 import { fontoxpath, libxml2, Missing, withMissing, xmlParser } from "./lazy.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
 import { isShippedStep } from "./shipped.ts"
-import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet, type UnclearMatch } from "./select.ts"
+import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet, whyNone, type UnclearMatch } from "./select.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, Severity, ValidateOptions } from "./types.ts"
 
 /** An expected failure, to be thrown as the error class of that name. */
@@ -181,14 +181,8 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       const sel = await withMissing(() => selectRuleSet(all, doc, date, dateSource, isOwn))
       unclear = sel.unclear ?? []
       if (sel.kind === "none") {
-        const hint = info.profile
-          ? ` Detected profile: ${info.profile}; no shipped rule set covers it.`
-          : info.specificationId
-            ? ` Specification identifier: ${info.specificationId}.`
-            : info.syntax
-              ? ""
-              : " The root element is not a UBL Invoice/CreditNote or a CII CrossIndustryInvoice."
-        throw new Failure("NoMatchingRuleSet", sel.reason + "." + hint + unclear.map((u) => ` It is not known whether ${u.ruleSet} is for this document: its match ${u.expr} cannot be evaluated: ${u.error}`).join(""), {
+        const why = await withMissing(() => whyNone(all, doc, info))
+        throw new Failure("NoMatchingRuleSet", sel.reason + "." + (why && " " + why) + unclear.map((u) => ` It is not known whether ${u.ruleSet} is for this document: its match ${u.expr} cannot be evaluated: ${u.error}`).join(""), {
           ...(info.specificationId ? { specificationId: info.specificationId } : {}),
           ...(info.profile ? { profile: info.profile } : {}),
         })

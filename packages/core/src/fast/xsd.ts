@@ -234,8 +234,9 @@ const isValid = (t: Tree, row: number, type: Type | undefined): boolean => {
   const end = t.end[row]!
   const flags = t.flags[row]!
   if (type.text) return content === end && (flags & TEXTS) === 0 && type.text(t.value(row))
-  if ((flags & (NOT_BLANK | CDATA)) !== 0) return false
-  return type.children ? match(t, type.children, content, end) === end : content === end
+  // An element that must be empty cannot even contain white space.
+  if (!type.children) return content === end && t.value(row) === ""
+  return (flags & (NOT_BLANK | CDATA)) === 0 && match(t, type.children, content, end) === end
 }
 
 // ---------------------------------------------------------------------------------------------

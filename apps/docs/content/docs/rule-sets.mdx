@@ -9,7 +9,7 @@ A rule set is a schema plus business rules for one specification, syntax and ver
 
 beleglint reads two things from the invoice:
 
-1. **The specification identifier** (BT-24: `CustomizationID` in UBL, the guideline ID in CII) decides the rule set.
+1. **The specification identifier** (BT-24: `CustomizationID` in UBL, the guideline ID in CII) decides the rule set. It must match exactly, without spaces around it.
 2. **The issue date** decides its version, because rules change over time. Without one, today's date counts.
 
 `report.ruleSet.reason` says what was chosen and why.

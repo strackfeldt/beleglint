@@ -37,8 +37,16 @@ const readLists = (xml: string, href: string): ReadonlyMap<number, ReadonlyArray
  * Returns a function that replaces the lookup in a test.
  * @param globals the variables of the schema; the lists are added to them when a test needs them
  * @param read the content of a file, by its name in the test
+ * @param mentions whether the schema has this text anywhere
  */
-export const codeLists = (globals: Let[], read: (href: string) => string): ((test: string) => string) => {
+export const codeLists = (globals: Let[], read: (href: string) => string, mentions: (text: string) => boolean): ((test: string) => string) => {
+  // No variable of the schema, in whatever scope, may take the place of a list, nor a list that of a missing variable.
+  let prefix: string | undefined
+  const unusedPrefix = () => {
+    let p = "beleglint-codes"
+    while (mentions(p)) p += "-"
+    return p
+  }
   const files = new Map<string, ReturnType<typeof readLists>>()
   const names = new Map<string, string>()
   return (test) =>
@@ -50,7 +58,7 @@ export const codeLists = (globals: Let[], read: (href: string) => string): ((tes
         if (!lists) files.set(href, (lists = readLists(read(href), href)))
         const codes = lists.get(Number(id))
         if (!codes) throw new SchematronCompileError(`${href} has no code list ${id}`)
-        names.set(key, (name = `beleglint-codes-${names.size + 1}`))
+        names.set(key, (name = `${(prefix ??= unusedPrefix())}-${names.size + 1}`))
         globals.push({ name, value: `(${codes.map(stringLiteral).join(", ")})` })
       }
       return `${before ?? ""}(${value} = $${name})`

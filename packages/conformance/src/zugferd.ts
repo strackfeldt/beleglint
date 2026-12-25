@@ -8,13 +8,14 @@
 // What the reference is made of is written down here and not taken from our manifest: with that, a
 // profile, an identifier or a file that is missing or wrong there would be so in both.
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
-import { unzipSync } from "fflate"
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import { retarget, syntaxOfText, zugferdSamples, type CorpusItem } from "./corpus.ts"
-import { CACHE, fetchAsset } from "./kosit.ts"
+import { CACHE, fetchAsset, unpack, writeWhole } from "./kosit.ts"
+import type { Manifest } from "beleglint"
+import type { Unreachable } from "./gates.ts"
+import { impossibleIn } from "./impossible.ts"
 import { unusualVariants } from "./gen/unusual.ts"
-import { TEXTS } from "./gen/values.ts"
 
 const REPO = "LandrixSoftware/validator-configuration-zugferd"
 const TAG = "validation-configuration-zugferd-2.6"
@@ -60,21 +61,16 @@ export const PROFILES: ReadonlyArray<Profile> = [
   },
 ]
 
+/** The configuration that is written beside the published files. */
+export const SCENARIOS = "beleglint-scenarios.xml"
+
 /** Unpacks the published files and writes a configuration that runs them. */
 export const zugferdConfigDir = async (): Promise<string> => {
   const archive = readFileSync(await fetchAsset(REPO, TAG, /^validation-configuration-zugferd-.*\.zip$/))
   const found = createHash("sha256").update(archive).digest("hex")
   if (found !== SHA256) throw new Error(`${TAG} is not the archive that this comparison was made for: sha256 ${found}`)
   const dir = join(CACHE, "zugferd-config", SHA256)
-  const unpacked = join(dir, ".unpacked")
-  if (!existsSync(unpacked)) {
-    for (const [path, bytes] of Object.entries(unzipSync(archive))) {
-      if (path.endsWith("/")) continue
-      mkdirSync(dirname(join(dir, path)), { recursive: true })
-      writeFileSync(join(dir, path), bytes)
-    }
-    writeFileSync(unpacked, "")
-  }
+  unpack(archive, dir, [SCENARIOS])
   const resource = (name: string, location: string) => {
     if (!existsSync(join(dir, location))) throw new Error(`${TAG} has no ${location}`)
     return `<resource><name>${name}</name><location>${encodeURI(location)}</location></resource>`
@@ -92,9 +88,7 @@ export const zugferdConfigDir = async (): Promise<string> => {
     <acceptMatch>/rep:report/rep:assessment[1]/rep:accept[1]</acceptMatch>
   </scenario>`,
   )
-  writeFileSync(
-    join(dir, "scenarios.xml"),
-    `<?xml version="1.0" encoding="UTF-8"?>
+  const configuration = `<?xml version="1.0" encoding="UTF-8"?>
 <scenarios xmlns="http://www.xoev.de/de/validator/framework/1/scenarios" frameworkVersion="1.0.0">
   <name>${ZUGFERD}, as published</name>
   <date>2026-12-14</date>
@@ -102,14 +96,29 @@ export const zugferdConfigDir = async (): Promise<string> => {
   ${scenarios.join("\n  ")}
   <noScenarioReport>${resource("Report", "resources/default-report.xsl")}</noScenarioReport>
 </scenarios>
-`,
-  )
+`
+  // Not written again while another run may be reading it.
+  const file = join(dir, SCENARIOS)
+  if (!existsSync(file) || readFileSync(file, "utf8") !== configuration) writeWhole(file, configuration)
   return dir
 }
 
 const text = (i: CorpusItem) => new TextDecoder().decode(i.bytes)
 /** The profile that an invoice names. */
 export const profileOf = (xml: string): string | undefined => PROFILES.find((p) => p.guidelines.some((id) => xml.includes(`>${id}<`)))?.id
+
+/** The asserts of our rule sets that no invoice can fail, or hold, if it is valid against the schema. */
+export const unreachableAsserts = (manifest: Manifest): Unreachable => {
+  const found = PROFILES.map((p) => [p.id, impossibleIn(manifest.ruleSets.find((r) => r.id === p.id)!, p.guidelines)] as const)
+  const keys = (of: "failing" | "holding") => new Set(found.flatMap(([id, i]) => [...i[of].keys()].map((rule) => `${id}:${rule}`)))
+  return { failing: keys("failing"), holding: keys("holding") }
+}
+
+/** The smallest official invoice in the profile with this identifier. */
+export const smallestSample = (id: string): string | undefined => {
+  const profile = PROFILES.find((p) => p.guidelines.includes(id))
+  return profile && zugferdSamples().map(text).filter((xml) => profileOf(xml) === profile.id).sort((a, b) => a.length - b.length)[0]
+}
 
 /**
  * Every invoice in the CII syntax with the identifiers of every profile: a full invoice as MINIMUM shows
@@ -131,10 +140,10 @@ export const zugferdCorpus = (upstream: ReadonlyArray<CorpusItem>, profiles: Rea
 
 /**
  * Unusual values in every place that a profile has, taken from the samples and mutants of that profile.
- * EXTENDED has so many places that there is a third of the values that others get, unless all are asked for.
+ * There are so many places that each gets a third of the values that it gets in the others, unless all are asked for.
  */
 export const zugferdUnusual = (items: ReadonlyArray<CorpusItem>, turns: number): CorpusItem[] =>
   PROFILES.flatMap((p) => {
     const own = items.filter((i) => p.guidelines.some((id) => text(i).includes(`>${id}<`)))
-    return unusualVariants(own, new Map([["cii", new Set(p.guidelines)]]), turns < TEXTS.length ? Math.ceil(turns / 3) : turns, `unusual/${p.id}/`, false)
+    return unusualVariants(own, new Map([["cii", new Set(p.guidelines)]]), Math.ceil(turns / 3), `unusual/${p.id}/`, false)
   })

@@ -1504,7 +1504,9 @@
         "scenario": "EN16931 XRechnung (UBL Invoice)"
       },
       "kositComparable": true
-    },
+    }
+  ],
+  "publisherRuleSets": [
     {
       "id": "zugferd-basic",
       "version": "2.6",

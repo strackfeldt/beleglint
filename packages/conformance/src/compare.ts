@@ -7,13 +7,13 @@
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
-import { compileRuleSet, filesOf, parseInput, runRuleSet, ruleSetKey, selectRuleSet, type CompiledRuleSet, type RunHooks } from "beleglint/effect"
+import { Model, compileRuleSet, filesOf, parseInput, runRuleSet, ruleSetKey, selectRuleSet, type CompiledRuleSet, type RunHooks } from "beleglint/effect"
 import type { Manifest, RuleSet } from "beleglint"
 import type { KositResult } from "./kosit.ts"
 
 const require = createRequire(import.meta.url)
 export const RULES_DIR = dirname(require.resolve("@beleglint/rules/manifest.json"))
-export const loadManifest = (): Manifest => JSON.parse(readFileSync(join(RULES_DIR, "manifest.json"), "utf8")) as Manifest
+export const loadManifest = (): Manifest => Model.decodeManifest(JSON.parse(readFileSync(join(RULES_DIR, "manifest.json"), "utf8")))
 
 /** KoSIT configuration versions in the manifest, newest first. */
 export const kositConfigs = (manifest: Manifest): string[] =>
@@ -73,7 +73,7 @@ export const runOurs = (bytes: Uint8Array, config: string, manifest: Manifest, h
   if (!parsed.ok) return { scenario: undefined, wellFormed: false, xsdValid: undefined, schematron: [], erroredSteps: new Set(), accept: false, problems: [] }
   const candidates = ruleSetsOf(manifest, config)
   // KoSIT tries scenarios in file order and takes the first match; scenario matches are exclusive in practice.
-  const sel = selectRuleSet(candidates, parsed.value.doc, "9999-12-31", "conformance")
+  const sel = selectRuleSet(candidates, parsed.value.doc, "9999-12-31", "conformance", undefined, { asKosit: true })
   if (sel.kind === "none") return { scenario: undefined, wellFormed: true, xsdValid: undefined, schematron: [], erroredSteps: new Set(), accept: false, problems: [] }
   const rs = sel.ruleSet
   // Coverage is keyed "<syntax>:<assert id>": the same rule ID in the UBL and CII Schematron are different asserts,

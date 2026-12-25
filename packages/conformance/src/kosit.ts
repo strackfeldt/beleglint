@@ -1,10 +1,10 @@
 // The oracle: the official KoSIT validator (Java), run as a long-lived HTTP daemon
 // (`java -jar validator-<v>-standalone.jar -s scenarios.xml -r <config> -D -G -P <port>`),
 // one daemon per shipped KoSIT configuration.
-import { spawn, type ChildProcess } from "node:child_process"
+import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { unzipSync } from "fflate"
 import { parseXmlDocument, type Element } from "slimdom"
@@ -12,7 +12,7 @@ import { parseXmlDocument, type Element } from "slimdom"
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const CACHE = join(HERE, "../.cache")
 
-export const KOSIT_VALIDATOR = { repo: "itplr-kosit/validator", tag: "v1.6.3", asset: "validator-1.6.3-standalone.jar" } as const
+export const KOSIT_VALIDATOR = { repo: "itplr-kosit/validator", tag: "v1.6.3", asset: "validator-1.6.3-standalone.jar", sha256: "799e64befca97d4080e03608c80b85dd5a5ecc5f4ae4f35d1116ec2855b9a7c9" } as const
 
 export interface KositMessage {
   readonly code: string
@@ -52,11 +52,22 @@ const ghRelease = async (repo: string, tag: string) => {
   return (await res.json()) as { assets: GhAsset[] }
 }
 
-/** Download a release asset into the cache once, verifying GitHub's SHA-256 digest. */
+/** Written beside its place first, so that another run never sees half a file. */
+export const writeWhole = (path: string, content: string | Uint8Array) => {
+  mkdirSync(dirname(path), { recursive: true })
+  const part = `${path}.${process.pid}.part`
+  writeFileSync(part, content)
+  renameSync(part, path)
+}
+
+/** Download a release asset into the cache once, verifying GitHub's SHA-256 digest then and what is in the cache each time. */
 export const fetchAsset = async (repo: string, tag: string, pattern: RegExp): Promise<string> => {
   const dir = join(CACHE, "assets", repo.replace("/", "_"), tag)
   const marker = join(dir, ".done")
-  if (existsSync(marker)) return join(dir, readFileSync(marker, "utf8"))
+  if (existsSync(marker)) {
+    const [name = "", sum] = readFileSync(marker, "utf8").split("\n")
+    if (existsSync(join(dir, name)) && sha256(readFileSync(join(dir, name))) === sum) return join(dir, name)
+  }
   const rel = await ghRelease(repo, tag)
   const a = rel.assets.find((x) => pattern.test(x.name))
   if (!a) throw new Error(`${repo}@${tag}: no asset matching ${pattern}`)
@@ -64,22 +75,30 @@ export const fetchAsset = async (repo: string, tag: string, pattern: RegExp): Pr
   if (!res.ok) throw new Error(`download ${a.name}: ${res.status}`)
   const bytes = new Uint8Array(await res.arrayBuffer())
   if (a.digest && a.digest !== `sha256:${sha256(bytes)}`) throw new Error(`checksum mismatch for ${a.name}`)
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, a.name), bytes)
-  writeFileSync(marker, a.name)
+  writeWhole(join(dir, a.name), bytes)
+  writeWhole(marker, `${a.name}\n${sha256(bytes)}`)
   return join(dir, a.name)
+}
+
+/** Unpacks an archive. Files that are there already are only kept if they are those of the archive. */
+export const unpack = (archive: Uint8Array, dir: string, own: ReadonlyArray<string> = []): void => {
+  const files = new Map(Object.entries(unzipSync(archive)).filter(([path]) => !path.endsWith("/")))
+  for (const [path, bytes] of files) {
+    const file = join(dir, path)
+    if (!existsSync(file) || !readFileSync(file).equals(bytes)) writeWhole(file, bytes)
+  }
+  const others = readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => !e.isDirectory())
+    .map((e) => relative(dir, join(e.parentPath, e.name)).replaceAll("\\", "/"))
+    .filter((path) => !files.has(path) && !own.includes(path) && !path.endsWith(".part"))
+  if (others.length) throw new Error(`${dir} has files that are not from the archive; delete it: ${others.slice(0, 5).join(", ")}`)
 }
 
 /** Extract a KoSIT configuration release (by tag) into the cache; returns its directory. */
 export const kositConfigDir = async (tag: string): Promise<string> => {
   const dir = join(CACHE, "kosit-config", tag)
-  if (existsSync(join(dir, "scenarios.xml"))) return dir
   const zip = await fetchAsset("itplr-kosit/validator-configuration-xrechnung", tag, /validator-configuration.*\.zip$/)
-  for (const [path, bytes] of Object.entries(unzipSync(readFileSync(zip)))) {
-    if (path.endsWith("/")) continue
-    mkdirSync(dirname(join(dir, path)), { recursive: true })
-    writeFileSync(join(dir, path), bytes)
-  }
+  unpack(readFileSync(zip), dir)
   return dir
 }
 
@@ -89,24 +108,44 @@ export interface Daemon {
   readonly stop: () => void
 }
 
-export const startDaemon = async (configDir: string, port: number): Promise<Daemon> => {
+/** The validator itself, which is the same file each time. */
+export const validatorJar = async (): Promise<string> => {
   const jar = await fetchAsset(KOSIT_VALIDATOR.repo, KOSIT_VALIDATOR.tag, new RegExp(`^${KOSIT_VALIDATOR.asset.replace(/\./g, "\\.")}$`))
+  if (sha256(readFileSync(jar)) !== KOSIT_VALIDATOR.sha256) throw new Error(`${jar} is not the validator that this comparison was made for`)
+  return jar
+}
+
+/** Starts a daemon of its own. One that runs already may have other rules, or an older state of these. */
+export const startDaemon = async (configDir: string, port: number, scenarios = "scenarios.xml"): Promise<Daemon> => {
+  const jar = await validatorJar()
   const java = process.env.JAVA ?? (process.env.JAVA_HOME ? join(process.env.JAVA_HOME, "bin/java") : "java")
   const url = `http://127.0.0.1:${port}/`
-  let proc: ChildProcess | undefined
-  const alreadyUp = await fetch(url + "server/health").then((r) => r.ok, () => false)
-  if (!alreadyUp) {
-    proc = spawn(java, ["-Xmx1g", "-Duser.timezone=UTC", "-jar", jar, "-s", join(configDir, "scenarios.xml"), "-r", configDir, "-D", "-G", "-H", "127.0.0.1", "-P", String(port)], { stdio: ["ignore", "ignore", "pipe"] })
-    let stderr = ""
-    proc.stderr?.on("data", (d) => (stderr += String(d)))
-    const deadline = Date.now() + 120_000
-    for (;;) {
-      if (await fetch(url + "server/health").then((r) => r.ok, () => false)) break
-      if (proc.exitCode !== null) throw new Error(`KoSIT daemon exited (${proc.exitCode}): ${stderr.slice(-2000)}`)
-      if (Date.now() > deadline) throw new Error("KoSIT daemon did not start within 120 s")
-      await new Promise((r) => setTimeout(r, 500))
+  const proc = spawn(java, ["-Xmx1g", "-Duser.timezone=UTC", "-jar", jar, "-s", join(configDir, scenarios), "-r", configDir, "-D", "-G", "-H", "127.0.0.1", "-P", String(port)], { stdio: ["ignore", "pipe", "pipe"] })
+  let output = ""
+  // It says so only after it got the port. If another process has it, it ends.
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      proc.kill()
+      reject(new Error("KoSIT daemon did not start within 120 s"))
+    }, 120_000)
+    const read = (d: unknown) => {
+      if (output.length < 100_000) output += String(d)
+      if (/Daemon started/.test(output)) {
+        clearTimeout(timer)
+        resolve()
+      }
     }
-  }
+    proc.stdout.on("data", read)
+    proc.stderr.on("data", read)
+    proc.on("error", (e) => {
+      clearTimeout(timer)
+      reject(e)
+    })
+    proc.on("close", (code) => {
+      clearTimeout(timer)
+      reject(new Error(`KoSIT daemon ended (${code}). Is port ${port} in use? KOSIT_BASE_PORT sets another one.\n${output.slice(-2000)}`))
+    })
+  })
   return {
     url,
     validate: async (xml) => {
@@ -120,7 +159,7 @@ export const startDaemon = async (configDir: string, port: number): Promise<Daem
         }
       }
     },
-    stop: () => proc?.kill(),
+    stop: () => void proc.kill(),
   }
 }
 

@@ -35,7 +35,7 @@ const WHOLE: ReadonlyArray<readonly [string, (v: string, i: number) => string]> 
 /**
  * @param base upstream invoices
  * @param identifiers the specification identifiers to give them by turns, for each root element
- * @param turns how many values a place gets by turns
+ * @param turns how many values a place gets by turns; with Infinity, every value there is for it
  * @param always whether every element also gets the most telling values, like every attribute; without, a code may only get values that change nothing
  */
 export const unusualVariants = (base: ReadonlyArray<CorpusItem>, identifiers: ReadonlyMap<string, ReadonlySet<string>>, turns = 3, prefix = "unusual/", always = true): CorpusItem[] => {
@@ -70,7 +70,7 @@ export const unusualVariants = (base: ReadonlyArray<CorpusItem>, identifiers: Re
         isNew = true
         const first = always || key.includes("@") ? telling : 0
         const rest = changes.slice(first)
-        for (const [label, change] of [...changes.slice(0, first), ...Array.from({ length: rest.length ? turns : 0 }, () => rest[turn++ % rest.length]!)]) {
+        for (const [label, change] of [...changes.slice(0, first), ...Array.from({ length: Math.min(turns, rest.length) }, () => rest[turn++ % rest.length]!)]) {
           set(change(original))
           add(item, root, `${key}=${label}`, write(doc))
           turn++

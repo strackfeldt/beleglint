@@ -45,7 +45,27 @@ const evaluate = <A>(doc: Document, xpath: string, namespaces: Readonly<Record<s
 }
 type EvaluateXPath<A> = (selector: string, contextItem: Document, domFacade: null, variables: null, options: { readonly namespaceResolver: (p: string | null) => string | null }) => A
 
-const str = (expr: string, doc: Document) => trim(evaluate(doc, expr, NS, joined, (x) => x.evaluateXPathToString))
+const str = (expr: string, doc: Document) => evaluate(doc, expr, NS, joined, (x) => x.evaluateXPathToString)
+
+/** Where a document names its specification. */
+const IDENTIFIER: Readonly<Record<Syntax, string>> = {
+  "ubl-invoice": "/ubl:Invoice/cbc:CustomizationID",
+  "ubl-creditnote": "/cn:CreditNote/cbc:CustomizationID",
+  cii: "/rsm:CrossIndustryInvoice/rsm:ExchangedDocumentContext/ram:GuidelineSpecifiedDocumentContextParameter/ram:ID",
+}
+/** The identifiers that an official rule set is for, as they are in its match. */
+const identifiersOf = (rs: RuleSet): ReadonlyArray<string> => [...rs.match.xpath.matchAll(/'(urn:[^']+)'/g)].map((m) => m[1]!)
+
+/**
+ * Whether an identifier of the document is one that the rule set is for, with its whole value.
+ *
+ * KoSIT compares each text() node. A comment or processing instruction divides the text, so for KoSIT
+ * `urn:cen.eu:en16931:2017<!-- -->#compliant#urn:factur-x.eu:1p0:basic` is an EN 16931 invoice.
+ */
+const isNamedWhole = (rs: RuleSet, doc: Document): boolean => {
+  const ids = identifiersOf(rs)
+  return ids.length === 0 || evaluate(doc, `${IDENTIFIER[rs.syntax]} = (${ids.map((id) => `'${id}'`).join(", ")})`, NS, (e) => (n) => e.test(n), (x) => x.evaluateXPathToBoolean)
+}
 
 /** ZUGFeRD 2.x / Factur-X profiles by guideline (specification) identifier. */
 export const PROFILES: Readonly<Record<string, string>> = {
@@ -70,12 +90,8 @@ export const inspect = (doc: Document): Omit<DocumentInfo, "source" | "attachmen
   else if (root?.namespace === NS.cn && root.local === "CreditNote") syntax = "ubl-creditnote"
   else if (root?.namespace === NS.rsm && root.local === "CrossIndustryInvoice") syntax = "cii"
   if (!syntax) return {}
-  const specificationId =
-    syntax === "cii"
-      ? str("/rsm:CrossIndustryInvoice/rsm:ExchangedDocumentContext/ram:GuidelineSpecifiedDocumentContextParameter/ram:ID", doc)
-      : str("/*/cbc:CustomizationID", doc)
-  const rawDate =
-    syntax === "cii" ? str("/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:IssueDateTime/udt:DateTimeString", doc) : str("/*/cbc:IssueDate", doc)
+  const specificationId = trim(str(IDENTIFIER[syntax], doc))
+  const rawDate = trim(str(syntax === "cii" ? "/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:IssueDateTime/udt:DateTimeString" : "/*/cbc:IssueDate", doc))
   const issueDate = /^\d{8}$/.test(rawDate)
     ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}`
     : /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
@@ -83,6 +99,17 @@ export const inspect = (doc: Document): Omit<DocumentInfo, "source" | "attachmen
       : undefined
   const profile = PROFILES[specificationId]
   return { syntax, ...(specificationId ? { specificationId } : {}), ...(issueDate ? { issueDate } : {}), ...(profile ? { profile } : {}) }
+}
+
+/** Why no rule set is for a document, as far as its identifier says. */
+export const whyNone = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, { syntax, specificationId, profile }: Omit<DocumentInfo, "source" | "attachment">): string => {
+  if (!syntax) return "The root element is not a UBL Invoice/CreditNote or a CII CrossIndustryInvoice."
+  if (specificationId === undefined) return ""
+  const isKnown = ruleSets.some((rs) => rs.syntax === syntax && identifiersOf(rs).includes(specificationId))
+  const written = str(IDENTIFIER[syntax], doc)
+  if (isKnown && written !== specificationId) return `The specification identifier ${JSON.stringify(written)} has white space around it, which is not allowed. Without it, it would be ${profile ?? "known"}.`
+  if (isKnown) return `The specification identifier ${specificationId} is known, but the document does not have it in one piece: a comment or processing instruction divides it, or there is more than one.`
+  return profile ? `Detected profile: ${profile}; no shipped rule set covers it.` : `Specification identifier: ${specificationId}.`
 }
 
 export const ruleSetKey = (rs: Pick<RuleSet, "id" | "version">) => `${rs.id}@${rs.version}`
@@ -127,8 +154,11 @@ export const preferOwn = (versions: ReadonlyArray<RuleSet>, date: string, isOwn:
   return own.length > 0 ? own : versions
 }
 
-/** Auto-selection: every rule set whose KoSIT-style match XPath holds; then the version valid on the date. */
-export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, date: string, dateSource: string, isOwn: (rs: RuleSet) => boolean = () => false): Selection => {
+/**
+ * Auto-selection: every rule set whose KoSIT-style match XPath holds; then the version valid on the date.
+ * Other than with KoSIT, an official rule set must be for the whole identifier. `asKosit` is for the comparison with it.
+ */
+export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, date: string, dateSource: string, isOwn: (rs: RuleSet) => boolean = () => false, { asKosit = false } = {}): Selection => {
   const matching = new Map<string, RuleSet[]>()
   const cache = new Map<string, boolean | string>()
   const unclear: UnclearMatch[] = []
@@ -149,12 +179,20 @@ export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, d
     else if (ok) matching.set(rs.id, [...(matching.get(rs.id) ?? []), rs])
   }
   const notes = unclear.length ? { unclear } : {}
-  if (matching.size === 0) return { kind: "none", reason: "no rule set matches this document's syntax and specification identifier", ...notes }
+  const none = { kind: "none", reason: "no rule set matches this document's syntax and specification identifier", ...notes } as const
+  if (matching.size === 0) return none
   // KoSIT: a document matching several scenarios is ambiguous and gets no scenario (e.g. two
   // guideline IDs, one for the extension and one for CVD). Mirror that instead of guessing.
   // Rule sets that KoSIT knows nothing of come last, so they never change what is chosen without them.
   const rank = (versions: ReadonlyArray<RuleSet>) => (versions.some((r) => r.origin.kind === "kosit-scenario") ? 0 : versions.every((r) => r.origin.kind === "publisher") ? 2 : 1)
-  const families = [...matching.entries()].sort(([a, av], [b, bv]) => rank(av) - rank(bv) || a.localeCompare(b))
+  const matched = [...matching.entries()].sort(([a, av], [b, bv]) => rank(av) - rank(bv) || a.localeCompare(b))
+  // What KoSIT finds ambiguous stays so, also if only one of them is for the whole identifier.
+  const isAmbiguous = matched.filter(([, v]) => rank(v) === 0).length > 1
+  const families = asKosit || isAmbiguous ? matched : matched.flatMap(([id, all]) => {
+    const whole = all.filter((rs) => rs.origin.kind === "custom" || isOwn(rs) || isNamedWhole(rs, doc))
+    return whole.length ? [[id, whole] as const] : []
+  })
+  if (families.length === 0) return none
   const [id, all] = families[0]!
   const versions = preferOwn(all, date, isOwn)
   const equals = families.filter(([, v]) => rank(v) === rank(versions)).map(([id]) => id)

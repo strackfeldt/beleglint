@@ -7,6 +7,7 @@
     "expressions": "node --conditions=source src/expressions.ts",
     "unit": "node --conditions=source src/unit-tests.ts",
     "fuzz": "node --conditions=source src/fuzz.ts",
+    "test": "node --conditions=source --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

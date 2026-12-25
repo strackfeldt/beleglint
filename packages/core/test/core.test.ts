@@ -7,6 +7,8 @@ import { extractInvoiceFromPdf } from "../src/pdf/extract.ts"
 import { evaluateXPath } from "../src/xpath.ts"
 import { compileSchematron } from "../src/schematron/compile.ts"
 import { ERRATA } from "../src/schematron/errata.ts"
+import { readManifest } from "../src/manifest.ts"
+import { decodeManifest } from "../src/model.ts"
 import type { Manifest } from "../src/types.ts"
 import { makePdf } from "./helpers/pdf.ts"
 
@@ -123,7 +125,7 @@ describe("validate()", () => {
 
 describe("ZUGFeRD profiles", () => {
   const rules = new URL("../../rules/", import.meta.url)
-  const manifest = JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")) as Manifest
+  const manifest = readManifest(JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")))!
   /** An invoice with what MINIMUM requires, and with more for the larger profiles. */
   const invoice = (guideline: string, { basis = "", settlement = "", lines = "" } = {}) => `<?xml version="1.0" encoding="UTF-8"?>
 <rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">
@@ -155,6 +157,13 @@ describe("ZUGFeRD profiles", () => {
     const broken = await validate(xml.replace(">EUR<", ">EUX<").replace('format="102"', 'format="999"'))
     expect(broken.valid).toBe(false)
     expect(broken.findings.filter((f) => f.ruleId.startsWith("FX-SCH-A-")).length).toBeGreaterThan(1)
+  })
+
+  it("does not allow white space where the schema of MINIMUM wants nothing", async () => {
+    const [[id]] = profiles.minimum
+    const withDelivery = async (content: string) => (await validate(invoice(id).replace("</ram:ApplicableHeaderTradeDelivery>", `${content}$&`))).findings.map((f) => f.ruleId)
+    for (const nothing of ["", "<!-- none -->", "<?none?>", "<![CDATA[]]>"]) expect(await withDelivery(nothing)).toEqual([])
+    for (const something of [" ", "\n", "&#32;", "<![CDATA[ ]]>", "x"]) expect(await withDelivery(something)).toEqual(["XSD"])
   })
 
   it("applies the tolerance of EXTENDED, and no more", async () => {
@@ -227,6 +236,52 @@ describe("ZUGFeRD profiles", () => {
     expect([r.valid, r.ruleSet?.id]).toEqual([true, "zugferd-minimum"])
   })
 
+  describe("with an identifier that is not in one piece", () => {
+    const en16931 = "urn:cen.eu:en16931:2017"
+    const [basic, extended] = [profiles.basic[0][0], profiles.extended[0][0]]
+    const outcome = (xml: string) =>
+      validate(xml).then((r) => [r.ruleSet!.id, r.valid], (e: Error) => e.name)
+
+    // KoSIT looks at each text node, and would check all of these as EN 16931 or XRechnung invoices.
+    it.each([["a comment", "<!--x-->"], ["a processing instruction", "<?x y?>"], ["a comment and CDATA", "<!--x--><![CDATA[]]>"]])("goes by the whole of it, with %s", async (_, inside) => {
+      const cut = (id: string) => id.replace(en16931, `${en16931}${inside}`)
+      // The language is allowed in EN 16931, and in neither of the others.
+      const wrong = (id: string) => invoice(cut(id), profiles.basic[1]).replace("<ram:Name>", '<ram:Name languageID="en">')
+      expect(await outcome(wrong(basic))).toEqual(["zugferd-basic", false])
+      expect(await outcome(wrong(extended))).toEqual(["zugferd-extended", false])
+      expect(await outcome(invoice(cut(basic), profiles.basic[1]))).toEqual(["zugferd-basic", true])
+      expect(await outcome(invoice(cut(`${en16931}#bogus`), profiles.basic[1]))).toBe("beleglint/NoMatchingRuleSet")
+      expect(await outcome(invoice(`${en16931}${inside}`, profiles.basic[1]))).toEqual(["en16931-cii", expect.any(Boolean)])
+      for (const [name, tail] of [["en16931.ubl.xml", "#bogus"], ["en16931.ubl.xml", "x"], ["xrechnung.cii.xml", "#bogus"]] as const) {
+        const xml = fixture(name).toString()
+        expect(await outcome(xml)).toEqual([expect.any(String), true])
+        expect(await outcome(xml.replace(/(CustomizationID>|GuidelineSpecifiedDocumentContextParameter>\s*<ram:ID>)([^<]+)/, `$1$2${inside}${tail}`))).toBe("beleglint/NoMatchingRuleSet")
+      }
+    })
+
+    it("stays with no rule set where KoSIT finds two", async () => {
+      // KoSIT compares the text nodes for EN 16931 and the whole value for XRechnung.
+      const xml = fixture("en16931.ubl.xml").toString().replace(/(CustomizationID>)[^<]+/, `$1${en16931}<!-- -->#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0`)
+      await expect(validate(xml)).rejects.toThrow(/en16931-ubl-invoice, xrechnung-ubl-invoice.*ambiguous/)
+      expect(await outcome(xml.replace("<!-- -->", ""))).toEqual(["xrechnung-ubl-invoice", expect.any(Boolean)])
+    })
+
+    it("reads CDATA like other text", async () => {
+      expect(await outcome(invoice(basic.replace(en16931, `<![CDATA[${en16931}]]>`), profiles.basic[1]))).toEqual(["zugferd-basic", true])
+      expect(await outcome(invoice(`<![CDATA[${en16931}]]>#bogus`, profiles.basic[1]))).toBe("beleglint/NoMatchingRuleSet")
+    })
+
+    it("is as strict in every official rule set", () => {
+      for (const rs of manifest.ruleSets) expect([rs.id, /'urn:[^']+'/.test(rs.match.xpath)]).toEqual([rs.id, true])
+    })
+
+    it("says what is wrong with it", async () => {
+      await expect(validate(invoice(` ${basic}\n`, profiles.basic[1]))).rejects.toThrow(`The specification identifier " ${basic}\\n" has white space around it, which is not allowed. Without it, it would be ZUGFeRD/Factur-X BASIC.`)
+      await expect(validate(invoice("urn:<!-- -->cen.eu:en16931:2017", profiles.basic[1]))).rejects.toThrow(/is known, but the document does not have it in one piece/)
+      await expect(validate(invoice("urn:other"))).rejects.toThrow(/Specification identifier: urn:other\.$/)
+    })
+  })
+
   it("does not guess between two profiles", async () => {
     const xml = invoice("urn:factur-x.eu:1p0:minimum").replace(/<ram:GuidelineSpecified.*Parameter>/, (g) => g + g.replace("minimum", "basicwl"))
     await expect(validate(xml)).rejects.toThrow(/zugferd-basic-wl, zugferd-minimum.*ambiguous/)
@@ -242,6 +297,23 @@ describe("ZUGFeRD profiles", () => {
     await expect(run("<codedb/>")).rejects.toThrow(/has no code list \d+/)
     await expect(run(text.replace("<codedb>", '<codedb xmlns="urn:other">'))).rejects.toThrow(/not codedb without a namespace/)
     await expect(run(text.replace('<cl id="1">', '<cl id="one">'))).rejects.toThrow(/not a whole number: "one"/)
+  })
+
+  it("does not mistake a variable of the user's for a code list, or a list for a variable", async () => {
+    const lookup = "document('codes.xml')/codedb/cl[@id=1]/enumeration[@value=$v]"
+    const codes = '<codedb><cl id="1"><enumeration value="A"/></cl></codedb>'
+    const run = async ({ schema = "", pattern = "", rule = "", more = "" }) => {
+      const sch = `<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2">${schema}<pattern>${pattern}<rule context="/*"><let name="v" value="'B'"/>${rule}<assert id="C" test="${lookup}">no</assert>${more}</rule></pattern></schema>`
+      const { ruleSet, files } = customRuleSet({ id: "own", syntax: "cii", schematron: { "own.sch": sch, "codes.xml": codes } })
+      const r = await createValidator({ customRuleSets: [{ ruleSet: { ...ruleSet, steps: ruleSet.steps.slice(0, 1) }, files }] }).validate(invoice(profiles.minimum[0][0]), { ruleSet: "own" })
+      return [r.complete, r.findings.map((f) => f.ruleId)]
+    }
+    for (const name of ["beleglint-codes-1", "beleglint-codes--1"]) {
+      const own = `<let name="beleglint-codes-1" value="'B'"/>${name === "beleglint-codes-1" ? "" : `<let name="${name}" value="'B'"/>`}`
+      for (const scope of ["schema", "pattern", "rule"]) expect([name, scope, await run({ [scope]: own })]).toEqual([name, scope, [true, ["C"]]])
+    }
+    // There is no such variable, so the report cannot be complete.
+    expect(await run({ more: '<assert id="D" test="$beleglint-codes-1 = \'A\'">no</assert>' })).toEqual([false, ["C"]])
   })
 
   it("only takes a code list for a variable where that is the same", async () => {
@@ -260,6 +332,50 @@ describe("ZUGFeRD profiles", () => {
     // With these, it matters what the entry is, or how many there are.
     for (const test of [`exists(${lookup})`, `count(${lookup}) = 1`, `not(${lookup})`, `${lookup} = ''`, `${lookup}/@value = 'A'`, `${orNone} or ${lookup}`])
       expect([test, await run(test)]).toEqual([test, expect.stringMatching(/document/)])
+  })
+})
+
+describe("manifest.json", () => {
+  const rules = new URL("../../rules/", import.meta.url)
+  const read = () => JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8"))
+  const file = async (path: string) => readFileSync(new URL(`data/${path}`, rules))
+  const withPublishers = (change: object) => {
+    const raw = read()
+    return { ...raw, publisherRuleSets: raw.publisherRuleSets.map((r: object) => ({ ...r, ...change })) }
+  }
+
+  // Released engines read newer rules if somebody serves the two separately. 0.5.0 knows these origins, and rejects all others.
+  it("has the rule sets that beleglint 0.5.0 does not know in a list of their own", () => {
+    const raw = read()
+    expect(new Set(raw.ruleSets.map((r: Manifest["ruleSets"][number]) => r.origin.kind))).toEqual(new Set(["kosit-scenario", "en16931-standalone"]))
+    expect(raw.publisherRuleSets.map((r: Manifest["ruleSets"][number]) => r.origin.kind)).toEqual(Array(4).fill("publisher"))
+    for (const manifest of [readManifest(raw)!, decodeManifest(raw)]) {
+      expect(manifest.ruleSets.length).toBe(raw.ruleSets.length + 4)
+      // What a validator returns can be given to another one.
+      expect(readManifest(manifest)).toEqual(manifest)
+    }
+  })
+
+  it("may have rule sets of an unknown origin, which are not used", async () => {
+    // Also with steps of a kind that is not known.
+    const raw = withPublishers({ origin: { kind: "later" }, steps: [{ kind: "other" }] })
+    expect(decodeManifest(raw)).toEqual(readManifest(raw))
+    const v = createValidator({ rules: { manifest: async () => raw, file } })
+    expect((await v.ruleSets()).filter((r) => r.id.startsWith("zugferd"))).toEqual([])
+    expect((await v.validate(xr)).valid).toBe(true)
+    const minimum = xr.toString().replace(/(GuidelineSpecifiedDocumentContextParameter>\s*<ram:ID>)[^<]+/, "$1urn:factur-x.eu:1p0:minimum")
+    await expect(v.validate(minimum)).rejects.toThrow(/Detected profile: ZUGFeRD\/Factur-X MINIMUM; no shipped rule set covers it/)
+    await expect(v.validate(minimum, { ruleSet: "zugferd-minimum" })).rejects.toMatchObject({ name: "beleglint/RuleSetNotFound" })
+    await expect(v.warmUp("zugferd-minimum")).rejects.toMatchObject({ name: "beleglint/RuleSetNotFound" })
+  })
+
+  it.each([
+    ["an origin without what belongs to it", () => withPublishers({ origin: { kind: "publisher" } })],
+    ["an unknown step", () => withPublishers({ steps: [{ kind: "other" }] })],
+    ["no list", () => ({ ...read(), publisherRuleSets: {} })],
+    ["no origin", () => withPublishers({ origin: undefined })],
+  ])("is an error with %s", async (_, raw) => {
+    await expect(createValidator({ rules: { manifest: async () => raw(), file } }).validate(xr)).rejects.toMatchObject({ name: "beleglint/RuleFileError" })
   })
 })
 

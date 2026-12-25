@@ -1,6 +1,7 @@
 // Schemas for the rule-set and manifest contracts (decoded at the boundary). Their TypeScript types
 // are declared in types.ts; the assertions at the end keep both in sync.
 import { Schema } from "effect"
+import { knownRuleSets } from "./manifest.ts"
 import type * as T from "./types.ts"
 
 export const Syntax = Schema.Literals(["ubl-invoice", "ubl-creditnote", "cii"])
@@ -72,7 +73,7 @@ export const Manifest = Schema.Struct({
 /** Check the shape of a manifest; throws an error saying what is wrong with it. */
 export const decodeManifest = (raw: unknown): T.Manifest => {
   try {
-    return Schema.decodeUnknownSync(Manifest)(raw)
+    return Schema.decodeUnknownSync(Manifest)(knownRuleSets(raw))
   } catch (e) {
     throw new Error(`invalid manifest: ${(e as Error).message}`)
   }
