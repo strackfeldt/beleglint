@@ -1,6 +1,7 @@
 import type { ReadResult } from "beleglint/read"
 import { MAX_BYTES, readBytes } from "@/components/batch/files"
 import type { ReadResponse } from "./reader.worker"
+import { runWorker } from "./run-worker"
 
 export type ReadError = { readonly kind: "size" } | { readonly kind: "unreadable" } | { readonly kind: "stalled" } | { readonly kind: "start" } | { readonly kind: "timeout" } | { readonly kind: "input" | "other"; readonly message: string }
 export type Opened = { readonly ok: true; readonly bytes: Uint8Array<ArrayBuffer>; readonly result: ReadResult } | { readonly ok: false; readonly error: ReadError }
@@ -22,23 +23,9 @@ export const readFile = async (file: File, signal: AbortSignal): Promise<Opened 
   } finally {
     clearTimeout(lateTimer)
   }
-  if (signal.aborted) return
-  const worker = new Worker(new URL("./reader.worker.ts", import.meta.url), { type: "module" })
-  let started = false
-  const { promise, resolve } = Promise.withResolvers<Opened | undefined>()
-  const timer = setTimeout(() => resolve({ ok: false, error: { kind: started ? "timeout" : "start" } as ReadError }), TIME_LIMIT_MS)
-  signal.addEventListener("abort", () => resolve(undefined), { once: true })
-  worker.onerror = () => resolve({ ok: false, error: started ? { kind: "other", message: "" } : { kind: "start" } })
-  worker.onmessage = ({ data }: MessageEvent<ReadResponse | "ready">) => {
-    if (data === "ready") {
-      started = true
-      worker.postMessage(bytes)
-    } else resolve(data.ok ? { ok: true, bytes, result: data.result } : data)
-  }
-  try {
-    return await promise
-  } finally {
-    clearTimeout(timer)
-    worker.terminate()
-  }
+  const settled = await runWorker<ReadResponse>(() => new Worker(new URL("./reader.worker.ts", import.meta.url), { type: "module" }), bytes, signal, TIME_LIMIT_MS)
+  if (!settled) return
+  if ("failure" in settled) return { ok: false, error: settled.failure === "crash" ? { kind: "other", message: "" } : { kind: settled.failure } }
+  const { answer } = settled
+  return answer.ok ? { ok: true, bytes, result: answer.result } : answer
 }
