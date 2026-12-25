@@ -376,6 +376,7 @@
     .sheet td:nth-child(2):not(:last-child) {
       padding-inline: 8px;
       white-space: normal;
+      line-height: 2; /* room for the zigzag above a wrapped line */
     }
   }
   @media (prefers-reduced-motion: reduce) {
