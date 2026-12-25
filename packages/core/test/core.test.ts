@@ -268,6 +268,11 @@ describe("PDF extraction", () => {
     expect(r.ok).toBe(true)
   })
 
+  it("does not take XML that mentions a PDF for one", async () => {
+    const xml = xr.toString("utf8").replace(/(<(?:\w+:)?CrossIndustryInvoice)/, "<!-- see %PDF-1.7 -->$1")
+    for (const input of [xml, Buffer.from(xml), Buffer.from(`\uFEFF${xml}`)]) expect(await validate(input)).toMatchObject({ valid: true, document: { source: "xml" } })
+  })
+
   it("explains a PDF without attachments", async () => {
     const r = await extractInvoiceFromPdf(await makePdf([]))
     expect(r).toEqual({ ok: false, error: expect.stringContaining("no embedded files") })

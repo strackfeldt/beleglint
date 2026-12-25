@@ -27,12 +27,12 @@ jobs:
       # The Worker example is type-checked against the published types, which need a build.
       - run: pnpm --filter beleglint build
       - run: pnpm typecheck
-      - run: pnpm --filter beleglint test
-      - name: Verify rule files against manifest
-        run: pnpm --filter @beleglint/rules verify
       - name: Download test corpus (pinned by manifest)
         run: node packages/rules/scripts/sync.ts --corpus
         env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - run: pnpm --filter beleglint test
+      - name: Verify rule files against manifest
+        run: pnpm --filter @beleglint/rules verify
       - uses: actions/cache@v4
         with:
           path: packages/conformance/.cache

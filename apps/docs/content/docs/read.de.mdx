@@ -1,0 +1,133 @@
+---
+title: Rechnung auslesen
+description: Empfangene UBL-, CII- und ZUGFeRD-Rechnungen in ein einfaches Objekt umwandeln, mit exakten Beträgen und einer Liste von allem, was nicht hineinpasst.
+---
+
+`readInvoice` aus `beleglint/read` macht aus einer empfangenen E-Rechnung ein einfaches Objekt. Es nimmt dasselbe wie `validate`: eine Rechnung oder Gutschrift in UBL, eine Rechnung in CII oder ein ZUGFeRD-/Factur-X-PDF.
+
+```js title="read.mjs"
+import { readFile } from "node:fs/promises"
+import { readInvoice } from "beleglint/read"
+
+const { invoice, totals, unmapped } = await readInvoice(await readFile("rechnung.xml"))
+
+console.log(invoice.number, invoice.seller?.name, totals.due)
+for (const { term, location, value } of unmapped) console.log("Nicht im Objekt:", term ?? location, value)
+```
+
+Beim Auslesen wird die Rechnung nicht geprüft. Es klappt auch mit ungültigen und unvollständigen Rechnungen; ob du eine Rechnung annehmen kannst, sagt dir erst die [Prüfung](/de/docs).
+
+## Was du bekommst
+
+| Feld | Inhalt |
+| --- | --- |
+| `invoice` | Alle Felder, die [`createInvoice`](/de/docs/create) nimmt, soweit das Dokument sie enthält |
+| `totals` | Positionsbeträge, Umsatzsteueraufschlüsselung und Gesamtbeträge, wie sie im Dokument stehen |
+| `unmapped` | Alles andere, was im Dokument steht |
+| `document` | Syntax, Spezifikationskennung und bei einem PDF die Namen der eingebetteten Dateien |
+
+## Jedes Feld kann fehlen
+
+Einer empfangenen Rechnung kann alles fehlen, sogar Nummer oder Verkäufer. Ein fehlendes Feld steht nicht im Objekt, und nichts wird ergänzt: `createInvoice` nimmt für eine fehlende `currency` `"EUR"` an, `readInvoice` lässt sie weg. In TypeScript ist jedes Feld optional, nur `lines` gibt es immer, eventuell leer.
+
+Ist ein Feld da, ist der Wert brauchbar:
+
+- **Dezimalzahlen sind Strings** mit den Ziffern des Dokuments, zum Beispiel `"95.00"`. Rechne mit einer Dezimalbibliothek, nicht mit Gleitkommazahlen.
+- **Ein Datum gibt es wirklich**, geschrieben als `"YYYY-MM-DD"`. Der 30. Februar steht stattdessen in `unmapped`.
+- **Beträge sind in `invoice.currency`.** Beträge in einer anderen Währung stehen in `unmapped`.
+- **`iban` und `bic` haben die richtige Form**, und Länge und Prüfziffern der IBAN stimmen. Die Nummer eines anderen Kontos ist die `accountId`, aber nur, wenn sie keine beschädigte IBAN sein kann: Sie hat höchstens 19 Ziffern und keine Buchstaben. Jede andere Kontonummer steht in `unmapped`, auch wenn sie richtig ist.
+- **`cardNumber` hat 4 bis 6 Ziffern.** Eine vollständige Kartennummer steht in `unmapped`.
+- **Andere Codes und Texte sind ungeprüft.** `typeCode` oder eine Einheit kann beliebiger Text sein.
+
+Sagt das Dokument nicht eindeutig, was ein Wert ist, fehlt das Feld und der Inhalt steht in `unmapped`. Das gilt zum Beispiel bei zwei verschiedenen Rechnungsnummern oder bei einem Steuerbetrag, der eine andere Steuer enthält.
+
+Die Texte stammen von anderen. Maskiere sie, bevor du sie als HTML anzeigst.
+
+## Zahlung
+
+Die `method` ist die, die der Zahlungscode nennt, und `code` enthält immer diesen Code:
+
+| `method` | Zahlungscode |
+| --- | --- |
+| `"transfer"` | 30 oder 58, und die übrigen Codes aus `TRANSFER_CODES`, wenn ein Konto angegeben ist |
+| `"card"` | 48, 54 oder 55, wenn es Angaben zur Karte gibt |
+| `"sepa-direct-debit"` | 59, und 49, wenn es Angaben zu einer Lastschrift gibt. 49 ist eine Lastschrift außerhalb von SEPA |
+| `"other"` | Alle anderen oder keiner |
+
+Mehrere Konten für dieselbe Zahlung stehen in `furtherAccounts`. Nennt die Rechnung mehrere Zahlungswege, etwa Überweisung oder Lastschrift, wird der erste verwendet, und die anderen stehen in `unmapped`.
+
+`creditorIdOwner` sagt, wem die Gläubiger-ID gehört. CII hat dafür keinen Platz, deshalb fehlt das Feld dort.
+
+## Summen
+
+`totals` enthält die Beträge aus dem Dokument, ob richtig oder falsch. `totals.lines` hat für jede Position in `invoice.lines` einen Eintrag, in derselben Reihenfolge. beleglint berechnet davon nichts; ob die Summen stimmen, sagt dir `validate`.
+
+Beim italienischen Split Payment (Steuerkategorie `B`) enthält der angegebene bereits gezahlte Betrag auch die Umsatzsteuer, die der Käufer ans Finanzamt zahlt. `totals.prepaid` nennt ihn, wie er im Dokument steht, `invoice.prepaidAmount` nur den Rest, wie `createInvoice` ihn erwartet. Fehlt eine Kategorie oder ein Steuersatz oder bestätigen die Beträge diesen Rest nicht, fehlt das Feld.
+
+Ein Nachlass oder Zuschlag hat nur dann `percent` und `baseAmount`, wenn sie auf den Cent genau den angegebenen Betrag ergeben. Sonst hat er den angegebenen `amount`, und der Prozentsatz steht in `unmapped`. Nennt das Dokument keinen Betrag, wird auch keiner berechnet.
+
+Der Grund einer Steuerbefreiung steht in der Umsatzsteueraufschlüsselung. `readInvoice` setzt ihn auch an den Positionen dieser Kategorie, wo `createInvoice` ihn erwartet.
+
+## Was nicht hineinpasst
+
+Das Objekt hat für jeden Begriff aus EN 16931 ein Feld. Eine Rechnung kann trotzdem mehr enthalten, oder etwas, das in kein Feld passt. All das steht in `unmapped`:
+
+```js
+{
+  location: "/ubl:Invoice[1]/cac:PaymentMeans[1]/cac:PayeeFinancialAccount[1]/cbc:ID[1]",
+  value: "DE03120300000000202051",
+  reason: "unsupported-value",
+  term: "BT-84",
+}
+```
+
+| `reason` | Bedeutung |
+| --- | --- |
+| `no-field` | Das Objekt hat dafür kein Feld |
+| `repeated` | Das Feld fasst einen Wert, das Dokument hat mehrere. Unterscheiden sie sich, werden alle gemeldet und das Feld fehlt. Nur bei mehreren Zahlungswegen wird der erste verwendet |
+| `unsupported-value` | Das Feld kann den Wert nicht aufnehmen: ein fehlerhaftes Datum, eine fehlerhafte Zahl, eine vertippte IBAN, eine Kontonummer, die eine sein könnte, oder eine unbekannte Steuerkategorie |
+| `conflict` | Es widerspricht einem Wert daneben, zum Beispiel ein Betrag in einer anderen Währung, ein Preis für eine andere als die berechnete Einheit, ein Bankkonto bei Barzahlung oder eine Gutschrift mit dem Typcode einer Rechnung |
+
+`location` ist ein XPath wie bei einem Befund der Prüfung. `attributes` enthält die Attribute des Elements, falls es welche hat. `term` ist der Begriff aus EN 16931, falls es einer ist, dessen Inhalt nicht immer passt. Nicht gemeldet werden Kommentare, Verarbeitungsanweisungen, leere Elemente und die Attribute `xsi:schemaLocation` und `xsi:noNamespaceSchemaLocation`, die nur sagen, wo eine Schemadatei liegt.
+
+Die häufigsten Fälle in gültigen Rechnungen:
+
+- Ein zweiter Zahlungsweg, oder Angaben, die nicht zum Zahlungscode gehören, etwa eine Kartennummer bei einer Überweisung
+- Eine Gläubiger-ID oder ein Mandat ohne Lastschrift (BT-89, BT-90) und in UBL der Name des Kartennetzwerks
+- `TaxCurrencyCode` mit der Währung der Rechnung (BT-6). Dann gibt es keinen zweiten Steuerbetrag
+- Unterpositionen der XRechnung-Extension sowie Gruppen- und Informationszeilen aus ZUGFeRD EXTENDED
+
+## Wieder schreiben
+
+Um eine Rechnung in die andere Syntax umzuwandeln, übergib das Objekt an `createInvoice`. Für manche fehlenden Felder hat es Vorgaben, etwa den Typ 380 und die Währung EUR, und alle Summen berechnet es selbst. Lies deshalb auch das Ergebnis aus und vergleiche: `compareInvoices` nennt alles, worin sich die beiden unterscheiden.
+
+```js
+import { createInvoice } from "beleglint/create"
+import { compareInvoices, readInvoice } from "beleglint/read"
+
+const received = await readInvoice(bytes)
+const { xml } = await createInvoice(received.invoice, { syntax: "cii" })
+
+const differences = compareInvoices(received, await readInvoice(xml))
+if (differences.length) throw new Error(`Nicht dieselbe Rechnung: ${JSON.stringify(differences)}`)
+```
+
+Eine leere Liste heißt, dass beide Dokumente dieselbe Rechnung enthalten: jedes Feld, jeder Positionsbetrag, jeder Steuerbetrag und jede Summe. Ein Unterschied hat den `path` des Werts und was er vorher (`before`) war und nachher (`after`) ist, zum Beispiel `{ path: ["invoice", "typeCode"], after: "380" }` bei einer Gutschrift ohne Typcode. Alles in `unmapped` zählt als Unterschied. Dasselbe gilt für das, was die andere Syntax nicht ausdrücken kann: `creditorIdOwner` geht in CII verloren, was eine Rolle spielt, wenn die Rechnung einen abweichenden Zahlungsempfänger nennt. Kann CII etwas anderes nicht aufnehmen, etwa eine zweite vorausgegangene Rechnung, [lehnt `createInvoice` es ab](/de/docs/create#unterschiede-zwischen-ubl-und-cii). `document` wird nicht verglichen, denn Syntax und Spezifikation sollen sich ja ändern. Nur wenn beide Dokumente keinen Typcode haben, zählt `document.syntax`: In UBL unterscheidet dann nichts anderes eine Rechnung von einer Gutschrift.
+
+`createInvoice` schreibt XRechnungen und verlangt deren Pflichtfelder. Fehlt der empfangenen Rechnung eines, nennt der Fehler es. Mit `profile: "en16931"` schreibt es reines EN 16931, das weniger verlangt. In TypeScript musst du den Typ vorher angeben: `invoice as InvoiceInput` oder für reines EN 16931 `invoice as CoreInvoiceInput`. `createInvoice` prüft jedes Feld zur Laufzeit.
+
+## Fehler
+
+`readInvoice` schlägt nur mit einem `InputError` fehl: wenn die Eingabe kein wohlgeformtes XML ist, keine Rechnung in UBL oder CII, oder ein PDF ohne Rechnung. Auch `beleglint/read` exportiert die Klasse.
+
+## Browser und Workers
+
+Zum Auslesen braucht es keine Regeldateien und keine Einrichtung:
+
+```js
+import { readInvoice } from "beleglint/read"
+
+const { invoice } = await readInvoice(await file.arrayBuffer())
+```
+
+`beleglint/effect` exportiert ein `readInvoice`, das einen Effect zurückgibt und mit `InputError` fehlschlägt.
