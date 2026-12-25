@@ -38,7 +38,7 @@ Ist ein Feld da, ist der Wert brauchbar:
 - **`iban` und `bic` haben die richtige Form**, und die Prüfziffern der IBAN stimmen. Andere Kontonummern stehen in `unmapped`.
 - **Andere Codes und Texte sind ungeprüft.** `typeCode` oder eine Einheit kann beliebiger Text sein.
 
-Sagt das Dokument nicht eindeutig, was ein Wert ist, fehlt das Feld und der Inhalt steht in `unmapped`. Das gilt zum Beispiel bei zwei verschiedenen Rechnungsnummern oder bei einem Steuerbetrag, der eine andere Steuer enthält. Die Zahlungsart ist die, die der Zahlungscode nennt: `sepa-direct-debit` bei 59, `transfer` bei 30, 42 und 58, sonst oder ohne Code `other`.
+Sagt das Dokument nicht eindeutig, was ein Wert ist, fehlt das Feld und der Inhalt steht in `unmapped`. Das gilt zum Beispiel bei zwei verschiedenen Rechnungsnummern oder bei einem Steuerbetrag, der eine andere Steuer enthält. Die Zahlungsart ist die, die der Zahlungscode nennt: `sepa-direct-debit` bei 59, `transfer` bei 30 und 58 (und bei 42 mit IBAN), sonst oder ohne Code `other`.
 
 Die Texte stammen von anderen. Maskiere sie, bevor du sie als HTML anzeigst.
 

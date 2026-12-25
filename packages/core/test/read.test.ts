@@ -39,7 +39,7 @@ describe("create → read → create", () => {
     expect(totals).toEqual(Object.fromEntries(written))
   }
   for (const syntax of SYNTAXES) {
-    it.each([["minimal", minimal], ["full", full], ["direct debit", directDebit], ["cash", cash]])(`gives the same ${syntax} invoice and credit note: %s`, async (_, input) => {
+    it.each([["minimal", minimal], ["full", full], ["direct debit", directDebit], ["cash", cash], ["account code", { ...minimal, payment: { method: "other", code: "42" } }]] as const)(`gives the same ${syntax} invoice and credit note: %s`, async (_, input) => {
       for (const typeCode of [input.typeCode ?? "380", "381"] as const) await same({ ...input, typeCode }, syntax)
     })
     it(`gives the same ${syntax} for random invoices`, async () => {
@@ -400,8 +400,8 @@ describe("received invoices", () => {
     expect(invoice.payment).not.toHaveProperty("iban")
     expect(unmapped.map((u) => [u.value, u.reason, u.term])).toEqual([["123456789", "no-field", "BT-84"]])
     const other = await changed({ ...minimal, payment: { method: "transfer", iban: "DE02120300000000202051", accountName: "Muster" } }, "cii", [">58<", ">42<"], [/ram:IBANID/g, "ram:ProprietaryID"])
-    expect(other.invoice.payment).toEqual({ method: "transfer", code: "42", accountName: "Muster" })
-    expect(other.unmapped.map((u) => [u.value, u.reason])).toEqual([["DE02120300000000202051", "no-field"]])
+    expect(other.invoice.payment).toEqual({ method: "other", code: "42" })
+    expect(other.unmapped.map((u) => [u.value, u.reason])).toEqual([["DE02120300000000202051", "no-field"], ["Muster", "no-field"]])
   })
 
   it("does not take another tax for VAT", async () => {
@@ -561,6 +561,10 @@ describe("received invoices", () => {
     }
   })
 
+  it("reads type 81, which both UBL documents may have", async () => {
+    for (const typeCode of ["380", "381"] as const) expect(await changed({ ...minimal, typeCode }, "ubl", [`TypeCode>${typeCode}<`, "TypeCode>81<"])).toMatchObject({ invoice: { typeCode: "81" }, unmapped: [] })
+  })
+
   it("says whether an adjustment without an amount was a charge", async () => {
     for (const indicator of ["true", "false"]) {
       const { invoice, unmapped } = await changed(minimal, "ubl", ["<cac:Item>", `<cac:AllowanceCharge><cbc:ChargeIndicator>${indicator}</cbc:ChargeIndicator><cbc:Amount currencyID="USD">12</cbc:Amount></cac:AllowanceCharge><cac:Item>`])
@@ -679,6 +683,28 @@ describe("compareInvoices", () => {
     expect(await convert(xml.replace(/<cbc:DocumentCurrencyCode>.*/, "").replaceAll(' currencyID="EUR"', ""), "cii")).toEqual([{ path: ["invoice", "currency"], after: "EUR" }])
     const line = xml.replace(/(<cbc:LineExtensionAmount[^>]*>)1140.00(?=<\/cbc:LineExtensionAmount>\s*<cac:Item>)/, "$11141.00")
     expect(await convert(line, "cii")).toEqual([{ path: ["totals", "lines", 0, "net"], before: "1141.00", after: "1140.00" }])
+  })
+
+  it("tells a missing amount from 0, except where createInvoice leaves out a 0", async () => {
+    const xml = await write({ ...minimal, prepaidAmount: "1356.60" }, "ubl")
+    expect(await convert(xml.replace(/<cbc:PayableAmount.*/, ""), "cii")).toEqual([{ path: ["totals", "due"], after: "0.00" }])
+    expect(await convert((await write(minimal, "ubl")).replace("<cbc:PayableAmount", '<cbc:PrepaidAmount currencyID="EUR">0.00</cbc:PrepaidAmount><cbc:PayableAmount'), "cii")).toEqual([])
+    const result = await readInvoice(xml)
+    const priced = { ...result, invoice: { ...result.invoice, lines: [{ ...result.invoice.lines[0]!, priceBaseQuantity: "0" }] } }
+    expect(compareInvoices(result, priced)).toEqual([{ path: ["invoice", "lines", 0, "priceBaseQuantity"], after: "0" }])
+  })
+
+  it("compares the VAT breakdown in any order and names the right entry", async () => {
+    const result = await readInvoice(await write(full, "ubl"))
+    const { vatBreakdown } = result.totals
+    const withBreakdown = (entries: typeof vatBreakdown) => ({ ...result, totals: { ...result.totals, vatBreakdown: entries } })
+    expect(vatBreakdown.length).toBe(3)
+    expect(compareInvoices(result, withBreakdown([...vatBreakdown].reverse()))).toEqual([])
+    vatBreakdown.forEach((entry, i) => {
+      expect(compareInvoices(result, withBreakdown(vatBreakdown.map((e) => (e === entry ? { ...e, tax: "0.99" } : e)).reverse()))).toEqual([{ path: ["totals", "vatBreakdown", i, "tax"], before: entry.tax, after: "0.99" }])
+      expect(compareInvoices(result, withBreakdown(vatBreakdown.filter((e) => e !== entry)))).toEqual([{ path: ["totals", "vatBreakdown", i], before: entry }])
+    })
+    expect(compareInvoices(withBreakdown([]), result).map((d) => d.path.at(-1))).toEqual([0, 1, 2])
   })
 
   it("compares amounts by value and files by content", async () => {

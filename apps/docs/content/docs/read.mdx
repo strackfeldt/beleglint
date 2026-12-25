@@ -38,7 +38,7 @@ A field that is there has a usable value:
 - **`iban` and `bic` have the form of one**, and the IBAN has correct check digits. Other account numbers are in `unmapped`.
 - **Other codes and text are not checked.** `typeCode` or a unit can be any text.
 
-If the document does not say clearly what a value is, the field is missing and the content is in `unmapped`. That is the case if it states two different invoice numbers, for example, or a VAT total that includes another tax. The payment method is what the payment code says: `sepa-direct-debit` for 59, `transfer` for 30, 42 and 58, and `other` for the rest or without a code.
+If the document does not say clearly what a value is, the field is missing and the content is in `unmapped`. That is the case if it states two different invoice numbers, for example, or a VAT total that includes another tax. The payment method is what the payment code says: `sepa-direct-debit` for 59, `transfer` for 30 and 58 (and 42 with an IBAN), and `other` for the rest or without a code.
 
 Text comes from someone else, so escape it before you show it as HTML.
 

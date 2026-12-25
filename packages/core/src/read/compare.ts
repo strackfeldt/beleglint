@@ -4,7 +4,7 @@ import { normalise } from "../create/decimal.ts"
 import type { ReadResult } from "./types.ts"
 
 export interface Difference {
-  /** Where in the ReadResult, e.g. `["invoice", "lines", 0, "unitPrice"]`. */
+  /** Where in the first ReadResult, e.g. `["invoice", "lines", 0, "unitPrice"]`, or in the second if only that has it. */
   readonly path: ReadonlyArray<string | number>
   /** Value in the first and in the second document; missing if it has none. */
   readonly before?: unknown
@@ -12,13 +12,16 @@ export interface Difference {
 }
 
 const DECIMALS = new Set("quantity unitPrice priceBaseQuantity rate percent amount baseAmount prepaidAmount roundingAmount net taxable tax lineTotal allowances charges vat gross prepaid rounding due".split(" "))
+/** createInvoice leaves these out if there is nothing to state, which is the same as stating 0. No other missing value is. */
+const ZERO_IF_MISSING = new Set("rate allowances charges prepaid rounding prepaidAmount roundingAmount".split(" "))
 const IBANS = new Set(["iban", "debtorIban"])
 
-/** The same text for values that mean the same. No amount means the same as 0. */
+/** The same text for values that mean the same. */
 const meaning = (key: string | number | undefined, value: unknown): unknown => {
   if (value !== undefined && typeof value !== "string") return value
   if (IBANS.has(String(key))) return value?.replace(/\s+/g, "")
   if (!DECIMALS.has(String(key))) return value
+  if (value === undefined && !ZERO_IF_MISSING.has(String(key))) return undefined
   const text = normalise(value ?? "0")
   return text === "-0" ? "0" : text
 }
@@ -35,10 +38,26 @@ const compare = (before: unknown, after: unknown, path: ReadonlyArray<string | n
   found.push({ path, ...(before === undefined ? {} : { before }), ...(after === undefined ? {} : { after }) })
 }
 
-/** The order of the VAT breakdown says nothing. */
-const inOrder = ({ invoice, totals }: ReadResult) => {
-  const key = ({ category = "", rate = "0" }: ReadResult["totals"]["vatBreakdown"][number]) => `${category} ${normalise(rate)}`
-  return { invoice, totals: { ...totals, vatBreakdown: [...totals.vatBreakdown].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)) } }
+type Breakdown = ReadResult["totals"]["vatBreakdown"]
+
+/** The order of the VAT breakdown says nothing, so entries are compared by category and rate. */
+const compareBreakdown = (before: Breakdown, after: Breakdown, found: Difference[]) => {
+  const keyOf = ({ category = "", rate = "0" }: Breakdown[number]) => `${category} ${normalise(rate)}`
+  const rows = new Map<string, number[]>()
+  // Reversed, so that `pop` gives the first one.
+  for (let i = after.length - 1; i >= 0; i--) {
+    const key = keyOf(after[i]!)
+    const same = rows.get(key)
+    if (same) same.push(i)
+    else rows.set(key, [i])
+  }
+  const path = (i: number) => ["totals", "vatBreakdown", i]
+  before.forEach((entry, i) => {
+    const row = rows.get(keyOf(entry))?.pop()
+    if (row === undefined) found.push({ path: path(i), before: entry })
+    else compare(entry, after[row], path(i), found)
+  })
+  for (const i of [...rows.values()].flat().sort((a, b) => a - b)) found.push({ path: path(i), after: after[i] })
 }
 
 /**
@@ -49,7 +68,10 @@ const inOrder = ({ invoice, totals }: ReadResult) => {
  */
 export const compareInvoices = (before: ReadResult, after: ReadResult): ReadonlyArray<Difference> => {
   const found: Difference[] = []
-  compare(inOrder(before), inOrder(after), [], found)
+  const { vatBreakdown, ...totals } = before.totals
+  const { vatBreakdown: otherBreakdown, ...otherTotals } = after.totals
+  compare({ invoice: before.invoice, totals }, { invoice: after.invoice, totals: otherTotals }, [], found)
+  compareBreakdown(vatBreakdown, otherBreakdown, found)
   before.unmapped.forEach((content, i) => found.push({ path: ["unmapped", i], before: content }))
   after.unmapped.forEach((content, i) => found.push({ path: ["unmapped", i], after: content }))
   return found

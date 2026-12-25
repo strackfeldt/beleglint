@@ -57,7 +57,7 @@ const taxCategory = (at: At) => {
   return { category: at.one("cbc:ID"), rate: at.one("cbc:Percent"), reason: at.one("cbc:TaxExemptionReason"), reasonCode: at.one("cbc:TaxExemptionReasonCode") }
 }
 
-/** UNTDID 1001 codes that EN 16931 allows in a CreditNote; an Invoice may have none of them. */
+/** UNTDID 1001 codes that EN 16931 allows in a CreditNote (BR-CL-01). Of them, an Invoice may only have 81. */
 const CREDIT_NOTES = new Set("81 83 261 262 296 308 381 396 420 458 502 503 532".split(" "))
 
 export const fromUbl = (root: At, credit: boolean): Body => {
@@ -134,7 +134,7 @@ export const fromUbl = (root: At, credit: boolean): Body => {
   const project = credit ? root.oneOf(references.filter((r) => typeOf(r) === "50")) : root.one("cac:ProjectReference")
   if (credit) project.one("cbc:DocumentTypeCode").expect(equals("50"))
   const type = root.one(credit ? "cbc:CreditNoteTypeCode" : "cbc:InvoiceTypeCode")
-  const isContradiction = type.peek !== undefined && CREDIT_NOTES.has(type.peek) !== credit
+  const isContradiction = type.peek !== undefined && (credit ? !CREDIT_NOTES.has(type.peek) : type.peek !== "81" && CREDIT_NOTES.has(type.peek))
   if (isContradiction) type.note("conflict")
 
   const lineTotals: Array<StatedTotals["lines"][number]> = []
