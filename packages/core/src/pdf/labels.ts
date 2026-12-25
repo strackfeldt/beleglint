@@ -89,10 +89,10 @@ const en = {
   negative: (amount: string) => `negative: ${amount}`,
   payable: "Amount due",
   credited: "Amount credited",
-  /** A negative amount turns it around, so it is repeated without its sign. */
+  /** A negative amount turns it around, so it is repeated without its sign. An invoice may name someone else to be paid: a payee. */
   owed: {
-    invoice: (negative: string | undefined) => (negative === undefined ? "The buyer owes the seller this amount." : `The amount of this invoice is negative: the seller owes the buyer ${negative}.`),
-    credit: (negative: string | undefined) => (negative === undefined ? "The seller owes the buyer this amount." : `The amount of this credit note is negative: the buyer owes the seller ${negative}.`),
+    buyer: (negative: string | undefined, payee: boolean) => (negative === undefined ? payee ? "The buyer owes this amount, to be paid to the payee named below." : "The buyer owes the seller this amount." : `The amount due is negative: the buyer owes ${payee ? `${negative}, to be paid to the payee named below` : `the seller ${negative}`}.`),
+    seller: (negative: string | undefined) => (negative === undefined ? "The seller owes the buyer this amount." : `The amount due is negative: the seller owes the buyer ${negative}.`),
   },
   vatBreakdown: "VAT breakdown",
   rate: "Rate",
@@ -207,8 +207,8 @@ const de: Labels = {
   payable: "Zu zahlen",
   credited: "Gutschriftbetrag",
   owed: {
-    invoice: (negative) => (negative === undefined ? "Diesen Betrag schuldet der Käufer dem Verkäufer." : `Der Betrag dieser Rechnung ist negativ: Der Verkäufer schuldet dem Käufer ${negative}.`),
-    credit: (negative) => (negative === undefined ? "Diesen Betrag schuldet der Verkäufer dem Käufer." : `Der Betrag dieser Gutschrift ist negativ: Der Käufer schuldet dem Verkäufer ${negative}.`),
+    buyer: (negative, payee) => (negative === undefined ? payee ? "Der Käufer schuldet diesen Betrag, zu zahlen an den unten genannten Zahlungsempfänger." : "Diesen Betrag schuldet der Käufer dem Verkäufer." : `Der offene Betrag ist negativ: Der Käufer schuldet ${payee ? `${negative}, zu zahlen an den unten genannten Zahlungsempfänger` : `dem Verkäufer ${negative}`}.`),
+    seller: (negative) => (negative === undefined ? "Diesen Betrag schuldet der Verkäufer dem Käufer." : `Der offene Betrag ist negativ: Der Verkäufer schuldet dem Käufer ${negative}.`),
   },
   vatBreakdown: "Umsatzsteuer nach Sätzen",
   rate: "Satz",

@@ -522,10 +522,15 @@ describe("createInvoicePdf()", () => {
       const words = pages.flat().map((p) => p.text).join(" ")
       const currency = child(settlement, "InvoiceCurrencyCode")
       const kind = isCredit ? "Gutschrift" : "Rechnung"
-      const sentence = due > 0 ? `Diesen Betrag schuldet der ${debtor} dem ${creditor}.` : due < 0 ? `Der Betrag dieser ${kind} ist negativ: Der ${debtor} schuldet dem ${creditor} ${german(-due)} ${currency}.` : ""
+      const payeeNamed = settlement.children.some((c) => c.localName === "PayeeTradeParty")
+      const type = /<ram:TypeCode>(\d+)/.exec(xml)![1]!
+      const claims = due !== 0 && !(debtor === "Käufer" && !payeeNamed && ["393", "396", "472", "473", "501", "502"].includes(type)) && !["102", "130", "202", "203", "204", "325", "382", "456", "457", "458", "553", "751", "817", "870", "935"].includes(type)
+      const left = `${german(-due)} ${currency}`
+      const whom = debtor === "Käufer" && payeeNamed ? undefined : creditor
+      const sentence = !claims ? "" : due > 0 ? (whom ? `Diesen Betrag schuldet der ${debtor} dem ${whom}.` : "Der Käufer schuldet diesen Betrag, zu zahlen an den unten genannten Zahlungsempfänger.") : `Der offene Betrag ist negativ: Der ${debtor} schuldet ${whom ? `dem ${whom} ${left}` : `${left}, zu zahlen an den unten genannten Zahlungsempfänger`}.`
       expect(words, at).toContain(sentence)
       expect(words.split("schuldet").length - 1, at).toBe(sentence ? 1 : 0)
-      if (due) directions.add(`${kind} ${Math.sign(due)}`)
+      if (claims) directions.add(`${kind} ${Math.sign(due)}`)
       const all = settlement.children.filter((c) => c.localName === "ApplicableTradeTax" && child(c as Element, "CategoryCode") === "B")
       const vat = all.reduce((total, c) => total + Math.round(Number(child(c as Element, "CalculatedAmount")) * 100), 0) / 100
       const paid = Math.round((sum("TotalPrepaidAmount") - vat) * 100) / 100
@@ -578,11 +583,26 @@ describe("createInvoicePdf()", () => {
       return [...view.payable, view.owed]
     }
     expect(owed("380", "100")).toEqual(["Amount due", "100.00 EUR", "The buyer owes the seller this amount."])
-    expect(owed("380", "-100")).toEqual(["Amount due", "−100.00 EUR", "The amount of this invoice is negative: the seller owes the buyer 100.00 EUR."])
+    expect(owed("380", "-100")).toEqual(["Amount due", "−100.00 EUR", "The amount due is negative: the seller owes the buyer 100.00 EUR."])
     expect(owed("381", "100")).toEqual(["Amount credited", "100.00 EUR", "The seller owes the buyer this amount."])
-    expect(owed("381", "-100")).toEqual(["Amount credited", "−100.00 EUR", "The amount of this credit note is negative: the buyer owes the seller 100.00 EUR."])
+    expect(owed("381", "-100")).toEqual(["Amount credited", "−100.00 EUR", "The amount due is negative: the buyer owes the seller 100.00 EUR."])
     expect(owed("380", "-0.00")).toEqual(["Amount due", "0.00 EUR", ""])
+    // The claim was sold, but it does not say to whom.
+    expect(owed("393", "100")[2]).toBe("")
+    // No claim, or not clear who pays.
+    for (const type of ["325", "202", "382", "457", "458", "870"]) expect(owed(type, "100")[2], type).toBe("")
     expect(owed("999", "-100")).toEqual(["Amount due", "−100.00 EUR", ""])
+  })
+
+  it("does not say that the seller gets the money if the invoice names a payee", async () => {
+    const xml = await cii({ ...minimal, payee: { name: "Acme Factoring AG" } } as unknown as typeof minimal)
+    const owed = (s: string, language: "de" | "en") => viewOf(parseXmlDocument(s) as never, language).owed
+    const negative = (s: string) => s.replace(/(<ram:DuePayableAmount[^>]*>)[^<]*/, "$1-100")
+    const factored = xml.replace(">380<", ">393<")
+    expect(owed(factored, "en")).toBe("The buyer owes this amount, to be paid to the payee named below.")
+    expect(owed(factored, "de")).toBe("Der Käufer schuldet diesen Betrag, zu zahlen an den unten genannten Zahlungsempfänger.")
+    expect(owed(negative(factored), "en")).toBe("The amount due is negative: the seller owes the buyer 100.00 EUR.")
+    expect(owed(negative(xml.replace(">380<", ">381<")), "en")).toBe("The amount due is negative: the buyer owes 100.00 EUR, to be paid to the payee named below.")
   })
 
   it("does not call an amount paid if it may be VAT for the tax office", async () => {

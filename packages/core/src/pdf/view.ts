@@ -35,7 +35,7 @@ export interface InvoiceView {
   readonly adjustments: ReadonlyArray<readonly [label: string, details: string, amount: string]>
   readonly totals: Pairs
   readonly payable: readonly [label: string, value: string]
-  /** Who owes whom. Empty if nothing is due, or the type of the document is unknown. */
+  /** Who owes whom. Empty if nothing is due, or if the type of the document does not say it. */
   readonly owed: string
   readonly vat: ReadonlyArray<{ readonly rate: string; readonly taxable: string; readonly tax: string; readonly reason: string }>
   readonly sections: ReadonlyArray<{ readonly title: string; readonly groups: Groups }>
@@ -43,6 +43,13 @@ export interface InvoiceView {
   readonly amounts: ReadonlySet<string>
 }
 
+/**
+ * Types that claim no payment, such as a pro forma invoice, a valuation or a document for customs, or that do not say
+ * clearly who pays, such as a commission note or the reversal of a debit.
+ */
+const WITHOUT_CLAIM = new Set(["102", "130", "202", "203", "204", "325", "382", "456", "457", "458", "553", "751", "817", "870", "935"])
+/** Types whose claim was sold to someone else, who is named as the payee. */
+const FACTORED = new Set(["393", "396", "472", "473", "501", "502"])
 /** For the programs that exchange the invoice; they say nothing about the invoice itself. The guide names them. */
 const TECHNICAL = new Set(["GuidelineSpecifiedDocumentContextParameter", "BusinessProcessSpecifiedDocumentContextParameter"])
 /** How a value is written, not what it says. */
@@ -476,8 +483,12 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
   ]
   const amountDue = sum("DuePayableAmount")
   const payable = [credit ? t.credited : t.payable, `${amountDue} ${currency}`.trim()] as const
-  const direction = credit ? "credit" : (INVOICE_CODES as ReadonlyArray<string>).includes(typeCode) ? "invoice" : undefined
-  const owed = direction && !isZero(amountDue) ? t.owed[direction](amountDue.startsWith("−") ? `${amountDue.slice(1)} ${currency}`.trim() : undefined) : ""
+  const isNegative = amountDue.startsWith("−")
+  const debtor = credit === isNegative ? "buyer" : "seller"
+  const hasPayee = payee.groups.flat().length > 0
+  const isUnclear = debtor === "buyer" && FACTORED.has(typeCode) && !hasPayee
+  const claims = !isUnclear && !isZero(amountDue) && !WITHOUT_CLAIM.has(typeCode) && (credit || (INVOICE_CODES as ReadonlyArray<string>).includes(typeCode))
+  const owed = claims ? t.owed[debtor](isNegative ? `${amountDue.slice(1)} ${currency}`.trim() : undefined, hasPayee) : ""
   // The label of the VAT total in that currency names it already.
   const taxCurrency = r.first(settlement, "TaxCurrencyCode")
   if (r.all(sums, "TaxTotalAmount").some((e) => e.getAttribute("currencyID") === taxCurrency?.textContent?.trim())) r.value(taxCurrency)
