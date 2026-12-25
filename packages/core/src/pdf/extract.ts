@@ -9,7 +9,7 @@
 // - reads file specifications (/EF) and their names (/UF, /F; PDFDocEncoding or UTF-16).
 // - counts what it unpacks and stops at the limits of limits.ts.
 // PDF/A-3 conformance is NOT checked.
-import { Budget, MAX_MARKUP } from "./limits.ts"
+import { Budget, MAX_MARKUP, PdfLimitError } from "./limits.ts"
 
 export const isPdf = (b: Uint8Array) => {
   // "%PDF-" may be preceded by up to 1 KB of junk.
@@ -240,13 +240,21 @@ const hexBytes = (digits: Uint8Array): Uint8Array => {
 // ---------------------------------------------------------------------------------------------
 // Filters
 
+/** Browsers may unpack all of one write before they hand over its first byte. Deflate grows up to 1032 times, so this is 16 MB. */
+const WRITE_SIZE = 16 * 1024
+
 /** Decompress until the end, the first error or a limit. */
 const decompress = async (data: Uint8Array, format: "deflate" | "deflate-raw", budget: Budget): Promise<{ readonly chunks: Uint8Array[]; readonly size: number; readonly complete: boolean }> => {
   const ds = new DecompressionStream(format)
   const writer = ds.writable.getWriter()
-  writer.write(data as Uint8Array<ArrayBuffer>).catch(() => undefined)
-  writer.close().catch(() => undefined)
   const reader = ds.readable.getReader()
+  let stopped = false
+  const feed = async () => {
+    for (let at = 0; at < data.length && !stopped; at += WRITE_SIZE) await writer.write(data.subarray(at, at + WRITE_SIZE) as Uint8Array<ArrayBuffer>)
+    if (!stopped) await writer.close()
+  }
+  // The reader gets the same error.
+  feed().catch(() => undefined)
   const chunks: Uint8Array[] = []
   let size = 0
   for (;;) {
@@ -262,6 +270,7 @@ const decompress = async (data: Uint8Array, format: "deflate" | "deflate-raw", b
       budget.unpack(value.length, size)
     } catch (e) {
       // Without this, the rest would still be unpacked.
+      stopped = true
       await reader.cancel().catch(() => undefined)
       throw e
     }
@@ -288,7 +297,10 @@ const inflate = async (data: Uint8Array, budget: Budget): Promise<Uint8Array> =>
 }
 
 const asciiHex = (data: Uint8Array, budget: Budget) => {
-  budget.unpack(data.length / 2, data.length / 2)
+  let digits = 0
+  for (const c of data) if ((c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x46) || (c >= 0x61 && c <= 0x66)) digits++
+  const size = Math.ceil(digits / 2)
+  budget.unpack(size, size)
   return hexBytes(data)
 }
 
@@ -296,26 +308,37 @@ const ascii85 = (data: Uint8Array, budget: Budget): Uint8Array => {
   let start = 0
   while (WS.has(data[start] ?? 0) && start < data.length) start++
   if (data[start] === 0x3c && data[start + 1] === 0x7e) start += 2 // <~
-  // Five characters stand for four bytes, but a single z does, too.
-  let most = 4
-  for (let i = start; i < data.length; i++) most += data[i] === 0x7a ? 4 : 0.8
-  budget.unpack(most, most)
-  const out = new Uint8Array(Math.ceil(most))
-  let size = 0
+  // Five characters stand for four bytes, but a single z does, too. So the size first, to count it before it is kept.
+  let end = start
   let count = 0
+  let length = 0
+  for (; end < data.length; end++) {
+    const c = data[end]!
+    if (WS.has(c)) continue
+    if (c === 0x7e) {
+      let next = end + 1
+      while (WS.has(data[next] ?? -1)) next++
+      if (data[next] === 0x3e) break // ~>
+    }
+    if ((c === 0x7a && count === 0) || ++count === 5) {
+      length += 4
+      count = 0
+    }
+  }
+  if (count) length += count - 1
+  budget.unpack(length, length)
+
+  const out = new Uint8Array(length)
+  let size = 0
   let v = 0
   const put = (n: number) => {
     for (let k = 0; k < n; k++) out[size++] = (v >>> (24 - 8 * k)) & 255
     count = v = 0
   }
-  for (let i = start; i < data.length; i++) {
+  count = 0
+  for (let i = start; i < end; i++) {
     const c = data[i]!
     if (WS.has(c)) continue
-    if (c === 0x7e) {
-      let next = i + 1
-      while (WS.has(data[next] ?? -1)) next++
-      if (data[next] === 0x3e) break // ~>
-    }
     if (c === 0x7a && count === 0) put(4)
     else {
       v = v * 85 + c - 33
@@ -327,7 +350,7 @@ const ascii85 = (data: Uint8Array, budget: Budget): Uint8Array => {
     while (count++ < 5) v = v * 85 + 84
     put(n - 1)
   }
-  return out.slice(0, size)
+  return out
 }
 
 const unpredict = (data: Uint8Array, parms: PdfDict | undefined): Uint8Array => {
@@ -403,6 +426,11 @@ const decodeStream = async (dict: PdfDict, data: Uint8Array, resolve: (v: PdfVal
 
 // ---------------------------------------------------------------------------------------------
 // Document
+
+/** Damaged parts are skipped, but a limit ends the reading. */
+const passLimit = (e: unknown) => {
+  if (e instanceof PdfLimitError) throw e
+}
 
 const OBJ_RE = /(\d+)\s+(\d+)\s+obj\b/g
 
@@ -521,7 +549,8 @@ const readObjectsXref = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
         }
       return dict
     }
-  } catch {
+  } catch (e) {
+    passLimit(e)
     return undefined
   }
   if (entries.size === 0) return undefined
@@ -533,8 +562,8 @@ const readObjectsXref = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
     try {
       const o = parseObjAt(e.offset)
       if (o.num === n) direct.set(n, { value: o.value, ...(o.streamStart !== undefined ? { streamStart: o.streamStart } : {}) })
-    } catch {
-      // missing object: ignore
+    } catch (e) {
+      passLimit(e) // missing object: ignore
     }
   }
   const missing = [...entries].filter(([n, e]) => e.type === 1 && e.offset >= 0 && !direct.has(n)).map(([n]) => n)
@@ -572,8 +601,8 @@ const readObjectsXref = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
             offs.push(hp.value() as number)
           }
           members = offs.map((off) => new Parser(data, budget, first + off).value())
-        } catch {
-          // ignore
+        } catch (e) {
+          passLimit(e)
         }
       }
       objStms.set(e.stream, members)
@@ -614,8 +643,8 @@ const readObjectsScan = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
   for (const m of matches) {
     try {
       naive.set(Number(m[1]), parseAt(m).value)
-    } catch {
-      // ignore
+    } catch (e) {
+      passLimit(e)
     }
   }
   const endsAt = (pos: number) => {
@@ -631,7 +660,8 @@ const readObjectsScan = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
     let o: { value: PdfValue | PdfString; streamStart?: number }
     try {
       o = parseAt(m)
-    } catch {
+    } catch (e) {
+      passLimit(e)
       continue
     }
     let length: number | undefined
@@ -676,8 +706,8 @@ const readObjectsScan = async (b: Uint8Array, budget: Budget): Promise<Map<numbe
         if (raw.has(objNum) && objects.has(objNum)) continue
         objects.set(objNum, { value: new Parser(data, budget, first + off).value() })
       }
-    } catch {
-      // ignore broken object stream
+    } catch (e) {
+      passLimit(e) // ignore broken object stream
     }
   }
   return objects
@@ -724,8 +754,8 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
       const bytes = await decodeStream(stream.value, stream.stream.data, resolve, budget)
       const rel = name(resolve(fs.get("AFRelationship")))
       out.push({ name: fileName, bytes, ...(rel ? { relationship: rel } : {}) })
-    } catch {
-      // undecodable attachment: skip
+    } catch (e) {
+      passLimit(e) // undecodable attachment: skip
     }
   }
   if (budget.exceeded) throw budget.exceeded
@@ -735,17 +765,16 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
 const looksLikeInvoice = (b: Uint8Array) => /<(\w+:)?(CrossIndustryInvoice|Invoice|CreditNote)\b/.test(latin1(b.subarray(0, 4096)))
 
 export const extractInvoiceFromPdf = async (pdf: Uint8Array): Promise<ExtractResult> => {
-  if (/\/Encrypt\s/.test(latin1(pdf.subarray(Math.max(0, pdf.length - 4096))))) {
-    // Encrypted PDFs (even with an empty user password) encrypt embedded streams too.
-    const atts = await listAttachments(pdf).catch(() => [])
-    if (!atts.some((a) => looksLikeInvoice(a.bytes))) return { ok: false, error: "the PDF is encrypted; embedded files cannot be read" }
-  }
+  // Encrypted PDFs (even with an empty user password) encrypt embedded streams too.
+  const encrypted = /\/Encrypt\s/.test(latin1(pdf.subarray(Math.max(0, pdf.length - 4096))))
   let attachments: Attachment[]
   try {
     attachments = await listAttachments(pdf)
   } catch (e) {
-    return { ok: false, error: `could not read PDF: ${(e as Error).message}` }
+    if (!encrypted || e instanceof PdfLimitError) return { ok: false, error: `could not read PDF: ${(e as Error).message}` }
+    attachments = []
   }
+  if (encrypted && !attachments.some((a) => looksLikeInvoice(a.bytes))) return { ok: false, error: "the PDF is encrypted; embedded files cannot be read" }
   const names = attachments.map((a) => a.name)
   const byName = (n: string) => attachments.find((a) => a.name.toLowerCase() === n)
   const chosen = INVOICE_NAMES.map(byName).find((a) => a && looksLikeInvoice(a.bytes)) ?? attachments.find((a) => a.name.toLowerCase().endsWith(".xml") && looksLikeInvoice(a.bytes))

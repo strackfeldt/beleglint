@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import { deflateRawSync, deflateSync } from "node:zlib"
-import { afterAll, describe, expect, it } from "vitest"
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import { listAttachments } from "../src/pdf/extract.ts"
 import { makePdf } from "./helpers/pdf.ts"
 
@@ -86,6 +86,40 @@ describe("a small PDF cannot use up the memory", () => {
 
   it("reads objects that are nested without end", async () => {
     expect((await read(pdf([["[".repeat(1_000_000)]]), "nested")).error).toContain("no embedded files")
+  })
+})
+
+describe("when a limit is reached", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("stops feeding a decompressor that hands over its output late, and reads no other part", async () => {
+    // Like the one of Chromium: all that one write unpacks to arrives at once.
+    let [fed, opened] = [0, 0]
+    vi.stubGlobal("DecompressionStream", class extends TransformStream<Uint8Array, Uint8Array> {
+      constructor() {
+        super({
+          transform(data, out) {
+            fed += data.length
+            out.enqueue(new Uint8Array(data.length * 1000))
+          },
+        })
+        opened++
+      }
+    }) // prettier-ignore
+    await expect(listAttachments(attached("/Filter /FlateDecode", new Uint8Array(MB), 3))).rejects.toThrow("too large")
+    expect(fed).toBeLessThan(200_000)
+    expect(opened).toBe(1)
+  })
+})
+
+describe("text filters", () => {
+  it("count what they unpack to, not how it is written", async () => {
+    // With the spaces, both would be over the limit of 100 MB.
+    const spaced = (text: string, times: number) => Buffer.alloc(text.length * times, text)
+    const hex = attached("/Filter [/FlateDecode /ASCIIHexDecode]", deflateSync(spaced("41 \n", 25 * MB)))
+    expect((await listAttachments(hex))[0]!.bytes.length).toBe(25 * MB)
+    const ascii85 = attached("/Filter /ASCII85Decode", Buffer.from("<~z 87cURD]i,\"Ebo80 z~ >"))
+    expect(Buffer.from((await listAttachments(ascii85))[0]!.bytes).toString("latin1")).toBe("\0\0\0\0Hello World!\0\0\0\0")
   })
 })
 
