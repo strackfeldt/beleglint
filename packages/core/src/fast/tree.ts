@@ -331,9 +331,7 @@ const namespaceOf = (scope: Scope | undefined, prefix: string): string | undefin
 }
 
 export const parseTree = (xml: string): Tree | undefined => {
-  // Decoding bytes removes the mark, so this is a string that begins with one: libxml2 has to look.
-  const marked = xml.charCodeAt(0) === 0xfeff
-  let s = marked ? xml.slice(1) : xml
+  let s = xml
   if (s.length > MAX_LENGTH || INVALID.test(s) || (SURROGATE.test(s) && LONE_SURROGATE.test(s))) return undefined
   if (s.indexOf("\r") >= 0) s = s.replace(/\r\n?/g, "\n")
   const length = s.length
@@ -347,7 +345,7 @@ export const parseTree = (xml: string): Tree | undefined => {
     i = m[0].length
   }
   const t = new Tree(s, Math.max(64, length >> 4))
-  t.plain = !marked && (encoding === undefined || /^utf-8$/i.test(encoding))
+  t.plain = encoding === undefined || /^utf-8$/i.test(encoding)
   // "]]>" may only end a CDATA section; look closer only if it occurs at all.
   let cdataEnd = s.indexOf("]]>")
   // The next one from the current position on; searching again for every value would be quadratic.

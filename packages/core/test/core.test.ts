@@ -193,6 +193,36 @@ describe("custom rule sets", () => {
       }
     })
 
+    it("keeps one with the name of an official one apart from it", async () => {
+      // For the user's own type of invoice. Automatic selection must go on checking others with the official rules.
+      const same = { ...official, match: { xpath: "/*[cbc:ID = 'mine']", namespaces: official.match.namespaces } }
+      const mine = new TextDecoder().decode(en).replace(/<cbc:ID>[^<]*/, "<cbc:ID>mine")
+      const others = new TextDecoder().decode(en).replace(/<cbc:DocumentCurrencyCode>[^<]*/, "<cbc:DocumentCurrencyCode>EUX")
+      const date = official.validFrom
+      for (const order of [["mine", "others"], ["others", "mine"], ["requested", "others"]]) {
+        const v = createValidator({ customRuleSets: [{ ruleSet: same, files: { [file]: own("false()") } }] })
+        for (const which of order) {
+          const r = which === "requested" ? await v.validate(others, { ruleSet: key }) : await v.validate(which === "mine" ? mine : others, { date })
+          const own = r.findings.some((f) => f.ruleId === "OWN")
+          expect([which, own, r.valid]).toEqual([which, which !== "others", false])
+        }
+      }
+    })
+
+    it("prefers it for the invoices that it matches, and by its ID, also over later versions", async () => {
+      const mine = new TextDecoder().decode(en).replace(/<cbc:ID>[^<]*/, "<cbc:ID>mine")
+      const match = { xpath: "/*[cbc:ID = 'mine']", namespaces: official.match.namespaces }
+      const custom = customRuleSet({ id: official.id, version: official.version, syntax: "ubl-invoice", match, schematron: { "own.sch": own("false()") } })
+      const v = createValidator({ customRuleSets: [custom] })
+      for (const options of [{}, { date: "2020-01-01" }, { date: official.validFrom }, { date: "2030-01-01" }, { ruleSet: official.id }, { ruleSet: key }]) {
+        expect((await v.validate(mine, options)).findings.map((f) => f.ruleId)).toContain("OWN")
+        if (!("ruleSet" in options)) expect((await v.validate(en, options)).findings).toEqual([])
+      }
+      // One with an end leaves the time after it to the official ones.
+      const ended = createValidator({ customRuleSets: [{ ...custom, ruleSet: { ...custom.ruleSet, validUntil: official.validFrom } }] })
+      expect((await ended.validate(mine, { date: official.validFrom })).findings).toEqual([])
+    })
+
     it("checks the schema that an official one leads to", async () => {
       const xsd = official.steps.find((s) => s.kind === "xsd")!
       const at = (name: string) => xsd.files.find((f) => f.endsWith(name))!
@@ -231,12 +261,12 @@ describe("custom rule sets", () => {
       return new Uint8Array(readFileSync(new URL(`data/${p}`, rules)))
     }
     const v = createValidator({ rules: { manifest: async () => JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")) as Manifest, file } })
-    // Only libxml2 needs that file, and only it reads other encodings.
-    const ascii = new TextDecoder().decode(en).replace(/^<\?xml.*?\?>/, '<?xml version="1.0" encoding="US-ASCII"?>').replace(/[^\0-\x7f]/g, "?")
+    // Only libxml2 needs that file, and only it reads files that are very long.
+    const long = new TextDecoder().decode(en) + " ".repeat(9_000_000)
     await v.validate(en)
-    await expect(v.validate(Buffer.from(ascii))).rejects.toThrow("down")
+    await expect(v.validate(long)).rejects.toThrow("down")
     down = false
-    expect((await v.validate(Buffer.from(ascii))).valid).toBe(true)
+    expect((await v.validate(long)).valid).toBe(true)
   })
 
   it("runs on request and renders messages", async () => {

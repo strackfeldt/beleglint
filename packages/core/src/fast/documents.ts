@@ -1,25 +1,44 @@
 // The connection between documents as nodes and as tables. A document that parseTree can read is
 // only turned into nodes if someone looks at them.
-import { Document, type Node } from "../dom.ts"
+import { Document, type Element, type Node } from "../dom.ts"
 import { xmlParser } from "../lazy.ts"
 import { fillDocument } from "./document.ts"
+import { isXmlName } from "./text.ts"
 import { parseTree, treeOf, type Tree } from "./tree.ts"
 
 const trees = new WeakMap<Document, Tree>()
 const documents = new WeakMap<Tree, { readonly nodes: ReadonlyArray<Node>; rows?: Map<Node, number> }>()
 
+/** Parse XML that parseTree leaves out, without what the full parser accepts and Xerces does not. */
+const parseOther = (xml: string): Document => {
+  const version = /^<\?xml[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*["']([^"']*)/.exec(xml)?.[1] ?? "1.0"
+  // Nobody uses 1.1, which has other line ends, names and control characters. There are no others.
+  if (version !== "1.0") throw new Error(`XML ${version} is not supported`)
+  const doc = xmlParser.get().parseXmlDocument(xml)
+  if (/[^\0-\x7f]/.test(xml)) {
+    const check = (name: string) => {
+      if (!isXmlName(name)) throw new Error(`the name ${name} has characters that XML 1.0 does not allow in names`)
+    }
+    const nodes: Node[] = [doc]
+    for (let node = nodes.pop(); node; node = nodes.pop()) {
+      check(node.nodeName)
+      if (node.nodeType === 1) for (const a of (node as Element).attributes) check(a.name)
+      for (const child of node.childNodes) nodes.push(child)
+    }
+  }
+  return doc
+}
+
 /**
  * Parse XML; what is not well-formed throws the full parser's error.
- * @param bytes what `xml` was decoded from
- * @param utf8 whether they are known to be UTF-8, because that is how they were decoded
+ * @param bytes the same in UTF-8, for libxml2
  */
-export const parseDocument = (xml: string, bytes?: Uint8Array, utf8 = false): Document => {
+export const parseDocument = (xml: string, bytes?: Uint8Array): Document => {
   const tree = parseTree(xml)
-  if (!tree) return xmlParser.get().parseXmlDocument(xml)
+  if (!tree) return parseOther(xml)
   tree.bytes = bytes
-  // libxml2 reads UTF-16 by its byte order mark, and has limits of its own for very long input. It
-  // rejects a second mark, which is gone from the decoded text.
-  if (!bytes || !utf8 || bytes[0]! >= 0xfe || (bytes[0] === 0xef && bytes[3] === 0xef) || bytes.length > 9_000_000) tree.plain = false
+  // libxml2 has limits of its own for very long input.
+  if (!bytes || bytes.length > 9_000_000) tree.plain = false
   const doc = new Document()
   Object.defineProperty(doc, "childNodes", {
     configurable: true,
