@@ -2,11 +2,16 @@
 //
 // The privacy policy says what the site really does. Change it together with the code when the site stores
 // something else in the browser, sends other requests, moves to another host or uses another service:
-// - hosting and analytics: vercel.json, site/root.tsx
+// - hosting: vercel.json
+// - statistics: site/statistics.tsx, which leaves out the parameters of an address
 // - search: app/api/search
 // - storage: "theme" (next-themes in Fumadocs) and "package-manager" (lib/package-managers.ts)
 // - checking: components/checker, components/batch
-// - update check of the desktop app: apps/desktop/src/main/updates.ts
+// - "Open in …": ViewOptionsPopover in site/docs.tsx
+// - update check of the desktop app: apps/desktop/src/main/updates.ts. The random number comes from
+//   getOrCreateStagingUserId() in electron-updater.
+// - access for AI programs in the desktop app: apps/desktop/src/main/mcp-tools.ts, mcp-http.ts
+// - data the desktop app keeps: useStored() in apps/desktop/src/renderer, mcp.json in apps/desktop/src/main/index.ts
 import type { Metadata } from "next"
 import { HomeLayout } from "fumadocs-ui/layouts/home"
 import type { ReactNode } from "react"
@@ -24,8 +29,8 @@ const meta: Record<LegalPath, Localized<{ title: string; description: string }>>
     de: { title: "Impressum", description: `Wer die Website ${appName} betreibt und wie du Kontakt aufnimmst.` },
   },
   "/privacy": {
-    en: { title: "Privacy policy", description: `Which data the ${appName} website and desktop app process. Your invoices are not among them.` },
-    de: { title: "Datenschutzerklärung", description: `Welche Daten die Website und die Desktop-App von ${appName} verarbeiten. Deine Rechnungen gehören nicht dazu.` },
+    en: { title: "Privacy policy", description: `Which data the ${appName} website and desktop app process. Invoices are checked on your device and not uploaded.` },
+    de: { title: "Datenschutzerklärung", description: `Welche Daten die Website und die Desktop-App von ${appName} verarbeiten. Rechnungen werden auf deinem Gerät geprüft und nicht hochgeladen.` },
   },
 }
 
@@ -58,13 +63,13 @@ function Address({ locale }: { locale: Locale }) {
 }
 
 const noticeText = {
-  en: { law: "Information under § 5 of the German Digital Services Act (DDG)", representedBy: "Represented by", contact: "Contact", email: "E-mail", phone: "Phone", register: "Register entry", vatId: "VAT ID or business ID" },
-  de: { law: "Angaben gemäß § 5 DDG", representedBy: "Vertreten durch", contact: "Kontakt", email: "E-Mail", phone: "Telefon", register: "Registereintrag", vatId: "Umsatzsteuer-ID oder Wirtschafts-ID" },
+  en: { law: "Information under § 5 of the German Digital Services Act (DDG)", representedBy: "Represented by", contact: "Contact", email: "E-mail", phone: "Phone", contactForm: "Contact form", register: "Register entry", vatId: "VAT ID or business ID" },
+  de: { law: "Angaben gemäß § 5 DDG", representedBy: "Vertreten durch", contact: "Kontakt", email: "E-Mail", phone: "Telefon", contactForm: "Kontaktformular", register: "Registereintrag", vatId: "Umsatzsteuer-ID oder Wirtschafts-ID" },
 }
 
 export function LegalNotice({ locale }: { locale: Locale }) {
   const t = noticeText[locale]
-  const { representedBy, email, phone, register, vatId } = operator
+  const { representedBy, email, phone, contactForm, register, vatId } = operator
   return (
     <LegalPage locale={locale} path="/legal-notice">
       <p>{t.law}</p>
@@ -81,6 +86,12 @@ export function LegalNotice({ locale }: { locale: Locale }) {
           <>
             <br />
             {t.phone}: {phone}
+          </>
+        )}
+        {contactForm && (
+          <>
+            <br />
+            {t.contactForm}: <a href={contactForm}>{contactForm}</a>
           </>
         )}
       </p>
@@ -139,11 +150,14 @@ function PrivacyEn() {
 
       <h2>Visiting the website</h2>
       <p>
-        The website is hosted by {vercel}. When you open a page, your browser sends technical data to Vercel’s servers: your IP address, the time, the address of the page, the browser and operating system, and usually the page you came from. Without the IP address, the
+        The website is hosted by {vercel}. When you open a page, your browser sends technical data to Vercel’s servers: your IP address, the time, the address of the page with its parameters, the browser and operating system, and usually the page you came from. Without the IP address, the
         page could not be delivered. Vercel also processes this data to keep the service secure and to find faults.
       </p>
       <p>
-        If you use the search, what you type is sent to our server at Vercel to find matching pages. It can appear in Vercel’s technical logs. According to Vercel, they are kept for 30 days at most.
+        If you use the search, what you type is sent to our server at Vercel to find matching pages. It is part of the address of this request and can therefore appear in Vercel’s technical logs.
+      </p>
+      <p>
+        How long the logs are available to us depends on our plan with Vercel, between one hour and 30 days. For the data that Vercel processes for its own purposes, it states no fixed period, only that it keeps data no longer than necessary.
       </p>
       <p>
         The legal basis is Art. 6(1)(f) GDPR. Our legitimate interest is a website that works and is secure. More in{" "}
@@ -155,8 +169,15 @@ function PrivacyEn() {
 
       <h2>Visitor statistics</h2>
       <p>
-        We use Vercel Web Analytics to see which pages are read. It records the time, the page and the page you came from, the approximate location (country, region, city), the browser, the operating system and the type of device. It does not use cookies. To count visits, Vercel
-        calculates a hash, a kind of checksum, from the request. According to Vercel, it is discarded after 24 hours, and the statistics are not linked to a person or an IP address.
+        We use Vercel Web Analytics to see which pages are read. It records the time, the address of the page and the page you came from, the approximate location (country, region, city), the browser, the operating system and the type of device. It does not use cookies. To count visits, Vercel
+        calculates a hash, a kind of checksum, from the request. According to Vercel, the statistics are not linked to a person or an IP address.
+      </p>
+      <p>
+        An address can have parameters, the part after a question mark. Your browser removes them before it sends the address to the statistics, because we do not need them.
+      </p>
+      <p>
+        According to Vercel, a visitor’s session is discarded after 24 hours, so visits on different days are not linked. The recorded page views are kept longer: Vercel stores them for at least the period that our plan lets us look back, between one month and two years, and says that
+        it may store them for longer.
       </p>
       <p>
         The statistics contain nothing about the invoices you check. The legal basis is Art. 6(1)(f) GDPR. Our legitimate interest is to find out which pages are useful. You can object to this, see “Your rights”. More in{" "}
@@ -164,6 +185,12 @@ function PrivacyEn() {
           Vercel’s description of the statistics
         </a>
         .
+      </p>
+
+      <h2>Links to other services</h2>
+      <p>
+        The menu “Open” on the pages of the documentation has links to GitHub and to the AI services ChatGPT, Claude, Cursor and Scira AI. Nothing is sent to them until you choose one. Your browser then opens that service, and a link to an AI service also passes on a prepared question
+        with the address of the page. From then on, the privacy policy of that service applies.
       </p>
 
       <h2>Transfer to the USA</h2>
@@ -184,23 +211,46 @@ function PrivacyEn() {
       <p>They are needed for the settings you asked for (§ 25(2) no. 2 of the German TDDDG), so no consent is required.</p>
 
       <h2>The desktop app</h2>
+      <p>The desktop app checks invoices on your computer and does not upload them. We receive no data from it.</p>
       <p>
-        The desktop app checks invoices on your computer and does not upload them. When it starts and then every six hours, it asks GitHub (<code>api.github.com</code>) whether there is a new version. On Windows and Linux it also downloads new versions from GitHub. GitHub
-        receives your IP address, the time and technical details such as the version of the software making the request, but nothing about your invoices. We receive nothing.
+        <strong>Looking for updates:</strong> when it starts and then every six hours, the app asks GitHub (<code>api.github.com</code>) whether there is a new version. GitHub receives your IP address, the time and technical details such as the version of the software making the
+        request, but nothing about your invoices.
       </p>
       <p>
-        The legal basis is Art. 6(1)(f) GDPR. Our legitimate interest is that the app stays up to date and secure. GitHub, Inc., 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA, is certified under the EU-U.S. Data Privacy Framework. More in{" "}
+        <strong>Downloading updates:</strong> if there is a new version, the app on Windows and Linux fetches its description and then the update itself from GitHub. With the request for the description, it also sends a random number that it created the first time this happened. The
+        update software we use, electron-updater, has this number so that an update can be offered to some of the users first. We do not use that and do not receive the number. It does not contain anything about you or your computer, but it stays the same, so GitHub could recognise
+        requests from the same installation. It is in the file <code>.updaterId</code> in the app’s data folder until you delete it; the app then creates a new one when it needs it.
+      </p>
+      <p>
+        The legal basis is Art. 6(1)(f) GDPR. Our legitimate interest is that the app stays up to date and secure. The recipient is GitHub, Inc., 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA, which is certified under the EU-U.S. Data Privacy Framework. GitHub decides how long
+        it keeps this data; we have no influence on it. More in{" "}
         <a href={githubPrivacy} rel="noreferrer">
           GitHub’s privacy statement
         </a>
-        . The same applies when you download the app from this website or follow another link to GitHub: your browser then connects to GitHub.
+        . When you download the app from this website or follow another link to GitHub, your browser also connects to GitHub.
+      </p>
+      <p>
+        <strong>AI programs:</strong> you can let AI programs on your computer use the app (MCP server). This is off until you turn it on, works only from your own computer and needs a key that the app shows you. A connected program can have files checked and invoices created. It
+        receives the results, which can contain details from the invoice, and also the complete invoice if it creates one without saving it to a file. The program may pass this on, for example to the provider of its AI model. That is up to the program and its provider, not to us.
+      </p>
+      <p>
+        <strong>On your computer</strong>, the app keeps your settings, the key for AI programs and the invoice you are writing, including your company and bank details if you entered them. This stays in the app’s data folder until you delete it, and the files you save stay where you put them. Deleting the
+        website data in your browser does not change that.
       </p>
 
-      <h2>When you write to us</h2>
-      <p>If you send us an e-mail, we use your address and your message to answer it, and delete both when they are no longer needed. The legal basis is Art. 6(1)(f) GDPR, or Art. 6(1)(b) GDPR if it is about a contract.</p>
+      <h2>When you contact us</h2>
+      <p>If you contact us, we use your contact details and your message to answer you, and delete both when they are no longer needed. The legal basis is Art. 6(1)(f) GDPR, or Art. 6(1)(b) GDPR if it is about a contract.</p>
 
       <h2>Your rights</h2>
-      <p>You have the right to access your data (Art. 15 GDPR), to have it corrected (Art. 16) or deleted (Art. 17), to restrict its processing (Art. 18) and to receive it in a portable format (Art. 20).</p>
+      <p>If we process data about you, you have these rights under the GDPR:</p>
+      <ul>
+        <li>to know which data that is and to get a copy (Art. 15)</li>
+        <li>to have wrong data corrected (Art. 16)</li>
+        <li>to have data deleted if one of the reasons in Art. 17 applies, for example because it is no longer needed</li>
+        <li>to have the processing restricted in the cases of Art. 18, for example while it is being clarified whether the data is correct</li>
+        <li>to receive data that you gave us in a portable format (Art. 20), if it is processed automatically and on the basis of your consent or a contract</li>
+      </ul>
+      <p>For the technical data and the statistics, we usually cannot tell which entries are yours. You may then have to give us more information so that we can find them (Art. 11).</p>
       <p>
         <strong>
           You can object at any time, on grounds relating to your particular situation, to processing that is based on Art. 6(1)(f) GDPR (Art. 21).
@@ -237,11 +287,14 @@ function PrivacyDe() {
 
       <h2>Besuch der Website</h2>
       <p>
-        Die Website liegt bei {vercel}. Wenn du eine Seite öffnest, sendet dein Browser technische Daten an die Server von Vercel: deine IP-Adresse, den Zeitpunkt, die Adresse der Seite, Browser und Betriebssystem und meist die Seite, von der du kommst. Ohne die
+        Die Website liegt bei {vercel}. Wenn du eine Seite öffnest, sendet dein Browser technische Daten an die Server von Vercel: deine IP-Adresse, den Zeitpunkt, die Adresse der Seite mit ihren Parametern, Browser und Betriebssystem und meist die Seite, von der du kommst. Ohne die
         IP-Adresse könnte die Seite nicht ausgeliefert werden. Vercel verarbeitet diese Daten auch, um den Dienst zu schützen und Störungen zu finden.
       </p>
       <p>
-        Wenn du die Suche benutzt, wird deine Eingabe an unseren Server bei Vercel gesendet, um passende Seiten zu finden. Sie kann in den technischen Protokollen von Vercel stehen. Nach Angaben von Vercel werden sie höchstens 30 Tage aufbewahrt.
+        Wenn du die Suche benutzt, wird deine Eingabe an unseren Server bei Vercel gesendet, um passende Seiten zu finden. Sie ist Teil der Adresse dieser Anfrage und kann deshalb in den technischen Protokollen von Vercel stehen.
+      </p>
+      <p>
+        Wie lange wir die Protokolle einsehen können, hängt von unserem Tarif bei Vercel ab: zwischen einer Stunde und 30 Tagen. Für Daten, die Vercel für eigene Zwecke verarbeitet, nennt Vercel keine feste Frist, sondern nur, dass sie nicht länger als nötig aufbewahrt werden.
       </p>
       <p>
         Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist eine Website, die funktioniert und sicher ist. Mehr dazu in den{" "}
@@ -253,8 +306,15 @@ function PrivacyDe() {
 
       <h2>Besuchsstatistik</h2>
       <p>
-        Mit Vercel Web Analytics sehen wir, welche Seiten gelesen werden. Erfasst werden der Zeitpunkt, die Seite und die Seite, von der du kommst, der ungefähre Standort (Land, Region, Stadt), Browser, Betriebssystem und Art des Geräts. Cookies werden dafür nicht verwendet. Um
-        Besuche zu zählen, berechnet Vercel aus der Anfrage einen Hash, eine Art Prüfsumme. Nach Angaben von Vercel wird er nach 24 Stunden verworfen, und die Statistik ist mit keiner Person und keiner IP-Adresse verknüpft.
+        Mit Vercel Web Analytics sehen wir, welche Seiten gelesen werden. Erfasst werden der Zeitpunkt, die Adresse der Seite und die Seite, von der du kommst, der ungefähre Standort (Land, Region, Stadt), Browser, Betriebssystem und Art des Geräts. Cookies werden dafür nicht verwendet. Um
+        Besuche zu zählen, berechnet Vercel aus der Anfrage einen Hash, eine Art Prüfsumme. Nach Angaben von Vercel ist die Statistik mit keiner Person und keiner IP-Adresse verknüpft.
+      </p>
+      <p>
+        Eine Adresse kann Parameter haben, das ist der Teil nach einem Fragezeichen. Dein Browser entfernt sie, bevor er die Adresse an die Statistik sendet, denn wir brauchen sie nicht.
+      </p>
+      <p>
+        Nach Angaben von Vercel wird die Sitzung eines Besuchers nach 24 Stunden verworfen, Besuche an verschiedenen Tagen werden also nicht verknüpft. Die erfassten Seitenaufrufe bleiben länger gespeichert: Vercel bewahrt sie mindestens so lange auf, wie wir nach unserem Tarif zurückblicken
+        können, also zwischen einem Monat und zwei Jahren, und behält sich eine längere Speicherung vor.
       </p>
       <p>
         Über die geprüften Rechnungen steht nichts in der Statistik. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist zu erfahren, welche Seiten nützlich sind. Du kannst dem widersprechen, siehe „Deine Rechte“. Mehr dazu in der{" "}
@@ -262,6 +322,12 @@ function PrivacyDe() {
           Beschreibung der Statistik von Vercel
         </a>{" "}
         (auf Englisch).
+      </p>
+
+      <h2>Links zu anderen Diensten</h2>
+      <p>
+        Das Menü „Öffnen“ auf den Seiten der Dokumentation enthält Links zu GitHub und zu den KI-Diensten ChatGPT, Claude, Cursor und Scira AI. Erst wenn du einen davon wählst, wird etwas dorthin gesendet: Dein Browser öffnet dann den Dienst, und ein Link zu einem KI-Dienst übergibt auch eine
+        vorbereitete Frage mit der Adresse der Seite. Ab dann gilt die Datenschutzerklärung dieses Dienstes.
       </p>
 
       <h2>Übermittlung in die USA</h2>
@@ -282,27 +348,49 @@ function PrivacyDe() {
       <p>Das ist für die Einstellungen nötig, die du selbst gewählt hast (§ 25 Abs. 2 Nr. 2 TDDDG). Eine Einwilligung braucht es dafür nicht.</p>
 
       <h2>Die Desktop-App</h2>
+      <p>Die Desktop-App prüft Rechnungen auf deinem Computer und lädt sie nicht hoch. Wir erhalten von ihr keine Daten.</p>
       <p>
-        Die Desktop-App prüft Rechnungen auf deinem Computer und lädt sie nicht hoch. Beim Start und danach alle sechs Stunden fragt sie bei GitHub (<code>api.github.com</code>) nach, ob es eine neue Version gibt. Unter Windows und Linux lädt sie neue Versionen auch von GitHub
-        herunter. GitHub erhält dabei deine IP-Adresse, den Zeitpunkt und technische Angaben wie die Version der anfragenden Software, aber nichts über deine Rechnungen. Wir erhalten nichts.
+        <strong>Suche nach Updates:</strong> Beim Start und danach alle sechs Stunden fragt die App bei GitHub (<code>api.github.com</code>) nach, ob es eine neue Version gibt. GitHub erhält dabei deine IP-Adresse, den Zeitpunkt und technische Angaben wie die Version der anfragenden Software,
+        aber nichts über deine Rechnungen.
       </p>
       <p>
-        Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist, dass die App aktuell und sicher bleibt. GitHub, Inc., 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA, ist nach dem EU-U.S. Data Privacy Framework zertifiziert. Mehr dazu in der{" "}
+        <strong>Laden von Updates:</strong> Gibt es eine neue Version, holt die App unter Windows und Linux zuerst deren Beschreibung und dann das Update selbst von GitHub. Mit der Anfrage nach der Beschreibung sendet sie auch eine Zufallszahl, die sie beim ersten Mal erzeugt hat. Die Zahl
+        gehört zur verwendeten Update-Software electron-updater, damit ein Update zuerst nur einem Teil der Nutzer angeboten werden kann. Wir nutzen das nicht und erhalten die Zahl nicht. Sie enthält nichts über dich oder deinen Computer, bleibt aber gleich, sodass GitHub Anfragen derselben
+        Installation wiedererkennen könnte. Sie steht in der Datei <code>.updaterId</code> im Datenordner der App, bis du sie löschst; bei Bedarf erzeugt die App dann eine neue.
+      </p>
+      <p>
+        Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist, dass die App aktuell und sicher bleibt. Empfänger ist GitHub, Inc., 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA, zertifiziert nach dem EU-U.S. Data Privacy Framework. Wie lange GitHub
+        diese Daten aufbewahrt, entscheidet GitHub; wir haben darauf keinen Einfluss. Mehr dazu in der{" "}
         <a href={githubPrivacy} rel="noreferrer">
           Datenschutzerklärung von GitHub
         </a>{" "}
-        (auf Englisch). Dasselbe gilt, wenn du die App über diese Website herunterlädst oder einem anderen Link zu GitHub folgst: Dann verbindet sich dein Browser mit GitHub.
+        (auf Englisch). Auch wenn du die App über diese Website herunterlädst oder einem anderen Link zu GitHub folgst, verbindet sich dein Browser mit GitHub.
+      </p>
+      <p>
+        <strong>KI-Programme:</strong> Du kannst KI-Programmen auf deinem Computer erlauben, die App zu benutzen (MCP-Server). Das ist ausgeschaltet, bis du es einschaltest, funktioniert nur vom eigenen Computer aus und braucht einen Schlüssel, den dir die App zeigt. Ein verbundenes Programm
+        kann Dateien prüfen und Rechnungen erstellen lassen. Es erhält die Ergebnisse, die Angaben aus der Rechnung enthalten können, und auch die vollständige Rechnung, wenn es eine erstellt, ohne sie in einer Datei zu speichern. Das Programm kann all das weitergeben, zum Beispiel an den Anbieter
+        seines KI-Modells. Darüber entscheiden das Programm und sein Anbieter, nicht wir.
+      </p>
+      <p>
+        <strong>Auf deinem Computer</strong> speichert die App deine Einstellungen, den Schlüssel für KI-Programme und die Rechnung, die du gerade schreibst, samt deinen Firmen- und Bankdaten, wenn du sie eingetragen hast. Das bleibt im Datenordner der App, bis du es löschst, und gespeicherte
+        Dateien bleiben dort, wo du sie abgelegt hast. Wenn du die Websitedaten in deinem Browser löschst, ändert das daran nichts.
       </p>
 
-      <h2>Wenn du uns schreibst</h2>
+      <h2>Wenn du Kontakt aufnimmst</h2>
       <p>
-        Wenn du uns eine E-Mail schickst, verwenden wir deine Adresse und deine Nachricht, um zu antworten, und löschen beides, wenn wir es nicht mehr brauchen. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO oder, wenn es um einen Vertrag geht, Art. 6 Abs. 1 lit. b DSGVO.
+        Wenn du Kontakt mit uns aufnimmst, verwenden wir deine Kontaktdaten und deine Nachricht, um zu antworten, und löschen beides, wenn wir es nicht mehr brauchen. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO oder, wenn es um einen Vertrag geht, Art. 6 Abs. 1 lit. b DSGVO.
       </p>
 
       <h2>Deine Rechte</h2>
-      <p>
-        Du hast das Recht auf Auskunft über deine Daten (Art. 15 DSGVO), auf Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18) und Übertragung in einem gängigen Format (Art. 20).
-      </p>
+      <p>Wenn wir Daten über dich verarbeiten, hast du nach der DSGVO diese Rechte:</p>
+      <ul>
+        <li>Auskunft darüber, welche Daten das sind, und eine Kopie davon (Art. 15)</li>
+        <li>Berichtigung falscher Daten (Art. 16)</li>
+        <li>Löschung, wenn einer der Gründe aus Art. 17 vorliegt, zum Beispiel weil die Daten nicht mehr gebraucht werden</li>
+        <li>Einschränkung der Verarbeitung in den Fällen des Art. 18, zum Beispiel solange geklärt wird, ob die Daten stimmen</li>
+        <li>Übertragung von Daten, die du uns gegeben hast, in einem gängigen Format (Art. 20), wenn sie automatisiert und aufgrund deiner Einwilligung oder eines Vertrags verarbeitet werden</li>
+      </ul>
+      <p>Bei den technischen Daten und der Statistik können wir meist nicht erkennen, welche Einträge zu dir gehören. Dann brauchen wir vielleicht weitere Angaben von dir, um sie zu finden (Art. 11).</p>
       <p>
         <strong>Einer Verarbeitung auf Grundlage von Art. 6 Abs. 1 lit. f DSGVO kannst du jederzeit aus Gründen widersprechen, die sich aus deiner besonderen Situation ergeben (Art. 21).</strong> Eine E-Mail an {mail} genügt.
       </p>
