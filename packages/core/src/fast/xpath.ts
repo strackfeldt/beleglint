@@ -1378,7 +1378,7 @@ const sum = (e: Expr, anyZero = false): Expr => {
  * What stands for a value in a Set or Map. To find the place of a text there, V8 only looks at its length
  * from 16,384 characters on, so many long ones would be compared with each other. These are found part by part.
  */
-const keys = () => {
+export const keys = () => {
   const PART = 16_000
   let parts: Map<string, { readonly id: number }> | undefined
   return (v: Item): unknown => {

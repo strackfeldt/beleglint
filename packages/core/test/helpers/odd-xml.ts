@@ -34,6 +34,8 @@ export const known: Readonly<Record<string, readonly [() => string, string]>> = 
   "very many elements": [() => `<é>${"<a/>".repeat(20_000_000)}</é>`, "more than 1,500,000 tags and attributes"],
   "long values that a code list does not have": [() => ubl.replace(LINE, () => many(1500, (i) => LINE.replace(/currencyID="[^"]*/g, `currencyID="${long(18_000, i)}`))), "ok"],
   "long values that are compared with each other": [() => ubl.replace(SUBTOTAL, () => many(1500, (i) => SUBTOTAL.replace(/(<cac:TaxCategory>\s*<cbc:ID>)[^<]*/, `$1${long(18_000, i)}`))), "ok"],
+  "very many wrong URIs": [() => ubl.replace("<cac:AccountingSupplierParty>", (tag) => many(150_000, (i) => `<cac:AdditionalDocumentReference><cbc:ID schemeURI="http://a#b#${i}">1</cbc:ID></cac:AdditionalDocumentReference>\n`) + tag), "ok"],
+  "very many wrong dates": [() => ubl.replace("<cac:AccountingSupplierParty>", (tag) => many(150_000, () => "<cac:AdditionalDocumentReference><cbc:ID>1</cbc:ID><cbc:IssueDate>x</cbc:IssueDate></cac:AdditionalDocumentReference>\n") + tag), "ok"],
   "a tag that never ends": [() => `<a ${" ".repeat(50_000_000)}`, "not well-formed"],
   "quotes that never end": [() => `<é ${`a="' `.repeat(5_000_000)}`, "not well-formed|tags and attributes"],
 }
