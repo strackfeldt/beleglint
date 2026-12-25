@@ -129,6 +129,7 @@ describe("/v1/create", () => {
     others.push({ ...invoice, payment: { method: "transfer", code: "30", iban: "DE02120300000000202051", furtherAccounts: [{ accountId: "0532013000" }] } } as never)
     for (const vat of [{ category: "Z" }, { category: "E", exemptionCode: "VATEX-EU-132" }, { category: "L", rate: 7 }, { category: "M", rate: "4" }]) others.push({ ...invoice, lines: [{ ...line, vat }] } as never)
     others.push({ ...invoice, lines: [{ ...line, charges: [{ reasonCode: "FC", amount: "1.00" }] }], notes: ["a", { text: "b" }] } as never)
+    others.push({ ...invoice, seller: { ...invoice.seller, identifiers: [] } } as never)
     for (const other of others) {
       const request = { syntax: "ubl", invoice: other }
       expect(described(request), JSON.stringify(other)).toEqual([])
@@ -186,6 +187,7 @@ describe("/v1/create", () => {
       [{ taxPointDate: "2026-01-31", taxPointEvent: "issue" }, ["taxPointEvent"]],
       [{ lines: [{ ...line, priceDiscount: "1.00" }] }, ["lines", 0, "grossPrice"]],
       [{ seller: { ...invoice.seller, vatId: undefined, taxNumber: "123/456" } }, ["seller", "vatId"]],
+      [{ seller: { ...invoice.seller, vatId: undefined, taxNumber: "123/456", identifiers: [] } }, ["seller", "vatId"]],
       [{ payment: { method: "card", cardNumber: "4111111111111111" } }, ["payment", "cardNumber"]],
       [{ lines: [{ ...line, charges: [{ amount: "1.00" }] }] }, ["lines", 0, "charges", 0, "reason"]],
       [{ lines: [{ ...line, vat: { category: "E" } }] }, ["lines", 0, "vat", "exemptionReason"]],

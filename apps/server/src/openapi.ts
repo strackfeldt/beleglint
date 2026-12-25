@@ -197,7 +197,7 @@ const seller = input<Seller>({
   legalInfo: may(text("Further legal information (BT-33).")),
   identifiers: may(list(ref("Identifier"))),
   contact: must(input<Seller["contact"]>({ name: must(text()), phone: must(text()), email: must(text()) })),
-}, anyOf("vatId", "registrationId", "identifiers"))
+}, { anyOf: [{ required: ["vatId"] }, { required: ["registrationId"] }, { required: ["identifiers"], properties: { identifiers: { minItems: 1 } } }] })
 const buyer = input<Buyer>({
   ...party,
   identifier: may(ref("Identifier")),
