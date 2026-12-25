@@ -69,17 +69,3 @@ export const collect = async (sources: ReadonlyArray<Source>, signal: AbortSigna
   signal.throwIfAborted()
   return { files: files.sort((a, b) => byPath.compare(a.path, b.path)), skipped }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Several files dropped on the checker of the home page are checked on the page for many invoices.
-
-let waiting: ReadonlyArray<Source> | undefined
-
-export const handOver = (sources: ReadonlyArray<Source>) => void (waiting = sources)
-
-export const takeOver = () => {
-  const sources = waiting
-  // Not at once: in development React runs effects twice, and the second run needs the files, too.
-  setTimeout(() => (waiting = undefined))
-  return sources
-}

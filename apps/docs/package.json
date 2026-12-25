@@ -7,7 +7,7 @@
     "build": "pnpm run generate && next build",
     "start": "next start",
     "typecheck": "pnpm run generate && next typegen && tsc --noEmit",
-    "test": "node --conditions=source scripts/check-examples.ts && node scripts/check-csv.ts && node --conditions=source scripts/check-checker.ts"
+    "test": "node --conditions=source scripts/check-examples.ts && node scripts/check-csv.ts && node --conditions=source scripts/check-checker.ts && node --conditions=source scripts/check-viewer.ts"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",
@@ -27,6 +27,7 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "esbuild": "0.28.2",
     "postcss": "^8.5.34",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2"

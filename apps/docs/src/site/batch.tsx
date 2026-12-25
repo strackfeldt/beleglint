@@ -25,6 +25,7 @@ const en = {
   moreText: "The desktop app checks folders without a browser. The command line fits scripts and automated checks.",
   app: "Desktop app",
   cli: "Command line",
+  read: "Read a single invoice",
 }
 
 const text: Localized<typeof en> = {
@@ -46,6 +47,7 @@ const text: Localized<typeof en> = {
     moreText: "Die Desktop-App prüft Ordner ohne Browser. Die Kommandozeile passt zu Skripten und automatischen Prüfungen.",
     app: "Desktop-App",
     cli: "Kommandozeile",
+    read: "Eine einzelne Rechnung lesen",
   },
 }
 
@@ -66,7 +68,12 @@ export function BatchPage({ locale }: { locale: Locale }) {
         <div className="mt-10 max-sm:-mx-2">
           <BatchChecker locale={locale} />
         </div>
-        <p className="mt-4 text-center text-sm text-balance text-fd-muted-foreground">{t.privacy}</p>
+        <p className="mt-4 text-center text-sm text-balance text-fd-muted-foreground">
+          {t.privacy}{" "}
+          <Link href={localize(locale, "/viewer")} className={`${link} whitespace-nowrap`}>
+            {t.read}
+          </Link>
+        </p>
 
         <div className="mt-20 grid gap-x-12 gap-y-12 lg:grid-cols-[2fr_1fr]">
           <section aria-labelledby="meaning">
