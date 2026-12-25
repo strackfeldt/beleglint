@@ -437,6 +437,8 @@ it("rejects a declaration that cannot be true, and names that only browsers know
   const utf16 = (s: string) => new Uint8Array(Buffer.from(s, "utf16le"))
   for (const bytes of [utf16("\ufeff" + says("UTF-16")), utf16(says("UTF-16")), utf16("\ufeff" + says("utf-16le")), latin1("\xef\xbb\xbf" + says("ISO-8859-1"))]) expect((await v.validate(bytes)).valid).toBe(true)
   for (const bytes of [utf16("\ufeff" + says("UTF-8")), utf16("\ufeff" + says("UTF-16BE")), latin1(says("UTF-16")), latin1("\xef\xbb\xbf" + says("UTF-16"))]) await expect(v.validate(bytes)).rejects.toThrow(/declares/)
+  const bare = utf16(says("UTF-16").replace(/^<\?xml[^>]*\?>\s*(?:<!--[^]*?-->\s*)*/, ""))
+  for (const bytes of [bare, new Uint8Array(Buffer.from(bare).swap16())]) await expect(v.validate(bytes)).rejects.toThrow(/well-formed/)
   for (const name of ["macintosh", "x-user-defined", "x-none"]) await expect(v.validate(latin1(says(name)))).rejects.toThrow(/encoding/)
 })
 

@@ -33,9 +33,10 @@ const BROWSER_NAME =
  * not have are an error, and so is a declaration that cannot be true. Otherwise the BOM counts more.
  */
 export const decodeXml = (bytes: Uint8Array): string => {
-  const [a, b, c] = bytes
+  const [a, b, c, d] = bytes
   const marked = a === 0xef && b === 0xbb && c === 0xbf
-  const wide = (a === 0xff && b === 0xfe) || (a === 60 && b === 0) ? "utf-16le" : (a === 0xfe && b === 0xff) || (a === 0 && b === 60) ? "utf-16be" : undefined
+  // Without a BOM, UTF-16 must begin with "<?".
+  const wide = (a === 0xff && b === 0xfe) || (a === 60 && b === 0 && c === 63 && d === 0) ? "utf-16le" : (a === 0xfe && b === 0xff) || (a === 0 && b === 60 && c === 0 && d === 63) ? "utf-16be" : undefined
   // Only one mark is no part of the document.
   const read = (encoding: string, start = 0) => new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(bytes.subarray(start))
   if (wide) {
