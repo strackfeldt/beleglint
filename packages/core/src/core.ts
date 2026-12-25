@@ -9,6 +9,7 @@ import { fontoxpath, libxml2, Missing, withMissing, xmlParser } from "./lazy.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
 import { isShippedStep } from "./shipped.ts"
 import { inspect, pickVersion, ruleSetKey, selectRuleSet } from "./select.ts"
+import { hintFor } from "./unsupported.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, Severity, ValidateOptions } from "./types.ts"
 
 /** An expected failure, to be thrown as the error class of that name. */
@@ -37,10 +38,20 @@ export interface CoreOptions {
 
 const decoder = new TextDecoder()
 
+const stepsOf = (official: ReadonlyArray<RuleSet>, { ruleSet, version }: NonNullable<CustomRuleSet["after"]>): RuleSet["steps"] => {
+  const newest = official.filter((r) => r.id === ruleSet).sort((a, b) => b.releasedAt.localeCompare(a.releasedAt))
+  const found = newest.find((r) => r.version.split("+")[0] === version) ?? newest[0]
+  if (!found) throw new Failure("RuleFileError", `the rule files have no rule set "${ruleSet}", which a custom rule set builds on`, { path: "manifest.json" })
+  return found.steps
+}
+
 export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity = 8 }: CoreOptions) => {
   let manifest: Promise<Manifest> | undefined
   const getManifest = () => (manifest ??= rules.manifest())
-  const ruleSets = async () => [...(await getManifest()).ruleSets, ...custom.map((c) => c.ruleSet)]
+  const ruleSets = async () => {
+    const official = (await getManifest()).ruleSets
+    return [...official, ...custom.map((c) => (c.after ? { ...c.ruleSet, steps: [...stepsOf(official, c.after), ...c.ruleSet.steps] } : c.ruleSet))]
+  }
 
   /** Its files may differ from others of the same path. */
   const customOf = (rs: RuleSet) => custom.find((c) => ruleSetKey(c.ruleSet) === ruleSetKey(rs))
@@ -172,7 +183,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
         const hint = info.profile
           ? ` Detected profile: ${info.profile}; no shipped rule set covers it.`
           : info.specificationId
-            ? ` Specification identifier: ${info.specificationId}.`
+            ? ` ${hintFor(info.specificationId, info.syntax) ?? `Specification identifier: ${info.specificationId}.`}`
             : info.syntax
               ? ""
               : " The root element is not a UBL Invoice/CreditNote or a CII CrossIndustryInvoice."

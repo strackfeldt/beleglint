@@ -36,6 +36,15 @@ About three quarters of the rules in these files fired at least once in this com
 
 The files come from [a public copy](https://github.com/LandrixSoftware/validator-configuration-zugferd) of the official package, because the original download asks for personal data. Each file is compared with a second copy, in [Mustang](https://github.com/ZUGFeRD/mustangproject).
 
+## Peppol
+
+The KoSIT configuration for XRechnung does not cover [Peppol BIS Billing 3](/docs/peppol), so its validator does not confirm these results either. Every pull request compares the versions 3.0.22 and 3.1.0 with two references:
+
+- OpenPeppol's own unit tests, about 1,400 cases that say which rule must fire and which must not
+- the same rules compiled to XSLT with [SchXslt](https://github.com/schxslt/schxslt) and run with Saxon, on about 1,600 invoices: OpenPeppol's examples and tests, the other test invoices with the Peppol identifier, and broken variants
+
+About two thirds of the rules fired at least once on these invoices.
+
 ## What it does not check
 
 - **PDF/A-3.** From a PDF, only the embedded XML is validated. Use [veraPDF](https://verapdf.org) for the file itself.
@@ -44,4 +53,4 @@ The files come from [a public copy](https://github.com/LandrixSoftware/validator
 - **ZUGFeRD 1.0.** Such files are rejected with [`NoMatchingRuleSet`](/docs/errors).
 - **The facts.** A valid invoice can still have the wrong price, tax rate or recipient.
 
-Technical limits: at most 1,024 nested elements, no `DOCTYPE`, and no integers above 2<sup>53</sup> in rule expressions (the report is then marked incomplete).
+Technical limits: at most 1,024 nested elements, no `DOCTYPE`, and no integers above 2<sup>53</sup> in rule expressions, except for check digits (the report is then marked incomplete).

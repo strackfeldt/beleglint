@@ -36,6 +36,15 @@ Etwa drei Viertel der Regeln in diesen Dateien haben dabei mindestens einmal ang
 
 Die Dateien stammen aus [einer öffentlichen Kopie](https://github.com/LandrixSoftware/validator-configuration-zugferd) des offiziellen Pakets, weil der Download beim Herausgeber persönliche Daten verlangt. Jede Datei wird mit einer zweiten Kopie in [Mustang](https://github.com/ZUGFeRD/mustangproject) verglichen.
 
+## Peppol
+
+Die KoSIT-Konfiguration für XRechnung deckt [Peppol BIS Billing 3](/de/docs/peppol) nicht ab, ihr Validator bestätigt also auch diese Ergebnisse nicht. Jeder Pull Request vergleicht die Versionen 3.0.22 und 3.1.0 mit zwei Referenzen:
+
+- den Unit-Tests von OpenPeppol, rund 1.400 Fälle, die sagen, welche Regel anschlagen muss und welche nicht
+- denselben Regeln, mit [SchXslt](https://github.com/schxslt/schxslt) in XSLT übersetzt und mit Saxon ausgeführt, bei rund 1.600 Rechnungen: den Beispielen und Tests von OpenPeppol, den anderen Testrechnungen mit der Peppol-Kennung und fehlerhaften Varianten
+
+Etwa zwei Drittel der Regeln haben bei diesen Rechnungen mindestens einmal angeschlagen.
+
 ## Was nicht geprüft wird
 
 - **PDF/A-3.** Bei einem PDF wird nur das eingebettete XML geprüft. Für die Datei selbst nimm [veraPDF](https://verapdf.org).
@@ -44,4 +53,4 @@ Die Dateien stammen aus [einer öffentlichen Kopie](https://github.com/LandrixSo
 - **ZUGFeRD 1.0.** Solche Dateien werden mit [`NoMatchingRuleSet`](/de/docs/errors) abgelehnt.
 - **Die Fakten.** Auch eine gültige Rechnung kann den falschen Preis, Steuersatz oder Empfänger haben.
 
-Technische Grenzen: höchstens 1.024 verschachtelte Elemente, kein `DOCTYPE` und keine Ganzzahlen über 2<sup>53</sup> in Regelausdrücken (der Prüfbericht gilt dann als unvollständig).
+Technische Grenzen: höchstens 1.024 verschachtelte Elemente, kein `DOCTYPE` und keine Ganzzahlen über 2<sup>53</sup> in Regelausdrücken, außer bei Prüfziffern (der Prüfbericht gilt dann als unvollständig).

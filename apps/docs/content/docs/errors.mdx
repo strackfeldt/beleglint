@@ -8,9 +8,9 @@ An invalid invoice is a result, not an error. `validate` rejects only if it coul
 | Error | Cause | What to do |
 | --- | --- | --- |
 | `InputError` | Not well-formed XML, or a PDF without an embedded invoice | Reject the file |
-| `NoMatchingRuleSet` | Unknown specification identifier, such as that of ZUGFeRD 1.0 | Reject the file, or choose a [rule set](/docs/rule-sets) |
+| `NoMatchingRuleSet` | Unknown specification identifier, such as that of ZUGFeRD 1.0 or XRechnung 4.0, or a Peppol invoice without [its rules](/docs/peppol) | Add the Peppol rules, choose a [rule set](/docs/rule-sets), or reject the file |
 | `RuleSetNotFound` | The `ruleSet` you passed does not exist | Fix the ID or version |
-| `RuleFileError` | A rule file could not be loaded | Check the URL in `error.path`; try again |
+| `RuleFileError` | A rule file could not be loaded | Check the URL in `error.path`; try again. For [Peppol](/docs/peppol) rules, the message says what is wrong with the file |
 | `RuleSetCompileError` | A rule set could not be compiled | Check your [custom rules](/docs/custom-rules) |
 
 ```ts

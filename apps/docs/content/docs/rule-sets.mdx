@@ -33,6 +33,7 @@ Pin a version if you need the same result later, for example in tests. Otherwise
 | `xrechnung-extension-ubl-invoice`, `xrechnung-extension-cii` | XRechnung 3.0 extension |
 | `xrechnung-cvd-ubl-invoice`, `xrechnung-cvd-ubl-creditnote`, `xrechnung-cvd-cii` | XRechnung for the clean vehicles directive |
 | `zugferd-minimum`, `zugferd-basic-wl`, `zugferd-basic`, `zugferd-extended` | ZUGFeRD 2.6 / Factur-X 1.10, profiles MINIMUM, BASIC WL, BASIC and EXTENDED |
+| `peppol-bis-billing-ubl-invoice`, `peppol-bis-billing-ubl-creditnote` | Peppol BIS Billing 3, once you have [added its rules](/docs/peppol) |
 
 List them with their versions:
 
@@ -58,4 +59,4 @@ The profile is in the specification identifier, so beleglint selects it by itsel
 
 ## Updates
 
-The rules are in the npm package `@beleglint/rules`. When KoSIT, CEN or the publishers of ZUGFeRD release new rules, they are imported, [compared](/docs/conformance) and released. Update both packages to get it: `npm update beleglint @beleglint/rules`.
+Except for Peppol, the rules are in the npm package `@beleglint/rules`. When KoSIT, CEN or the publishers of ZUGFeRD release new rules, they are imported, [compared](/docs/conformance) and released. Update both packages to get it: `npm update beleglint @beleglint/rules`.

@@ -24,6 +24,7 @@ pnpm --filter @beleglint/desktop dev                     # desktop app
 node packages/rules/scripts/sync.ts --corpus             # test corpus
 pnpm --filter @beleglint/perf perf                       # needs a build
 cd packages/conformance && node --conditions=source src/cli.ts   # needs Java 21 for KoSIT
+cd packages/conformance && node --conditions=source src/peppol.ts   # the same for Peppol, downloads its rules
 ```
 
 ## Conformance
@@ -36,6 +37,12 @@ level, and accept/reject. CI posts the numbers as a comment on every pull reques
 
 KoSIT has no rules for the ZUGFeRD profiles. The same command compares them with the publisher's own compiled
 rules, run with Saxon ([`zugferd.ts`](packages/conformance/src/zugferd.ts)); do not call that confirmed by KoSIT.
+
+OpenPeppol does not allow its rules to be redistributed. They and their texts must not get into the repository,
+the packages, the documentation or test fixtures; tests in `packages/core` use made-up rules.
+[`peppol.ts`](packages/conformance/src/peppol.ts) downloads the real ones into a cache that Git ignores and compares
+them with OpenPeppol's unit tests and with SchXslt and Saxon. For a new version, add it to `PEPPOL_VERSIONS` in
+[`peppol-rules.ts`](packages/core/src/peppol-rules.ts) and run the comparison, which says what else to change.
 
 The rule files stay unmodified. Where KoSIT's build of a rule differs from the published file, beleglint
 follows KoSIT; the few corrections are listed in [`errata.ts`](packages/core/src/schematron/errata.ts).

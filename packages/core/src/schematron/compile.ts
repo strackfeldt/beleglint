@@ -18,6 +18,7 @@ import { patternToSelect } from "./match.ts"
 import { SchematronCompileError } from "./errors.ts"
 import { orderChargePredicates, type Erratum } from "./errata.ts"
 import { codeLists } from "./code-lists.ts"
+import { exactRemainders, registerRemainder } from "./remainder.ts"
 
 export const SCH_NS = "http://purl.oclc.org/dsdl/schematron"
 export const XSL_NS = "http://www.w3.org/1999/XSL/Transform"
@@ -225,7 +226,9 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
         if (erratum && erratum.upstream !== upstreamTest)
           throw new SchematronCompileError(`erratum for ${erratum.id} expects test "${erratum.upstream}", upstream has "${upstreamTest}"`)
         const test = erratum ? erratum.test : upstreamTest
-        const expr = inline(orderChargePredicates(options.path ?? "", id, test))
+        const given = inline(orderChargePredicates(options.path ?? "", id, test))
+        const expr = exactRemainders(given)
+        if (expr !== given) registerRemainder()
         const flag = a.getAttribute("flag") ?? "error"
         if (!FLAGS.has(flag)) throw new SchematronCompileError(`unknown flag "${flag}" on ${a.getAttribute("id") ?? test}`)
         const message = readMessage(a)

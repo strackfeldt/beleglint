@@ -36,10 +36,16 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: packages/conformance/.cache
-          key: kosit-${{ hashFiles('packages/conformance/src/kosit.ts', 'packages/rules/manifest.json') }}
+          key: kosit-${{ hashFiles('packages/conformance/src/kosit.ts', 'packages/conformance/src/peppol.ts', 'packages/core/src/peppol-rules.ts', 'packages/rules/manifest.json') }}
       - name: Compare with KoSIT
         working-directory: packages/conformance
         run: node --conditions=source src/cli.ts
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      # Adds its results to the same file. OpenPeppol's files are downloaded and never stored in the repository.
+      - name: Compare Peppol with SchXslt and OpenPeppol's unit tests
+        if: ${{ !cancelled() && hashFiles('packages/conformance/results/conformance.md') != '' }}
+        working-directory: packages/conformance
+        run: node --conditions=source src/peppol.ts
         env: { GITHUB_TOKEN: "${{ github.token }}" }
       - if: always()
         uses: actions/upload-artifact@v4

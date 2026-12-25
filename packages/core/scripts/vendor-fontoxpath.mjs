@@ -27,6 +27,7 @@ if (pkg.version !== EXPECTED_VERSION) {
 let src = readFileSync(join(pkgDir, "dist/fontoxpath.esm.js"), "utf8")
 
 const helper = `
+const __blPad = (n, picture) => (/^\\d+$/.test(picture) ? (n < 0 ? "-" : "") + String(Math.abs(n)).padStart(picture.length, "0") : String(n));
 const __blDec = (() => {
   const parts = (x) => {
     const m = /^(-?)(\\d+)(?:\\.(\\d+))?(?:e([+-]\\d+))?$/.exec(String(x));
@@ -78,6 +79,12 @@ const patches = [
     "fn:avg over xs:decimal",
     `b=a.reduce((e,f)=>e+f.value,0)/a.length;`,
     `b=a.every(e=>v(e.type,4))?__blDec.divOp(a.reduce((e,f)=>__blDec.addOp(e,f.value),0),a.length):a.reduce((e,f)=>e+f.value,0)/a.length;`,
+  ],
+  [
+    // It ignores pictures like '00', which rules use for check digits with a leading zero.
+    "leading zeros of fn:format-integer",
+    `d=Td.get(e.value);e=a.value;return d?(d=d(e),w.m(g(d,1))):w.m(g(e.toString(),1))`,
+    `d=Td.get(e.value);b=e.value;e=a.value;return d?(d=d(e),w.m(g(d,1))):w.m(g(__blPad(e,b),1))`,
   ],
   [
     // Bundlers for the browser (Turbopack) reduce the test to `window`, which a Web Worker lacks.

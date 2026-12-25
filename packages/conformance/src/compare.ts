@@ -32,12 +32,15 @@ export const assertKeys = (manifest: Manifest, config: string): Set<string> => {
   return out
 }
 
+/** Rule files that are not in @beleglint/rules, by path. */
+export const extraFiles = new Map<string, Uint8Array>()
+
 const compiledCache = new Map<string, CompiledRuleSet>()
 export const compiled = (rs: RuleSet): CompiledRuleSet => {
   const key = ruleSetKey(rs)
   let c = compiledCache.get(key)
   if (!c) {
-    const files = new Map(filesOf(rs).map((p) => [p, new Uint8Array(readFileSync(join(RULES_DIR, "data", p)))] as const))
+    const files = new Map(filesOf(rs).map((p) => [p, extraFiles.get(p) ?? new Uint8Array(readFileSync(join(RULES_DIR, "data", p)))] as const))
     c = compileRuleSet(rs, files)
     compiledCache.set(key, c)
   }

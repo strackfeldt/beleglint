@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // The `beleglint` command. Not part of the JS API. Loads the validator only once there is something
 // to check, so that --help and --version answer at once.
-import { readdir, readFile, stat } from "node:fs/promises"
-import { join } from "node:path"
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises"
+import { join, resolve } from "node:path"
 import { buffer } from "node:stream/consumers"
 import { parseArgs } from "node:util"
 import type { BeleglintValidator } from "./index.ts"
-import type { Report, Severity, ValidateOptions } from "./types.ts"
+import type { CustomRuleSet, Report, Severity, ValidateOptions } from "./types.ts"
 
 const help = `Check e-invoices (XRechnung, ZUGFeRD, Factur-X, EN 16931) with the official rules.
 
@@ -19,6 +19,10 @@ Options:
   --json                      Print the full reports as JSON
   --rule-set <id[@version]>   Use this rule set instead of choosing by invoice
   --date <YYYY-MM-DD>         Use the rules in force on this day (default: issue date)
+  --peppol <file or dir>      Also check Peppol BIS Billing 3, with the rules
+                              PEPPOL-EN16931-UBL.sch of OpenPeppol from here
+  --download                  With --peppol <dir>: get the rules from OpenPeppol
+                              first and save them there
   -h, --help                  Show this help
   -v, --version               Show the version
 
@@ -112,8 +116,8 @@ const format = (result: Result): string => {
     const place = f.location ?? (f.line === undefined ? undefined : `line ${f.line}`)
     lines.push("", `  ${severityColor[f.severity](f.severity)} ${bold(clean(f.ruleId))}${place ? ` at ${clean(place)}` : ""}`)
     lines.push(`    ${clean(f.message.replace(/^\[[^\]]+\]\s*-?\s*/, ""))}`) // most messages repeat the rule ID
-    // The rule reference has a page for every business rule beleglint ships, but none for schema errors.
-    if (steps.some((s) => s.name === f.step && s.kind === "schematron")) lines.push(dim(`    https://beleglint.vercel.app/rules/${f.ruleId}`))
+    // The rule reference has a page for every business rule beleglint ships, but none for schema errors and the user's rules.
+    if (steps.some((s) => s.name === f.step && s.kind === "schematron" && !s.file.startsWith("peppol/"))) lines.push(dim(`    https://beleglint.vercel.app/rules/${f.ruleId}`))
   }
   const skipped = steps.filter((s) => s.status === "skipped")
   if (skipped.length + problems.length) lines.push("")
@@ -127,6 +131,28 @@ const usageError = (message: string) => {
   return 2
 }
 
+/** A problem with the options, reported like any other wrong usage. */
+class UsageError extends Error {}
+
+/** The Peppol rules in a file or directory; with `download`, those of OpenPeppol are saved there first. */
+const peppolRuleSets = async (path: string, download: boolean): Promise<CustomRuleSet[]> => {
+  const { loadPeppolFile, peppolRules, PEPPOL_VERSIONS } = await import("./peppol-rules.ts")
+  const info = await stat(path).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return undefined
+    throw e
+  })
+  if (download) {
+    if (info && !info.isDirectory()) throw new UsageError(`--download needs a directory, and "${path}" is a file`)
+    const files = await Promise.all(PEPPOL_VERSIONS.map(async (v) => [join(path, `PEPPOL-EN16931-UBL-${v.version}.sch`), await loadPeppolFile(v)] as const))
+    await mkdir(path, { recursive: true })
+    for (const [file, bytes] of files) await writeFile(file, bytes)
+    process.stderr.write(`Saved the Peppol rules ${PEPPOL_VERSIONS.map((v) => v.version).join(" and ")} of OpenPeppol in ${clean(resolve(path))}\n`)
+  } else if (!info) throw new UsageError(`"${path}" does not exist. Add --download to get the rules from OpenPeppol and save them there`)
+  const names = info?.isDirectory() || download ? (await readdir(path)).filter((f) => /^PEPPOL-EN16931-UBL\b.*\.sch$/i.test(f)).sort().map((f) => join(path, f)) : [path]
+  if (names.length === 0) throw new UsageError(`no PEPPOL-EN16931-UBL.sch in "${path}". Add --download to get the rules from OpenPeppol and save them there`)
+  return peppolRules(await Promise.all(names.map((f) => readFile(f))))
+}
+
 const isDate = (text: string) => /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().startsWith(text)
 
 const main = async (): Promise<number> => {
@@ -138,6 +164,8 @@ const main = async (): Promise<number> => {
         json: { type: "boolean" },
         "rule-set": { type: "string" },
         date: { type: "string" },
+        peppol: { type: "string" },
+        download: { type: "boolean" },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "v" },
       },
@@ -145,7 +173,7 @@ const main = async (): Promise<number> => {
   } catch (e) {
     return usageError((e as Error).message)
   }
-  const { json, "rule-set": ruleSet, date, help: showHelp, version } = args.values
+  const { json, "rule-set": ruleSet, date, peppol, download = false, help: showHelp, version } = args.values
   if (showHelp) {
     process.stdout.write(help)
     return 0
@@ -154,10 +182,21 @@ const main = async (): Promise<number> => {
     process.stdout.write(`${JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")).version}\n`)
     return 0
   }
-  if (args.positionals.length === 0) return usageError("no files given")
+  if (download && peppol === undefined) return usageError("--download needs --peppol <directory>")
+  if (args.positionals.length === 0 && !download) return usageError("no files given")
   if (date !== undefined && !isDate(date)) return usageError(`"${date}" is not a date like 2026-12-31`)
 
-  const validator = (await import("./index.ts")).createValidator()
+  let customRuleSets: CustomRuleSet[] = []
+  if (peppol !== undefined)
+    try {
+      customRuleSets = await peppolRuleSets(peppol, download)
+    } catch (e) {
+      if (e instanceof UsageError) return usageError(e.message)
+      throw new Error(`--peppol: ${e instanceof Error ? e.message : String(e)}`, { cause: e })
+    }
+  if (args.positionals.length === 0) return 0
+
+  const validator = (await import("./index.ts")).createValidator({ customRuleSets })
   if (ruleSet !== undefined) {
     const all = await validator.ruleSets()
     if (!all.some((r) => ruleSet === r.id || ruleSet === `${r.id}@${r.version}`))

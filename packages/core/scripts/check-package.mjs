@@ -38,6 +38,7 @@ try {
   }
   visit("index.d.ts")
   visit("create.d.ts")
+  visit("peppol.d.ts")
 
   // Creating an invoice, as in the README.
   const create = /```js\n([^`]*createInvoice\([^`]*)```/.exec(readFileSync(join(core, "README.md"), "utf8"))?.[1]

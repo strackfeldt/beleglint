@@ -87,6 +87,11 @@ export interface ValidateOptions {
 export interface CustomRuleSet {
   readonly ruleSet: RuleSet
   readonly files: Readonly<Record<string, string | Uint8Array>>
+  /**
+   * An official rule set whose steps, such as the XML Schema, run before the ones given here. `version`
+   * is that of the rules, like "1.3.16"; without it, or if beleglint no longer has it, the newest is used.
+   */
+  readonly after?: { readonly ruleSet: string; readonly version?: string }
 }
 
 // ---------------------------------------------------------------------------------------------
