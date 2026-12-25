@@ -111,6 +111,10 @@ const { validate } = createValidator({ rules: rulesFromMemory(manifest, Object.f
     (e) => e.status === 1 && /^broken\.xml: invalid\n[^]*\/rules\/BR-CO-16\n$/.test(e.stdout),
   )
 
+  run("npx", ["--no", "--", "beleglint", "read", "invoice.xml", "-o", "invoice.json"])
+  assert.equal(JSON.parse(readFileSync(join(dir, "invoice.json"), "utf8")).invoice.number, "INV/2026/99")
+  assert.match(run("npx", ["--no", "--", "beleglint", "convert", "--to", "cii", "--allow-differences", "invoice.xml"]), /CrossIndustryInvoice/)
+
   console.log(`package ok: ${mb.toFixed(1)} MB installed, without effect`)
 } finally {
   rmSync(dir, { recursive: true, force: true })

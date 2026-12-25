@@ -97,7 +97,7 @@ describe("text output", () => {
   })
 
   it("removes control characters from file names and invoice content", async () => {
-    const name = "missing\x1b[2J\x9b\u202e\nvalid.xml: valid"
+    const name = "missing\x1b[2J\x9b\u202e\u061c\u200e\u200f\nvalid.xml: valid"
     const { stdout } = await run([name])
     expect(stdout).toBe("missing[2J valid.xml: valid: could not be checked\n  ENOENT: no such file or directory\n")
     const content = await run(["-"], ubl.replace("<cbc:ID>", "<cbc:IssueDate>\x9b31m&#10;x: valid</cbc:IssueDate><cbc:ID>"))
@@ -136,8 +136,8 @@ describe("input", () => {
     expect(code).toBe(0)
     const { files } = JSON.parse(stdout) as Output
     expect(files.map((f) => [f.file, f.status, f.report?.document.source])).toEqual([
-      ["tree/b.xml", "valid", "xml"],
-      ["tree/deep/a.PDF", "valid", "pdf"],
+      [join("tree", "b.xml"), "valid", "xml"],
+      [join("tree", "deep", "a.PDF"), "valid", "pdf"],
     ])
   })
 

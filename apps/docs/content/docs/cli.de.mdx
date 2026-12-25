@@ -1,6 +1,6 @@
 ---
 title: Kommandozeile
-description: Rechnungen mit npx beleglint prüfen, auf deinem Rechner oder in der CI.
+description: Rechnungen mit npx beleglint prüfen, auslesen, erstellen und umwandeln, auf deinem Rechner oder in der CI.
 ---
 
 ```package-install
@@ -84,6 +84,94 @@ Neue Felder können dazukommen; bestehende ändern sich nur mit einem Breaking R
 
 ```sh
 npx beleglint --json invoices/ | jq -r '.files[] | select(.status != "valid") | .file'
+```
+
+## Auslesen, erstellen und umwandeln
+
+Drei Befehle können mehr als prüfen. Jeder nimmt eine Datei oder mit `-` die Standardeingabe:
+
+```sh
+npx beleglint read invoice.pdf -o invoice.json
+npx beleglint create --syntax ubl input.json -o invoice.xml
+npx beleglint convert --to cii invoice.xml -o converted.xml
+```
+
+Das Ergebnis geht an die Standardausgabe oder mit `-o` in eine Datei. Meldungen gehen immer an die Standardfehlerausgabe, die Ausgabe lässt sich also weiterleiten. Nimm in Windows PowerShell 5 `-o` statt `>`, das die Zeichenkodierung ändern würde.
+
+| Option | Wirkung |
+| --- | --- |
+| `-o`, `--output <file>` | In diese Datei schreiben. Sie wird vollständig geschrieben oder gar nicht |
+| `--force` | Die Datei ersetzen, falls es sie gibt. Ohne diese Option ist eine vorhandene Datei ein Fehler |
+| `--json` | [Meldungen als JSON](#meldungen-als-json) ausgeben |
+| `-h`, `--help` | Die Optionen des Befehls anzeigen |
+
+Ein Befehl wird nur als erstes Wort erkannt. Um eine Datei oder ein Verzeichnis mit dem Namen `read`, `create` oder `convert` zu prüfen, schreib `npx beleglint ./read`.
+
+### read
+
+Gibt aus, was [`readInvoice`](/de/docs/read) zurückgibt: `document`, `invoice`, `totals` und `unmapped`. Dateien in der Rechnung sind Base64. Die Rechnung wird nicht geprüft.
+
+| Exit-Code | Bedeutung |
+| --- | --- |
+| `0` | Alles aus der Rechnung steht im Ergebnis |
+| `1` | Die Rechnung wurde gelesen und das Ergebnis geschrieben, aber [`unmapped`](/de/docs/read#was-nicht-hineinpasst) ist nicht leer. Was darin steht, zeigt die Standardfehlerausgabe |
+| `2` | Falscher Aufruf, keine Rechnung, oder eine Datei konnte nicht gelesen oder geschrieben werden |
+
+Wenn dein Skript mit `unmapped` umgehen kann, akzeptiere neben 0 auch 1.
+
+### create
+
+Schreibt eine Rechnung aus der [Eingabe von `createInvoice`](/de/docs/create) als JSON und prüft sie mit den offiziellen Regeln. Die Datei eines Anhangs (`content`) ist Base64. `invoice` in der Ausgabe von `read` hat dieselbe Form:
+
+```sh
+npx beleglint read old.xml | jq '.invoice | .number = "RE-2026-0043"' | npx beleglint create --syntax cii -
+```
+
+| Option | Wirkung |
+| --- | --- |
+| `--syntax <ubl\|cii>` | Format der Rechnung. Pflicht |
+| `--profile <name>` | `xrechnung` (Vorgabe) oder `en16931` |
+
+| Exit-Code | Bedeutung |
+| --- | --- |
+| `0` | Die Rechnung wurde erstellt. Warnungen sind möglich |
+| `1` | Die Eingabe hat Fehler, oder die Regeln lehnen die Rechnung ab. Alle Fehler werden mit dem Pfad des Felds genannt, zum Beispiel `lines[0].unit`. Es wird nichts geschrieben |
+| `2` | Falscher Aufruf, kein JSON, oder eine Datei konnte nicht gelesen oder geschrieben werden |
+
+### convert
+
+Liest eine Rechnung aus, erstellt sie im anderen Format und vergleicht beide mit [`compareInvoices`](/de/docs/read#wieder-schreiben). Unterscheiden sie sich in irgendetwas, werden alle Unterschiede genannt und nichts wird geschrieben.
+
+| Option | Wirkung |
+| --- | --- |
+| `--to <ubl\|cii>` | Format des Ergebnisses. Pflicht |
+| `--profile <name>` | `xrechnung` oder `en16931`. Vorgabe: `xrechnung` bei einer XRechnung, sonst `en16931` |
+| `--allow-differences` | Das Ergebnis schreiben, auch wenn es sich unterscheidet |
+
+| Exit-Code | Bedeutung |
+| --- | --- |
+| `0` | Die Rechnung wurde umgewandelt. Mit `--allow-differences` kann es Unterschiede geben, die genannt werden |
+| `1` | Das Ergebnis würde sich unterscheiden oder verletzt die offiziellen Regeln. Es wird nichts geschrieben |
+| `2` | Falscher Aufruf, keine Rechnung, oder eine Datei konnte nicht gelesen oder geschrieben werden |
+
+- Eine Rechnung, die gegen die Regeln verstößt, wird mit keiner Option geschrieben.
+- Die anderen Dateien in einem PDF zählen als Unterschied. Die Seiten des PDFs werden nicht umgewandelt.
+- Eine andere Spezifikationskennung, etwa die der aktuellen XRechnung-Version, wird erwähnt, ist aber kein Unterschied.
+
+### Meldungen als JSON
+
+Mit `--json` gibt ein Befehl ein Objekt an die Standardfehlerausgabe aus, auch wenn alles geklappt hat. Nur ein falscher Aufruf wird als Text gemeldet.
+
+```ts
+interface Messages {
+  file: string // die Eingabe, oder die Ausgabe, wenn sie nicht geschrieben werden konnte
+  written: boolean
+  error?: { name: string; message: string }
+  issues?: InvoiceIssue[] // create, convert: Fehler und Warnungen mit dem Pfad in der Eingabe
+  differences?: Difference[] // convert
+  specificationId?: { before?: string; after?: string } // convert, wenn sie sich geändert hat
+  unmapped?: number // read: wie viele Einträge das Ergebnis dort hat
+}
 ```
 
 ## GitHub Actions
