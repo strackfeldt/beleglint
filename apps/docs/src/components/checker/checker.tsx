@@ -57,7 +57,8 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
     setResult(undefined)
     const r = await call({ kind: "validate", bytes: next.bytes, options: { ...(ruleSet ? { ruleSet } : {}), ...(date ? { date } : {}) } })
     if (run !== latest.current) return // another file was chosen in the meantime
-    if (r.ok && !ruleSets.length) loadRuleSets() // they could not be loaded when the page was opened
+    // They could not be loaded when the page was opened, but have been for this check.
+    if (!ruleSets.length && (r.ok || r.error.kind === "NoMatchingRuleSet")) loadRuleSets()
     setResult(r.ok && "report" in r ? { report: r.report } : { error: t.error(r.ok ? { kind: "other", message: "Unexpected answer" } : r.error) })
   }
   const open = async (file: File) => {

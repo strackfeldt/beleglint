@@ -41,6 +41,8 @@ const en = {
     size: `Larger than ${megabytes} MB. Check it on its own on the home page.`,
     timeout: "The check took too long and was ended.",
     crash: "The check stopped unexpectedly. The file may be too large for this browser.",
+    start: "The checker could not start. Check your connection, then continue. The results so far are kept.",
+    rules: "The rules could not be loaded. Check your connection, then continue. The results so far are kept.",
   },
 }
 export type BatchText = typeof en
@@ -81,6 +83,8 @@ export const text: Localized<BatchText> = {
       size: `Größer als ${megabytes} MB. Prüf sie einzeln auf der Startseite.`,
       timeout: "Die Prüfung hat zu lange gedauert und wurde beendet.",
       crash: "Die Prüfung wurde unerwartet beendet. Vielleicht ist die Datei zu groß für diesen Browser.",
+      start: "Die Prüfung konnte nicht starten. Prüf deine Verbindung und setz sie dann fort. Die bisherigen Ergebnisse bleiben erhalten.",
+      rules: "Die Regeln konnten nicht geladen werden. Prüf deine Verbindung und setz die Prüfung dann fort. Die bisherigen Ergebnisse bleiben erhalten.",
     },
   },
 }
@@ -92,7 +96,10 @@ export const reasonOf = (e: BatchError, locale: Locale) => {
     case "size":
     case "timeout":
     case "crash":
+    case "start":
       return text[locale].error[e.kind]
+    case "rules":
+      return `${text[locale].error.rules} (${e.message})`
     case "NoMatchingRuleSet": // choosing a rule set is only possible on the home page
       return checker[locale].noRuleSet(e)
     default:
