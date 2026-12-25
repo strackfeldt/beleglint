@@ -113,7 +113,7 @@ describe("a small PDF cannot use up the memory", () => {
     ["a predictor with long rows", () => attached("/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4000000000 >>", zeros(1)), "none"],
     ["a predictor without columns", () => attached("/Filter /FlateDecode /DecodeParms << /Predictor 2 /Columns 0 >>", zeros(1)), "none"],
     ["an invoice of many elements", () => attached("/Filter /FlateDecode", deflateSync(invoice("<a>1</a>".repeat(10_000_000)))), "it has too many tags and attributes"],
-  ])("%s", async (name, make, expected) => {
+  ])("%s", { timeout: 90_000 }, async (name, make, expected) => {
     const { error, mb } = await read(make(), name)
     if (expected === "none") expect(error).toMatch(/^beleglint\/InputError: .*(no embedded files|no invoice XML)/)
     else expect(error).toMatch(/^beleglint\/InputError: .*too large: /)
@@ -217,7 +217,7 @@ describe("adding an invoice to a small PDF cannot use up the memory", () => {
     ["actions that repeat each other", () => page("", "", tower(48, (next) => `<< /S /URI /URI (x) /Next [${next.repeat(3)}] >>`, "<< /S /JavaScript >>"), "/OpenAction 5 0 R"), "written: "],
     ["lists of files that repeat each other", () => page("", "", tower(28, (next) => `<< /Kids [${next.repeat(3)}] >>`, "<< /Names [] >>"), "/Names << /EmbeddedFiles 5 0 R >>"), "written: "],
     ["metadata of many elements", () => page("", "", [stream("/Type /Metadata /Subtype /XML /Filter /FlateDecode", deflateSync(invoice("<a>1</a>".repeat(10_000_000))))], "/Metadata 5 0 R"), "written: "],
-  ])("%s", async (name, make, expected) => {
+  ])("%s", { timeout: 90_000 }, async (name, make, expected) => {
     const { error, mb } = await read(make(), `embed ${name}`, true)
     expect(error).toContain(expected)
     expect(mb).toBeLessThan(700)

@@ -232,6 +232,8 @@ export const CASES: Readonly<Record<string, Uint8Array>> = {
   "metadata without a type": withForm("/Metadata 6 0 R", draw, [stream("", "x")]),
   "metadata of an image": withImage("/Metadata 6 0 R", "x", undefined, [stream("/Subtype /XML", "<x/>")]),
   "form named Metadata": pdfOf("/Metadata Do", "/XObject << /Metadata 5 0 R >>", [form("")]),
+  "form named Metadata, without a type": pdfOf("/Metadata Do", "/XObject << /Metadata 5 0 R >>", [stream("/Subtype /Form /BBox [0 0 10 10] /Resources << >>", draw)]),
+  "drawings named like parts of a font": pdfOf("/CIDSet Do", "/XObject << /FontFile 5 0 R /CIDSet 5 0 R >>", [form("")]),
   "page of 2 points": pdfOf("", "", [], "", "/CropBox [0 0 2 2]"),
   "page with a damaged box": pdfOf("", "", [], "", "/CropBox 5"),
   "hidden action": pdfOf("", "", [], "/OpenAction << /S /Hide /T (A) >>"),

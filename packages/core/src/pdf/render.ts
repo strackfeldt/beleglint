@@ -69,6 +69,8 @@ interface Style {
   readonly bold?: boolean
   readonly grey?: boolean
   readonly align?: "right"
+  /** Not an amount, even if it looks like one: it may continue on the next line. */
+  readonly breaks?: boolean
 }
 interface Cell extends Style {
   readonly text: string
@@ -154,7 +156,8 @@ class Canvas {
   }
 
   /** The size at which no number in the text is wider than `width`. */
-  private fit({ text, width, size = 9, bold }: Cell): number {
+  private fit({ text, width, size = 9, bold, breaks }: Cell): number {
+    if (breaks) return size
     const font = bold ? this.bold : this.regular
     const widest = largest((text.match(NUMBER) ?? []).map((n) => font.width(n, size)))
     // Rounded down, as page content has two decimals.
@@ -316,7 +319,7 @@ const drawLines = (c: Canvas, v: InvoiceView) => {
   // The description gets what the other columns leave. If that is too little, the widest of them
   // become narrower and their numbers smaller.
   const others = [widest(c, t.quantity, of("quantity"), 90), widest(c, t.price, of("price"), 84), widest(c, t.vat, of("vat"), 56), widest(c, amountLabel, of("amount"), 96)]
-  const first = widest(c, t.position, of("position"), 48)
+  const first = Math.min(widest(c, t.position, of("position"), 48), 49)
   const space = RIGHT - LEFT - gap * 5 - first - 130
   let limit = Infinity
   for (let left = space, i = others.length, sorted = [...others].sort((a, b) => a - b); i > 0; i--) {
@@ -343,7 +346,7 @@ const drawLines = (c: Canvas, v: InvoiceView) => {
   c.header = header
   for (const line of v.lines) {
     c.row([
-      cell(0, line.position),
+      cell(0, line.position, { breaks: true }),
       [cell(1, line.name, { bold: true }), ...line.details.map((d) => cell(1, d, { size: 8, grey: true }))],
       cell(2, line.quantity),
       cell(3, line.price),
