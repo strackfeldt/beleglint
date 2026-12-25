@@ -198,8 +198,11 @@ for (const [what, count] of Object.entries(survived)) assert.ok(count >= 3, `too
     amount: change(sample, [/(<cbc:PayableAmount[^>]*>)1297.00/, "$1-1297.00"]),
     kind: change(sample, [/<cbc:DueDate>.*?<\/cbc:DueDate>/, ""], [/<cbc:InvoiceTypeCode>.*?<\/cbc:InvoiceTypeCode>/, ""], [/Invoice-2/g, "CreditNote-2"], [/(<\/?)Invoice\b/g, "$1CreditNote"], [/InvoiceLine/g, "CreditNoteLine"], [/InvoicedQuantity/g, "CreditedQuantity"]),
     payee: change(sample, ["<cac:PaymentMeans>", "<cac:PayeeParty><cac:PartyLegalEntity><cbc:RegistrationName>Alpha</cbc:RegistrationName></cac:PartyLegalEntity></cac:PayeeParty>$&"]),
+    due: change(sample, [/<cbc:DueDate>.*?<\/cbc:DueDate>/, ""], [/<cac:PaymentTerms>.*?<\/cac:PaymentTerms>|(?=<cac:TaxTotal>)/s, "<cac:PaymentTerms><cbc:Note>Bald</cbc:Note><cbc:PaymentDueDate>2026-12-31</cbc:PaymentDueDate></cac:PaymentTerms>"]),
+    "due in a wrong form": change(sample, [/<cbc:DueDate>.*?<\/cbc:DueDate>/, "<cbc:DueDate>31.12.2026</cbc:DueDate>"], [/<cac:PaymentTerms>.*?<\/cac:PaymentTerms>|(?=<cac:TaxTotal>)/s, "<cac:PaymentTerms><cbc:Note>Bald</cbc:Note></cac:PaymentTerms>"]),
   }
-  for (const [topic, xml] of Object.entries(changes)) {
+  for (const [name, xml] of Object.entries(changes)) {
+    const topic = name.split(" ")[0]!
     const original = await readInvoice(xml)
     const converted = await convertInvoice(Buffer.from(xml), "cii")
     assert.ok(converted.xml !== undefined, topic)

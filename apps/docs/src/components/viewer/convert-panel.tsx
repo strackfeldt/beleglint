@@ -125,7 +125,7 @@ const openQuestions = (original: ReadResult): ReadonlyArray<Question> => {
   return TOPICS.flatMap((topic): ReadonlyArray<Question> => {
     if (topic === "kind" && direction === undefined && !doubts.kind) return [[topic, "unknown"]]
     const kind = doubts[topic]?.kind
-    // An IBAN or a date in a wrong form is only left out, and listed as such. Without an amount or a payee, there would be another one.
+    // Anything else in a wrong form is left out; `changed` says so if it was the only one.
     return kind === "conflict" || (kind === "invalid" && (topic === "amount" || topic === "payee")) ? [[topic, kind]] : []
   })
 }

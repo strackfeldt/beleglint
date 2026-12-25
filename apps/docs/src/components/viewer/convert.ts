@@ -20,12 +20,14 @@ const ACCOUNT_DETAILS: ReadonlyArray<unknown> = ["bic", "text", "reference", "cr
 /** Whoever pays by the new file must not pay another amount, another one or into another account without knowing. */
 const changedPayment = (before: ReadResult, after: ReadResult, differences: ReadonlyArray<Difference>): ReadonlyArray<Topic> => {
   const { doubts, direction } = paymentFacts(before)
-  const { payee, payment } = before.invoice
+  const { dueDate, payee, payment } = before.invoice
+  const hasAccount = payment !== undefined && ["iban", "accountId", "cardNumber", "debtorIban"].some((field) => field in payment)
   const changed = new Set<Topic>()
   if (direction !== undefined && direction !== paymentFacts(after).direction) changed.add("kind")
-  // Named only where it cannot be read from: the new file would look as if there were none.
-  if (!payee && doubts.payee?.kind === "also") changed.add("payee")
-  if (!payment && doubts.account?.kind === "also") changed.add("account")
+  // Stated only where or how it cannot be read: the new file would look as if there were none.
+  if (!dueDate && doubts.due) changed.add("due")
+  if (!payee && doubts.payee) changed.add("payee")
+  if (doubts.account && (!payment || (!hasAccount && doubts.account.entries.some(({ term }) => term === "BT-84" || term === "BT-87" || term === "BT-91")))) changed.add("account")
   for (const { path: [part, field, detail] } of differences) {
     if ((part === "totals" && field === "due") || (part === "invoice" && field === "currency")) changed.add("amount")
     if (part !== "invoice") continue
