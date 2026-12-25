@@ -1,6 +1,6 @@
 ---
 title: Command line
-description: Check invoices with npx beleglint, on your machine or in CI.
+description: Check, read, create and convert invoices with npx beleglint, on your machine or in CI.
 ---
 
 ```package-install
@@ -84,6 +84,94 @@ New fields may be added; existing ones change only with a breaking release. Usag
 
 ```sh
 npx beleglint --json invoices/ | jq -r '.files[] | select(.status != "valid") | .file'
+```
+
+## Read, create and convert
+
+Three commands do more than check. Each takes one file, or `-` for standard input:
+
+```sh
+npx beleglint read invoice.pdf -o invoice.json
+npx beleglint create --syntax ubl input.json -o invoice.xml
+npx beleglint convert --to cii invoice.xml -o converted.xml
+```
+
+The result goes to standard output or, with `-o`, to a file. Messages always go to standard error, so the output can be piped. In Windows PowerShell 5, use `-o` instead of `>`, which would change the encoding.
+
+| Option | Effect |
+| --- | --- |
+| `-o`, `--output <file>` | Write to this file. It is written completely or not at all |
+| `--force` | Replace the file if it exists. Without this option, an existing file is an error |
+| `--json` | Print the [messages as JSON](#messages-as-json) |
+| `-h`, `--help` | Show the options of the command |
+
+A command is only recognised as the first word. To check a file or directory that is named `read`, `create` or `convert`, write `npx beleglint ./read`.
+
+### read
+
+Prints what [`readInvoice`](/docs/read) returns: `document`, `invoice`, `totals` and `unmapped`. Files in the invoice are Base64. The invoice is not checked.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Everything in the invoice is in the result |
+| `1` | The invoice was read and the result is written, but [`unmapped`](/docs/read#what-does-not-fit) is not empty. Standard error shows what is in it |
+| `2` | Wrong usage, not an invoice, or a file could not be read or written |
+
+If your script can deal with `unmapped`, accept 1 as well as 0.
+
+### create
+
+Writes an invoice from the [input of `createInvoice`](/docs/create) as JSON and checks it with the official rules. The file of an attachment (`content`) is Base64. `invoice` in the output of `read` has the same form:
+
+```sh
+npx beleglint read old.xml | jq '.invoice | .number = "RE-2026-0043"' | npx beleglint create --syntax cii -
+```
+
+| Option | Effect |
+| --- | --- |
+| `--syntax <ubl\|cii>` | Format of the invoice. Required |
+| `--profile <name>` | `xrechnung` (default) or `en16931` |
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | The invoice was created. There may be warnings |
+| `1` | The input has problems, or the rules reject the invoice. All problems are listed with the path of the field, such as `lines[0].unit`. Nothing is written |
+| `2` | Wrong usage, not JSON, or a file could not be read or written |
+
+### convert
+
+Reads an invoice, creates it in the other format, and compares the two with [`compareInvoices`](/docs/read#write-it-again). If they differ in anything, all differences are listed and nothing is written.
+
+| Option | Effect |
+| --- | --- |
+| `--to <ubl\|cii>` | Format of the result. Required |
+| `--profile <name>` | `xrechnung` or `en16931`. Default: `xrechnung` for an XRechnung, `en16931` for all others |
+| `--allow-differences` | Write the result even if it differs |
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | The invoice was converted. With `--allow-differences`, there may be differences, which are listed |
+| `1` | The result would differ, or it breaks the official rules. Nothing is written |
+| `2` | Wrong usage, not an invoice, or a file could not be read or written |
+
+- An invoice that breaks the rules is never written, with any option.
+- The other files in a PDF count as a difference. The pages of the PDF are not converted.
+- Another specification identifier, for example that of the current XRechnung version, is mentioned but is no difference.
+
+### Messages as JSON
+
+With `--json`, a command prints one object to standard error, also if all went well. Only wrong usage is reported as text.
+
+```ts
+interface Messages {
+  file: string // the input, or the output if that could not be written
+  written: boolean
+  error?: { name: string; message: string }
+  issues?: InvoiceIssue[] // create, convert: problems and warnings, with the path in the input
+  differences?: Difference[] // convert
+  specificationId?: { before?: string; after?: string } // convert, if it changed
+  unmapped?: number // read: how many entries the result has there
+}
 ```
 
 ## GitHub Actions
