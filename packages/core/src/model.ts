@@ -1,7 +1,7 @@
 // Schemas for the rule-set and manifest contracts (decoded at the boundary). Their TypeScript types
 // are declared in types.ts; the assertions at the end keep both in sync.
 import { Schema, SchemaTransformation } from "effect"
-import { knownRuleSets } from "./manifest.ts"
+import { KINDS, knownRuleSets } from "./manifest.ts"
 import type * as T from "./types.ts"
 
 export const Syntax = Schema.Literals(["ubl-invoice", "ubl-creditnote", "cii"])
@@ -70,16 +70,21 @@ const ManifestFields = Schema.Struct({
   files: Schema.Array(Schema.Struct({ path: Schema.String, sha256: Schema.String, bytes: Schema.Number })),
 })
 
+/** A rule set of a later version, which is left out. One of a known origin must be complete. */
+const LaterRuleSet = Schema.Struct({ origin: Schema.Struct({ kind: Schema.String.check(Schema.isPattern(new RegExp(`^(?!(?:${Object.keys(KINDS).join("|")})$)`, "u"))) }) })
+const WrittenRuleSets = Schema.Array(Schema.Union([RuleSet, LaterRuleSet]))
+const WrittenManifest = Schema.Struct({ ...ManifestFields.fields, ruleSets: WrittenRuleSets, publisherRuleSets: Schema.optionalKey(WrittenRuleSets) })
+
 /** manifest.json, or a manifest that was read before. Its lists of rule sets become one; see knownRuleSets. */
 export const Manifest = Object.assign(
-  Schema.Unknown.pipe(Schema.decodeTo(ManifestFields, SchemaTransformation.transform({ decode: (raw) => knownRuleSets(raw) as typeof ManifestFields.Encoded, encode: (manifest): unknown => manifest }))),
+  WrittenManifest.pipe(Schema.decodeTo(ManifestFields, SchemaTransformation.transform({ decode: (written) => knownRuleSets(written) as typeof ManifestFields.Encoded, encode: (manifest): typeof WrittenManifest.Type => manifest }))),
   { fields: ManifestFields.fields },
 )
 
 /** Check the shape of a manifest; throws an error saying what is wrong with it. */
 export const decodeManifest = (raw: unknown): T.Manifest => {
   try {
-    return Schema.decodeUnknownSync(Manifest)(raw)
+    return Schema.decodeUnknownSync(ManifestFields)(knownRuleSets(raw)) // with shorter messages than Manifest
   } catch (e) {
     throw new Error(`invalid manifest: ${(e as Error).message}`)
   }

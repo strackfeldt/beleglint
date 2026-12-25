@@ -357,10 +357,23 @@ describe("manifest.json", () => {
     }
   })
 
+  it("has a JSON Schema that says as much", () => {
+    const { schema, definitions } = Schema.toJsonSchemaDocument(ManifestSchema)
+    const text = JSON.stringify([schema, definitions])
+    expect(schema).toMatchObject({ type: "object", required: expect.arrayContaining(["syncedAt", "sources", "ruleSets", "files"]) })
+    for (const field of ["publisherRuleSets", "severityOverrides"]) expect(text).toContain(`"${field}"`)
+    // Only a rule set of another origin may be incomplete.
+    const other = new RegExp(JSON.parse(/"pattern":("(?:[^"\\\\]|\\\\.)*")/.exec(text)![1]!), "u")
+    expect(["later", "publishers", "publisher", "custom", "kosit-scenario", "en16931-standalone"].filter((k) => other.test(k))).toEqual(["later", "publishers"])
+    const manifest = readManifest(read())!
+    expect(Schema.decodeUnknownSync(ManifestSchema)(Schema.encodeSync(ManifestSchema)(manifest))).toEqual(manifest)
+  })
+
   it("may have rule sets of an unknown origin, which are not used", async () => {
     // Also with steps of a kind that is not known.
     const raw = withPublishers({ origin: { kind: "later" }, steps: [{ kind: "other" }] })
     expect(decodeManifest(raw)).toEqual(readManifest(raw))
+    expect(Schema.decodeUnknownSync(ManifestSchema)(raw)).toEqual(readManifest(raw))
     const v = createValidator({ rules: { manifest: async () => raw, file } })
     expect((await v.ruleSets()).filter((r) => r.id.startsWith("zugferd"))).toEqual([])
     expect((await v.validate(xr)).valid).toBe(true)
@@ -376,6 +389,7 @@ describe("manifest.json", () => {
     ["no list", () => ({ ...read(), publisherRuleSets: {} })],
     ["no origin", () => withPublishers({ origin: undefined })],
   ])("is an error with %s", async (_, raw) => {
+    expect(() => Schema.decodeUnknownSync(ManifestSchema)(raw())).toThrow()
     await expect(createValidator({ rules: { manifest: async () => raw(), file } }).validate(xr)).rejects.toMatchObject({ name: "beleglint/RuleFileError" })
   })
 })

@@ -57,7 +57,7 @@ const ruleSet = struct<RuleSet>(
   ["validUntil"],
 )
 
-const KINDS: Readonly<Record<RuleSet["origin"]["kind"], true>> = { "kosit-scenario": true, "en16931-standalone": true, publisher: true, custom: true }
+export const KINDS: Readonly<Record<RuleSet["origin"]["kind"], true>> = { "kosit-scenario": true, "en16931-standalone": true, publisher: true, custom: true }
 const isUnknownKind = (ruleSet: unknown): boolean => {
   const kind = (ruleSet as { origin?: { kind?: unknown } } | null)?.origin?.kind
   return typeof kind === "string" && !Object.hasOwn(KINDS, kind)
