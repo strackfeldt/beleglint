@@ -39,7 +39,15 @@ const decoder = new TextDecoder()
 
 export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity = 8 }: CoreOptions) => {
   let manifest: Promise<Manifest> | undefined
-  const getManifest = () => (manifest ??= rules.manifest())
+  const getManifest = () => {
+    if (manifest) return manifest
+    const loading = (manifest = rules.manifest())
+    // Reported to whoever waits for it. The next one tries again.
+    loading.catch(() => {
+      if (manifest === loading) manifest = undefined
+    })
+    return loading
+  }
   const ruleSets = async () => [...(await getManifest()).ruleSets, ...custom.map((c) => c.ruleSet)]
 
   /** Its files may differ from others of the same path. */
