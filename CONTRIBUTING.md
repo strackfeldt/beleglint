@@ -9,6 +9,7 @@
 | `packages/conformance` | — | comparison with KoSIT, generators, fuzzing |
 | `packages/perf` | — | performance tests, also against other validators |
 | `apps/docs` | — | the website in English and German: invoice checker, documentation and rule reference |
+| `apps/desktop` | — | the desktop app: check and create invoices, with a local MCP server |
 | `examples/cloudflare-worker` | — | beleglint in a Worker, tested in CI |
 
 ## Set up
@@ -19,6 +20,7 @@ pnpm --filter beleglint test
 pnpm --filter beleglint build                            # needed by the apps and the example
 pnpm --filter beleglint test:package                     # install the packed package like a user
 pnpm --filter @beleglint/docs dev                        # documentation on localhost:3000
+pnpm --filter @beleglint/desktop dev                     # desktop app
 node packages/rules/scripts/sync.ts --corpus             # test corpus
 pnpm --filter @beleglint/perf perf                       # needs a build
 cd packages/conformance && node --conditions=source src/cli.ts   # needs Java 21 for KoSIT
@@ -34,6 +36,16 @@ level, and accept/reject. CI posts the numbers as a comment on every pull reques
 
 The rule files stay unmodified. Where KoSIT's build of a rule differs from the published file, beleglint
 follows KoSIT; the few corrections are listed in [`errata.ts`](packages/core/src/schematron/errata.ts).
+
+## Releases
+
+1. A pull request with a user-visible change includes a changeset. [AGENTS.md](AGENTS.md) says when and how; it applies to people too.
+2. After the merge, `release.yml` opens or updates the pull request "Version packages" with the new versions and changelogs.
+3. Merging that one releases everything in it. `release.yml` publishes the packages to npm, and `desktop-release.yml`
+   builds the desktop app for Linux, Windows and macOS and publishes it on GitHub as `desktop-v<version>`.
+
+Installed desktop apps find the new release themselves. If building the app fails, run `desktop-release` again
+from the Actions tab.
 
 ## Languages
 

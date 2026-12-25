@@ -1,0 +1,30 @@
+import { contextBridge, ipcRenderer, webUtils } from "electron"
+import type { Api } from "../shared/types.ts"
+
+const on = <A>(channel: string, listener: (value: A) => void) => {
+  const handler = (_: unknown, value: A) => listener(value)
+  ipcRenderer.on(channel, handler)
+  return () => void ipcRenderer.off(channel, handler)
+}
+
+const api: Api = {
+  pathOf: (file) => webUtils.getPathForFile(file),
+  pickFiles: () => ipcRenderer.invoke("pickFiles"),
+  expand: (paths) => ipcRenderer.invoke("expand", paths),
+  check: (path, options) => ipcRenderer.invoke("check", path, options),
+  ruleSets: () => ipcRenderer.invoke("ruleSets"),
+  preview: (draft) => ipcRenderer.invoke("preview", draft),
+  save: (draft, syntax) => ipcRenderer.invoke("save", draft, syntax),
+  showInFolder: (path) => ipcRenderer.invoke("showInFolder", path),
+  mcp: () => ipcRenderer.invoke("mcp"),
+  setMcpEnabled: (enabled) => ipcRenderer.invoke("setMcpEnabled", enabled),
+  changeMcpPort: () => ipcRenderer.invoke("changeMcpPort"),
+  onMcp: (listener) => on("mcp", listener),
+  takeDraft: () => ipcRenderer.invoke("takeDraft"),
+  onDraft: (listener) => on("draft", listener),
+  update: () => ipcRenderer.invoke("update"),
+  onUpdate: (listener) => on("update", listener),
+  applyUpdate: () => ipcRenderer.invoke("applyUpdate"),
+}
+
+contextBridge.exposeInMainWorld("api", api)

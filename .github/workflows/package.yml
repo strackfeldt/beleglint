@@ -23,5 +23,8 @@ jobs:
       - run: pnpm --filter beleglint build
       - run: pnpm --filter beleglint test:package
       - run: pnpm --filter @beleglint/example-cloudflare-worker test
+      - run: pnpm --filter @beleglint/desktop typecheck
+      - run: pnpm --filter @beleglint/desktop test
+      - run: pnpm --filter @beleglint/desktop build
       - run: pnpm --filter @beleglint/docs test
       - run: pnpm --filter @beleglint/docs build

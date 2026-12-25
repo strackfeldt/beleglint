@@ -1,0 +1,127 @@
+import { useCallback, useEffect, useState } from "react"
+import { BotIcon, DownloadIcon, FileCheckIcon, FilePenLineIcon, SparklesIcon } from "lucide-react"
+import { toast } from "sonner"
+import icon from "../../../../assets/icon.svg"
+import type { Locale } from "../shared/decimal"
+import { getAt, newDraft } from "../shared/draft"
+import type { Draft, Update } from "../shared/types"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Toaster } from "@/components/ui/sonner"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { CheckTab } from "./check-tab"
+import { CreateTab } from "./create-tab"
+import { today, useStored } from "./lib/hooks"
+import { LocaleContext, texts } from "./lib/text"
+import { McpTab } from "./mcp-tab"
+
+const isDraft = (value: unknown): value is Draft => typeof value === "object" && value !== null && !Array.isArray(value)
+
+export function App() {
+  const [locale, setLocale] = useStored<Locale>("locale", () => (navigator.language.startsWith("de") ? "de" : "en"), (v): v is Locale => v === "de" || v === "en")
+  const t = texts[locale]
+  const [tab, setTab] = useState("check")
+  const [draft, setDraft] = useStored<Draft>("draft", () => newDraft(today()), isDraft)
+  const [offer, setOffer] = useState<Draft | null>(null)
+  const [update, setUpdate] = useState<Update | null>(null)
+  const [dropped, setDropped] = useState<ReadonlyArray<string>>([])
+
+  useEffect(() => void (document.documentElement.lang = locale), [locale])
+
+  useEffect(() => {
+    // Leaves an earlier offer alone when there is nothing new.
+    const take = () => void window.api.takeDraft().then((next) => next && setOffer(next))
+    take()
+    return window.api.onDraft(take)
+  }, [])
+
+  useEffect(() => {
+    void window.api.update().then((found) => found && setUpdate(found))
+    return window.api.onUpdate(setUpdate)
+  }, [])
+
+  const replaceDraft = useCallback(
+    (next: Draft, message: string) => {
+      const previous = draft
+      setDraft(next)
+      toast(message, { action: { label: t.undo, onClick: () => setDraft(previous) } })
+    },
+    [draft, setDraft, t],
+  )
+
+  return (
+    <LocaleContext value={locale}>
+      <Tabs
+        value={tab}
+        onValueChange={setTab}
+        className="h-screen gap-0 overflow-hidden"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault()
+          const paths = [...e.dataTransfer.files].map(window.api.pathOf).filter(Boolean)
+          if (!paths.length) return
+          setDropped(paths)
+          setTab("check")
+        }}
+      >
+        <header className="flex shrink-0 items-center gap-4 border-b px-4 py-2.5">
+          <img src={icon} alt="" className="size-7" />
+          <TabsList>
+            <TabsTrigger value="check" className="px-3">
+              <FileCheckIcon /> {t.tabs.check}
+            </TabsTrigger>
+            <TabsTrigger value="create" className="px-3">
+              <FilePenLineIcon /> {t.tabs.create}
+            </TabsTrigger>
+            <TabsTrigger value="mcp" className="px-3">
+              <BotIcon /> {t.tabs.mcp}
+            </TabsTrigger>
+          </TabsList>
+          {update && (
+            <Button variant="outline" size="sm" className="ml-auto" onClick={() => void window.api.applyUpdate()}>
+              <DownloadIcon /> {t.update[update.action](update.version)}
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" className={update ? undefined : "ml-auto"} lang={locale === "de" ? "en" : "de"} onClick={() => setLocale(locale === "de" ? "en" : "de")}>
+            {t.language}
+          </Button>
+        </header>
+
+        {offer && (
+          <Alert className="flex items-center gap-3 rounded-none border-x-0 border-t-0">
+            <SparklesIcon className="size-4 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <AlertTitle>{t.offer.title(typeof getAt(offer, ["number"]) === "string" ? (offer.number as string) : undefined)}</AlertTitle>
+              <AlertDescription>{t.offer.about}</AlertDescription>
+            </div>
+            <Button variant="ghost" onClick={() => setOffer(null)}>
+              {t.offer.dismiss}
+            </Button>
+            <Button
+              onClick={() => {
+                // The user's own company and payment details stay unless the assistant sent others.
+                replaceDraft({ ...newDraft(today(), draft), ...offer }, t.offer.opened)
+                setOffer(null)
+                setTab("create")
+              }}
+            >
+              {t.offer.open}
+            </Button>
+          </Alert>
+        )}
+
+        {/* Kept mounted, so that switching tabs loses neither results nor messages. */}
+        <TabsContent value="check" keepMounted className="min-h-0">
+          <CheckTab dropped={dropped} />
+        </TabsContent>
+        <TabsContent value="create" keepMounted className="min-h-0">
+          <CreateTab draft={draft} onChange={setDraft} onReplace={replaceDraft} />
+        </TabsContent>
+        <TabsContent value="mcp" keepMounted className="min-h-0 overflow-y-auto">
+          <McpTab />
+        </TabsContent>
+      </Tabs>
+      <Toaster position="bottom-left" offset={{ bottom: 72, left: 24 }} />
+    </LocaleContext>
+  )
+}

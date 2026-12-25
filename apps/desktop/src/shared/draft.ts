@@ -1,0 +1,86 @@
+// Editing an invoice that is still incomplete. The form changes single fields by path and leaves
+// the rest alone, so fields without an input, for example from an assistant, are not lost.
+import type { Draft } from "./types.ts"
+
+export type Path = ReadonlyArray<string | number>
+type Container = Record<string | number, unknown>
+
+/** `["lines", 1, "unit"]` → `lines[1].unit`, like formatPath of beleglint/create. */
+export const formatPath = (path: Path): string => path.map((p, i) => (typeof p === "number" ? `[${p}]` : i ? `.${p}` : p)).join("")
+
+const isContainer = (value: unknown): value is Container => typeof value === "object" && value !== null
+const isEmpty = (value: unknown) => value === undefined || value === "" || (isContainer(value) && Object.keys(value).length === 0)
+
+export const getAt = (value: unknown, path: Path): unknown => path.reduce<unknown>((v, key) => (isContainer(v) ? v[key] : undefined), value)
+
+const put = (container: unknown, [key, ...rest]: Path, value: unknown, keepItems: boolean): unknown => {
+  if (key === undefined) return value
+  const child = put(isContainer(container) ? container[key] : undefined, rest, value, false)
+  if (typeof key === "number") {
+    const items = Array.isArray(container) ? [...container] : []
+    if (isEmpty(child) && !keepItems) return items.filter((_, i) => i !== key)
+    items[key] = child
+    return items
+  }
+  const { [key]: _, ...others } = (isContainer(container) ? container : {}) as Container
+  return isEmpty(child) ? others : { ...container as Container, [key]: child }
+}
+
+/** Sets a field. An empty value removes it and every object that is empty then; an invoice must not hold empty fields. */
+export const setAt = (draft: Draft, path: Path, value: unknown): Draft => {
+  if (path[0] !== "lines") return put(draft, path, value, false) as Draft
+  // A line stays when its last field is cleared: the user is still writing it.
+  const lines = put(draft.lines, path.slice(1), value, true)
+  return { ...draft, lines }
+}
+
+export const newLine = () => ({ unit: "C62", vat: { category: "S", rate: "19" } })
+
+/** A new invoice for the same seller. */
+export const newDraft = (today: string, previous: Draft = {}): Draft => ({
+  typeCode: "380",
+  issueDate: today,
+  seller: previous.seller ?? { address: { country: "DE" }, electronicAddress: { scheme: "EM" } },
+  buyer: { address: { country: "DE" }, electronicAddress: { scheme: "EM" } },
+  payment: previous.payment ?? { method: "transfer" },
+  lines: [newLine()],
+})
+
+/** Adds the objects a missing field belongs to, so that the message is about the field and not the whole group. */
+export const withGroups = (draft: Draft): Draft => {
+  const object = (value: unknown) => (isContainer(value) ? value : {}) as Container
+  const [seller, buyer] = [object(draft.seller), object(draft.buyer)]
+  const party = (p: Container) => ({ ...p, address: object(p.address), electronicAddress: object(p.electronicAddress) })
+  return {
+    ...draft,
+    seller: { ...party(seller), contact: object(seller.contact) },
+    buyer: party(buyer),
+    payment: object(draft.payment),
+    lines: (Array.isArray(draft.lines) ? draft.lines : []).map((l) => ({ ...object(l), vat: object(object(l).vat) })),
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+
+const party = (name: string) => [
+  ...["name", "address.line1", "address.postalCode", "address.city", "address.country", "vatId", "registrationId.value", "electronicAddress.scheme", "electronicAddress.value"].map((f) => `${name}.${f}`),
+]
+/** The fields that have an input. `*` is any line. */
+const inForm = new Set([
+  ...["number", "typeCode", "issueDate", "dueDate", "buyerReference", "orderReference", "paymentTerms", "prepaidAmount", "notes.0"],
+  ...["precedingInvoices.0.number", "precedingInvoices.0.issueDate", "delivery.date", "delivery.name", "delivery.address.line1", "delivery.address.postalCode", "delivery.address.city", "delivery.address.country"],
+  ...party("seller"),
+  ...["taxNumber", "contact.name", "contact.phone", "contact.email"].map((f) => `seller.${f}`),
+  ...party("buyer"),
+  ...["method", "iban", "bic", "accountName", "mandateId", "creditorId", "debtorIban", "code"].map((f) => `payment.${f}`),
+  ...["name", "description", "quantity", "unit", "unitPrice", "vat.category", "vat.rate", "vat.exemptionReason"].map((f) => `lines.*.${f}`),
+])
+const groups = new Set([...inForm].flatMap((f) => f.split(".").map((_, i, parts) => parts.slice(0, i).join("."))))
+
+/** What the draft holds and the form does not show. It ends up in the invoice, so the user must see it. */
+export const extras = (value: unknown, path: Path = []): ReadonlyArray<{ readonly path: Path; readonly value: unknown }> => {
+  const name = path.map((p, i) => (path[0] === "lines" && i === 1 ? "*" : p)).join(".")
+  if (inForm.has(name)) return []
+  if (!groups.has(name) || !isContainer(value)) return [{ path, value }]
+  return Object.entries(value).flatMap(([key, child]) => extras(child, [...path, Array.isArray(value) ? Number(key) : key]))
+}
