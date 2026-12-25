@@ -1,7 +1,7 @@
 // What the panel at the top may state as certain: who owes whom, how much, until when, to whom and how.
 // The reader reports whatever it did not understand or found twice. Here it is sorted by what it is about.
 import type { ReadResult, UnmappedContent } from "beleglint/read"
-import { isNegative, isPositive } from "./format.ts"
+import { iban, isNegative, isPositive, sameNumber } from "./format.ts"
 
 export type Topic = "kind" | "amount" | "due" | "payee" | "account"
 /** Values about one topic that are not in the invoice as it was read. */
@@ -47,6 +47,49 @@ const DETAILS = /Address|Contact|Communication|Tax/
 /** The date in an entry as YYYY-MM-DD; CII writes it without hyphens. */
 export const dateIn = (value: string) => value.trim().replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3")
 
+/** A second copy of a value that was read breaks a rule, but it says nothing else. */
+const isCopy = (topic: Topic, u: UnmappedContent, place: string, { invoice, totals }: ReadResult): boolean => {
+  if (u.reason !== "repeated") return false
+  const value = u.value.trim()
+  const { payee, payment } = invoice
+  const same = (...read: ReadonlyArray<string | undefined>) => read.some((r) => r !== undefined && r.trim() === value)
+  switch (topic) {
+    case "kind":
+      return same(invoice.typeCode)
+    case "due":
+      return /Date/.test(place) && dateIn(value) === invoice.dueDate
+    case "amount":
+      if (/CurrencyCode$/.test(place)) return same(invoice.currency)
+      return totals.due !== undefined && sameNumber(value, totals.due) && (u.attributes?.currencyID ?? invoice.currency) === invoice.currency
+    case "payee":
+      // If two differed as a whole, none would have been read.
+      if (!payee) return same(invoice.seller?.name)
+      return DETAILS.test(place) || (/Name$/.test(place) ? same(payee.name) : same(payee.identifier?.value, payee.registrationId?.value))
+    case "account": {
+      if (!payment) return false
+      if (/(PaymentMeansCode|PaymentMeans\/TypeCode)$/.test(place)) return same(payment.code)
+      if (/(PaymentReference|PaymentID)$/.test(place)) return same(payment.reference)
+      if (payment.method === "transfer") {
+        if (u.term === "BT-84") return same(payment.accountId) || (payment.iban !== undefined && iban(payment.iban) === iban(value))
+        return (u.term === "BT-85" && same(payment.accountName)) || (u.term === "BT-86" && same(payment.bic))
+      }
+      if (payment.method === "card") return (u.term === "BT-87" && same(payment.cardNumber)) || (u.term === "BT-88" && same(payment.cardholder))
+      if (payment.method === "sepa-direct-debit")
+        return (u.term === "BT-89" && same(payment.mandateId)) || (u.term === "BT-90" && same(payment.creditorId)) || (u.term === "BT-91" && payment.debtorIban !== undefined && iban(payment.debtorIban) === iban(value))
+      return false
+    }
+  }
+}
+
+/** Whether nothing distinguishes the payee from the seller. */
+export const isSeller = ({ payee, seller }: ReadResult["invoice"]): boolean => {
+  if (!payee || !seller) return false
+  const isSame = (a: { readonly value?: string; readonly scheme?: string }, b: typeof a | undefined) => a.value === b?.value && a.scheme === b?.scheme
+  if (payee.name !== undefined && payee.name.trim() !== seller.name?.trim()) return false
+  if (payee.identifier && !seller.identifiers?.some((id) => isSame(payee.identifier!, id))) return false
+  return !payee.registrationId || isSame(payee.registrationId, seller.registrationId)
+}
+
 const topicOf = (u: UnmappedContent, place: string, { invoice }: ReadResult): Topic | undefined => {
   const isLoose = u.reason === "no-field"
   if (u.term !== undefined && PAYMENT_TERMS.includes(u.term)) return "account"
@@ -77,9 +120,9 @@ export const paymentFacts = (result: ReadResult): PaymentFacts => {
   let termsUnclear = false
   for (const u of unmapped) {
     const place = placeOf(u.location)
-    if (u.reason !== "no-field" && /^(PaymentTerms\/Note|SpecifiedTradePaymentTerms\/Description)$/.test(place)) termsUnclear = true
+    if (u.reason !== "no-field" && /^(PaymentTerms\/Note|SpecifiedTradePaymentTerms\/Description)$/.test(place) && u.value !== invoice.paymentTerms) termsUnclear = true
     const topic = topicOf(u, place, result)
-    if (topic) (found[topic] ??= []).push(u)
+    if (topic && !isCopy(topic, u, place, result)) (found[topic] ??= []).push(u)
   }
   const doubts: Partial<Record<Topic, Doubt>> = {}
   for (const [topic, entries] of Object.entries(found) as Array<[Topic, UnmappedContent[]]>) {

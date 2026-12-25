@@ -200,6 +200,36 @@ await test("the amount, the account and the method", async () => {
   hasNot(await show(swap(ubl, [means, `${means}${means.replace(/DE\d+/, second)}`])), "contradicts")
 })
 
+await test("identical copies", async () => {
+  // They break a rule, but do not contradict anything.
+  const twice = (xml: string, element: RegExp) => swap(xml, [element, "$&$&"])
+  for (const element of [/<cbc:InvoiceTypeCode>.*?<\/cbc:InvoiceTypeCode>/, /<cbc:DueDate>.*?<\/cbc:DueDate>/, /<cbc:PayableAmount.*?<\/cbc:PayableAmount>/, /<cbc:DocumentCurrencyCode>.*?<\/cbc:DocumentCurrencyCode>/, /<cbc:PaymentMeansCode>.*?<\/cbc:PaymentMeansCode>/, ACCOUNT, /<cac:LegalMonetaryTotal>.*?<\/cac:LegalMonetaryTotal>/s, /<cbc:RegistrationName>Musterbüro GmbH<\/cbc:RegistrationName>/])
+    for (const locale of ["en", "de"] as const) {
+      const page = await show(twice(ubl, element), locale)
+      hasNot(page, /contradicts|widerspricht/)
+      has(page, `${locale === "en" ? "Payee" : "Empfänger"} ${SELLER}`, "DE02 1203 0000 0000 2020 51")
+    }
+  for (const element of [/<ram:TypeCode>380<\/ram:TypeCode>/, /<ram:DuePayableAmount.*?<\/ram:DuePayableAmount>/, /<ram:DueDateDateTime>.*?<\/ram:DueDateDateTime>/s]) hasNot(await show(twice(cii, element)), "contradicts")
+  const alpha = party(called("Alpha") + "<cac:PostalAddress><cbc:CityName>Bonn</cbc:CityName></cac:PostalAddress>")
+  const page = await show(withPayee(alpha, alpha))
+  has(page, "Pay to someone other than the seller Alpha")
+  hasNot(page, "contradicts")
+  // The same amount in another currency is another amount.
+  contradicts(await show(swap(ubl, [PAYABLE, PAYABLE + PAYABLE.replace("EUR", "USD")])), "the amount due")
+  // One of three is different.
+  contradicts(await show(swap(ubl, [DUE, `${DUE}${DUE}<cbc:DueDate>2027-01-15</cbc:DueDate>`])), "the due date")
+})
+
+await test("a payee who is the seller", async () => {
+  const id = (value: string) => `<cac:PartyIdentification><cbc:ID>${value}</cbc:ID></cac:PartyIdentification>`
+  const withId = swap(ubl, [/<cbc:EndpointID schemeID="EM">rechnung@.*?<\/cbc:EndpointID>/, `$&${id("SUP-42")}`])
+  const payee = (xml: string, inside: string) => show(swap(xml, ["<cac:PaymentMeans>", `${party(inside)}<cac:PaymentMeans>`]))
+  for (const page of [await payee(ubl, called(SELLER)), await payee(withId, id("SUP-42") + called(SELLER)), await payee(withId, id("SUP-42"))]) hasNot(page, "someone other", "not the seller")
+  has(await payee(withId, id("SUP-42") + called(SELLER)), `Payee ${SELLER}`, "SUP-42")
+  // The same name with another number may be someone else.
+  has(await payee(withId, id("SUP-43") + called(SELLER)), "Pay to someone other than the seller", "SUP-43")
+})
+
 await test("6. a check that never ends", async () => {
   const { invoiceCheck } = await import("../src/components/viewer/check-invoice.ts")
   const workers: Array<{ stopped: boolean }> = []

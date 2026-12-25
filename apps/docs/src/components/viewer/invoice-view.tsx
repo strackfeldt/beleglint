@@ -5,7 +5,7 @@ import { flushSync } from "react-dom"
 import type { ReadResult, ReceivedAdjustment, ReceivedAttachment, ReceivedBankAccount, ReceivedInvoice, ReceivedLine, ReceivedPayment, ReceivedVat, UnmappedContent } from "beleglint/read"
 import type { Locale } from "@/lib/i18n"
 import { formats, iban, isNegative, isPositive, opposite, percentage, sameNumber, type Formats } from "./format"
-import { dateIn, paymentFacts, placeOf, type Doubt, type PaymentFacts, type Topic } from "./payment"
+import { dateIn, isSeller, paymentFacts, placeOf, type Doubt, type PaymentFacts, type Topic } from "./payment"
 import { codeInWords, kindOf, own, pathOf, termOf, text, unitOf, type ViewerText } from "./text"
 import { safeFileName, save, webAddress } from "./untrusted"
 
@@ -186,6 +186,7 @@ function Payment({ result, facts: { doubts, direction, owes, termsUnclear }, wor
   const isSure = (topic: Topic) => !doubts[topic] || doubts[topic].kind === "also"
   const sum = due === undefined || !isSure("amount") ? undefined : f.money(due, invoice.currency)
   const payeeFacts: Fact[] = payee ? [[t.identifier, identifier(payee.identifier, t)], [t.registration, identifier(payee.registrationId, t)]] : []
+  const isOther = payee !== undefined && !isSeller(invoice)
   // Only if nothing in the file says otherwise.
   const seller = !payee && !doubts.payee && owes ? invoice.seller?.name : undefined
   const ways = payment ? waysToPay(payment, seller, words) : []
@@ -213,7 +214,7 @@ function Payment({ result, facts: { doubts, direction, owes, termsUnclear }, wor
       <div className="how-to-pay">
         {payment?.method === "sepa-direct-debit" && owes && isSure("account") && <p className="strong">{t.collected}</p>}
         {doubt("payee", isSure("payee") ? [] : [[t.payee, payee?.name], ...payeeFacts])}
-        {payee && isSure("payee") && owes !== false && (
+        {payee && isSure("payee") && isOther && owes !== false && (
           <div className="payee">
             <p className="strong">{owes ? t.otherPayee : t.payeeNamed}</p>
             <p className="name">{payee.name ?? missing}</p>
@@ -221,7 +222,7 @@ function Payment({ result, facts: { doubts, direction, owes, termsUnclear }, wor
             <p>{t.otherPayeeHint(invoice.seller?.name ?? t.seller)}</p>
           </div>
         )}
-        {payee && isSure("payee") && owes === false && <Facts items={[[t.payee, payee.name ?? missing], ...payeeFacts]} />}
+        {payee && isSure("payee") && (!isOther || owes === false) && <Facts items={[[t.payee, payee.name ?? missing], ...payeeFacts]} />}
         {isSure("account") ? payment ? <Facts items={ways} /> : !doubts.account && <p>{t.noPayment}</p> : null}
         {doubt("account", isSure("account") ? [] : ways)}
         <Facts items={[[t.terms, termsUnclear ? missing : invoice.paymentTerms && <span className="text">{invoice.paymentTerms}</span>]]} />
