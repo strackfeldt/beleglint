@@ -62,6 +62,9 @@ html > body[data-scroll-locked] {
 figure.shiki {
   margin-block: 0.75rem;
 }
+[role="tabpanel"] > figure.shiki {
+  margin-block: 0;
+}
 
 /* XPath expressions are one long line. */
 .wrap-code code,

@@ -7,14 +7,16 @@ import { AppTour, type Stop } from "@/components/home/app-tour"
 import { CheckButton } from "@/components/home/check-button"
 import { Downloads } from "@/components/home/downloads"
 import { button, link } from "@/components/home/styles"
+import { Install } from "@/components/install"
 import samples from "@/generated/samples.json"
 import { localize, type Locale, type Localized } from "@/lib/i18n"
 import { businessRules, shortTitle } from "@/lib/rules"
 import { Footer } from "./footer"
 
-const validate = `import { validate } from "beleglint"
+const validate = `import { readFile } from "node:fs/promises"
+import { validate } from "beleglint"
 
-const report = await validate(xmlOrPdfBytes)
+const report = await validate(await readFile("invoice.xml"))
 
 report.valid     // false
 report.findings  // [{ ruleId: "BR-CO-16", … }]`
@@ -49,7 +51,7 @@ const en = {
   ] satisfies ReadonlyArray<Stop>,
   code: "In your software",
   codeText: "A TypeScript library for Node, browsers and Cloudflare Workers. No Java, no server to run.",
-  codeLinks: [["Quick start", "/docs"], ["Create invoices", "/docs/create"], ["Command line", "/docs/cli"], ["Cloudflare Workers", "/docs/cloudflare-workers"]] as ReadonlyArray<readonly [label: string, url: string]>,
+  codeLinks: [["Quick start", "/docs"], ["Node.js", "/docs/node"], ["Create invoices", "/docs/create"], ["Command line", "/docs/cli"], ["Cloudflare Workers", "/docs/cloudflare-workers"]] as ReadonlyArray<readonly [label: string, url: string]>,
   validate: "Check an invoice",
   create: "Create an XRechnung, with totals calculated",
   terminal: "Check files from the command line",
@@ -57,9 +59,17 @@ const en = {
   trustText: "beleglint does not rewrite the rules. It runs the published EN 16931 and XRechnung rule files. Every change is compared with the official KoSIT validator on more than 1,000 invoices before release, and a single difference fails the check.",
   conformance: "How the comparison works",
   checkedTitle: "Checked",
-  checked: ["XRechnung 3.0 in UBL and CII, including the extension", "EN 16931 invoices and credit notes", "ZUGFeRD and Factur-X PDFs with the EN 16931 or XRECHNUNG profile"],
+  checked: [
+    ["XRechnung 3.0", "UBL and CII, including the extension"],
+    ["EN 16931", "Invoices and credit notes"],
+    ["ZUGFeRD and Factur-X", "PDFs, profile EN 16931 or XRECHNUNG"],
+  ] as ReadonlyArray<readonly [name: string, detail: string]>,
   notCheckedTitle: "Not checked",
-  notChecked: ["ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED", "Whether a PDF is valid PDF/A-3", "Whether the PDF shows the same amounts as its XML"],
+  notChecked: [
+    ["Other ZUGFeRD profiles", "MINIMUM, BASIC WL, BASIC and EXTENDED"],
+    ["PDF/A-3", "Whether the PDF file follows the standard"],
+    ["The visible PDF", "Whether its amounts match the XML"],
+  ] as ReadonlyArray<readonly [name: string, detail: string]>,
   rules: "Every rule has a page",
   rulesText: (n: number) => `What the rule means, where it looks in the XML, and for common mistakes how to fix them. ${n} business rules in all.`,
   allRules: "All rules",
@@ -86,7 +96,7 @@ const text: Localized<typeof en> = {
     ],
     code: "In deiner Software",
     codeText: "Eine TypeScript-Bibliothek für Node, Browser und Cloudflare Workers. Ohne Java und ohne eigenen Server.",
-    codeLinks: [["Schnellstart", "/docs"], ["Rechnungen erstellen", "/docs/create"], ["Kommandozeile", "/docs/cli"], ["Cloudflare Workers", "/docs/cloudflare-workers"]],
+    codeLinks: [["Schnellstart", "/docs"], ["Node.js", "/docs/node"], ["Rechnungen erstellen", "/docs/create"], ["Kommandozeile", "/docs/cli"], ["Cloudflare Workers", "/docs/cloudflare-workers"]],
     validate: "Eine Rechnung prüfen",
     create: "Eine XRechnung erstellen, Summen inklusive",
     terminal: "Dateien auf der Kommandozeile prüfen",
@@ -95,9 +105,17 @@ const text: Localized<typeof en> = {
       "beleglint schreibt die Regeln nicht neu. Es führt die veröffentlichten Regeldateien zu EN 16931 und XRechnung aus. Jede Änderung wird vor der Veröffentlichung an mehr als 1.000 Rechnungen mit dem offiziellen KoSIT-Validator verglichen, und schon eine einzige Abweichung gilt als Fehler.",
     conformance: "So funktioniert der Vergleich",
     checkedTitle: "Geprüft",
-    checked: ["XRechnung 3.0 in UBL und CII, auch mit Extension", "Rechnungen und Gutschriften nach EN 16931", "ZUGFeRD- und Factur-X-PDFs mit dem Profil EN 16931 oder XRECHNUNG"],
+    checked: [
+      ["XRechnung 3.0", "UBL und CII, auch mit Extension"],
+      ["EN 16931", "Rechnungen und Gutschriften"],
+      ["ZUGFeRD und Factur-X", "PDFs mit Profil EN 16931 oder XRECHNUNG"],
+    ],
     notCheckedTitle: "Nicht geprüft",
-    notChecked: ["Die ZUGFeRD-Profile MINIMUM, BASIC WL, BASIC und EXTENDED", "Ob ein PDF gültiges PDF/A-3 ist", "Ob das PDF dieselben Beträge zeigt wie sein XML"],
+    notChecked: [
+      ["Andere ZUGFeRD-Profile", "MINIMUM, BASIC WL, BASIC und EXTENDED"],
+      ["PDF/A-3", "Ob die PDF-Datei den Standard einhält"],
+      ["Das sichtbare PDF", "Ob es dieselben Beträge zeigt wie das XML"],
+    ],
     rules: "Jede Regel hat eine Seite",
     rulesText: (n) => `Was die Regel bedeutet, wo sie im XML nachsieht und wie du häufige Fehler behebst. Insgesamt ${n} Geschäftsregeln.`,
     allRules: "Alle Regeln",
@@ -161,7 +179,7 @@ export function Home({ locale }: { locale: Locale }) {
               {t.code}
             </h2>
             <p className={`mt-4 ${lead}`}>{t.codeText}</p>
-            <ServerCodeBlock lang="bash" code="npm install beleglint" />
+            <Install name="beleglint" />
             <ul className="mt-6 flex flex-col gap-2">
               {t.codeLinks.map(([label, url]) => (
                 <li key={url}>
@@ -213,12 +231,15 @@ export function Home({ locale }: { locale: Locale }) {
             <div key={title}>
               <h3 className="pb-3 font-medium">{title}</h3>
               <ul>
-                {items.map((item) => (
-                  <li key={item} className="flex gap-3 border-t py-3 text-[15px]">
+                {items.map(([name, detail]) => (
+                  <li key={name} className="flex gap-3 border-t py-3 text-[15px]">
                     <svg aria-hidden="true" viewBox="0 0 16 16" className={`mt-1 size-4 shrink-0 ${yes ? "text-fd-primary" : "text-fd-muted-foreground"}`} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <path d={yes ? "m3 8.5 3.2 3.2L13 4.8" : "M4 8h8"} />
                     </svg>
-                    {item}
+                    <div>
+                      <p>{name}</p>
+                      <p className="text-sm text-fd-muted-foreground">{detail}</p>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -244,7 +265,7 @@ export function Home({ locale }: { locale: Locale }) {
         <ul className="mt-14 grid gap-x-12 md:grid-cols-2">
           {commonRules.map((id) => (
             <li key={id} className="border-t">
-              <Link href={localize(locale, `/rules/${id}`)} prefetch={false} className="grid grid-cols-[6rem_1fr] gap-4 py-3 text-[15px] transition-colors hover:bg-fd-muted">
+              <Link href={localize(locale, `/rules/${id}`)} prefetch={false} className="grid gap-x-4 py-3 text-[15px] sm:grid-cols-[6rem_1fr] transition-colors hover:bg-fd-muted">
                 <span className="text-fd-muted-foreground">{id}</span>
                 <span className="first-letter:uppercase">{shortTitle(id, locale)}</span>
               </Link>

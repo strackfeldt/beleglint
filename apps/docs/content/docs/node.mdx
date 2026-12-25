@@ -1,0 +1,68 @@
+---
+title: Node.js
+description: Check uploaded invoices in a Node server.
+---
+
+In Node, beleglint finds its rule files by itself, so there is nothing to copy or configure.
+
+## 1. Install
+
+```package-install
+npm install beleglint
+```
+
+Node 20.6 or later. To check a single file in a script, see the [quick start](/docs#validate-a-file).
+
+## 2. Check uploads
+
+This server needs no other package. It takes an XML or PDF file and answers with the [report](/docs/report) as JSON:
+
+```js title="server.mjs"
+import { createServer } from "node:http"
+import { buffer } from "node:stream/consumers"
+import { createValidator, InputError, NoMatchingRuleSet } from "beleglint"
+
+const validator = createValidator()
+// optional: compile before the first request
+await validator.warmUp("xrechnung-ubl-invoice")
+
+const server = createServer(async (request, response) => {
+  const reply = (status, body) => {
+    response.writeHead(status, { "content-type": "application/json" })
+    response.end(JSON.stringify(body))
+  }
+  if (request.method !== "POST") return reply(405, { error: "Use POST" })
+  try {
+    reply(200, await validator.validate(await buffer(request)))
+  } catch (error) {
+    // The file is the problem, not the server.
+    if (error instanceof InputError || error instanceof NoMatchingRuleSet) {
+      return reply(422, { error: error.message })
+    }
+    console.error(error)
+    reply(500, { error: "The invoice could not be checked" })
+  }
+})
+
+server.listen(3000)
+```
+
+Create the validator once and keep it. It compiles the rules for the first invoice of a kind and reuses them afterwards.
+
+An invalid invoice is still a normal answer, with `"valid": false` in the report. Only files that cannot be checked at all, such as a PDF without an embedded invoice, end up in `catch`. [All errors](/docs/errors)
+
+## 3. Try it
+
+Start the server, download the [broken sample invoice](/samples/broken.xml) and send it from a second terminal:
+
+```sh
+node server.mjs
+```
+
+```sh
+curl --data-binary @broken.xml http://localhost:3000
+```
+
+The server reads each upload into memory. Before you make it public, limit the size of uploads.
+
+In a framework, only the reading of the file changes: pass the bytes of the upload to `validator.validate`.

@@ -8,6 +8,7 @@
     "---Create invoices---",
     "create",
     "---Where it runs---",
+    "node",
     "browser",
     "cloudflare-workers",
     "effect",

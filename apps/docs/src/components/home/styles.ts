@@ -1,5 +1,5 @@
 const base =
-  "inline-flex h-10 items-center justify-center rounded-md px-4 text-[15px] font-medium whitespace-nowrap transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-offset-2 focus-visible:ring-offset-fd-background"
+  "inline-flex h-10 items-center justify-center rounded-full px-5 text-[15px] font-medium whitespace-nowrap transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-offset-2 focus-visible:ring-offset-fd-background"
 
 export const button = {
   primary: `${base} bg-fd-primary text-fd-primary-foreground hover:bg-fd-primary/90`,
