@@ -313,11 +313,10 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
         visit(x)
       }
       // Descriptions of single parts would have to follow the rules for the main one.
-      const metadata = doc.stream(v.get("Metadata"))?.dict
-      if (v !== root && metadata && (doc.name(metadata.get("Type")) ?? "Metadata") === "Metadata") remove(v, "Metadata", "Removed the metadata of single images and fonts.")
+      if (v !== root && isMetadata(doc, v)) remove(v, "Metadata", "Removed the metadata of single images and fonts.")
       if (nameOf(v.get("Type")) === "Filespec" && !v.has("EF")) problem("structure", "The PDF refers to a file that is not part of it.")
       // Optional lists of the glyphs in a font, which are often wrong.
-      if (nameOf(v.get("Type")) === "FontDescriptor" || v.has("FontFile") || v.has("FontFile2") || v.has("FontFile3")) for (const key of ["CIDSet", "CharSet"]) v.delete(key)
+      if (nameOf(v.get("Type")) === "FontDescriptor" || ["FontFile", "FontFile2", "FontFile3"].some((key) => doc.stream(v.get(key)) && !isDrawing(doc, v.get(key)))) for (const key of ["CIDSet", "CharSet"]) v.delete(key)
     }
   }
   const visited = new Set<number>()
@@ -334,6 +333,17 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
   }
 
   return { problems: [...problems.values()], changes: [...changes], text: reader.usage.text }
+}
+
+const isDrawing = (doc: PdfDocument, v: Value | undefined) => ["Form", "Image"].includes(doc.name(doc.stream(v)?.dict.get("Subtype")) ?? "")
+
+/** Whether /Metadata describes this dictionary. In a list of resources, it is only the name of a drawing or the like. */
+const isMetadata = (doc: PdfDocument, owner: PdfDict) => {
+  const dict = doc.stream(owner.get("Metadata"))?.dict
+  if (!dict) return false
+  const type = doc.name(dict.get("Type"))
+  if (type !== undefined) return type === "Metadata"
+  return doc.name(dict.get("Subtype")) === "XML" || nameOf(owner.get("Type")) !== undefined || nameOf(owner.get("Subtype")) !== undefined
 }
 
 /** Old programs wrote names in the encoding of the system; PDF/A wants UTF-8. */

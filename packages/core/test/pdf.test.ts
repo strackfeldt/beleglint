@@ -11,6 +11,7 @@ import { checkTrueType, readTrueType } from "../src/pdf/font-programs.ts"
 import { LABELS } from "../src/pdf/labels.ts"
 import { BOLD, REGULAR } from "../src/pdf/noto-sans.ts"
 import { viewOf } from "../src/pdf/view.ts"
+import { PdfDocument } from "../src/pdf/document.ts"
 import { type Element, parseXmlDocument } from "../src/xml.ts"
 import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomInvoice } from "./helpers/invoices.ts"
 import { makePdf, shownText } from "./helpers/pdf.ts"
@@ -184,6 +185,20 @@ describe("embedInvoice()", () => {
       expect(labels).toMatchSnapshot()
     })
 
+    it("keeps drawings whose names mean something elsewhere", async () => {
+      const xml = await cii()
+      for (const name of ["form named Metadata", "form named Metadata, without a type", "drawings named like parts of a font"]) {
+        const { pdf } = await embedInvoice(CASES[name]!, xml)
+        // Again, as this finds names that are used but not defined.
+        expect((await embedInvoice(pdf, xml, { allowNonConformant: true })).problems, name).toEqual([])
+      }
+    })
+
+    it("opens PDFs with very many objects", () => {
+      const objects = new Map(Array.from({ length: 1_000_000 }, (_, i) => [i + 1, { value: null }]))
+      expect(new PdfDocument(objects, new Map()).add(null).num).toBe(1_000_001)
+    })
+
     it("accepts CMYK colours with their profile", async () => {
       const profile = new Uint8Array(132)
       profile.set([2], 8)
@@ -323,6 +338,16 @@ describe("createInvoicePdf()", () => {
       const amounts = [view.lines[0]!.price, view.lines[0]!.amount, view.lines[0]!.quantity.split(" ")[0]!, view.payable[1].split(" ")[0]!, ...view.totals.map(([, s]) => s), ...view.vat.flatMap((g) => [g.taxable, g.tax]), "12,345,678,901,234.56"]
       for (const amount of amounts) expect(shown.some((p) => p.text.replace(/,$/, "").split(/,? /).includes(amount)), amount).toBe(true)
     }
+  })
+
+  it("lets a long number of a line continue below, and keeps the prices on the page", async () => {
+    const position = `1.${"2".repeat(110)}`
+    const xml = (await cii(minimal)).replace(/(<ram:LineID>)[^<]*/, `$1${position}`)
+    const shown = (await shownText((await createInvoicePdf(xml, { language: "en" })).pdf)).flat()
+    const first = shown.filter((p) => /^[12.]+$/.test(p.text) && p.x < 70).map((p) => p.text)
+    expect(first.length).toBeGreaterThan(3)
+    expect(first.join("")).toContain(position)
+    expect(Math.max(...shown.map((p) => p.x))).toBeLessThan(560)
   })
 
   it("keeps the amount due together with the totals", async () => {

@@ -94,7 +94,9 @@ export class PdfDocument {
     const id = this.get(trailer.get("ID"))
     const first = Array.isArray(id) ? (this.get(id[0]) as Value) : undefined
     this.id = first instanceof PdfString && first.bytes.length ? first : undefined
-    this.next = Math.max(0, ...objects.keys()) + 1
+    let last = 0
+    for (const n of objects.keys()) if (n > last) last = n
+    this.next = last + 1
   }
 
   /** What a value stands for, following references. */
