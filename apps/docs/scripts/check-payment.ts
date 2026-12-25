@@ -65,6 +65,12 @@ await test("1. the payee", async () => {
   contradicts(two, "who is to be paid")
   has(two, "Name Alpha", "Name Beta")
   hasNot(two, SELLER)
+  // The seller is one of them.
+  for (const xml of [withPayee(party(called(SELLER)), party(called("Alpha"))), swap(cii, ["<ram:SpecifiedTradeSettlementPaymentMeans>", `${[SELLER, "Alpha"].map((n) => `<ram:PayeeTradeParty><ram:Name>${n}</ram:Name></ram:PayeeTradeParty>`).join("")}$&`])]) {
+    const page = await show(xml)
+    contradicts(page, "who is to be paid")
+    has(page, `Name ${SELLER}`, "Name Alpha")
+  }
   const names = await show(withPayee(party(called("Alpha") + called("Beta"))))
   contradicts(names, "who is to be paid")
   hasNot(names, SELLER)

@@ -62,8 +62,8 @@ const isCopy = (topic: Topic, u: UnmappedContent, place: string, { invoice, tota
       if (/CurrencyCode$/.test(place)) return same(invoice.currency)
       return totals.due !== undefined && sameNumber(value, totals.due) && (u.attributes?.currencyID ?? invoice.currency) === invoice.currency
     case "payee":
-      // If two differed as a whole, none would have been read.
-      if (!payee) return same(invoice.seller?.name)
+      // If two payees differ, none was read, and each one matters, even if it is the seller.
+      if (!payee) return SELLER.test(place) && same(invoice.seller?.name)
       return DETAILS.test(place) || (/Name$/.test(place) ? same(payee.name) : same(payee.identifier?.value, payee.registrationId?.value))
     case "account": {
       if (!payment) return false
