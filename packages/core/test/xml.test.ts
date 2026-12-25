@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import { validate } from "../src/index.ts"
 import { parseInput } from "../src/input.ts"
 import { compileSchematron } from "../src/schematron/compile.ts"
 import { runSchematron } from "../src/schematron/run.ts"
@@ -19,8 +20,76 @@ describe("XML input", () => {
   })
 
   it("distinguishes the nesting limit from malformed input", () => {
-    const xml = "<r>".repeat(1025) + "</r>".repeat(1025)
-    expect(parseInput(xml)).toMatchObject({ ok: false, error: expect.stringContaining("XML limit exceeded") })
+    // "é" is left to the full parser.
+    for (const name of ["r", "é"]) {
+      const nested = (depth: number) => `<${name}>`.repeat(depth) + `</${name}>`.repeat(depth)
+      expect(parseInput(nested(256)).ok).toBe(true)
+      expect(parseInput(nested(257))).toEqual({ ok: false, error: "XML limit exceeded: elements are nested more than 256 levels deep", tooLarge: true })
+    }
+  })
+
+  it.each(["a", "é"])("limits the length of names and namespaces: %s", (first) => {
+    const long = (length: number) => first + "n".repeat(length - 1)
+    const uri = (length: number) => "urn:".padEnd(length, "x")
+    const xmls = (n: number) => [`<${long(n)}/>`, `<r ${long(n)}=""/>`, `<${first} xmlns="${uri(n)}"/>`, `<${first} xmlns:p='${uri(n)}'/>`]
+    for (const xml of xmls(10_000)) expect(parseInput(xml).ok).toBe(true)
+    for (const xml of xmls(10_001)) expect(parseInput(xml)).toEqual({ ok: false, error: "XML limit exceeded: a name or namespace has more than 10,000 characters", tooLarge: true })
+    // Texts and other values may be longer.
+    expect(parseInput(`<${first} b="${uri(20_000)}">${"n".repeat(20_000)} ${"n".repeat(20_000)}=""<!-- ${"n".repeat(20_000)} --></${first}>`).ok).toBe(true)
+  })
+
+  it("says that the option maxTags is wrong, not the invoice", async () => {
+    for (const maxTags of [NaN, -1, 0, null, "5000", {}] as number[]) {
+      expect(() => parseInput("<a/>", { maxTags })).toThrow(new TypeError(`The option maxTags must be a number of at least 1, not ${typeof maxTags === "string" ? '"5000"' : String(maxTags)}.`))
+      await expect(validate("<a/>", { maxTags })).rejects.toThrow(TypeError)
+    }
+    expect(parseInput("<a/>", { maxTags: Infinity }).ok).toBe(true)
+  })
+
+  it("finds namespaces the same way however many attributes there are", () => {
+    const attributes = Array.from({ length: 20 }, (_, i) => `p${i}:a="" xmlns:p${i}="urn:${i}"`).join(" ")
+    const { documentElement: root } = parseXmlDocument(`<r xmlns="urn:r" xmlns:q="urn:q" ${attributes}><a q:b=""><q:c xmlns:q="urn:other" xmlns="" q:d=""><e/></q:c></a></r>`)
+    expect(root!.attributes.filter((a) => a.localName === "a").map((a) => a.namespaceURI)).toEqual(Array.from({ length: 20 }, (_, i) => `urn:${i}`))
+    const a = root!.children[0]!
+    const c = a.children[0]!
+    for (let twice = 0; twice < 2; twice++) {
+      expect([a, c, c.children[0]!].map((e) => ["q", "p3", null, "none"].map((p) => e.lookupNamespaceURI(p)))).toEqual([
+        ["urn:q", "urn:3", "urn:r", null],
+        ["urn:other", "urn:3", null, null],
+        ["urn:other", "urn:3", null, null],
+      ])
+    }
+  })
+
+  // "é" is left to the full parser.
+  it.each(["a", "é"])("limits the number of tags and attributes, but not the size: <%s>", (name) => {
+    // 1 + 2 + 2 + 1 + 1
+    const xml = `<${name}><b c="1"/><b xmlns="urn:b">${"x".repeat(1000)}</b><!-- < --><?p a="b"?></${name}>`
+    expect(parseInput(xml, { maxTags: 7 }).ok).toBe(true)
+    const error = expect.stringMatching(/^the invoice is too large: it has more than 6 tags and attributes.*maxTags/) as string
+    expect(parseInput(xml, { maxTags: 6 })).toEqual({ ok: false, error, tooLarge: true })
+    const many = `<${name}>${"<b/>".repeat(1_500_000)}</${name}>`
+    expect(parseInput(many)).toMatchObject({ ok: false, error: expect.stringContaining("more than 1,500,000 tags") as string })
+    expect(parseInput(many.replace("<b/><b/>", "")).ok).toBe(true)
+  })
+
+  it("stops at the limit, before it reads the rest", () => {
+    const xml = `<é>${"<b/>".repeat(10)}${" ".repeat(1_000_000)}</é>`
+    const slice = vi.spyOn(String.prototype, "slice")
+    try {
+      expect(() => parseXmlDocument(xml, 5)).toThrow("more than 5 tags")
+      expect(slice.mock.contexts.filter((s) => String(s).length === xml.length)).toHaveLength(0)
+    } finally {
+      slice.mockRestore()
+    }
+  })
+
+  it("reads long documents in pieces without splitting anything", () => {
+    for (let shift = 0; shift < 16; shift++) {
+      const text = `${"x".repeat(65_522 + shift)}\r\n😀<![CDATA[]]>&#x1F600;`
+      const { documentElement } = parseXmlDocument(`<a>${text}<b c="😀"/>${text}</a>`)
+      expect(documentElement!.textContent === `${"x".repeat(65_522 + shift)}\n😀😀`.repeat(2)).toBe(true)
+    }
   })
 
   it("reads the declared encoding, and has the same in UTF-8", () => {

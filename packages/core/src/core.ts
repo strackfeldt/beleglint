@@ -162,7 +162,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
 
   const validate = async (input: Input, opts: ValidateOptions = {}, now: () => number = Date.now): Promise<Report> => {
     const started = now()
-    const parsed = await withMissing(() => parseInputAsync(input))
+    const parsed = await withMissing(() => parseInputAsync(input, opts))
     if (!parsed.ok) throw new Failure("InputError", parsed.error)
     const { doc, bytes, source, attachment } = parsed.value
     const info = await withMissing(() => inspect(doc))

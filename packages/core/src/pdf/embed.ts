@@ -1,7 +1,7 @@
 // embedInvoice: an existing PDF and a CII invoice become a hybrid invoice.
 import type { Document } from "../dom.ts"
 import { rootOf } from "../encoding.ts"
-import { decodeXml, parseInput, toBytes } from "../input.ts"
+import { decodeXml, parseInput, toBytes, type ParseOptions } from "../input.ts"
 import { withMissing } from "../lazy.ts"
 import type { Input } from "../types.ts"
 import { conform, conformObjects, filesOf, replaceLzw } from "./conform.ts"
@@ -21,12 +21,12 @@ export interface Invoice {
 }
 
 /** Read the XML and find out its profile. */
-export const readInvoice = async (xml: Input): Promise<Invoice> => {
+export const readInvoice = async (xml: Input, options: ParseOptions): Promise<Invoice> => {
   // A string is written as UTF-8, whatever its declaration says. Bytes are copied before anything is awaited, as
   // the caller may reuse the buffer.
   const source = typeof xml === "string" ? xml.replace(/^(\ufeff?<\?xml\s[^>]*encoding\s*=\s*["'])[^"']+/, "$1UTF-8") : Uint8Array.from(toBytes(xml))
-  const parsed = await withMissing(() => parseInput(source))
-  if (!parsed.ok) throw new PdfInputError("xml", `The invoice could not be read: ${parsed.error}`)
+  const parsed = await withMissing(() => parseInput(source, options))
+  if (!parsed.ok) throw new PdfInputError(parsed.tooLarge ? "size" : "xml", `The invoice could not be read: ${parsed.error}`)
   const found = guidelineOf(parsed.value.doc)
   if ("root" in found) {
     const ubl = found.root === "Invoice" || found.root === "CreditNote"
@@ -42,7 +42,7 @@ export const readInvoice = async (xml: Input): Promise<Invoice> => {
 export const embedInvoice = async (pdf: Uint8Array | ArrayBuffer, xml: Input, options: EmbedOptions = {}): Promise<InvoicePdf> => {
   const bytes = pdf instanceof Uint8Array ? pdf : new Uint8Array(pdf)
   if (!isPdf(bytes)) throw new PdfInputError("pdf", "The file is not a PDF.")
-  const invoice = await readInvoice(xml)
+  const invoice = await readInvoice(xml, options)
   const opened = await openPdf(bytes).catch((e: unknown) => tooLarge(e instanceof PdfLimitError ? e : undefined))
   if (opened?.encrypted) throw new PdfInputError("encrypted", "The PDF is encrypted. Remove the encryption first; PDF/A does not allow it.")
   if (!opened) throw new PdfInputError("pdf", "The PDF is damaged and could not be read.")

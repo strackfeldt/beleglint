@@ -1,5 +1,6 @@
-// Runs in a process of its own: reads the files it is sent, or adds an invoice to them, and says how each one went.
+// Runs in a process of its own: reads the PDFs it is sent, adds an invoice to them, or validates XML, and says how each one went.
 import { readFileSync } from "node:fs"
+import { InputError, NoMatchingRuleSet, validate } from "../../src/index.ts"
 import { embedInvoice, PdfInputError } from "../../src/pdf.ts"
 import { extractInvoiceFromPdf } from "../../src/pdf/extract.ts"
 
@@ -16,9 +17,17 @@ const write = (file: Uint8Array) =>
       throw e
     },
   )
-const run = process.argv[2] === "write" ? write : read
+const check = (file: string) =>
+  validate(file).then(
+    () => "ok",
+    (e: unknown) => {
+      if (e instanceof InputError || e instanceof NoMatchingRuleSet) return e.message.slice(0, 1000)
+      throw e
+    },
+  )
+const run = { read, write, xml: check }[process.argv[2]!] as (file: Uint8Array | string) => Promise<string>
 
-process.on("message", (file: Uint8Array) => {
+process.on("message", (file: Uint8Array | string) => {
   // What earlier files left behind does not count for this one.
   globalThis.gc?.()
   const start = process.cpuUsage()

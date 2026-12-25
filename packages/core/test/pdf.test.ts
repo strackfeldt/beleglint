@@ -218,6 +218,13 @@ describe("embedInvoice()", () => {
     expect(text((await embedInvoice(form("/V (1)"), xml, { allowNonConformant: true })).pdf)).toContain("/NeedAppearances true")
   })
 
+  it("tells an invoice that is too large from one that cannot be read", async () => {
+    const xml = await cii()
+    expect(await fail(embedInvoice(pdfOf(""), xml, { maxTags: 10 }))).toMatchObject({ reason: "size" })
+    expect(await fail(createInvoicePdf(xml, { language: "de", maxTags: 10 }))).toMatchObject({ reason: "size" })
+    expect(await fail(createInvoicePdf("<a>", { language: "de" }))).toMatchObject({ reason: "xml" })
+  })
+
   it("writes no more attached files than it reads", async () => {
     const files = (count: number) => makePdf(Array.from({ length: count }, (_, i) => ({ name: `${i}.txt`, bytes: new TextEncoder().encode(String(i)) })))
     const xml = await cii()

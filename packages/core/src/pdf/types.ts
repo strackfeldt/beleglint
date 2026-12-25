@@ -34,6 +34,8 @@ export interface EmbedOptions {
   readonly allowNonConformant?: boolean
   /** ICC profile that defines the device colours of the PDF. Only needed for CMYK. sRGB is built in. */
   readonly outputProfile?: Uint8Array
+  /** How many tags and attributes the invoice may have, default 1,500,000, as for `validate`. */
+  readonly maxTags?: number
   /** Time of the change, default now. Set it to get the same bytes for the same input. */
   readonly date?: Date
 }
@@ -58,6 +60,8 @@ export interface CreatePdfOptions {
   readonly language: "de" | "en"
   /** TrueType fonts to use instead of the built-in Noto Sans, e.g. for other scripts. */
   readonly fonts?: { readonly regular: Uint8Array; readonly bold: Uint8Array }
+  /** How many tags and attributes the invoice may have, default 1,500,000, as for `validate`. */
+  readonly maxTags?: number
   /** Time of creation, default now. Set it to get the same bytes for the same input. */
   readonly date?: Date
 }

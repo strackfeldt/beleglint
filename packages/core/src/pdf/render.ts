@@ -12,7 +12,7 @@ import { type Groups, type InvoiceView, type LineView, viewOf } from "./view.ts"
 export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): Promise<InvoicePdf> => {
   if (options?.language !== "de" && options?.language !== "en") throw new TypeError('createInvoicePdf needs the option language: "de" or "en".')
   const date = options.date ?? new Date()
-  const invoice = await readInvoice(xml)
+  const invoice = await readInvoice(xml, options)
   const view = viewOf(invoice.doc, options.language)
   const fonts = await loadFonts(options.fonts)
   const canvas = new Canvas(fonts.regular, fonts.bold, view.amounts)

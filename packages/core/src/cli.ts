@@ -26,6 +26,8 @@ Options:
   --json                      Print the full reports as JSON
   --rule-set <id[@version]>   Use this rule set instead of choosing by invoice
   --date <YYYY-MM-DD>         Use the rules in force on this day (default: issue date)
+  --max-tags <number>         Check invoices with more tags and attributes than
+                              usual (default: 1500000)
   -h, --help                  Show this help
   -v, --version               Show the version
 
@@ -132,6 +134,7 @@ const main = async (): Promise<number> => {
         json: { type: "boolean" },
         "rule-set": { type: "string" },
         date: { type: "string" },
+        "max-tags": { type: "string" },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "v" },
       },
@@ -139,7 +142,7 @@ const main = async (): Promise<number> => {
   } catch (e) {
     return usageError((e as Error).message)
   }
-  const { json, "rule-set": ruleSet, date, help: showHelp, version } = args.values
+  const { json, "rule-set": ruleSet, date, "max-tags": maxTags, help: showHelp, version } = args.values
   if (showHelp) {
     process.stdout.write(help)
     return 0
@@ -150,6 +153,7 @@ const main = async (): Promise<number> => {
   }
   if (args.positionals.length === 0) return usageError("no files given")
   if (date !== undefined && !isDate(date)) return usageError(`"${date}" is not a date like 2026-12-31`)
+  if (maxTags !== undefined && !/^[1-9]\d*$/.test(maxTags)) return usageError(`"${maxTags}" is not a number like 3000000`)
 
   const validator = (await import("./index.ts")).createValidator()
   if (ruleSet !== undefined) {
@@ -157,7 +161,7 @@ const main = async (): Promise<number> => {
     if (!all.some((r) => ruleSet === r.id || ruleSet === `${r.id}@${r.version}`))
       return usageError(`unknown rule set "${ruleSet}". Available: ${all.map((r) => `${r.id}@${r.version}`).join(", ")}`)
   }
-  const options = { ...(ruleSet === undefined ? {} : { ruleSet }), ...(date === undefined ? {} : { date }) }
+  const options = { ...(ruleSet === undefined ? {} : { ruleSet }), ...(date === undefined ? {} : { date }), ...(maxTags === undefined ? {} : { maxTags: Number(maxTags) }) }
 
   const files: Result[] = []
   const summary: Record<Status, number> = { valid: 0, invalid: 0, incomplete: 0, error: 0 }
