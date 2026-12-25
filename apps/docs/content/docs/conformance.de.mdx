@@ -13,11 +13,11 @@ An wenigen Stellen weicht KoSITs Build einer Regel von der veröffentlichten Dat
 
 ## Bei jeder Änderung verglichen
 
-Bei jedem Pull Request laufen beleglint und der KoSIT-Validator über mehr als 1.000 Dokumente: die XRechnung-Testsuite, die Beispiele zu EN 16931 sowie generierte und veränderte Rechnungen. Bei jedem Dokument muss übereinstimmen:
+Bei jedem Pull Request laufen beleglint und der KoSIT-Validator über mehr als 4.000 Dokumente: die XRechnung-Testsuite, die Beispiele zu EN 16931, generierte und veränderte Rechnungen sowie Rechnungen mit ungewöhnlichen Werten, etwa geschützten Leerzeichen, sehr langen Zahlen und Daten, die es nicht gibt. Bei jedem Dokument muss übereinstimmen:
 
 - der gewählte Regelsatz
 - ob das XML-Schema es akzeptiert
-- welche Regeln angeschlagen haben, mit ihrem Schweregrad
+- welche Regeln wie oft angeschlagen haben, mit ihrem Schweregrad
 - Annahme oder Ablehnung
 
 Eine einzige Abweichung lässt den Build fehlschlagen. Ein wöchentlicher Lauf wiederholt das mit neuen Zufallsrechnungen.
@@ -29,4 +29,4 @@ Eine einzige Abweichung lässt den Build fehlschlagen. Ein wöchentlicher Lauf w
 - **Die ZUGFeRD-Profile MINIMUM, BASIC WL, BASIC und EXTENDED.** Ihre Regeln sind noch nicht enthalten; solche Dateien werden mit [`NoMatchingRuleSet`](/de/docs/errors) abgelehnt.
 - **Die Fakten.** Auch eine gültige Rechnung kann den falschen Preis, Steuersatz oder Empfänger haben.
 
-Technische Grenzen: höchstens 1.024 verschachtelte Elemente, kein `DOCTYPE` und keine Ganzzahlen über 2<sup>53</sup> in Regelausdrücken (der Prüfbericht gilt dann als unvollständig).
+Technische Grenzen: höchstens 1.024 verschachtelte Elemente, kein `DOCTYPE` und keine Zahlen mit mehr als 5.000 Stellen in Regelausdrücken (der Prüfbericht gilt dann als unvollständig).

@@ -287,8 +287,6 @@ await createInvoice(input, { syntax: "ubl", validator })
 
 With `validate: false` only the input checks run, and no rules are loaded. Use this only if you validate the XML elsewhere.
 
-The amounts are exact at any size, but the rules are checked with floating point. From about 10 trillion, a correct invoice can therefore be rejected, and not always in both syntaxes.
-
 ## Not supported
 
 - ZUGFeRD and Factur-X PDFs, and the profiles MINIMUM, BASIC WL, BASIC and EXTENDED

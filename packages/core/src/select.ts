@@ -4,6 +4,7 @@ import { treeOfDocument } from "./fast/documents.ts"
 import { matchKey } from "./checksum.ts"
 import { BAIL, begin, compileXPath, finish, joined, type Expr } from "./fast/xpath.ts"
 import { fontoxpath, Missing } from "./lazy.ts"
+import { trim } from "./fast/text.ts"
 import { isShippedMatch } from "./shipped.ts"
 import { namesOf } from "./schematron/program.ts"
 import type { DocumentInfo, RuleSet, Syntax } from "./types.ts"
@@ -44,7 +45,7 @@ const evaluate = <A>(doc: Document, xpath: string, namespaces: Readonly<Record<s
 }
 type EvaluateXPath<A> = (selector: string, contextItem: Document, domFacade: null, variables: null, options: { readonly namespaceResolver: (p: string | null) => string | null }) => A
 
-const str = (expr: string, doc: Document) => evaluate(doc, expr, NS, joined, (x) => x.evaluateXPathToString).trim()
+const str = (expr: string, doc: Document) => trim(evaluate(doc, expr, NS, joined, (x) => x.evaluateXPathToString))
 
 /** ZUGFeRD 2.x / Factur-X profiles by guideline (specification) identifier. */
 export const PROFILES: Readonly<Record<string, string>> = {
@@ -82,8 +83,15 @@ export const inspect = (doc: Document): Omit<DocumentInfo, "source" | "attachmen
 export const ruleSetKey = (rs: Pick<RuleSet, "id" | "version">) => `${rs.id}@${rs.version}`
 
 export type Selection =
-  | { readonly kind: "selected"; readonly ruleSet: RuleSet; readonly reason: string }
-  | { readonly kind: "none"; readonly reason: string }
+  | { readonly kind: "selected"; readonly ruleSet: RuleSet; readonly reason: string; readonly unclear?: ReadonlyArray<UnclearMatch> }
+  | { readonly kind: "none"; readonly reason: string; readonly unclear?: ReadonlyArray<UnclearMatch> }
+
+/** A rule set of which it is not known whether it is for the document, because its match could not be evaluated. */
+export interface UnclearMatch {
+  readonly ruleSet: string
+  readonly expr: string
+  readonly error: string
+}
 
 /**
  * Among versions of one rule set: the specification version valid on `date`, and within it the
@@ -108,10 +116,17 @@ export const pickVersion = (versions: ReadonlyArray<RuleSet>, date: string): { r
 
 const keys = new WeakMap<RuleSet["match"], string>()
 
+/** A rule set of the user's may have the ID of an official one. It takes its place, except on dates that it is not for. */
+export const preferOwn = (versions: ReadonlyArray<RuleSet>, date: string, isOwn: (rs: RuleSet) => boolean): ReadonlyArray<RuleSet> => {
+  const own = versions.filter((v) => isOwn(v) && v.validFrom <= date && (v.validUntil === undefined || date < v.validUntil))
+  return own.length > 0 ? own : versions
+}
+
 /** Auto-selection: every rule set whose KoSIT-style match XPath holds; then the version valid on the date. */
-export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, date: string, dateSource: string): Selection => {
+export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, date: string, dateSource: string, isOwn: (rs: RuleSet) => boolean = () => false): Selection => {
   const matching = new Map<string, RuleSet[]>()
-  const cache = new Map<string, boolean>()
+  const cache = new Map<string, boolean | string>()
+  const unclear: UnclearMatch[] = []
   for (const rs of ruleSets) {
     let key = keys.get(rs.match)
     if (!key) keys.set(rs.match, (key = matchKey(rs.match)))
@@ -121,22 +136,24 @@ export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, d
         ok = evaluate(doc, rs.match.xpath, rs.match.namespaces, (e) => (n) => e.test(n), (x) => x.evaluateXPathToBoolean, isShippedMatch(rs.match))
       } catch (e) {
         if (e instanceof Missing) throw e
-        ok = false
+        ok = (e instanceof Error ? e.message : String(e)).split("\n")[0]!.slice(0, 500)
       }
       cache.set(key, ok)
     }
-    if (ok) matching.set(rs.id, [...(matching.get(rs.id) ?? []), rs])
+    if (typeof ok === "string") unclear.push({ ruleSet: ruleSetKey(rs), expr: rs.match.xpath, error: ok })
+    else if (ok) matching.set(rs.id, [...(matching.get(rs.id) ?? []), rs])
   }
-  if (matching.size === 0) return { kind: "none", reason: "no rule set matches this document's syntax and specification identifier" }
+  const notes = unclear.length ? { unclear } : {}
+  if (matching.size === 0) return { kind: "none", reason: "no rule set matches this document's syntax and specification identifier", ...notes }
   // KoSIT: a document matching several scenarios is ambiguous and gets no scenario (e.g. two
   // guideline IDs, one for the extension and one for CVD). Mirror that instead of guessing.
   const kositFamilies = [...matching.entries()].filter(([, v]) => v.some((r) => r.origin.kind === "kosit-scenario")).map(([id]) => id)
-  if (kositFamilies.length > 1) return { kind: "none", reason: `the document matches several rule sets (${kositFamilies.sort().join(", ")}), so the choice is ambiguous; choose one explicitly` }
+  if (kositFamilies.length > 1) return { kind: "none", reason: `the document matches several rule sets (${kositFamilies.sort().join(", ")}), so the choice is ambiguous; choose one explicitly`, ...notes }
   // Several rule-set families can otherwise match only through custom rule sets; prefer KoSIT-derived ones.
   const families = [...matching.entries()].sort(
     ([a, av], [b, bv]) => Number(!av.some((r) => r.origin.kind === "kosit-scenario")) - Number(!bv.some((r) => r.origin.kind === "kosit-scenario")) || a.localeCompare(b),
   )
   const [id, versions] = families[0]!
-  const picked = pickVersion(versions, date)!
-  return { kind: "selected", ruleSet: picked.ruleSet, reason: `matched ${id}; version ${picked.ruleSet.version} ${picked.note} (${dateSource})` }
+  const picked = pickVersion(preferOwn(versions, date, isOwn), date)!
+  return { kind: "selected", ruleSet: picked.ruleSet, reason: `matched ${id}; version ${picked.ruleSet.version} ${picked.note} (${dateSource})`, ...notes }
 }

@@ -1,13 +1,16 @@
 // Conformance harness: beleglint vs. the KoSIT validator on the whole corpus, with gates.
 //
-//   node --conditions=source src/cli.ts [--no-calibration] [--no-shrink] [--limit N] [--filter substr]
+//   node --conditions=source src/cli.ts [--no-calibration] [--no-shrink] [--limit N] [--filter substr] [--unusual N]
+//
+// --unusual: how many unusual values each place of an invoice gets by turns (gen/unusual.ts). 25 is all of them.
 //
 // Gates (exit code 1 if any fails):
-//   parity       0 differences (scenario, XSD validity, per-step (rule, level) sets, accept/reject)
+//   parity       0 differences (scenario, XSD validity, findings per step, rule and level, accept/reject)
 //   reach        every assert of every KoSIT-comparable rule set both held and failed at least once
 //                (minus documented exceptions in reach-exceptions.json and known gaps in
 //                reach-baseline.json; the baseline is a ratchet: new gaps fail, closed gaps are
 //                reported so the baseline can shrink. --update-reach-baseline rewrites it.)
+//   coverage     what the invoices with odd XML are made from is accepted, and each group reaches the rules in KoSIT
 //   created      KoSIT accepts every invoice written by createInvoice
 //   calibration  each deliberately broken engine variant produces at least one difference
 //
@@ -18,7 +21,9 @@ import { fileURLToPath } from "node:url"
 import { Effect } from "effect"
 import { parseXmlDocument, serializeToWellFormedString, type Element } from "slimdom"
 import type { RunHooks } from "beleglint/effect"
-import { CORPUS_DIR, createdInvoices, retargetedVariants, upstreamInvoices, type CorpusItem } from "./corpus.ts"
+import { CORPUS_DIR, createdInvoices, retargetedVariants, syntaxOfText, upstreamInvoices, type CorpusItem } from "./corpus.ts"
+import { malformedVariants, nationalVariants } from "./gen/malformed.ts"
+import { unusualVariants } from "./gen/unusual.ts"
 import { assertKeys, compiled, describe, kositConfigs, diff, isEmpty, loadManifest, runOurs, type Diff } from "./compare.ts"
 import { KOSIT_VALIDATOR, kositConfigDir, startDaemon, type Daemon, type KositResult } from "./kosit.ts"
 
@@ -34,6 +39,14 @@ const opt = (name: string) => {
 type Fault = NonNullable<RunHooks["fault"]>
 const FAULTS: Fault[] = ["every-rule-matches", "first-node-only", "float-decimals", "warnings-as-errors"]
 
+interface Group {
+  documents: number
+  schema: number
+  rules: number
+  accepted: number
+}
+const textOf = (bytes: Uint8Array) => new TextDecoder(bytes[0] === 0xff || bytes[1] === 0 ? "utf-16le" : bytes[0] === 0xfe || bytes[0] === 0 ? "utf-16be" : "utf-8").decode(bytes)
+
 const extraCorpus = (dir: string, origin: CorpusItem["origin"]): CorpusItem[] => {
   const p = join(CORPUS_DIR, "..", dir)
   if (!existsSync(p)) return []
@@ -47,7 +60,10 @@ const program = Effect.gen(function* () {
   const tagOf = (cfg: string) => manifest.sources.find((s) => s.repo === "itplr-kosit/validator-configuration-xrechnung" && s.version === cfg)!.tag
 
   const base = upstreamInvoices()
-  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated"), ...extraCorpus("targeted", "targeted"), ...(yield* Effect.promise(() => createdInvoices(75)))]
+  // Accepted by KoSIT, so that what is made of them gets as far as the rules. The gate "coverage" checks that.
+  const seed = (name: string) => new TextDecoder().decode(base.find((i) => i.name === name)!.bytes)
+  const [ubl, cii] = [seed("en16931/test/testfiles/ubl-tc434-test-1.xml"), seed("xrechnung-testsuite/standard/01.01a-INVOICE_uncefact.xml")]
+  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated"), ...extraCorpus("targeted", "targeted"), ...malformedVariants(ubl), ...nationalVariants(ubl, cii), ...unusualVariants(base, manifest.ruleSets, Number(opt("--unusual") ?? 3)), ...(yield* Effect.promise(() => createdInvoices(75)))]
   const filter = opt("--filter")
   if (filter) corpus = corpus.filter((c) => c.name.includes(filter))
   const limit = opt("--limit")
@@ -71,6 +87,21 @@ const program = Effect.gen(function* () {
   const pairs = corpus.flatMap((item) => configs.map((cfg) => ({ item, cfg, key: `${cfg}|${item.name}` })))
   yield* Effect.forEach(pairs, ({ item, cfg, key }) => Effect.promise(() => daemons.get(cfg)!.validate(item.bytes)).pipe(Effect.map((r) => kosit.set(key, r))), { concurrency: 8, discard: true })
   yield* Effect.log(`KoSIT: ${pairs.length} validations in ${((Date.now() - t0) / 1000).toFixed(0)} s`)
+
+  // How far each group gets in KoSIT. That both sides agree says nothing about steps that neither of them ran.
+  const groups: Record<string, Group> = {}
+  for (const { item, key } of pairs) {
+    const r = kosit.get(key)!
+    const g = (groups[`${item.origin} ${syntaxOfText(textOf(item.bytes)) ?? "other"}`] ??= { documents: 0, schema: 0, rules: 0, accepted: 0 })
+    g.documents++
+    if (r.steps.has("val-xsd")) g.schema++
+    if (r.steps.has("val-sch.1")) g.rules++
+    if (r.accept) g.accepted++
+  }
+  for (const [name, g] of Object.entries(groups)) yield* Effect.log(`group ${name}: ${g.documents} documents, ${g.schema} reached the schema, ${g.rules} the rules, ${g.accepted} accepted`)
+  const badSeeds = pairs.filter(({ item, key }) => /\/as-it-is/.test(item.name) && !(kosit.get(key)!.accept && kosit.get(key)!.steps.has("val-sch.1"))).map(({ key }) => key)
+  const unchecked = filter || limit ? [] : Object.entries(groups).filter(([name, g]) => !name.endsWith(" other") && g.rules === 0).map(([name]) => name)
+  if (badSeeds.length + unchecked.length) yield* Effect.log(`coverage: not accepted: ${badSeeds.join(", ") || "none"}; groups that never reach the rules: ${unchecked.join(", ") || "none"}`)
 
   // beleglint, with coverage.
   const coverage = new Map<string, { pass: number; fail: number }>()
@@ -138,6 +169,7 @@ const program = Effect.gen(function* () {
   const gates = {
     parity: diffs.length === 0,
     created: createdRejected.length === 0,
+    coverage: badSeeds.length + unchecked.length === 0,
     reach: newGaps.length === 0,
     calibration: calibration.every((c) => c.detectedIn > 0),
   }
@@ -149,6 +181,7 @@ const program = Effect.gen(function* () {
     configs,
     corpus: { documents: corpus.length, upstream: base.length, byOrigin: countBy(corpus, (c) => c.origin) },
     comparisons,
+    groups,
     matchRate,
     diffs: diffs.map((d) => ({ ...d, text: describe(d.diff) })),
     reach: { asserts: allAsserts.size, reached, neverFailed, neverHeld, exceptions: Object.keys(exceptions).length },
@@ -205,6 +238,7 @@ const markdown = (r: {
   configs: string[]
   corpus: { documents: number; upstream: number }
   comparisons: number
+  groups: Record<string, Group>
   matchRate: number
   diffs: Array<{ name: string; config: string; text: string }>
   reach: { asserts: number; reached: number; neverFailed: string[]; neverHeld: string[] }
@@ -224,7 +258,14 @@ const markdown = (r: {
     `| Reach | ${ok(r.gates.reach!)} ${r.reach.reached}/${r.reach.asserts} asserts held and failed; never failed: ${r.reach.neverFailed.length}, never held: ${r.reach.neverHeld.length} |`,
     `| Calibration | ${ok(r.gates.calibration!)} ${r.calibration.map((c) => `${c.fault}: ${c.detectedIn}`).join(", ") || "skipped"} |`,
     ``,
-    `KoSIT configurations: ${r.configs.join(", ")}. Corpus: ${r.corpus.documents} documents (${r.corpus.upstream} upstream, rest retargeted/generated/mutated/created).`,
+    `KoSIT configurations: ${r.configs.join(", ")}. Corpus: ${r.corpus.documents} documents (${r.corpus.upstream} upstream, rest retargeted/generated/mutated/unusual values/created).`,
+    ``,
+    `<details><summary>How far each group gets in KoSIT ${ok(r.gates.coverage!)}</summary>`,
+    ``,
+    `| Group | Documents | Reached the schema | Reached the rules | Accepted |`,
+    `|---|---|---|---|---|`,
+    ...Object.entries(r.groups).map(([name, g]) => `| ${name} | ${g.documents} | ${g.schema} | ${g.rules} | ${g.accepted} |`),
+    `</details>`,
     ``,
     ...(r.diffs.length
       ? [`### Differences (first 50)`, ``, ...r.diffs.slice(0, 50).map((d) => `- \`${d.name}\` (config ${d.config}): ${d.text}`), ``]

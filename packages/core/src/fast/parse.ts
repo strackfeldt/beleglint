@@ -1,6 +1,7 @@
 // The XPath 3.1 expressions that Schematron rules are written in, as a syntax tree. Anything outside
 // this subset, and anything malformed, yields undefined: fontoxpath then evaluates the expression,
 // or reports what is wrong with it.
+import { parseDecimal } from "./decimal.ts"
 
 export type Axis =
   | "child"
@@ -40,9 +41,12 @@ export type Step =
 
 export type Comparison = "=" | "!=" | "<" | "<=" | ">" | ">="
 
+/** Of literals: `1`, `1.0` and `1e0`. */
+export const NUMBER_TYPES = ["integer", "decimal", "double"] as const
+
 export type Ast =
   | { readonly kind: "string"; readonly value: string }
-  | { readonly kind: "number"; readonly value: number; readonly double: boolean }
+  | { readonly kind: "number"; readonly value: number; readonly type: (typeof NUMBER_TYPES)[number] }
   | { readonly kind: "var"; readonly name: string }
   | { readonly kind: "context" }
   | { readonly kind: "root" }
@@ -477,7 +481,8 @@ class Parser {
     if (!m) return fail()
     this.i = NUMBER.lastIndex
     if (/[A-Za-z_.]/.test(this.s[this.i] ?? "")) fail()
-    return { kind: "number", value: parseFloat(m[0]), double: m[1] !== undefined }
+    if (m[1] !== undefined) return { kind: "number", value: parseFloat(m[0]), type: "double" }
+    return { kind: "number", value: parseDecimal(m[0]) ?? fail(), type: m[0].includes(".") ? "decimal" : "integer" }
   }
 }
 

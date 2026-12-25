@@ -23,12 +23,12 @@ describe("XML input", () => {
     expect(parseInput(xml)).toMatchObject({ ok: false, error: expect.stringContaining("XML limit exceeded") })
   })
 
-  it("preserves the declared byte encoding before parsing", () => {
+  it("reads the declared encoding, and has the same in UTF-8", () => {
     const bytes = Buffer.from('<?xml version="1.0" encoding="ISO-8859-1"?><name>Müller</name>', "latin1")
     const parsed = parseInput(bytes)
     if (!parsed.ok) throw new Error(parsed.error)
     expect(parsed.value.doc.documentElement?.textContent).toBe("Müller")
-    expect(parsed.value.bytes).toBe(bytes)
+    expect(new TextDecoder().decode(parsed.value.bytes)).toBe('<?xml version="1.0" encoding="UTF-8"?><name>Müller</name>')
   })
 
   it("accepts a single embedded attachment above the default token limit", () => {
