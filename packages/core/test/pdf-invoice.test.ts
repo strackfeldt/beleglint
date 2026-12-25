@@ -195,6 +195,16 @@ describe("the files of a PDF", () => {
     expect(await extractInvoiceFromPdf(file("/AF [6 0 R 7 0 R]", "", spec(3, "xrechnung.xml"), spec(4)))).toMatchObject(UBL)
   })
 
+  it("count once if both references are to the same content", async () => {
+    const text = "<< /Length 1 >>\nstream\na\nendstream"
+    const pdf = (count: number) => {
+      const files = Array.from({ length: count }, (_, i) => `<< /F (${i}.txt) /EF << /F 7 0 R /UF 8 0 R >> >>`)
+      return file(`/AF [6 0 R ${files.join(" ")}]`, "", spec(3), text, text)
+    }
+    expect(await extractInvoiceFromPdf(pdf(999))).toMatchObject(CII)
+    expect(await extractInvoiceFromPdf(pdf(1000))).toMatchObject({ ok: false, error: expect.stringContaining("more than 1000 attached files") as string })
+  })
+
   it("have a reserved name even if only one of two names is, or if blanks follow it", async () => {
     for (const names of ["/F (factur-x.xml) /UF (other.xml)", "/F (other.xml) /UF (factur-x.xml)", "/F (Factur-X.xml )", "/F (factur-x.xml) /UF (other.dat)"]) {
       const pdf = file("/AF [6 0 R 7 0 R]", "", spec(3, "a.xml"), `<< ${names} /EF << /F 4 0 R >> >>`)

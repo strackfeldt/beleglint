@@ -1213,10 +1213,10 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
       const key = `${streamNum} ${fileName}`
       if (seen.has(key)) continue
       seen.add(key)
-      budget.file(seen.size)
       const content = await contentOf(ref)
       if (first && isSameContent(first.num, streamNum, first.content, content)) continue
       first ??= { num: streamNum, content }
+      budget.file(out.length + 1)
       out.push({ name: fileName, ...(f !== undefined && f !== fileName ? { otherName: f } : {}), ...content, ...(rel ? { relationship: rel } : {}) })
     }
   }
