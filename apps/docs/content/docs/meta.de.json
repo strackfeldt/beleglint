@@ -8,6 +8,7 @@
     "---Rechnungen erstellen---",
     "create",
     "---Umgebungen---",
+    "server",
     "node",
     "browser",
     "cloudflare-workers",

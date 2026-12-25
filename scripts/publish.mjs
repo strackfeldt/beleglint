@@ -2,22 +2,35 @@
 // versions), npm publishes (npm ≥ 11.5.1 does the trusted-publishing OIDC exchange and adds
 // provenance; no token needed). For each one it creates the git tag and prints "New tag:
 // name@version", which tells changesets/action to push that tag and create the GitHub release.
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 
 const PACKAGES = ["packages/rules", "packages/core"] // dependencies first
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim()
 
-for (const dir of PACKAGES) {
-  const { name, version } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))
-  let published = ""
+/** Only E404 means that a package or version is not on npm. Any other failure, such as a network error, ends the run. */
+const isPublished = (name, version, cwd) => {
+  const { status, stdout, stderr, error } = spawnSync("npm", ["view", `${name}@${version}`, "version", "--json"], { cwd, encoding: "utf8" })
+  let answer
   try {
-    published = run("npm", ["view", `${name}@${version}`, "version"], dir)
+    answer = JSON.parse(stdout)
   } catch {
-    // E404: package or version not on npm
+    // reported below
   }
-  if (published === version) {
+  if (status === 0 && answer === version) return true
+  if (status !== 0 && answer?.error?.code === "E404") return false
+  throw new Error(`Could not find out whether ${name}@${version} is on npm, so nothing is published. npm said: ${error?.message ?? (`${stdout}${stderr}`.trim() || `exit code ${status}`)}`)
+}
+
+// Look all of them up first, so that a failure cannot leave only some of them published.
+const packages = PACKAGES.map((dir) => {
+  const { name, version } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))
+  return { dir, name, version, published: isPublished(name, version, dir) }
+})
+
+for (const { dir, name, version, published } of packages) {
+  if (published) {
     console.log(`skip ${name}@${version} (already published)`)
     continue
   }

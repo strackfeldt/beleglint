@@ -1,0 +1,12 @@
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!packages/core
+!packages/rules
+!apps/server
+**/node_modules
+**/dist
+**/test
+packages/core/vendor
+packages/core/spike
