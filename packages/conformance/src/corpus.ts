@@ -26,10 +26,17 @@ const walk = (d: string): string[] =>
 const enc = new TextEncoder()
 const dec = new TextDecoder()
 
+const ZUGFERD_DIR = join(CORPUS_DIR, "zugferd")
+/** The official ZUGFeRD samples, which are compared with the publisher's rules and not with KoSIT. */
+export const zugferdSamples = (): CorpusItem[] =>
+  walk(ZUGFERD_DIR)
+    .sort()
+    .map((p) => ({ name: relative(CORPUS_DIR, p), origin: "upstream" as const, bytes: readFileSync(p) }))
+
 /** Upstream invoices: the XRechnung test suite, EN 16931 examples and test files (not the unit-test sets). */
 export const upstreamInvoices = (): CorpusItem[] =>
   walk(CORPUS_DIR)
-    .filter((p) => !/\/test\/(Invoice|CreditNote)-unit-UBL\//.test(p) && !/\/test\/cii\//.test(p))
+    .filter((p) => !p.startsWith(ZUGFERD_DIR) && !/\/test\/(Invoice|CreditNote)-unit-UBL\//.test(p) && !/\/test\/cii\//.test(p))
     .map((p) => ({ name: relative(CORPUS_DIR, p), origin: "upstream" as const, bytes: readFileSync(p) }))
     .filter((i) => /<(\w+:)?(Invoice|CreditNote|CrossIndustryInvoice)\b/.test(dec.decode(i.bytes.subarray(0, 4000))))
 

@@ -3,22 +3,25 @@
 import type { Ast, Axis, Comparison, Mention, NameTest, Step, Test } from "../fast/parse.ts"
 
 // The order is the format.
-const KINDS = ["string", "number", "var", "context", "root", "path", "call", "sequence", "and", "or", "union", "compare", "arithmetic", "minus", "map", "cast", "if", "quantified", "absent"] as const
+const KINDS = ["string", "number", "var", "context", "root", "path", "call", "sequence", "and", "or", "union", "compare", "arithmetic", "minus", "map", "cast", "if", "quantified", "absent", "for"] as const
 const AXES: ReadonlyArray<Axis> = ["child", "attribute", "self", "parent", "ancestor", "ancestor-or-self", "descendant", "descendant-or-self", "following-sibling", "preceding-sibling", "preceding"]
 const COMPARISONS: ReadonlyArray<Comparison> = ["=", "!=", "<", "<=", ">", ">="]
 const ARITHMETIC = ["+", "-", "*", "div"] as const
 const TESTS = ["name", "any", "node", "text"] as const
 
 // Digits are printable ASCII characters that JSON does not escape: 90 of them, so that larger numbers
-// take two, the first of which is at least SMALL.
+// take two, the first of which is at least SMALL. If it is MANY, two more follow.
 const SMALL = 45
+const MANY = 89
+const LARGE = SMALL + (MANY - SMALL) * 90
 const toChar = (n: number): string => String.fromCharCode(n < 57 ? n + 35 : n + 36)
 const fromChar = (c: number): number => (c < 92 ? c - 35 : c - 36)
 const encode = (n: number): string => {
   if (n < SMALL) return toChar(n)
-  const lead = SMALL + Math.floor((n - SMALL) / 90)
-  if (lead >= 90) throw new Error("number too large for an image")
-  return toChar(lead) + toChar((n - SMALL) % 90)
+  if (n < LARGE) return toChar(SMALL + Math.floor((n - SMALL) / 90)) + toChar((n - SMALL) % 90)
+  const rest = n - LARGE
+  if (rest >= 8100) throw new Error("number too large for an image")
+  return toChar(MANY) + toChar(Math.floor(rest / 90)) + toChar(rest % 90)
 }
 
 /** `not(a/b/c)` where the path occurs only once. */
@@ -138,6 +141,10 @@ export class AstWriter {
         this.put(Number(e.every), this.string(e.name))
         this.ast(e.in)
         return this.ast(e.satisfies)
+      case "for":
+        this.put(this.string(e.name))
+        this.ast(e.in)
+        return this.ast(e.return)
       case "absent":
         this.put(Number(e.attribute), e.names.length)
         return e.names.forEach((t) => this.name(t))
@@ -174,9 +181,13 @@ export class AstReader {
       return { test: this.name(attribute ? 1 : 0), attribute }
     })
   }
+  private digit(): number {
+    return fromChar(this.code.charCodeAt(this.i++))
+  }
   private next(): number {
-    const n = fromChar(this.code.charCodeAt(this.i++))
-    return n < SMALL ? n : SMALL + (n - SMALL) * 90 + fromChar(this.code.charCodeAt(this.i++))
+    const n = this.digit()
+    if (n < SMALL) return n
+    return n < MANY ? SMALL + (n - SMALL) * 90 + this.digit() : LARGE + this.digit() * 90 + this.digit()
   }
   private string(): string {
     return this.strings[this.next()]!
@@ -246,6 +257,8 @@ export class AstReader {
         return { kind, test: this.ast(), then: this.ast(), else: this.ast() }
       case "quantified":
         return { kind, every: this.next() === 1, name: this.string(), in: this.ast(), satisfies: this.ast() }
+      case "for":
+        return { kind, name: this.string(), in: this.ast(), return: this.ast() }
       case "absent": {
         const attribute = this.next() === 1
         const names: NameTest[] = []

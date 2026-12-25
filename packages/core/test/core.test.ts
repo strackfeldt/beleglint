@@ -102,6 +102,76 @@ describe("validate()", () => {
   })
 })
 
+describe("ZUGFeRD profiles", () => {
+  const rules = new URL("../../rules/", import.meta.url)
+  const manifest = JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")) as Manifest
+  /** An invoice with what MINIMUM requires, and with more for the larger profiles. */
+  const invoice = (guideline: string, { basis = "", settlement = "", lines = "" } = {}) => `<?xml version="1.0" encoding="UTF-8"?>
+<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">
+<rsm:ExchangedDocumentContext><ram:GuidelineSpecifiedDocumentContextParameter><ram:ID>${guideline}</ram:ID></ram:GuidelineSpecifiedDocumentContextParameter></rsm:ExchangedDocumentContext>
+<rsm:ExchangedDocument><ram:ID>1</ram:ID><ram:TypeCode>380</ram:TypeCode><ram:IssueDateTime><udt:DateTimeString format="102">20270110</udt:DateTimeString></ram:IssueDateTime></rsm:ExchangedDocument>
+<rsm:SupplyChainTradeTransaction>${lines}
+<ram:ApplicableHeaderTradeAgreement><ram:SellerTradeParty><ram:Name>Seller</ram:Name><ram:PostalTradeAddress><ram:CountryID>DE</ram:CountryID></ram:PostalTradeAddress><ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">DE123456789</ram:ID></ram:SpecifiedTaxRegistration></ram:SellerTradeParty><ram:BuyerTradeParty><ram:Name>Buyer</ram:Name>${settlement && "<ram:PostalTradeAddress><ram:CountryID>DE</ram:CountryID></ram:PostalTradeAddress>"}</ram:BuyerTradeParty></ram:ApplicableHeaderTradeAgreement>
+<ram:ApplicableHeaderTradeDelivery>${settlement && '<ram:ActualDeliverySupplyChainEvent><ram:OccurrenceDateTime><udt:DateTimeString format="102">20270110</udt:DateTimeString></ram:OccurrenceDateTime></ram:ActualDeliverySupplyChainEvent>'}</ram:ApplicableHeaderTradeDelivery>
+<ram:ApplicableHeaderTradeSettlement><ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>${settlement}<ram:SpecifiedTradeSettlementHeaderMonetarySummation>${basis}<ram:TaxBasisTotalAmount>100.00</ram:TaxBasisTotalAmount><ram:TaxTotalAmount currencyID="EUR">19.00</ram:TaxTotalAmount><ram:GrandTotalAmount>119.00</ram:GrandTotalAmount><ram:DuePayableAmount>119.00</ram:DuePayableAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation></ram:ApplicableHeaderTradeSettlement>
+</rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>`
+  const tax = "<ram:ApplicableTradeTax><ram:CalculatedAmount>19.00</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode><ram:BasisAmount>100.00</ram:BasisAmount><ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>19</ram:RateApplicablePercent></ram:ApplicableTradeTax><ram:SpecifiedTradePaymentTerms><ram:Description>30 days</ram:Description></ram:SpecifiedTradePaymentTerms>"
+  const header = { settlement: tax, basis: "<ram:LineTotalAmount>100.00</ram:LineTotalAmount>" }
+  const line = `<ram:IncludedSupplyChainTradeLineItem><ram:AssociatedDocumentLineDocument><ram:LineID>1</ram:LineID></ram:AssociatedDocumentLineDocument><ram:SpecifiedTradeProduct><ram:Name>Item</ram:Name></ram:SpecifiedTradeProduct><ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>100.00</ram:ChargeAmount></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement><ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="C62">1</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery><ram:SpecifiedLineTradeSettlement><ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>19</ram:RateApplicablePercent></ram:ApplicableTradeTax><ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>100.00</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement></ram:IncludedSupplyChainTradeLineItem>`
+  const profiles = {
+    minimum: [["urn:factur-x.eu:1p0:minimum", "urn:zugferd.de:2p0:minimum"], {}],
+    "basic-wl": [["urn:factur-x.eu:1p0:basicwl", "urn:zugferd.de:2p0:basicwl"], header],
+    basic: [["urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:basic", "urn:cen.eu:en16931:2017#compliant#urn:zugferd.de:2p0:basic"], { ...header, lines: line }],
+    extended: [["urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended", "urn:cen.eu:en16931:2017#conformant#urn:zugferd.de:2p0:extended"], { ...header, lines: line }],
+  } as const
+  const cases = Object.entries(profiles).flatMap(([name, [ids, content]]) => ids.map((id) => [id, name, content] as const))
+
+  it.each(cases)("checks %s with the rules of %s", async (id, name, content) => {
+    const xml = invoice(id, content)
+    const r = await validate(xml)
+    expect(r.findings).toEqual([])
+    expect([r.valid, r.complete, r.ruleSet?.id]).toEqual([true, true, `zugferd-${name}`])
+    expect(r.document.profile).toBe(`ZUGFeRD/Factur-X ${name.replace("-", " ").toUpperCase()}`)
+    // Both are looked up in the code lists.
+    const broken = await validate(xml.replace(">EUR<", ">EUX<").replace('format="102"', 'format="999"'))
+    expect(broken.valid).toBe(false)
+    expect(broken.findings.filter((f) => f.ruleId.startsWith("FX-SCH-A-")).length).toBeGreaterThan(1)
+  })
+
+  it("applies the tolerance of EXTENDED, and no more", async () => {
+    const [[id], content] = profiles.extended
+    const withBasis = async (amount: string) => (await validate(invoice(id, content).replace("<ram:BasisAmount>100.00", `<ram:BasisAmount>${amount}`))).findings.map((f) => f.ruleId)
+    expect(await withBasis("100.01")).not.toContain("BR-FXEXT-S-08b")
+    expect(await withBasis("100.02")).toContain("BR-FXEXT-S-08b")
+  })
+
+  it("leaves the profiles EN 16931 and XRECHNUNG to the rule sets that KoSIT uses", async () => {
+    expect((await validate(invoice("urn:cen.eu:en16931:2017", profiles.basic[1]))).ruleSet?.id).toBe("en16931-cii")
+    expect((await validate(xr)).ruleSet?.id).toBe("xrechnung-cii")
+  })
+
+  it("prefers a rule set of the user's for the same profile", async () => {
+    const official = manifest.ruleSets.find((r) => r.id === "zugferd-basic")!
+    const v = createValidator({ customRuleSets: [{ ruleSet: { ...official, id: "zz-own", origin: { kind: "custom" } }, files: {} }] })
+    expect((await v.validate(invoice(profiles.basic[0][0], profiles.basic[1]))).ruleSet?.id).toBe("zz-own")
+  })
+
+  it("does not guess between two profiles", async () => {
+    const xml = invoice("urn:factur-x.eu:1p0:minimum").replace(/<ram:GuidelineSpecified.*Parameter>/, (g) => g + g.replace("minimum", "basicwl"))
+    await expect(validate(xml)).rejects.toThrow(/zugferd-basic-wl, zugferd-minimum.*ambiguous/)
+  })
+
+  it("reads the code lists of the user's files, and says which is missing", async () => {
+    const official = manifest.ruleSets.find((r) => r.id === "zugferd-minimum")!
+    const codes = official.steps.flatMap((s) => (s.kind === "schematron" ? s.includes : []))[0]!
+    const text = readFileSync(new URL(`data/${codes}`, rules), "utf8")
+    const run = (changed: string) => createValidator({ customRuleSets: [{ ruleSet: { ...official, id: "own" }, files: { [codes]: changed } }] }).validate(invoice(profiles.minimum[0][0]), { ruleSet: "own" })
+    expect((await run(text)).valid).toBe(true)
+    expect((await run(text.replaceAll('"EUR"', '"EUX"'))).findings.map((f) => f.ruleId)).toContainEqual(expect.stringMatching(/^FX-SCH-A-/))
+    await expect(run("<codedb/>")).rejects.toThrow(/has no code list \d+/)
+  })
+})
+
 describe("custom rule sets", () => {
   const sch = `<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2">
     <ns prefix="cbc" uri="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"/>

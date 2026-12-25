@@ -49,6 +49,7 @@ const ruleSet = struct<RuleSet>(
     origin: ofKind<RuleSet["origin"]>({
       "kosit-scenario": struct({ kind: oneOf("kosit-scenario"), config: text, scenario: text }),
       "en16931-standalone": struct({ kind: oneOf("en16931-standalone") }),
+      publisher: struct({ kind: oneOf("publisher"), name: text }),
       custom: struct({ kind: oneOf("custom") }),
     }),
     kositComparable: boolean,

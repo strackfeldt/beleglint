@@ -1,6 +1,8 @@
 // beleglint vs. KoSIT on one document under one KoSIT configuration.
 // Compared per file: the matched scenario, XML-Schema validity, per Schematron step the set of
 // (rule ID, level), and the final accept/reject. Locations and message texts are not compared.
+// The ZUGFeRD profiles, which KoSIT has no rules for, are compared in the same way with a
+// configuration made of the publisher's own compiled rules (see zugferd.ts).
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
@@ -16,10 +18,16 @@ export const loadManifest = (): Manifest => JSON.parse(readFileSync(join(RULES_D
 export const kositConfigs = (manifest: Manifest): string[] =>
   [...new Set(manifest.ruleSets.flatMap((r) => (r.origin.kind === "kosit-scenario" ? [r.origin.config] : [])))].sort().reverse()
 
-/** Coverage keys of every assert in the KoSIT-comparable rule sets of one configuration. */
+/** The rule sets of a configuration: a KoSIT version, or the `spec` of a publisher's rules. */
+export const ruleSetsOf = (manifest: Manifest, config: string): RuleSet[] =>
+  manifest.ruleSets.filter((r) => (r.origin.kind === "kosit-scenario" ? r.origin.config === config : r.origin.kind === "publisher" && r.spec === config))
+
+const scenarioName = (rs: RuleSet) => (rs.origin.kind === "kosit-scenario" ? rs.origin.scenario : rs.title)
+
+/** Coverage keys of every assert in the comparable rule sets of one configuration. */
 export const assertKeys = (manifest: Manifest, config: string): Set<string> => {
   const out = new Set<string>()
-  for (const rs of manifest.ruleSets.filter((r) => r.kositComparable && r.origin.kind === "kosit-scenario" && r.origin.config === config))
+  for (const rs of ruleSetsOf(manifest, config).filter((r) => r.kositComparable || r.origin.kind === "publisher"))
     for (const step of compiled(rs).steps) if (step.kind === "schematron") for (const p of step.schema.patterns) for (const r of p.rules) for (const a of r.asserts) out.add(coverageKey(rs, a.id))
   return out
 }
@@ -49,7 +57,7 @@ export interface OurResult {
   readonly problems: ReadonlyArray<string>
 }
 
-export const coverageKey = (rs: RuleSet, assertId: string) => `${rs.syntax === "cii" ? "cii" : "ubl"}:${assertId}`
+export const coverageKey = (rs: RuleSet, assertId: string) => `${rs.origin.kind === "publisher" ? rs.id : rs.syntax === "cii" ? "cii" : "ubl"}:${assertId}`
 
 const level = (flag: string) => (flag === "fatal" || flag === "error" ? "error" : flag)
 
@@ -57,12 +65,13 @@ const level = (flag: string) => (flag === "fatal" || flag === "error" ? "error" 
 export const runOurs = (bytes: Uint8Array, config: string, manifest: Manifest, hooks?: RunHooks): OurResult => {
   const parsed = parseInput(bytes)
   if (!parsed.ok) return { scenario: undefined, wellFormed: false, xsdValid: undefined, schematron: [], schematronRan: false, erroredSteps: new Set(), accept: false, problems: [] }
-  const candidates = manifest.ruleSets.filter((r) => r.origin.kind === "kosit-scenario" && r.origin.config === config)
+  const candidates = ruleSetsOf(manifest, config)
   // KoSIT tries scenarios in file order and takes the first match; scenario matches are exclusive in practice.
   const sel = selectRuleSet(candidates, parsed.value.doc, "9999-12-31", "conformance")
   if (sel.kind === "none") return { scenario: undefined, wellFormed: true, xsdValid: undefined, schematron: [], schematronRan: false, erroredSteps: new Set(), accept: false, problems: [] }
   const rs = sel.ruleSet
-  // Coverage is keyed "<syntax>:<assert id>": the same rule ID in the UBL and CII Schematron are different asserts.
+  // Coverage is keyed "<syntax>:<assert id>": the same rule ID in the UBL and CII Schematron are different asserts,
+  // and so are those of the ZUGFeRD profiles.
   const local = hooks?.coverage ? new Map<string, { pass: number; fail: number }>() : undefined
   const run = runRuleSet(compiled(rs), parsed.value.bytes, parsed.value.doc, hooks ? { hooks: { ...hooks, ...(local ? { coverage: local } : {}) } } : {})
   if (local && hooks?.coverage)
@@ -80,7 +89,7 @@ export const runOurs = (bytes: Uint8Array, config: string, manifest: Manifest, h
   // Like KoSIT: a processing error means the result is unusable, so the document is rejected.
   const accept = !run.findings.some((f) => f.severity === "error") && run.problems.length === 0
   return {
-    scenario: rs.origin.kind === "kosit-scenario" ? rs.origin.scenario : undefined,
+    scenario: scenarioName(rs),
     wellFormed: true,
     xsdValid: xsd ? xsd.status === "passed" : undefined,
     schematron,

@@ -34,6 +34,9 @@ coverage-guided mutants and random invoices written by `createInvoice` (which Ko
 It compares per document: chosen scenario, XSD validity, per-step set of fired rules with their
 level, and accept/reject. CI posts the numbers as a comment on every pull request.
 
+KoSIT has no rules for the ZUGFeRD profiles. The same command compares them with the publisher's own compiled
+rules, run with Saxon ([`zugferd.ts`](packages/conformance/src/zugferd.ts)); do not call that confirmed by KoSIT.
+
 The rule files stay unmodified. Where KoSIT's build of a rule differs from the published file, beleglint
 follows KoSIT; the few corrections are listed in [`errata.ts`](packages/core/src/schematron/errata.ts).
 

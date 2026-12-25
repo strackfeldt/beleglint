@@ -86,6 +86,13 @@ describe("compiled XPath", () => {
     "('1', '2') = //r:i/@n",
     "0 = round(sum(//r:missing) * 10 * 10) div 100",
     "xs:decimal(sum(//r:missing)) = 0",
+    "for $a in xs:decimal(/r:r/r:i[1]/r:v[1]), $b in $a + 1 return $a * $b",
+    "sum(for $v in /r:r/r:i[1]/r:v return xs:decimal($v) * 2)",
+    "exists(for $v in //r:missing return true())",
+    "count(for $v in /r:r/r:i, $w in $v/r:v return $w)",
+    "max((1, xs:decimal(/r:r/r:i[2]/r:v[1]), 0.5))",
+    "max((for $i in //r:i return count($i/r:v)))",
+    "number(/r:r/r:i[2]/r:v[1]) > 1",
     "matches('030 – 123', '.*([0-9].*){3,}.*')",
   ])("%s gives fontoxpath's result", (expr) => {
     const result = compileXPath(expr, names, () => undefined)

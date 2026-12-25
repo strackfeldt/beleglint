@@ -9,11 +9,17 @@
 //   itplr-kosit/validator-configuration-xrechnung  → scenarios.xml + XSDs (+ LICENSE, NOTICE)
 //   ConnectingEurope/eInvoicing-EN16931            → preprocessed .sch (UBL, CII) (+ LICENSE.txt)
 //   itplr-kosit/xrechnung-schematron               → XRechnung .sch (+ LICENSE)
+//   LandrixSoftware/validator-configuration-zugferd → ZUGFeRD / Factur-X .sch, code lists and XSDs (+ LICENSE)
 //   itplr-kosit/xrechnung-testsuite                → test corpus (packages/conformance, not published)
+//   ZUGFeRD/mustangproject                         → official ZUGFeRD samples for the test corpus
 //   + EN 16931 unit tests from the source archive  → test corpus (packages/conformance)
 //
 // Files are written unmodified. Rule sets are derived from KoSIT's scenarios.xml, so what
 // "XRechnung validation" means comes from KoSIT, not from us.
+//
+// FeRD publishes the ZUGFeRD files only behind a form that asks for a name and an e-mail address, under
+// the Apache licence. So they come from a repository that has them as they are in FeRD's package, and
+// every file is compared with a second, independent copy (Mustang, in the ZUGFeRD organisation).
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
@@ -49,6 +55,8 @@ const REPOS = {
   en16931: "ConnectingEurope/eInvoicing-EN16931",
   xrechnung: "itplr-kosit/xrechnung-schematron",
   testsuite: "itplr-kosit/xrechnung-testsuite",
+  zugferd: "LandrixSoftware/validator-configuration-zugferd",
+  mustang: "ZUGFeRD/mustangproject",
 } as const
 
 interface Release {
@@ -165,7 +173,7 @@ interface RuleSetDef {
     | { readonly kind: "schematron"; readonly name: string; readonly file: string; readonly includes: ReadonlyArray<string> }
   >
   readonly severityOverrides: Record<string, Level>
-  readonly origin: { readonly kind: "kosit-scenario"; readonly config: string; readonly scenario: string } | { readonly kind: "en16931-standalone" }
+  readonly origin: { readonly kind: "kosit-scenario"; readonly config: string; readonly scenario: string } | { readonly kind: "en16931-standalone" } | { readonly kind: "publisher"; readonly name: string }
   /** Whether conformance against the KoSIT validator is possible for this exact rule set. */
   readonly kositComparable: boolean
 }
@@ -303,6 +311,131 @@ const enStandalone = (en: string, latestCfg: ParsedConfig, from: RuleSetDef[], r
     }))
 
 // ---------------------------------------------------------------------------------------------
+// ZUGFeRD / Factur-X
+
+/** The profiles that KoSIT's scenarios do not cover, with the names they have in file names. */
+const ZUGFERD_PROFILES = [
+  { id: "zugferd-minimum", title: "MINIMUM", xsd: "MINIMUM", sch: "MINIMUM" },
+  { id: "zugferd-basic-wl", title: "BASIC WL", xsd: "BASICWL", sch: "BASIC-WL" },
+  { id: "zugferd-basic", title: "BASIC", xsd: "BASIC", sch: "BASIC" },
+  { id: "zugferd-extended", title: "EXTENDED", xsd: "EXTENDED", sch: "EXTENDED" },
+] as const
+const CII = {
+  rsm: "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100",
+  ram: "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100",
+} as const
+
+const zugferdVersion = (r: Release) => /^validation-configuration-zugferd-(\d+(?:\.\d+)+)$/.exec(r.tag_name)?.[1]
+/** "2.6" → "ZF_260", the name of Mustang's directories. */
+const mustangDir = (version: string) => `ZF_${version.replaceAll(".", "").padEnd(3, "0")}`
+
+interface Zugferd {
+  readonly version: string
+  readonly release: Release
+  readonly mustang: Release
+}
+
+/** The newest version that both repositories have. */
+const latestZugferd = async (): Promise<Zugferd> => {
+  const mustang = (await releases(REPOS.mustang)).find((r) => /^core-\d/.test(r.tag_name))
+  if (!mustang) throw new Error(`${REPOS.mustang}: no core release`)
+  const has = new Set((await gh<Array<{ name: string }>>(`repos/${REPOS.mustang}/contents/validator/src/main/resources/schematron?ref=${mustang.tag_name}`)).map((f) => f.name))
+  for (const release of await releases(REPOS.zugferd)) {
+    const version = zugferdVersion(release)
+    if (version && has.has(mustangDir(version))) return { version, release, mustang }
+  }
+  throw new Error(`no ZUGFeRD version that both ${REPOS.zugferd} and ${REPOS.mustang}@${mustang.tag_name} have`)
+}
+
+const syncZugferd = async ({ version, release, mustang }: Zugferd): Promise<{ sources: Source[]; ruleSets: RuleSetDef[] }> => {
+  const a = asset(release, /^validation-configuration-zugferd-.*\.zip$/)
+  const dl = await download(a.browser_download_url, a.digest)
+  const files = unzipSync(dl.bytes)
+  const dir = `zugferd/${version}`
+  write(`${dir}/LICENSE`, files["LICENSE"]!)
+
+  const ruleSets: RuleSetDef[] = []
+  for (const { id, title, xsd, sch } of ZUGFERD_PROFILES) {
+    const find = (pattern: RegExp) => {
+      const found = Object.keys(files).filter((f) => pattern.test(f))
+      if (found.length !== 1) throw new Error(`${a.name}: expected one file matching ${pattern}, found ${found.length}`)
+      return found[0]!
+    }
+    const main = find(new RegExp(`^Schema/[^/]+/\\d_[^/]+_${xsd}/FACTUR-X_${sch}\\.sch$`))
+    const from = main.slice(0, main.lastIndexOf("/") + 1)
+    const to = `${dir}/${xsd}/`
+    const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1)
+    const schemas = Object.keys(files).filter((f) => f.startsWith(from) && /^[^/]+\.xsd$/.test(f.slice(from.length))).sort()
+    const codes = `FACTUR-X_${sch}_codedb.xml`
+
+    // The version in the names of the schema files is all that may differ.
+    const plain = (b: Uint8Array) => text(b).replaceAll(/(Factur-X)_[\d.]+_/g, "$1_").replaceAll("\r", "")
+    const other = (path: string) => raw(REPOS.mustang, mustang.tag_name, `validator/src/main/resources/${path}`)
+    await Promise.all([
+      ...[nameOf(main), codes].map(async (name) => {
+        const theirs = await other(`schematron/${mustangDir(version)}/${name}`)
+        if (theirs.sha256 !== sha256(files[from + name]!)) throw new Error(`ZUGFeRD ${version}: ${name} differs between ${REPOS.zugferd} and ${REPOS.mustang}`)
+      }),
+      ...schemas.map(async (path) => {
+        const name = nameOf(path).replace(/^(Factur-X)_[\d.]+_/, "$1_")
+        const theirs = await other(`schema/${mustangDir(version)}/${sch}/${name}`)
+        if (plain(theirs.bytes) !== plain(files[path]!)) throw new Error(`ZUGFeRD ${version}: ${nameOf(path)} differs between ${REPOS.zugferd} and ${REPOS.mustang}`)
+      }),
+    ])
+    for (const path of [main, from + codes, ...schemas]) write(to + nameOf(path), files[path]!)
+
+    const source = text(files[main]!)
+    const validFrom = /Effective date: (\d{4}-\d\d-\d\d)/.exec(source)?.[1]
+    const facturX = /<title>[^<]*Factur-X; (\d+\.\d+(?:\.[1-9]\d*)?)/.exec(source)?.[1]
+    if (!validFrom || !facturX) throw new Error(`${main}: no effective date or version`)
+    // The identifiers that the rules themselves allow: today's and that of ZUGFeRD 2.0.
+    const lists = [...text(files[from + codes]!).matchAll(/<cl id="\d+">([^]*?)<\/cl>/g)].map((m) => [...m[1]!.matchAll(/value="([^"]*)"/g)].map((v) => v[1]!))
+    const ids = lists.filter((l) => l.some((v) => v.startsWith("urn:") && v.endsWith(`:${xsd.toLowerCase()}`)))
+    if (ids.length !== 1) throw new Error(`${codes}: expected one list of guideline identifiers, found ${ids.length}`)
+    ruleSets.push({
+      id,
+      version,
+      title: `ZUGFeRD ${version} / Factur-X ${facturX} ${title}`,
+      syntax: "cii",
+      match: {
+        xpath: `exists(/rsm:CrossIndustryInvoice[ rsm:ExchangedDocumentContext/ram:GuidelineSpecifiedDocumentContextParameter/ram:ID/text() = (${ids[0]!.map((v) => `'${v}'`).join(", ")})])`,
+        namespaces: { ...CII },
+      },
+      spec: `zugferd-${version}`,
+      validFrom,
+      releasedAt: release.published_at.slice(0, 10),
+      steps: [
+        { kind: "xsd", name: "XML Schema", schema: schemas.filter((f) => f.endsWith(`_${xsd}.xsd`)).map((f) => to + nameOf(f))[0]!, files: schemas.map((f) => to + nameOf(f)) },
+        { kind: "schematron", name: `Factur-X ${title}`, file: to + nameOf(main), includes: [to + codes] },
+      ],
+      severityOverrides: {},
+      origin: { kind: "publisher", name: "FeRD / FNFE-MPE" },
+      kositComparable: false,
+    })
+  }
+  return {
+    ruleSets,
+    sources: [{ repo: REPOS.zugferd, tag: release.tag_name, version, publishedAt: release.published_at, assets: [{ name: a.name, sha256: dl.sha256, verified: dl.verified }], licence: "Apache-2.0" }],
+  }
+}
+
+/** The commit that last changed the official samples of `version`. Mustang adds them between its releases, so a tag may lack them. */
+const zugferdSamplesCommit = async (version: string): Promise<Source> => {
+  const dir = `library/src/test/resources/${mustangDir(version).replace("_", "")}_Beispiele`
+  const [commit] = await gh<Array<{ sha: string; commit: { committer: { date: string } } }>>(`repos/${REPOS.mustang}/commits?path=${dir}&per_page=1`)
+  if (!commit) throw new Error(`${REPOS.mustang}: no samples of ZUGFeRD ${version}`)
+  return { repo: REPOS.mustang, tag: commit.sha, version, publishedAt: commit.commit.committer.date, assets: [], licence: "Apache-2.0" }
+}
+
+/** The official sample invoices, which Mustang keeps with its tests: those of this version and of earlier ones. */
+const syncZugferdSamples = async ({ repo, tag, version }: Source): Promise<void> => {
+  const { tree, truncated } = await gh<{ tree: Array<{ path: string }>; truncated: boolean }>(`repos/${repo}/git/trees/${tag}?recursive=1`)
+  const samples = tree.map((f) => /^library\/src\/test\/resources\/(ZF\d+_Beispiele)\/(.+\.xml)$/.exec(f.path)).filter((m) => m !== null)
+  if (truncated || !samples.some(([, dir]) => dir === `${mustangDir(version).replace("_", "")}_Beispiele`)) throw new Error(`${repo}@${tag}: no samples of ZUGFeRD ${version} found`)
+  await Promise.all(samples.map(async ([path, dir, name]) => writeCorpus(`zugferd/${dir}/${name}`, (await raw(repo, tag, encodeURI(path))).bytes)))
+}
+
+// ---------------------------------------------------------------------------------------------
 
 const verify = () => {
   const manifest = JSON.parse(readFileSync(MANIFEST, "utf8")) as { files: FileEntry[] }
@@ -331,7 +464,7 @@ const verify = () => {
 }
 
 /** Test corpora: the XRechnung test suite instances and the EN 16931 test files / examples. */
-const syncCorpus = async (ts: Release, en: Release): Promise<Source> => {
+const syncCorpus = async (ts: Release, en: Release, samples: Source): Promise<Source[]> => {
   rmSync(CORPUS, { recursive: true, force: true })
   const a = asset(ts, /testsuite.*\.zip$/)
   const dl = await download(a.browser_download_url, a.digest)
@@ -342,7 +475,11 @@ const syncCorpus = async (ts: Release, en: Release): Promise<Source> => {
     const m = /^[^/]+\/(test\/.+\.xml|(?:ubl|cii)\/examples\/.+\.xml)$/i.exec(path)
     if (m) writeCorpus(`en16931/${m[1]}`, bytes)
   }
-  return { repo: REPOS.testsuite, tag: ts.tag_name, version: ts.tag_name.replace(/^(v|release-)/, ""), publishedAt: ts.published_at, assets: [{ name: a.name, sha256: dl.sha256, verified: dl.verified }], licence: "Apache-2.0" }
+  await syncZugferdSamples(samples)
+  return [
+    { repo: REPOS.testsuite, tag: ts.tag_name, version: ts.tag_name.replace(/^(v|release-)/, ""), publishedAt: ts.published_at, assets: [{ name: a.name, sha256: dl.sha256, verified: dl.verified }], licence: "Apache-2.0" },
+    samples,
+  ]
 }
 
 /** --corpus: download only the test corpora, at the versions pinned in manifest.json (for CI). */
@@ -351,9 +488,11 @@ const corpusOnly = async () => {
   const pinned = (repo: string) => manifest.sources.filter((s) => s.repo === repo).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))[0]
   const ts = pinned(REPOS.testsuite)
   const en = pinned(REPOS.en16931)
-  if (!ts || !en) throw new Error("manifest.json lacks test suite / EN 16931 sources")
-  await syncCorpus(await gh<Release>(`repos/${REPOS.testsuite}/releases/tags/${ts.tag}`), await gh<Release>(`repos/${REPOS.en16931}/releases/tags/${en.tag}`))
-  console.log(`corpus: ${ts.repo}@${ts.tag}, ${en.repo}@${en.tag}`)
+  const samples = pinned(REPOS.mustang)
+  if (!ts || !en || !samples) throw new Error("manifest.json lacks test suite / EN 16931 / Mustang sources")
+  const [a, b] = await Promise.all([ts, en].map((s) => gh<Release>(`repos/${s.repo}/releases/tags/${s.tag}`)))
+  await syncCorpus(a!, b!, samples)
+  console.log(`corpus: ${[ts, en, samples].map((s) => `${s.repo}@${s.tag}`).join(", ")}`)
 }
 
 const main = async () => {
@@ -371,6 +510,7 @@ const main = async () => {
   const enReleases = await releases(REPOS.en16931)
   const xrReleases = await releases(REPOS.xrechnung)
   const tsReleases = await releases(REPOS.testsuite)
+  const zugferd = await latestZugferd()
 
   if (process.argv.includes("--check")) {
     const manifest = existsSync(MANIFEST) ? (JSON.parse(readFileSync(MANIFEST, "utf8")) as { sources: Source[] }) : { sources: [] }
@@ -378,6 +518,7 @@ const main = async () => {
     const latest = [
       `${REPOS.config}@${cfgReleases[0]!.tag_name}`,
       `${REPOS.testsuite}@${tsReleases[0]!.tag_name}`,
+      `${REPOS.zugferd}@${zugferd.release.tag_name}`,
       ...(POLICY.latestEn16931 ? [`${REPOS.en16931}@${enReleases[0]!.tag_name}`] : []),
     ]
     const missing = latest.filter((l) => !have.has(l))
@@ -448,8 +589,12 @@ const main = async () => {
     sources.push({ repo: REPOS.xrechnung, tag: r.tag_name, version: v, publishedAt: r.published_at, assets: [{ name: a.name, sha256: dl.sha256, verified: dl.verified }], licence: "Apache-2.0" })
   }
 
+  const zf = await syncZugferd(zugferd)
+  sources.push(...zf.sources)
+  ruleSets.push(...zf.ruleSets)
+
   // Test corpora for packages/conformance (not part of the npm package).
-  sources.push(await syncCorpus(tsReleases[0]!, enReleases[0]!))
+  sources.push(...(await syncCorpus(tsReleases[0]!, enReleases[0]!, await zugferdSamplesCommit(zugferd.version))))
 
   // Stable ordering for reviewable diffs.
   ruleSets.sort((a, b) => a.id.localeCompare(b.id) || b.validFrom.localeCompare(a.validFrom) || b.releasedAt.localeCompare(a.releasedAt))

@@ -575,14 +575,18 @@ const generalComparison = (l: Expr, op: Comparison, r: Expr): Expr => {
       y = cr(v)
       return scan(n)
     }, both)
+  let prepared = false
   return bool((n) => {
-    const all = r.all(n)
-    if (all.length === 0) {
-      if (!l.safe) l.all(n)
-      return false
+    if (!prepared) {
+      const all = r.all(n)
+      if (all.length === 0) {
+        if (!l.safe) l.all(n)
+        return false
+      }
+      ys = all.map(cr)
+      set = op === "=" && ys.length > 8 ? new Set(ys) : undefined
+      prepared = r.constant
     }
-    ys = all.map(cr)
-    set = op === "=" && ys.length > 8 ? new Set(ys) : undefined
     return scan(n)
   }, both)
 }
@@ -1553,6 +1557,21 @@ const call = (prefix: string, local: string, args: ReadonlyArray<Ast>, env: Env)
         return v === undefined ? undefined : f(convert(v) as number)
       }, { safe: oneSafe(e) && e.type !== "untyped", depends: e.depends })
     }
+    case "max/1": {
+      const e = arg(0)
+      if (e.type !== "integer" && e.type !== "decimal") unsupported()
+      return atom(e.type, (n) => {
+        const items = e.all(n) as ReadonlyArray<number>
+        return items.length === 0 ? undefined : Math.max(...items)
+      }, e)
+    }
+    case "number/1": {
+      const e = atomize(arg(0))
+      if (!isNumber(e.type) && e.type !== "untyped") unsupported()
+      const { convert } = converter(e.type, "number")
+      // Without an item, or if it is not a number, the result is NaN: rare enough for fontoxpath.
+      return atom("double", (n) => convert(e.one(n) ?? bail()), { safe: false, depends: e.depends })
+    }
     default:
       if (local !== "concat" || args.length < 2) return unsupported()
   }
@@ -1734,6 +1753,27 @@ const compileOne = (ast: Ast, env: Env): Expr => {
         }
         return every
       }, info(source, { ...testInfo(test), depends: test.depends & ~bit }))
+    }
+    case "for": {
+      const source = compile(ast.in, env)
+      if (source.type === "text" || source.type === "empty" || source.type === "mixed") unsupported()
+      const bit = nextBit(env)
+      const cell: Item[] = [0]
+      const result = compile(ast.return, bind(env, ast.name, known(source.type, true, bit, () => cell)))
+      if (result.type === "text" || result.type === "mixed") unsupported()
+      const i = info(source, { safe: result.safe, depends: result.depends & ~bit })
+      const all = (n: number) =>
+        source.all(n).flatMap((v) => {
+          cell[0] = v
+          return result.all(n)
+        })
+      if (!source.single || !result.single || result.type === "node") return known(result.type, source.single && result.single, i.depends, all, i.safe)
+      return atom(result.type, (n) => {
+        const v = source.one(n)
+        if (v === undefined) return undefined
+        cell[0] = v
+        return result.one(n)
+      }, i)
     }
   }
 }
