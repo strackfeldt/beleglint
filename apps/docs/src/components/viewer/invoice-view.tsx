@@ -178,7 +178,7 @@ const references = (invoice: ReceivedInvoice, words: Words): Fact[] => {
  * How much, until when, to whom: the reason why most people open an invoice. What the file says in two
  * ways is never stated as a fact here, and nothing takes its place.
  */
-function Payment({ result, facts: { doubts, direction, owes, termsUnclear }, words }: { result: ReadResult; facts: PaymentFacts; words: Words }) {
+function Payment({ result, facts: { doubts, direction, withoutClaim, debt, lacksPayee, owes, termsUnclear }, words }: { result: ReadResult; facts: PaymentFacts; words: Words }) {
   const { invoice, totals } = result
   const { t, f, missing } = words
   const { payee, payment } = invoice
@@ -202,14 +202,13 @@ function Payment({ result, facts: { doubts, direction, owes, termsUnclear }, wor
             {t.currency}: {missing}
           </p>
         )}
-        {isSure("due") && <p>{invoice.dueDate ? t.dueBy(f.date(invoice.dueDate)) : doubts.due ? null : t.noDueDate}</p>}
+        {isSure("due") && <p>{invoice.dueDate ? (withoutClaim ? t.dueInFile : t.dueBy)(f.date(invoice.dueDate)) : doubts.due ? null : t.noDueDate}</p>}
         {doubt("due", [[t.dueDate, invoice.dueDate && f.date(invoice.dueDate)]])}
         {doubt("kind", [[t.syntax, result.document.syntax !== "cii" && t.syntaxes[result.document.syntax]], [t.kind, invoice.typeCode && codeInWords(invoice.typeCode, words.locale)]])}
         {direction === undefined && !doubts.kind && <p className="aside doubt">{t.directionUnknown}</p>}
         {sum !== undefined && due !== undefined && !isPositive(due) && !isNegative(due) && <p className="aside">{t.nothingDue}</p>}
-        {direction !== undefined && sum !== undefined && due !== undefined && (isPositive(due) || isNegative(due)) && (
-          <p className="aside">{t.owed[direction](isNegative(due) ? f.money(opposite(due), invoice.currency) : undefined)}</p>
-        )}
+        {debt && due !== undefined && <p className="aside">{t.owed[debt.debtor](isNegative(due) ? f.money(opposite(due), invoice.currency) : undefined, debt.toPayee)}</p>}
+        {withoutClaim && <p className="aside">{t.noClaim}</p>}
       </div>
       <div className="how-to-pay">
         {payment?.method === "sepa-direct-debit" && owes && isSure("account") && <p className="strong">{t.collected}</p>}
@@ -223,6 +222,7 @@ function Payment({ result, facts: { doubts, direction, owes, termsUnclear }, wor
           </div>
         )}
         {payee && isSure("payee") && (!isOther || owes === false) && <Facts items={[[t.payee, payee.name ?? missing], ...payeeFacts]} />}
+        {lacksPayee && <Facts items={[[t.payee, missing]]} />}
         {isSure("account") ? payment ? <Facts items={ways} /> : !doubts.account && <p>{t.noPayment}</p> : null}
         {doubt("account", isSure("account") ? [] : ways)}
         <Facts items={[[t.terms, termsUnclear ? missing : invoice.paymentTerms && <span className="text">{invoice.paymentTerms}</span>]]} />

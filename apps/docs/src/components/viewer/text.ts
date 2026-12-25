@@ -66,13 +66,18 @@ const en = {
 
   due: "Amount due",
   dueBy: (date: string) => `by ${date}`,
+  dueInFile: (date: string) => `Due date in the file: ${date}`,
   noDueDate: "No due date stated",
   dueDate: "Due date",
   /** Who owes whom. A negative amount turns it around, so it is repeated without its sign. */
   owed: {
-    invoice: (negative: string | undefined) => (negative === undefined ? "The buyer owes the seller this amount." : `The amount of this invoice is negative: the seller owes the buyer ${negative}.`),
-    credit: (negative: string | undefined) => (negative === undefined ? "The seller owes the buyer this amount." : `The amount of this credit note is negative: the buyer owes the seller ${negative}.`),
-  } as Readonly<Record<Direction, (negative: string | undefined) => string>>,
+    buyer: (negative, toPayee) =>
+      negative === undefined
+        ? toPayee ? "The buyer owes this amount, to be paid to the payee named here." : "The buyer owes the seller this amount."
+        : `The amount due is negative: the buyer owes ${toPayee ? `${negative}, to be paid to the payee named here` : `the seller ${negative}`}.`,
+    seller: (negative) => (negative === undefined ? "The seller owes the buyer this amount." : `The amount due is negative: the seller owes the buyer ${negative}.`),
+  } as Readonly<Record<"buyer" | "seller", (negative: string | undefined, toPayee: boolean) => string>>,
+  noClaim: "This type of document does not ask for a payment, or does not clearly say who pays.",
   directionUnknown: "The file does not clearly say whether this is an invoice or a credit note, and so who owes whom.",
   nothingDue: "Nothing is left to pay.",
   otherPayee: "Pay to someone other than the seller",
@@ -315,12 +320,17 @@ export const text: Localized<ViewerText> = {
 
     due: "Fälliger Betrag",
     dueBy: (date) => `bis ${date}`,
+    dueInFile: (date) => `Fälligkeitsdatum in der Datei: ${date}`,
     noDueDate: "Kein Fälligkeitsdatum angegeben",
     dueDate: "Fällig am",
     owed: {
-      invoice: (negative) => (negative === undefined ? "Diesen Betrag schuldet der Käufer dem Verkäufer." : `Der Betrag dieser Rechnung ist negativ: Der Verkäufer schuldet dem Käufer ${negative}.`),
-      credit: (negative) => (negative === undefined ? "Diesen Betrag schuldet der Verkäufer dem Käufer." : `Der Betrag dieser Gutschrift ist negativ: Der Käufer schuldet dem Verkäufer ${negative}.`),
+      buyer: (negative, toPayee) =>
+        negative === undefined
+          ? toPayee ? "Der Käufer schuldet diesen Betrag, zu zahlen an den hier genannten Zahlungsempfänger." : "Diesen Betrag schuldet der Käufer dem Verkäufer."
+          : `Der offene Betrag ist negativ: Der Käufer schuldet ${toPayee ? `${negative}, zu zahlen an den hier genannten Zahlungsempfänger` : `dem Verkäufer ${negative}`}.`,
+      seller: (negative) => (negative === undefined ? "Diesen Betrag schuldet der Verkäufer dem Käufer." : `Der offene Betrag ist negativ: Der Verkäufer schuldet dem Käufer ${negative}.`),
     },
+    noClaim: "Diese Art von Dokument verlangt keine Zahlung oder sagt nicht klar, wer zahlt.",
     directionUnknown: "Die Datei sagt nicht klar, ob das eine Rechnung oder eine Gutschrift ist, und damit auch nicht, wer wem etwas schuldet.",
     nothingDue: "Es ist nichts mehr zu zahlen.",
     otherPayee: "Zahlung an jemand anderen als den Verkäufer",
