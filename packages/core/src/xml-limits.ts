@@ -45,6 +45,13 @@ export const maxTagsOf = ({ maxTags }: { readonly maxTags?: number | undefined }
   return maxTags
 }
 
+/** Whether the attribute whose name begins here is "xmlns" or "xmlns:…", and not "xmlnsNote". */
+const isDeclaration = (xml: string, at: number) => {
+  if (!xml.startsWith("xmlns", at)) return false
+  const c = xml.charCodeAt(at + 5)
+  return c === 58 /* : */ || c === 61 /* = */ || c === 32 || c === 9 || c === 10 || c === 13
+}
+
 /**
  * All limits at once, for the full parser: it collects whatever is in a tag before it says anything about it.
  * Whether the XML is well-formed is not looked at. Stops at a DOCTYPE, which that parser rejects.
@@ -52,7 +59,10 @@ export const maxTagsOf = ({ maxTags }: { readonly maxTags?: number | undefined }
 export const checkLimits = (xml: string, maxTags: number) => {
   let tags = 0
   let depth = 0
-  for (let i = xml.indexOf("<"); i >= 0; i = xml.indexOf("<", i)) {
+  // The XML declaration is none of the processing instructions.
+  const start = /^\uFEFF?<\?xml[ \t\r\n]/.test(xml) ? xml.indexOf("?>") : 0
+  if (start < 0) return
+  for (let i = xml.indexOf("<", start); i >= 0; i = xml.indexOf("<", i)) {
     const c = xml.charCodeAt(i + 1)
     if (c === 47 /* / */) {
       depth--
@@ -69,6 +79,8 @@ export const checkLimits = (xml: string, maxTags: number) => {
       i = end + close.length
       continue
     }
+    // No name begins like this, so the parser stops here and says what is wrong.
+    if (c < 128 && !/[A-Za-z_:]/.test(String.fromCharCode(c))) return
     checkTags(++tags, maxTags)
     /** Where the last name began. */
     let name = i + 1
@@ -80,7 +92,7 @@ export const checkLimits = (xml: string, maxTags: number) => {
       if (c === 34 || c === 39) {
         const end = xml.indexOf(c === 34 ? '"' : "'", at + 1)
         if (end < 0) return
-        if (xml.startsWith("xmlns", name)) checkName(end - at - 1)
+        if (isDeclaration(xml, name)) checkName(end - at - 1)
         at = end
         inName = false
       } else if (c === 32 || c === 9 || c === 10 || c === 13 || c === 47 || c === 61 /* = */) {
@@ -92,7 +104,8 @@ export const checkLimits = (xml: string, maxTags: number) => {
         inName = true
       } else checkName(at - name + 1)
     }
-    if (xml.charCodeAt(at - 1) !== 47) checkDepth(++depth)
+    checkDepth(depth + 1)
+    if (xml.charCodeAt(at - 1) !== 47) depth++
     i = at
   }
 }

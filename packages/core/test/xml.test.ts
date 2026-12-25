@@ -20,11 +20,17 @@ describe("XML input", () => {
   })
 
   it("distinguishes the nesting limit from malformed input", () => {
+    expect(parseInput(`<a>${"< b>< /b>".repeat(300)}</a>`)).toMatchObject({ ok: false, error: expect.stringContaining("not well-formed XML") })
     // "é" is left to the full parser.
     for (const name of ["r", "é"]) {
       const nested = (depth: number) => `<${name}>`.repeat(depth) + `</${name}>`.repeat(depth)
       expect(parseInput(nested(256)).ok).toBe(true)
-      expect(parseInput(nested(257))).toEqual({ ok: false, error: "XML limit exceeded: elements are nested more than 256 levels deep", tooLarge: true })
+      const error = { ok: false, error: "XML limit exceeded: elements are nested more than 256 levels deep", tooLarge: true }
+      expect(parseInput(nested(257))).toEqual(error)
+      // An element without content is a level too.
+      const empty = (depth: number) => nested(depth).replace("></", "><b/></")
+      expect(parseInput(empty(255)).ok).toBe(true)
+      expect(parseInput(empty(256))).toEqual(error)
     }
   })
 
@@ -34,7 +40,8 @@ describe("XML input", () => {
     const xmls = (n: number) => [`<${long(n)}/>`, `<r ${long(n)}=""/>`, `<${first} xmlns="${uri(n)}"/>`, `<${first} xmlns:p='${uri(n)}'/>`]
     for (const xml of xmls(10_000)) expect(parseInput(xml).ok).toBe(true)
     for (const xml of xmls(10_001)) expect(parseInput(xml)).toEqual({ ok: false, error: "XML limit exceeded: a name or namespace has more than 10,000 characters", tooLarge: true })
-    // Texts and other values may be longer.
+    // Texts and other values may be longer, also of an attribute whose name only begins like a declaration.
+    expect(parseInput(`<${first} xmlnsNote="${uri(10_001)}"/>`).ok).toBe(true)
     expect(parseInput(`<${first} b="${uri(20_000)}">${"n".repeat(20_000)} ${"n".repeat(20_000)}=""<!-- ${"n".repeat(20_000)} --></${first}>`).ok).toBe(true)
   })
 
@@ -68,6 +75,12 @@ describe("XML input", () => {
     expect(parseInput(xml, { maxTags: 7 }).ok).toBe(true)
     const error = expect.stringMatching(/^the invoice is too large: it has more than 6 tags and attributes.*maxTags/) as string
     expect(parseInput(xml, { maxTags: 6 })).toEqual({ ok: false, error, tooLarge: true })
+    // The XML declaration does not count, other processing instructions do.
+    const declared = `<?xml version="1.0" encoding="UTF-8"?>\n`
+    expect(parseInput(declared + xml, { maxTags: 7 }).ok).toBe(true)
+    expect(parseInput(declared + xml, { maxTags: 6 })).toEqual({ ok: false, error, tooLarge: true })
+    expect(parseInput(`${declared}<?xml-stylesheet href="a"?>${xml}`, { maxTags: 7 })).toMatchObject({ ok: false, tooLarge: true })
+    expect(parseInput(`${declared}<?xml-stylesheet href="a"?>${xml}`, { maxTags: 8 }).ok).toBe(true)
     const many = `<${name}>${"<b/>".repeat(1_500_000)}</${name}>`
     expect(parseInput(many)).toMatchObject({ ok: false, error: expect.stringContaining("more than 1,500,000 tags") as string })
     expect(parseInput(many.replace("<b/><b/>", "")).ok).toBe(true)
