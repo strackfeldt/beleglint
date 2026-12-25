@@ -241,6 +241,21 @@ describe("received invoices", () => {
     }
   })
 
+  it("does not calculate an amount that is not stated", async () => {
+    const adjustment = { percent: 10, baseAmount: "100.00" }
+    const vat = { category: "S", rate: 19 } as const
+    for (const syntax of SYNTAXES)
+      for (const input of [{ ...minimal, allowances: [{ ...adjustment, reason: "Rabatt", vat }] }, { ...minimal, charges: [{ ...adjustment, reason: "Fracht", vat }] }, { ...minimal, lines: [{ ...minimal.lines[0]!, allowances: [{ ...adjustment, reason: "Rabatt" }] }] }] satisfies InvoiceInput[]) {
+        const before = await readInvoice(await write(input, syntax))
+        const after = await changed(input, syntax, [syntax === "ubl" ? /<cbc:Amount [^>]*>10.00<\/cbc:Amount>/ : /<ram:ActualAmount>10.00<\/ram:ActualAmount>/, ""])
+        const [found] = [...(after.invoice.allowances ?? []), ...(after.invoice.charges ?? []), ...(after.invoice.lines[0]!.allowances ?? [])]
+        expect(found).toMatchObject({ reason: expect.any(String) })
+        for (const key of ["amount", "percent", "baseAmount"]) expect(found).not.toHaveProperty(key)
+        expect(after.unmapped.map((u) => [Number(u.value), u.reason])).toEqual(expect.arrayContaining([[10, "conflict"], [100, "conflict"]]))
+        expect(compareInvoices(before, after)).not.toEqual([])
+      }
+  })
+
   it("uses a percentage only if it gives the stated amount", async () => {
     const discounted: InvoiceInput = { ...minimal, allowances: [{ reason: "Rabatt", percent: 5, baseAmount: "100.00", vat: { category: "S", rate: 19 } }] }
     for (const syntax of SYNTAXES) {
@@ -296,8 +311,12 @@ describe("received invoices", () => {
     expect(invoice.payment).toMatchObject({ method: "transfer", code: "58" })
     expect(invoice.payment).not.toHaveProperty("iban")
     expect(unmapped.map((u) => [u.value, u.reason, u.term])).toEqual([["123456789", "conflict", "BT-84"]])
-    const other = await changed({ ...minimal, payment: { method: "transfer", iban: "DE02120300000000202051", accountName: "Muster" } }, "cii", [">58<", ">42<"], [/ram:IBANID/g, "ram:ProprietaryID"])
-    expect(other.invoice.payment).toEqual({ method: "transfer", code: "42", accountId: "DE02120300000000202051", accountName: "Muster" })
+    const other = await changed({ ...minimal, payment: { method: "transfer", iban: "DE02120300000000202051", accountName: "Muster" } }, "cii", [">58<", ">30<"], [/<ram:IBANID>[^<]*<\/ram:IBANID>/, "<ram:ProprietaryID>123456789</ram:ProprietaryID>"])
+    expect(other.invoice.payment).toEqual({ method: "transfer", code: "30", accountId: "123456789", accountName: "Muster" })
+    // Nor an IBAN for a number of another kind.
+    const misplaced = await changed({ ...minimal, payment: { method: "transfer", iban: "DE02120300000000202051", accountName: "Muster" } }, "cii", [">58<", ">30<"], [/ram:IBANID/g, "ram:ProprietaryID"])
+    expect(misplaced.invoice.payment).toEqual({ method: "transfer", code: "30", accountName: "Muster" })
+    expect(misplaced.unmapped.map((u) => [u.value, u.reason, u.term])).toEqual([["DE02120300000000202051", "unsupported-value", "BT-84"]])
     // With both, the IBAN is enough.
     const both = await changed(minimal, "cii", ["</ram:IBANID>", "</ram:IBANID><ram:ProprietaryID>123456789</ram:ProprietaryID>"])
     expect(both.invoice.payment).toEqual({ method: "transfer", code: "58", iban: "DE02120300000000202051" })
@@ -380,6 +399,29 @@ describe("received invoices", () => {
     }
   })
 
+  it("takes the VAT out of a prepaid amount only if every category and rate is stated", async () => {
+    const italian = { postalCode: "00184", city: "Roma", country: "IT" }
+    const vat = (rate: number) => ({ category: "B", rate }) as const
+    const split: InvoiceInput = { ...minimal, prepaidAmount: "50.00", seller: { ...minimal.seller, address: italian }, buyer: { ...minimal.buyer, address: italian }, lines: [22, 10].map((rate) => ({ name: `Ware ${rate}`, quantity: 1, unit: "C62", unitPrice: "100.00", vat: vat(rate) })) }
+    for (const syntax of SYNTAXES) {
+      expect(await readInvoice(await write(split, syntax))).toMatchObject({ invoice: { prepaidAmount: "50.00" }, totals: { prepaid: "82.00", due: "150.00" }, unmapped: [] })
+      const xml = await write(split, syntax)
+      const category = syntax === "ubl" ? /<cbc:ID>B<\/cbc:ID>/g : /<ram:CategoryCode>B<\/ram:CategoryCode>/g
+      const rate = syntax === "ubl" ? /<cbc:Percent>\d+<\/cbc:Percent>/g : /<ram:RateApplicablePercent>\d+<\/ram:RateApplicablePercent>/g
+      // Two lines and two entries of the breakdown; each lacks its category or rate, or has another one.
+      for (const [place, other] of [[category, (m: string) => m.replace("B", "S")], [rate, (m: string) => m.replace(/\d+/, "4")]] as const) {
+        const matches = [...xml.matchAll(place)]
+        expect(matches).toHaveLength(4)
+        for (const match of matches)
+          for (const instead of ["", other(match[0])]) {
+            const { invoice, totals } = await readInvoice(xml.slice(0, match.index) + instead + xml.slice(match.index + match[0].length))
+            expect(invoice, `${syntax} ${match.index} ${instead}`).not.toHaveProperty("prepaidAmount")
+            expect(totals.prepaid).toBe("82.00")
+          }
+      }
+    }
+  })
+
   it("adds accounts to a transfer only if they are another choice for the same payment", async () => {
     const second = { iban: "DE21301204000000015228" }
     const input: InvoiceInput = { ...minimal, payment: { method: "transfer", iban: "DE02120300000000202051", reference: "R-1", furtherAccounts: [second] } }
@@ -457,6 +499,50 @@ describe("received invoices", () => {
       expect(debtor.invoice.payment).toEqual({ method: "sepa-direct-debit", mandateId: "M-1", code: "59", creditorId: "DE98ZZZ09999999999", ...(syntax === "ubl" ? { creditorIdOwner: "seller" } : {}), reference: "R-1" })
       expect(debtor.unmapped).toMatchObject([{ value: "1234567", reason: "unsupported-value", term: "BT-91" }])
     }
+  })
+
+  it("never takes a damaged IBAN for a domestic account number", async () => {
+    let seed = 7
+    const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+    const digits = (n: number) => Array.from({ length: n }, () => random(10)).join("")
+    const any = () => "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[random(36)]!
+    const remainder = (iban: string) => [...(iban.slice(4) + iban.slice(0, 4))].map((c) => parseInt(c, 36)).join("").match(/.{1,7}/g)!.reduce((rest, part) => Number(BigInt(`${rest}${part}`) % 97n), 0)
+    const valid = (country: string, bban: string) => `${country}${String(98 - remainder(`${country}00${bban}`)).padStart(2, "0")}${bban}`
+    const at = (s: string, i: number, count: number, instead: string) => s.slice(0, i) + instead + s.slice(i + count)
+    const DAMAGES: ReadonlyArray<(iban: string) => string> = [
+      (s) => { const i = random(s.length - 1); return at(s, i, 2, s[i + 1]! + s[i]!) },
+      (s) => at(s, random(s.length), 1, ""),
+      (s) => at(s, random(s.length + 1), 0, any()),
+      (s) => at(s, random(s.length), 1, any()),
+      // In the country: a wrong, missing or misread one.
+      (s) => at(s, random(2), 1, any()),
+      (s) => at(s, random(2), 1, ""),
+      (s) => s.slice(2),
+      (s) => digits(2) + s.slice(2),
+      (s) => digits(1) + s.slice(2),
+      (s) => s.toLowerCase(),
+      (s) => s.slice(0, 2).toLowerCase() + s.slice(2),
+    ]
+    const FORMATS: ReadonlyArray<(iban: string) => string> = [(s) => s, (s) => s, (s) => s.replace(/.{4}(?=.)/g, "$& "), (s) => s.replace(/.{4}(?=.)/g, "$&-"), (s) => `IBAN ${s}`, (s) => `IBAN: ${s}`, (s) => `iban:${s}`]
+    const [ubl, cii] = [await write(PAYEE, "ubl"), (await write(PAYEE, "cii")).replaceAll("ram:IBANID", "ram:ProprietaryID")]
+    const countries: ReadonlyArray<readonly [string, number]> = [["DE", 18], ["AT", 16], ["BE", 12], ["NO", 11], ["DK", 14], ["ES", 20], ["PL", 24], ["FI", 14], ["CZ", 20]]
+    const expectNoAccount = async (value: string) => {
+      for (const xml of [ubl, cii]) {
+        const { invoice, unmapped } = await readInvoice(xml.replace("DE02120300000000202051", value))
+        expect(invoice.payment, value).not.toHaveProperty("accountId")
+        // A lucky change can give another valid IBAN.
+        if (!("iban" in invoice.payment!)) expect(unmapped.map((u) => u.value), value).toContain(value)
+      }
+    }
+    for (const value of ["IBAN: DE0212030000", "D302120300000000202051", "IBAN 1234567", "NL91ABNA0417164300 "]) await expectNoAccount(value)
+    for (let i = 0; i < 3000; i++) {
+      const [country, length] = countries[random(countries.length)]!
+      const iban = valid(country, digits(length))
+      await expectNoAccount(FORMATS[random(FORMATS.length)]!(DAMAGES[i % DAMAGES.length]!(iban)))
+    }
+    // Numbers that clearly are none.
+    for (const value of ["1234567", "123-4567", "01-0902-0068389-00", "12 34 56 78", "021000021/1234567", "032180000118359719"])
+      for (const xml of [ubl, cii]) expect((await readInvoice(xml.replace("DE02120300000000202051", value))).invoice.payment).toMatchObject({ method: "transfer", accountId: value })
   })
 
   it("takes code 42 for a transfer only with an account that is read", async () => {
@@ -642,6 +728,18 @@ describe("received invoices", () => {
     expect((await Effect.runPromise(Beleglint.readInvoice(await write(minimal, "ubl")))).invoice.number).toBe(minimal.number)
   })
 
+  it("reads many VAT totals in the currency of the tax declaration as fast as others", async () => {
+    const xml = (await write(minimal, "cii")).replace("<ram:InvoiceCurrencyCode>", "<ram:TaxCurrencyCode>PLN</ram:TaxCurrencyCode><ram:InvoiceCurrencyCode>")
+    const timeFor = async (currency: string) => {
+      const many = xml.replace("<ram:TaxTotalAmount", `${`<ram:TaxTotalAmount currencyID="${currency}">1</ram:TaxTotalAmount>`.repeat(300_000)}<ram:TaxTotalAmount`)
+      const start = performance.now()
+      await readInvoice(many)
+      return performance.now() - start
+    }
+    const others = await timeFor("EUR")
+    expect((await timeFor("PLN")) / others).toBeLessThan(4)
+  }, 60_000)
+
   it("stays fast on hostile documents", async () => {
     const root = (content: string) => `<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">${content}</Invoice>`
     const n = 200_000
@@ -678,6 +776,37 @@ describe("compareInvoices", () => {
     expect(await convert(xml.replace(/<cbc:DocumentCurrencyCode>.*/, "").replaceAll(' currencyID="EUR"', ""), "cii")).toEqual([{ path: ["invoice", "currency"], after: "EUR" }])
     const line = xml.replace(/(<cbc:LineExtensionAmount[^>]*>)1140.00(?=<\/cbc:LineExtensionAmount>\s*<cac:Item>)/, "$11141.00")
     expect(await convert(line, "cii")).toEqual([{ path: ["totals", "lines", 0, "net"], before: "1141.00", after: "1140.00" }])
+  })
+
+  it("tells an invoice from a credit note without a type code", async () => {
+    const read = async (typeCode: "380" | "381", syntax: Syntax) => readInvoice((await write({ ...minimal, typeCode }, syntax)).replace(/<cbc:\w+TypeCode>38.*|<ram:TypeCode>38.*/, ""))
+    const [invoice, credit, neither] = [await read("380", "ubl"), await read("381", "ubl"), await read("381", "cii")]
+    expect([invoice, credit, neither].map((r) => r.invoice.typeCode)).toEqual([undefined, undefined, undefined])
+    expect(compareInvoices(invoice, credit)).toEqual([{ path: ["document", "syntax"], before: "ubl-invoice", after: "ubl-creditnote" }])
+    expect(compareInvoices(neither, credit)).toEqual([{ path: ["document", "syntax"], before: "cii", after: "ubl-creditnote" }])
+    expect(compareInvoices(credit, credit)).toEqual([])
+  })
+
+  it("tells a missing VAT rate from 0, except where the category has no other", async () => {
+    for (const [category, isSame] of [["S", false], ["M", false], ["L", false], ["Z", true]] as const) {
+      const xml = await write({ ...minimal, lines: [{ ...minimal.lines[0]!, vat: { category, rate: category === "Z" ? undefined : category === "S" ? 7 : 0 } }] }, "ubl")
+      const stated = xml.replaceAll("<cbc:Percent>7</cbc:Percent>", "<cbc:Percent>0</cbc:Percent>")
+      const [line, breakdown] = [/(<cac:ClassifiedTaxCategory>[^]*?)<cbc:Percent>0<\/cbc:Percent>/, /(<cac:TaxSubtotal>[^]*?)<cbc:Percent>0<\/cbc:Percent>/].map((place) => stated.replace(place, "$1"))
+      expect(line).not.toBe(stated)
+      expect(breakdown).not.toBe(stated)
+      const before = await readInvoice(stated)
+      expect(compareInvoices(before, await readInvoice(line!)), category).toEqual(isSame ? [] : [{ path: ["invoice", "lines", 0, "vat", "rate"], before: "0" }])
+      expect(compareInvoices(before, await readInvoice(breakdown!)).length, category).toBe(isSame ? 0 : 2)
+    }
+  })
+
+  it("pairs entries of the VAT breakdown that are the same before those of the same kind", async () => {
+    const result = await readInvoice(await write(minimal, "ubl"))
+    const withBreakdown = (...vatBreakdown: ReadResult["totals"]["vatBreakdown"]) => ({ ...result, totals: { ...result.totals, vatBreakdown } })
+    const [a, b, c] = [{ category: "E", rate: "0", taxable: "10.00", tax: "0.00", exemptionReason: "A" }, { category: "E", taxable: "20.00", tax: "0.00", exemptionReason: "B" }, { category: "E", rate: "0", taxable: "30.00", tax: "0.00", exemptionReason: "B" }]
+    expect(compareInvoices(withBreakdown(a, b), withBreakdown({ ...b, rate: "0.00" }, a))).toEqual([])
+    expect(compareInvoices(withBreakdown(a, b), withBreakdown(c, a))).toEqual([{ path: ["totals", "vatBreakdown", 1, "taxable"], before: "20.00", after: "30.00" }])
+    expect(compareInvoices(withBreakdown(a, a), withBreakdown(a))).toEqual([{ path: ["totals", "vatBreakdown", 1], before: a }])
   })
 
   it("tells a missing amount from 0, except where createInvoice leaves out a 0", async () => {

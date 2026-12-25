@@ -82,7 +82,8 @@ export const totalsIn = (currency: string | undefined, accounting: string | unde
   const unit = (total: At) => amountOf(total).look("@currencyID").peek
   const isForeign = (total: At) => currency !== undefined && unit(total) !== undefined && unit(total) !== currency
   const converted = totals.filter((total) => isForeign(total) && unit(total) === accounting)
-  for (const total of totals) if (isForeign(total) && !converted.includes(total)) amountOf(total).note("conflict", "BT-111")
+  const isConverted = new Set(converted)
+  for (const total of totals) if (isForeign(total) && !isConverted.has(total)) amountOf(total).note("conflict", "BT-111")
   const stated = totals.filter((total) => unit(total) !== undefined && !isForeign(total))
   const silent = totals.filter((total) => unit(total) === undefined)
   if (currency !== undefined && stated.length) return { own: stated, converted }
@@ -160,14 +161,14 @@ const givesAmount = (percent: string, base: string, amount: string) =>
 
 /**
  * InvoiceInput has either an amount or a percentage, from which createInvoice calculates the amount.
- * The percentage is only used if that gives the stated amount.
+ * The percentage is only used if the document states the amount, too, and it is the same.
  */
 export const adjustment = (at: { readonly amount: At; readonly percent: At; readonly base: At; readonly reason: At; readonly reasonCode: At }, amount: ReadAmount): Received<Adjustment> | undefined => {
   const about = { reason: at.reason.text(), reasonCode: at.reasonCode.token() }
   const stated = amount(at.amount)
   const percent = decimal(at.percent.peek ?? "")
   const base = decimal(at.base.peek ?? "")
-  if (percent !== undefined && base !== undefined && (at.amount.peek === undefined || (stated !== undefined && givesAmount(percent, base, stated)))) {
+  if (percent !== undefined && base !== undefined && stated !== undefined && givesAmount(percent, base, stated)) {
     const baseAmount = amount(at.base)
     if (baseAmount !== undefined) return fields({ ...about, percent: at.percent.as(decimal), baseAmount })
   }
@@ -176,19 +177,32 @@ export const adjustment = (at: { readonly amount: At; readonly percent: At; read
   return fields({ ...about, amount: stated })
 }
 
+const HAS_RATE = (category: string) => !isCategory(category) || CATEGORIES[category] === "rate"
+/** What a VAT entry is about; undefined if the document does not say. */
+const kindOfVat = ({ category, rate }: { readonly category?: string; readonly rate?: string }): string | undefined => {
+  if (category === undefined) return undefined
+  if (!HAS_RATE(category)) return category
+  return rate === undefined || rate.length > MAX_DIGITS ? undefined : `${category} ${normalise(rate)}`
+}
+
 /**
  * What was paid before. With split payment (category B), the stated amount includes the VAT that the
- * buyer pays to the tax office, while InvoiceInput has the rest. That is only read if the VAT total and
- * the amount due confirm it, and without split payment only if the categories say that there is none. The
- * stated amount is in the totals in any case. `parts` are all lines, allowances and charges.
+ * buyer pays to the tax office, while InvoiceInput has the rest. That is only read if nothing is left
+ * open: the VAT breakdown must have one entry for each category and rate of `parts`, which are all
+ * lines, allowances and charges, and the VAT total and the amount due must confirm the amounts.
+ * Without split payment, the categories must say that there is none. The stated amount is in the
+ * totals in any case.
  */
 export const prepaidAmount = ({ prepaid, vat: total, gross, rounding, due }: Omit<StatedTotals, "lines" | "vatBreakdown">, breakdown: StatedTotals["vatBreakdown"], parts: ReadonlyArray<{ readonly vat?: ReceivedVat | undefined }>): string | undefined => {
-  const split = breakdown.filter((entry) => entry.category === "B")
   if (prepaid === undefined) return undefined
+  const split = breakdown.filter((entry) => entry.category === "B")
   if (!split.length) {
     const isKnown = (breakdown.length > 0 && breakdown.every((entry) => entry.category !== undefined)) || parts.every(({ vat }) => vat)
     return isKnown && !parts.some(({ vat }) => vat?.category === "B") ? prepaid : undefined
   }
+  const stated = breakdown.map(kindOfVat)
+  const used = new Set(parts.map(({ vat }) => vat && kindOfVat(vat)))
+  if (stated.includes(undefined) || used.has(undefined) || stated.length !== used.size || stated.some((kind) => !used.has(kind)) || new Set(stated).size !== stated.length) return undefined
   if (gross === undefined || due === undefined || [prepaid, gross, due, rounding ?? ""].some((n) => n.length > MAX_DIGITS)) return undefined
   // An entry that is missing or stated twice would be missing or counted twice here, too.
   if (total === undefined || total.length > MAX_DIGITS || breakdown.some(({ tax }) => tax === undefined || tax.length > MAX_DIGITS)) return undefined
@@ -240,10 +254,17 @@ export const vatWith = (breakdown: StatedTotals["vatBreakdown"]) => {
   }
 }
 
-/** An IBAN with correct check digits (ISO 13616), as written. */
+/** The countries with IBANs, and how long those are (IBAN registry, ISO 13616). */
+const IBAN_LENGTHS: ReadonlyMap<string, number> = new Map(
+  "AD24 AE23 AL28 AT20 AZ28 BA20 BE16 BG22 BH22 BI27 BR29 BY28 CH21 CR22 CY28 CZ24 DE22 DJ27 DK18 DO28 EE20 EG29 ES24 FI18 FK18 FO18 FR27 GB22 GE22 GI23 GL18 GR27 GT28 HN28 HR21 HU28 IE22 IL23 IQ23 IS26 IT27 JO30 KW30 KZ20 LB28 LC32 LI21 LT20 LU20 LV21 LY25 MC27 MD24 ME22 MK19 MN20 MR27 MT31 MU30 NI28 NL18 NO15 OM23 PK24 PL28 PS29 PT25 QA29 RO24 RS22 RU33 SA24 SC31 SD18 SE24 SI19 SK24 SM27 SO23 ST25 SV28 TL23 TN24 TR26 UA29 VA22 VG24 XK20 YE30"
+    .split(" ")
+    .map((entry) => [entry.slice(0, 2), Number(entry.slice(2))]),
+)
+
+/** An IBAN of the right length with correct check digits (ISO 13616), as written. */
 export const iban = (value: string): string | undefined => {
   const compact = value.replace(/\s+/g, "")
-  if (!/^[A-Z]{2}(?:0[2-9]|[1-8]\d|9[0-8])[A-Z0-9]{11,30}$/.test(compact)) return undefined
+  if (!/^[A-Z]{2}(?:0[2-9]|[1-8]\d|9[0-8])[A-Z0-9]{11,30}$/.test(compact) || compact.length !== IBAN_LENGTHS.get(compact.slice(0, 2))) return undefined
   let rest = 0
   for (const c of compact.slice(4) + compact.slice(0, 4)) {
     const n = parseInt(c, 36)
@@ -290,19 +311,29 @@ export interface MeansAt {
   readonly debtorIban: At
 }
 
-/** Built like an IBAN, but maybe mistyped: not the number of another kind of account. */
-const looksLikeIban = (value: string) => /^(?:IBAN)?[A-Z]{2}(?:\d[A-Z0-9]|[A-Z0-9]\d)[A-Z0-9]{11,}$/.test(value.toUpperCase().replace(/[^A-Z0-9]/g, ""))
+/**
+ * The number of an account that clearly has no IBAN: up to 19 digits, maybe grouped. With a letter it
+ * could be a damaged IBAN, and so it could if the country is missing or became digits. Money would go
+ * to the wrong account, so such numbers are reported, even if some of them are right.
+ */
+const domestic = (value: string): string | undefined => {
+  if (value.length > MAX_DIGITS || !/^\d(?:[\d\s./-]*\d)?$/.test(value)) return undefined
+  const digits = value.replace(/\D/g, "")
+  if (digits.length > 19) return undefined
+  for (const [country, length] of IBAN_LENGTHS)
+    for (const instead of [0, 1, 2]) if (digits.length - instead === length - 2 && iban(country + digits.slice(instead)) !== undefined) return undefined
+  return value
+}
 
-/** Text without any digit names something else, such as a payment service. */
-const isNumber = (at: At) => at.isClear && /\d/.test(at.peek!)
+const isDomestic = (at: At) => at.isClear && domestic(at.peek!) !== undefined
 
 /** What kind of account number the document clearly states. SEPA knows accounts by their IBAN only. */
 const kindOf = ({ iban: at, proprietary }: AccountAt, isSepa: boolean): "iban" | "accountId" | undefined => {
   const scheme = at.look("@schemeID").peek
   if (at.isClear && iban(at.peek!) !== undefined && (scheme === undefined || scheme.toUpperCase() === "IBAN")) return "iban"
   if (isSepa) return undefined
-  if (proprietary) return at.peek === undefined && isNumber(proprietary) ? "accountId" : undefined
-  return isNumber(at) && scheme === undefined && !looksLikeIban(at.peek!) ? "accountId" : undefined
+  if (proprietary) return at.peek === undefined && isDomestic(proprietary) ? "accountId" : undefined
+  return isDomestic(at) && scheme === undefined ? "accountId" : undefined
 }
 
 /** Names of Swedish clearing systems, stated in the place of the bank. By their form they could be BICs. */
@@ -314,7 +345,7 @@ const account = (at: AccountAt, isSepa: boolean): ReceivedBankAccount | undefine
   const id = kind === "iban" ? { iban: ofKind(at.iban, "IBAN") } : kind === "accountId" ? { accountId: (at.proprietary ?? at.iban).token() } : undefined
   if (!id) {
     ofKind(at.iban, "IBAN")
-    if (at.proprietary) at.proprietary.note(isSepa ? "conflict" : at.proprietary.isClear && !isNumber(at.proprietary) ? "unsupported-value" : "no-field")
+    if (at.proprietary) at.proprietary.note(isSepa ? "conflict" : at.proprietary.isClear && !isDomestic(at.proprietary) ? "unsupported-value" : "no-field")
   }
   const isBic = kind === "iban" || at.bicIsNamed || at.bic.look("@schemeID").peek !== undefined || (kind === "accountId" && !CLEARING.includes(at.bic.peek ?? ""))
   if (!isBic) at.bic.note("unsupported-value")

@@ -3,7 +3,7 @@
 // else. What is not in a field is in `unmapped`.
 import type { InvoiceInput } from "../../src/create.ts"
 import { toBase64 } from "../../src/create/shared.ts"
-import { readInvoice } from "../../src/read.ts"
+import { compareInvoices, readInvoice, type ReadResult } from "../../src/read.ts"
 import { card, cash, directDebit, full, minimal } from "./invoices.ts"
 import { lost } from "./read.ts"
 
@@ -20,6 +20,23 @@ export const DOCUMENTS: Readonly<Record<string, InvoiceInput>> = {
     buyer: { ...minimal.buyer, address: italian },
     lines: [{ ...minimal.lines[0]!, vat: { category: "B", rate: 22 } }],
     prepaidAmount: "50.00",
+  },
+  "split payment with two rates": {
+    ...minimal,
+    seller: { ...minimal.seller, address: italian },
+    buyer: { ...minimal.buyer, address: italian },
+    lines: [22, 10].map((rate) => ({ name: `Ware ${rate}`, quantity: 1, unit: "C62", unitPrice: "100.00", vat: { category: "B", rate } })),
+    prepaidAmount: "50.00",
+  },
+  "other taxes": {
+    ...minimal,
+    lines: [
+      { name: "Ceuta", quantity: 1, unit: "C62", unitPrice: "100.00", vat: { category: "M", rate: 0 }, allowances: [{ reason: "Rabatt", percent: 10, baseAmount: "100.00" }] },
+      { name: "Las Palmas", quantity: 1, unit: "C62", unitPrice: "100.00", vat: { category: "L", rate: 7 }, charges: [{ reason: "Fracht", percent: 5, baseAmount: "100.00" }] },
+      { name: "Solarmodul", quantity: 1, unit: "C62", unitPrice: "100.00", vat: { category: "Z" } },
+    ],
+    allowances: [{ reason: "Skonto", percent: 10, baseAmount: "50.00", vat: { category: "Z" } }],
+    charges: [{ reason: "Porto", percent: 10, baseAmount: "40.00", vat: { category: "L", rate: 7 } }],
   },
 }
 
@@ -131,4 +148,58 @@ export const mistakesIn = async (xml: string): Promise<string[]> => {
     wrong.push(...(await mistakes(before, applied)))
   }
   return wrong
+}
+
+/** Every element, with all that is in it, and every attribute. */
+const parts = (xml: string): ReadonlyArray<{ readonly from: number; readonly to: number; readonly path: string }> => {
+  const found: { from: number; to: number; path: string }[] = []
+  const open: { from: number; name: string }[] = []
+  for (const tag of xml.matchAll(/<(\/?)([\w:]+)([^<>]*?)(\/?)>/g)) {
+    const [all, closing, name, attributes, empty] = tag
+    if (!closing) {
+      open.push({ from: tag.index, name: name! })
+      const path = open.map((o) => o.name).join("/")
+      for (const a of attributes!.matchAll(ATTRIBUTE)) found.push({ from: tag.index + 1 + name!.length + a.index, to: tag.index + 1 + name!.length + a.index + a[0].length, path: `${path}/@${a[1]}` })
+    }
+    if (closing || empty) {
+      const path = open.map((o) => o.name).join("/")
+      const { from } = open.pop()!
+      if (open.length) found.push({ from, to: tag.index + all.length, path })
+    }
+  }
+  return found
+}
+
+/** What can be missing without a difference, because it says nothing or the rest of the document says it, too. */
+const SAYS_NOTHING: ReadonlyArray<readonly [path: RegExp, content: RegExp, textBefore?: RegExp]> = [
+  // Amounts are in the currency of the invoice, unless they name another one.
+  [/\/@currencyID$/, /"EUR"/],
+  // The unit of a price is the billed one. Another one is reported.
+  [/\/(?:cbc:BaseQuantity|ram:BasisQuantity)\/@unitCode$/, /./],
+  // Dates have eight digits, which is what this format means.
+  [/\/@format$/, /"102"/],
+  // The only tax that an invoice of EN 16931 has here.
+  [/\/cac:TaxScheme(?:\/cbc:ID)?$/, />VAT</],
+  [/\/(?:ram:ApplicableTradeTax|ram:CategoryTradeTax)\/ram:TypeCode$/, />VAT</],
+  // These categories have no other rate.
+  [/\/(?:cbc:Percent|ram:RateApplicablePercent)$/, />0(?:\.0+)?</, /<(cbc:ID|ram:CategoryCode)[^<>]*>(?:Z|E|AE|K|G|O)<\/\1>\s*(?:<(cbc:Name|ram:ExemptionReasonCode|ram:DueDateTypeCode)>[^<>]*<\/\2>\s*)*$/],
+  // Placeholders that createInvoice writes, because the schema requires a value.
+  [/\/cbc:NetworkID$/, />NA</],
+  [/\/ram:SpecifiedProcuringProject\/ram:Name$/, />Project reference</],
+  // Groups without any content.
+  [/./, /^<([\w:]+)>\s*<\/\1>$|^<[\w:]+\/>$/],
+]
+
+/** Elements and attributes whose absence neither the object, nor `unmapped`, nor `compareInvoices` shows. */
+export const unnoticedIn = async (xml: string): Promise<string[]> => {
+  const before = await readInvoice(xml)
+  const values = ({ unmapped }: ReadResult) => JSON.stringify(unmapped.map(({ value, reason, attributes }) => [value, reason, attributes]))
+  const unnoticed: string[] = []
+  for (const { from, to, path } of parts(xml)) {
+    const removed = xml.slice(from, to)
+    const after = await readInvoice(xml.slice(0, from) + xml.slice(to))
+    const isNoticed = compareInvoices({ ...before, unmapped: [] }, { ...after, unmapped: [] }).length > 0 || values(before) !== values(after) || JSON.stringify(before.document) !== JSON.stringify(after.document)
+    if (!isNoticed && !SAYS_NOTHING.some(([p, content, textBefore]) => p.test(path) && content.test(removed) && (!textBefore || textBefore.test(xml.slice(Math.max(0, from - 300), from))))) unnoticed.push(`${path}: ${removed.replace(/\s+/g, " ").slice(0, 120)}`)
+  }
+  return unnoticed
 }
