@@ -1,5 +1,6 @@
 // The HTTP side: routes, limits and logging. Runs in the main thread and never looks into an invoice.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
+import { Server as NetServer, type Socket } from "node:net"
 import type { Config } from "./config.ts"
 import { ApiError } from "./errors.ts"
 import { openapi } from "./openapi.ts"
@@ -107,11 +108,22 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
     }
   }
 
+  /** Open connections, with the number of requests whose answer has not been sent completely. */
+  const unanswered = new Map<Socket, number>()
+
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const started = performance.now()
     const url = request.url!
     const mark = url.indexOf("?")
     const path = mark < 0 ? url : url.slice(0, mark)
+    const { socket } = request
+    unanswered.set(socket, unanswered.get(socket)! + 1)
+    response.once("close", () => {
+      const left = unanswered.get(socket)
+      if (left === undefined) return // the connection is closed
+      unanswered.set(socket, left - 1)
+      if (left === 1 && !server.listening) socket.destroySoon()
+    })
     let bytes = 0
     request.on("data", (chunk: Buffer) => (bytes += chunk.length))
     response.once("close", () => {
@@ -137,8 +149,6 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
     response.once("close", () => {
       held -= own
       clearTimeout(timer)
-      // Stopping: do not wait for a client that keeps its connection open, unless it has sent more.
-      if (!server.listening) server.closeIdleConnections()
     })
     if (status === 503) response.setHeader("retry-after", "1")
     response.writeHead(status, { "content-type": "application/json", "content-length": body.length, "cache-control": "no-store", "x-content-type-options": "nosniff" })
@@ -152,6 +162,10 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
     connectionsCheckingInterval: 1000,
   })
   server.maxConnections = 1000
+  server.on("connection", (socket) => {
+    unanswered.set(socket, 0)
+    socket.once("close", () => unanswered.delete(socket))
+  })
   server.on("request", handle)
   server.on("checkContinue", handle) // refuses a file that is too large before it is sent
 
@@ -167,7 +181,10 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
     server,
     /** Finish what has been started, then stop. */
     close: async () => {
-      await new Promise((done) => server.close(done)) // also closes idle connections
+      // Not the close() of the HTTP server: it also cuts off answers that a client is still reading.
+      const closed = new Promise((done) => NetServer.prototype.close.call(server, done))
+      for (const [socket, count] of unanswered) if (count === 0) socket.destroySoon()
+      await closed
       await pool.close()
     },
   }
