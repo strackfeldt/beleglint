@@ -116,6 +116,8 @@ describe("create", () => {
       expect(code).toBe(0)
       expect(Number((await readInvoice(stdout)).invoice.lines[0]!.unitPrice)).toBe(Number(price))
       if (price.length > 15) expect(stdout).toContain(`>${price}<`)
+      const escaped = input.replace('"PRICE"', price).replace('"unitPrice"', '"\\u0075nit\\u0050rice"')
+      expect((await run(["create", "--syntax", "ubl", "-"], escaped)).stdout).toBe(stdout)
     }
   })
 
@@ -125,11 +127,14 @@ describe("create", () => {
   })
 
   it("rejects a number that is too small, and one in place of a text or file", async () => {
-    const input = json({ ...minimal, number: "NUMBER", note: '"quantity": 1234567890123456', attachments: [{ id: "A", filename: "a.csv", mimeType: "text/csv", content: "NUMBER" }], lines: [{ ...minimal.lines[0], unitPrice: "PRICE" }] })
+    const input = json({ ...minimal, number: "NUMBER", note: '"quantity": 1234567890123456', buyerReference: ":1234567890123456", attachments: [{ id: "A", filename: "a.csv", mimeType: "text/csv", content: "NUMBER" }], lines: [{ ...minimal.lines[0], unitPrice: "PRICE" }] })
     const { code, stdout, stderr } = await run(["create", "--syntax", "ubl", "--json", "-"], input.replace('"PRICE"', "1e-400").replaceAll('"NUMBER"', "1234567890123456"))
     expect({ code, stdout }).toEqual({ code: 1, stdout: "" })
     const paths = (JSON.parse(stderr) as { issues: { path: unknown[] }[] }).issues.map((i) => i.path.join("."))
     for (const path of ["number", "attachments.0.content", "lines.0.unitPrice"]) expect(paths).toContain(path)
+    // A text that looks like the end of a key, in JSON with line breaks.
+    const text = { ...minimal, buyerReference: ":1234567890123456" }
+    expect(await run(["create", "--syntax", "ubl", "-"], JSON.stringify(text, null, 2))).toEqual({ code: 0, stdout: await write(text, "ubl"), stderr: "" })
   })
 
   it("ends with 2 if the input is not JSON", async () => {

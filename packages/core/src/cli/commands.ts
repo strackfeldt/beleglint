@@ -93,8 +93,8 @@ ${sharedHelp}${exitCodes(`The invoice was read completely
 
 /** Every field of the input that is a decimal. */
 export const DECIMALS = ["rate", "amount", "percent", "baseAmount", "quantity", "unitPrice", "grossPrice", "priceDiscount", "priceBaseQuantity", "vat", "prepaidAmount", "roundingAmount", "net", "gross", "due"]
-/** In JSON, a string cannot be mistaken for a key: a quote in it has a backslash. */
-const DECIMAL = new RegExp(`(?<!\\\\)("(?:${DECIMALS.join("|")})"\\s*:\\s*)(-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)`, "g")
+/** A key with a number. No text in a string looks like one: a quote in it has a backslash. Nor does what is between two strings on different lines. The limit is far above the longest name with every letter escaped. */
+const NUMBER = /(?<!\\)("(?:[^"\\\n\r\t]|\\.){1,100}")(\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g
 
 /** JavaScript would round it, write it with an exponent, or take it for zero. */
 const isInexact = (number: string) => number.length > 15 || String(Number(number)).includes("e") || (Number(number) === 0 && /^[^eE]*[1-9]/.test(number))
@@ -109,7 +109,7 @@ const parseInput = (bytes: Uint8Array): unknown => {
   } catch (e) {
     throw Object.assign(new Error(`not JSON in UTF-8: ${(e as Error).message}`), { _tag: "beleglint/InputError" })
   }
-  return JSON.parse(text.replace(DECIMAL, (all, key: string, number: string) => (isInexact(number) ? `${key}"${number}"` : all)))
+  return JSON.parse(text.replace(NUMBER, (all, key: string, colon: string, number: string) => (isInexact(number) && DECIMALS.includes(JSON.parse(key)) ? `${key}${colon}"${number}"` : all)))
 }
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value)
