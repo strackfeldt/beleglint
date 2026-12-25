@@ -227,10 +227,14 @@ export const openPdf = async (bytes: Uint8Array): Promise<{ readonly doc: PdfDoc
   const budget = new Budget(bytes.length)
   const file = await PdfObjects.open(bytes, budget)
   const objects = new Map<number, PdfObject>()
-  for (const { num } of file.all()) {
-    const object = file.get(num)
-    if (object) objects.set(num, object)
+  const readAll = () => {
+    for (const { num } of file.all()) {
+      const object = objects.get(num) ?? file.get(num)
+      if (object) objects.set(num, object)
+    }
   }
+  readAll()
+  if (await file.findEarlier()) readAll()
   const trailer = trailerOf(file, objects)
   if (budget.exceeded) throw budget.exceeded
   // In an encrypted file with object streams not even the catalog is readable.

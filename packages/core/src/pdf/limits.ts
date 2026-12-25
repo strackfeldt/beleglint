@@ -9,6 +9,8 @@ export const MAX_STREAM = 100 * MB
 export const MAX_UNPACKED = 200 * MB
 /** Estimated size of the objects that are in memory at the same time. */
 export const MAX_OBJECTS = 250 * MB
+/** Objects and unpacked parts together, as both stay in memory. No real PDF has very much of both. */
+const MAX_TOGETHER = 350 * MB
 /**
  * Of those that are only looked at. The runtime may not free the last one before the next one is read. The largest
  * object of our 3,088 sample PDFs takes 0.7 MB. The worst files we know take up 520 MB in all with Node 22, and 660 MB with Node 24 and 26.
@@ -73,7 +75,7 @@ export class Budget {
     this.passingBytes += bytes
     // Creating something takes longer than looking at it.
     this.visit(bytes / 8)
-    if (this.passingBytes > MAX_PASSING || this.keptBytes + this.passingBytes > MAX_OBJECTS) this.stop("it has too many objects")
+    if (this.passingBytes > MAX_PASSING || this.keptBytes + this.passingBytes > Math.min(MAX_OBJECTS, MAX_TOGETHER - this.unpackedBytes)) this.stop("it has too many objects")
   }
 
   /** Whatever `read` counts stays in memory. */
