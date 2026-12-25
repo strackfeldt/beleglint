@@ -137,8 +137,9 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
     response.once("close", () => {
       held -= own
       clearTimeout(timer)
+      // Stopping: do not wait for a client that keeps its connection open, unless it has sent more.
+      if (!server.listening) server.closeIdleConnections()
     })
-    if (!server.listening) response.setHeader("connection", "close") // stopping: do not wait for further requests
     if (status === 503) response.setHeader("retry-after", "1")
     response.writeHead(status, { "content-type": "application/json", "content-length": body.length, "cache-control": "no-store", "x-content-type-options": "nosniff" })
     response.end(body)

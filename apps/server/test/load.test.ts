@@ -104,4 +104,15 @@ describe("stopping", () => {
     expect(await exit).toEqual([0, null])
     expect(Date.now() - answered).toBeLessThan(2000)
   })
+
+  it("answers every request that was sent on one connection", async () => {
+    const other = await start({ BELEGLINT_WORKERS: "1" })
+    const request = JSON.stringify({ syntax: "ubl", invoice: { ...invoice, lines: Array(3000).fill(invoice.lines[0]) } })
+    const { answer } = other.raw(`${head("/v1/create", `Content-Length: ${Buffer.byteLength(request)}`)}${request}`.repeat(3))
+    await new Promise((r) => setTimeout(r, 200))
+    const stopped = Date.now()
+    expect(await other.stop()).toEqual([0, null])
+    expect(Date.now() - stopped).toBeLessThan(5000)
+    expect((await answer).match(/HTTP\/1\.1 200 /g)).toHaveLength(3)
+  })
 })
