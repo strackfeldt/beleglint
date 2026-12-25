@@ -91,10 +91,15 @@ ${sharedHelp}${exitCodes(`The invoice was read completely
 
 // ---------------------------------------------------------------------------------------------
 
-/**
- * The input in JSON. JavaScript would round a number with many digits and write very small ones with an
- * exponent, so such numbers are read as strings, which createInvoice takes, too.
- */
+/** Every field of the input that is a decimal. */
+export const DECIMALS = ["rate", "amount", "percent", "baseAmount", "quantity", "unitPrice", "grossPrice", "priceDiscount", "priceBaseQuantity", "vat", "prepaidAmount", "roundingAmount", "net", "gross", "due"]
+/** In JSON, a string cannot be mistaken for a key: a quote in it has a backslash. */
+const DECIMAL = new RegExp(`(?<!\\\\)("(?:${DECIMALS.join("|")})"\\s*:\\s*)(-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)`, "g")
+
+/** JavaScript would round it, write it with an exponent, or take it for zero. */
+const isInexact = (number: string) => number.length > 15 || String(Number(number)).includes("e") || (Number(number) === 0 && /^[^eE]*[1-9]/.test(number))
+
+/** The input in JSON. Decimals that are not exact as a number are read as strings, which createInvoice takes, too. */
 const parseInput = (bytes: Uint8Array): unknown => {
   const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : "utf-8" // "utf-16le": > in Windows PowerShell
   let text
@@ -104,14 +109,7 @@ const parseInput = (bytes: Uint8Array): unknown => {
   } catch (e) {
     throw Object.assign(new Error(`not JSON in UTF-8: ${(e as Error).message}`), { _tag: "beleglint/InputError" })
   }
-  // Token by token: an expression for a whole string would run out of stack on a large file.
-  let inString = false
-  const exact = text.replace(/\\.|"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, (token) => {
-    if (token === '"') inString = !inString
-    else if (!inString && (token.length > 15 || String(Number(token)).includes("e"))) return `"${token}"`
-    return token
-  })
-  return JSON.parse(exact)
+  return JSON.parse(text.replace(DECIMAL, (all, key: string, number: string) => (isInexact(number) ? `${key}"${number}"` : all)))
 }
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value)
@@ -290,7 +288,12 @@ export const runCommand = async (name: CommandName, args: ReadonlyArray<string>)
   if (outcome.output === undefined) return report(file, outcome, false)
   if (output === "-") {
     // JSON is escaped already. XML stays as it is, unless a terminal would act on it.
-    process.stdout.write(process.stdout.isTTY ? escape(outcome.output, (hex) => `&#x${hex};`) : outcome.output)
+    const text = process.stdout.isTTY ? escape(outcome.output, (hex) => `&#x${hex};`) : outcome.output
+    // Reported here, not where cli.ts ends the run, so that nothing says "written" before it is.
+    process.stdout.removeAllListeners("error").on("error", () => {})
+    const e = await new Promise<Error | null | undefined>((resolve) => process.stdout.write(text, resolve))
+    // Whoever closed the pipe (`| head`) has seen enough.
+    if (e) return (e as NodeJS.ErrnoException).code === "EPIPE" && !json ? 2 : failed("standard output", "could not be written", e, "WriteError")
   } else
     try {
       await writeTarget(output, outcome.output, force)

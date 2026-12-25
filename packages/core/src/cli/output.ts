@@ -2,7 +2,7 @@
 // completely or not at all.
 import { randomUUID } from "node:crypto"
 import { access, chmod, constants, link, open, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { dirname, join, sep } from "node:path"
 
 /** Invoices and file names are untrusted: keep them on one line, without terminal control or bidi characters. */
 export const clean = (text: string) => text.replace(/[\t\n\r\u2028\u2029]\s*/g, " ").replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "")
@@ -34,6 +34,12 @@ export const errorOf = (e: unknown, fileError = "ReadError"): { readonly name: s
 const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code
 const exists = () => Object.assign(new Error("the file already exists; use --force to replace it"), { code: "EEXIST" })
 
+/** join() shortens link/../name to name, which is another file if "link" is a symbolic link. */
+export const child = (dir: string, name: string) => {
+  const parts = dir.split(sep === "/" ? "/" : /[\\/]/) // on Linux and macOS a name may contain "\\"
+  return parts.includes("..") ? `${dir}${parts.at(-1) === "" ? "" : sep}${name}` : join(dir, name)
+}
+
 /** Fails if `path` cannot be written, so that nobody waits for a result that has no place. */
 export const checkTarget = async (path: string, force: boolean): Promise<"new" | "file" | "special"> => {
   const found = await stat(path).catch((e: unknown) => {
@@ -56,7 +62,7 @@ export const writeTarget = async (path: string, content: string, force: boolean)
   if (kind === "special") return writeFile(path, content)
   // The file that a symbolic link leads to is replaced, not the link.
   const target = kind === "file" ? await realpath(path) : path
-  const temporary = join(dirname(target), `.beleglint-${randomUUID()}.tmp`)
+  const temporary = child(dirname(target), `.beleglint-${randomUUID()}.tmp`)
   try {
     await writeFile(temporary, content, { flag: "wx", flush: true })
     if (kind === "file") {

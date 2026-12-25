@@ -2,10 +2,9 @@
 // The `beleglint` command. Not part of the JS API. Loads the validator only once there is something
 // to check, so that --help and --version answer at once.
 import { readdir, readFile, stat } from "node:fs/promises"
-import { join, sep } from "node:path"
 import { buffer } from "node:stream/consumers"
 import { parseArgs } from "node:util"
-import { clean, colorsFor, errorOf, usageError } from "./cli/output.ts"
+import { child, clean, colorsFor, errorOf, usageError } from "./cli/output.ts"
 import type { BeleglintValidator } from "./index.ts"
 import type { Report, Severity, ValidateOptions } from "./types.ts"
 
@@ -75,12 +74,6 @@ const isSpecial = (path: string) =>
     (s) => !s.isFile() && !s.isDirectory(),
     () => false, // reported when it is read
   )
-
-/** join() shortens link/../name to name, which is another file if "link" is a symbolic link. */
-const child = (dir: string, name: string) => {
-  const parts = dir.split(sep === "/" ? "/" : /[\\/]/) // on Linux and macOS a name may contain "\\"
-  return parts.includes("..") ? `${dir}${parts.at(-1) === "" ? "" : sep}${name}` : join(dir, name)
-}
 
 async function* search(dir: string): AsyncGenerator<string | Result> {
   let entries

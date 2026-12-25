@@ -1,10 +1,11 @@
 // beleglint read, create and convert, run as users do.
-import { execFileSync, spawn } from "node:child_process"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { execFileSync, spawn, spawnSync } from "node:child_process"
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
+import { DECIMALS } from "../src/cli/commands.ts"
 import { validate } from "../src/index.ts"
 import { compareInvoices, readInvoice } from "../src/read.ts"
 import { core, full, minimal } from "./helpers/invoices.ts"
@@ -118,6 +119,19 @@ describe("create", () => {
     }
   })
 
+  it("knows every decimal field", () => {
+    const types = readFileSync(new URL("../src/create/types.ts", import.meta.url), "utf8")
+    expect([...new Set([...types.matchAll(/(\w+)\??: Decimal\b/g)].map((m) => m[1]))].sort()).toEqual([...DECIMALS].sort())
+  })
+
+  it("rejects a number that is too small, and one in place of a text or file", async () => {
+    const input = json({ ...minimal, number: "NUMBER", note: '"quantity": 1234567890123456', attachments: [{ id: "A", filename: "a.csv", mimeType: "text/csv", content: "NUMBER" }], lines: [{ ...minimal.lines[0], unitPrice: "PRICE" }] })
+    const { code, stdout, stderr } = await run(["create", "--syntax", "ubl", "--json", "-"], input.replace('"PRICE"', "1e-400").replaceAll('"NUMBER"', "1234567890123456"))
+    expect({ code, stdout }).toEqual({ code: 1, stdout: "" })
+    const paths = (JSON.parse(stderr) as { issues: { path: unknown[] }[] }).issues.map((i) => i.path.join("."))
+    for (const path of ["number", "attachments.0.content", "lines.0.unitPrice"]) expect(paths).toContain(path)
+  })
+
   it("ends with 2 if the input is not JSON", async () => {
     for (const input of ["{", "", Buffer.from([0x22, 0xff, 0x22])]) expect(await run(["create", "--syntax", "ubl", "-"], input)).toMatchObject({ code: 2, stdout: "", stderr: expect.stringContaining("standard input: not created\n  not JSON in UTF-8: ") })
     expect(await run(["create", "--syntax", "ubl", "-"], "[]")).toMatchObject({ code: 1, stdout: "" })
@@ -196,6 +210,23 @@ describe("output", () => {
     expect((await run(["convert", "--to", "cii", "missing.xml", "-o", "out.xml", "--force"])).code).toBe(2)
     expect(load("out.xml")).toBe("mine")
     expect(readdirSync(dir)).toEqual(["out.xml"])
+  })
+
+  it.skipIf(!existsSync("/dev/full"))("does not say that it has written what standard output did not take", async () => {
+    save("a.xml", ubl)
+    const full = openSync("/dev/full", "w")
+    const { status, stderr } = spawnSync(process.execPath, ["--conditions=source", cli, "read", "--json", "a.xml"], { cwd: dir, stdio: ["ignore", full, "pipe"], encoding: "utf8" })
+    closeSync(full)
+    expect(status).toBe(2)
+    expect(JSON.parse(stderr)).toEqual({ file: "standard output", written: false, error: { name: "WriteError", message: "ENOSPC: no space left on device" } })
+  })
+
+  it.skipIf(process.platform === "win32")("finds the directory after a symbolic link and ..", async () => {
+    mkdirSync(join(dir, "archive/sub"), { recursive: true })
+    mkdirSync(join(dir, "archive/out"))
+    symlinkSync("archive/sub", join(dir, "current"))
+    expect(await run(["read", "-", "-o", "current/../out/a.json"], ubl)).toEqual({ code: 0, stdout: "", stderr: "" })
+    expect(readdirSync(join(dir, "archive/out"))).toEqual(["a.json"])
   })
 
   it("does not write to a directory, or into one that is missing", async () => {
