@@ -45,7 +45,8 @@ CI posts the numbers as a comment on every pull request.
 
 - `src/cli.ts --unusual 25` puts every unusual value in every place instead of some by turns (about three minutes).
 - `src/characters.ts` compares for every Unicode character whether it is a digit, a letter and so on, and its upper and
-  lower case. It also writes the tables for that (`--write`).
+  lower case, and where in a name XML allows it. It also writes the tables for that (`--write`). Run it with `--all`
+  after changing how names are read (some minutes); CI leaves out most of the characters beyond U+FFFF.
 - `src/expressions.ts` compares both XPath engines with Saxon, which KoSIT uses, on many small expressions. An engine
   may say that it cannot evaluate something, but must never give another result. Add an expression there when you
   change how something is calculated.

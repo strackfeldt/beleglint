@@ -41,6 +41,23 @@ export const fingerprint = (text: string): string => {
   return h.toString(16).padStart(8, "0")
 }
 
+/** Tells texts apart that differ in anything, also in white space. Not for secrets. */
+const keyOf = (text: string): string =>
+  [0x811c9dc5, 0x9e3779b1, 0xc2b2ae35, 0x27d4eb2f]
+    .map((seed) => {
+      let h = seed
+      for (let i = 0; i < text.length; i++) h = Math.imul((h ^ text.charCodeAt(i)) + (seed >>> 7), 0x01000193) ^ (h >>> 15)
+      return (h >>> 0).toString(16).padStart(8, "0")
+    })
+    .join("")
+
+/** Everything that a function definition says. */
+const contentOf = (node: Node): unknown => {
+  if (node.nodeType !== 1) return node.nodeType === 3 ? node.textContent : null
+  const e = node as Element
+  return [e.namespaceURI, e.localName, e.attributes.map((a) => [a.name, a.value]), e.childNodes.map(contentOf)]
+}
+
 export interface NativeFunction {
   /** Fingerprint of the upstream xsl:function element this replaces. */
   readonly fingerprints: ReadonlyArray<string>
@@ -154,7 +171,8 @@ export const translateFunctions = (
   const fns = [...fnElements]
   if (fns.length === 0) return { namespaces: {}, moduleImports: {}, native: [], definitions: new Map(), register: () => {} }
   // fontoxpath knows functions by name only, for all schemas. Included files may differ, too.
-  const suffix = `#beleglint-${fingerprint([schemaKey, JSON.stringify(Object.entries(schemaNamespaces).sort(([a], [b]) => (a < b ? -1 : 1))), ...fns.map((f) => paramsAndBodyText(f) + (f.textContent ?? "")), ...globals.map((g) => `${g.name}=${g.value}`)].join("|"))}`
+  const uriOf = (fn: Element) => fn.lookupNamespaceURI(splitQName(fn.getAttribute("name") ?? "")[0])
+  const suffix = `#beleglint-${keyOf(JSON.stringify([schemaKey, Object.entries(schemaNamespaces).sort(([a], [b]) => (a < b ? -1 : 1)), fns.map((f) => [uriOf(f), contentOf(f)]), globals.map((g) => [g.name, g.value])]))}`
   // Constant globals referenced from function bodies: bound inside the function (no context item).
   const fnScope = (params: ReadonlySet<string>) => new Scope(globals, [], (l) => l.value, params)
   const globalValue = (name: string) => {

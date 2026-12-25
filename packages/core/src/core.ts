@@ -4,11 +4,11 @@ import { compileRuleSet, filesOf, isSameStep, runRuleSet, SchemaError, type Comp
 import { checksum } from "./checksum.ts"
 import { schemaLocations } from "./fast/xsd.ts"
 import { readImage, type Image } from "./image/image.ts"
-import { parseInputAsync } from "./input.ts"
+import { parseInputAsync, UnreadableError } from "./input.ts"
 import { fontoxpath, libxml2, Missing, withMissing, xmlParser } from "./lazy.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
 import { isShippedStep } from "./shipped.ts"
-import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet } from "./select.ts"
+import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet, type UnclearMatch } from "./select.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, Severity, ValidateOptions } from "./types.ts"
 
 /** An expected failure, to be thrown as the error class of that name. */
@@ -173,11 +173,13 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     const dateSource = opts.date ? "date given by caller" : info.issueDate ? "invoice issue date" : "today; no issue date found"
     const all = await candidates()
 
+    let unclear: ReadonlyArray<UnclearMatch> = []
     let chosen: { ruleSet: RuleSet; reason: string; selection: "auto" | "manual" }
     if (opts.ruleSet) {
       chosen = { ...resolveRequested(opts.ruleSet, all, date), selection: "manual" }
     } else {
       const sel = await withMissing(() => selectRuleSet(all, doc, date, dateSource, isOwn))
+      unclear = sel.unclear ?? []
       if (sel.kind === "none") {
         const hint = info.profile
           ? ` Detected profile: ${info.profile}; no shipped rule set covers it.`
@@ -186,7 +188,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
             : info.syntax
               ? ""
               : " The root element is not a UBL Invoice/CreditNote or a CII CrossIndustryInvoice."
-        throw new Failure("NoMatchingRuleSet", sel.reason + "." + hint, {
+        throw new Failure("NoMatchingRuleSet", sel.reason + "." + hint + unclear.map((u) => ` It is not known whether ${u.ruleSet} is for this document: its match ${u.expr} cannot be evaluated: ${u.error}`).join(""), {
           ...(info.specificationId ? { specificationId: info.specificationId } : {}),
           ...(info.profile ? { profile: info.profile } : {}),
         })
@@ -195,18 +197,23 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     }
 
     const c = await compiled(chosen.ruleSet)
-    const run = await using(chosen.ruleSet, () => runRuleSet(c, bytes, doc, opts.schematronAfterXsdErrors ? { schematronAfterXsdErrors: true } : {}))
+    const run = await using(chosen.ruleSet, () => runRuleSet(c, bytes, doc, opts.schematronAfterXsdErrors ? { schematronAfterXsdErrors: true } : {})).catch((e: unknown) => {
+      if (!(e instanceof UnreadableError)) throw e
+      throw new Failure("InputError", `the XML cannot be checked: ${e.message}`)
+    })
     const counts: Record<Severity, number> = { error: 0, warning: 0, information: 0 }
     for (const f of run.findings) counts[f.severity]++
+    const problems = [...unclear.map((u) => ({ step: "selection", ruleId: undefined, expr: u.expr, error: `it is not known whether ${u.ruleSet} is for this document: ${u.error}` })), ...run.problems]
+    const complete = problems.length === 0 && run.steps.every((s) => s.status !== "skipped")
     return {
-      valid: counts.error === 0 && run.problems.length === 0 && run.steps.every((s) => s.status !== "skipped"),
-      complete: run.problems.length === 0 && run.steps.every((s) => s.status !== "skipped"),
+      valid: counts.error === 0 && complete,
+      complete,
       ruleSet: { id: chosen.ruleSet.id, version: chosen.ruleSet.version, title: chosen.ruleSet.title, selection: chosen.selection, reason: chosen.reason },
       document,
       findings: run.findings,
       counts,
       steps: run.steps,
-      problems: run.problems,
+      problems,
       durationMs: now() - started,
     }
   }

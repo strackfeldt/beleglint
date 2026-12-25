@@ -32,6 +32,9 @@ export const TEXTS: ReadonlyArray<Change> = [
   // Newer than Saxon's tables: Georgian and Cherokee small letters, and digits of Garay.
   to("newer-letters", "აᲐꭰ\u{10D40}"),
   to("sigmas", "ΟΔΟΣ ΣΣ"),
+  // Everything that means something in XML, JavaScript or a regular expression.
+  to("markup", `]]><&>"'</v><!--$1$&\\1{}`),
+  ["markup-after", (v) => ` ${v}]]> `],
   to("long", "Straße 😀 ".repeat(120)),
 ]
 export const MORE = "0000000000000000001"
@@ -78,7 +81,7 @@ export const DATES: ReadonlyArray<Change> = [
 ]
 
 /** For attributes of type xs:anyURI, of which the upstream invoices have none. */
-export const URIS = ["http://example.com/a b", "%zz", "%", "http://[x", "http://a:b/", "://", "1:a", "a%20b", "#a#b", "\\", "|", "{}", "ß", NBSP, " http://example.com ", "http://exa mple", "😀", "", "urn:x:ü", "http://example.com/?a=[1]", "//", "a:", ":a", "mailto:", "?", "http://", "http:///x", "^", "<a>", "\u0085", "http://1.2.3.4.5/", "file:///c:\\x", "http://[::1]/", "http://[::1]:80/", "http://[::1]:99999/", "http://u@[::1]", "http://[1.2]/", "//[::1]", "http://a[1]/", "a/b[1]", "a:b[1]", "a:/b[1]", "a?b?c", "a#b?[1]", "http:#a", "http:?a", "1a:b", "a_b:c", "ß:a", "/a:b", "?a:b", "#a:b", "///", "//?", "http://#", "a%2", "%C3%9F", "http://a@b@c/", "'", "a'b:[", "]"]
+export const URIS = ["http://example.com/a b", "%zz", "%", "http://[x", "http://a:b/", "://", "1:a", "a%20b", "#a#b", "\\", "|", "{}", "ß", NBSP, " http://example.com ", "http://exa mple", "😀", "", "urn:x:ü", "http://example.com/?a=[1]", "http://[::ffff:192.168.01.01]", "http://[1:2:3:4:5:6:7::]", "http://[1::2.3.4.256]", "http://exa]]>mple", " a&b ", "//", "a:", ":a", "mailto:", "?", "http://", "http:///x", "^", "<a>", "\u0085", "http://1.2.3.4.5/", "file:///c:\\x", "http://[::1]/", "http://[::1]:80/", "http://[::1]:99999/", "http://u@[::1]", "http://[1.2]/", "//[::1]", "http://a[1]/", "a/b[1]", "a:b[1]", "a:/b[1]", "a?b?c", "a#b?[1]", "http:#a", "http:?a", "1a:b", "a_b:c", "ß:a", "/a:b", "?a:b", "#a:b", "///", "//?", "http://#", "a%2", "%C3%9F", "http://a@b@c/", "'", "a'b:[", "]"]
 
 /** Binary data; the invoices with attachments in the corpus are few. */
 export const BINARY: ReadonlyArray<Change> = ["QUJD", "Q$UJD", "QU\u00a0JD", "QU J\nD", "QU\tJ\rD", "QUJ", "QUI=", "QUJ=", "QU=D", "Q===", "QUJD====", "QUJD=", "Ａ", "Q U I =", "-_-_", "", " ", "\u2003", "=", "QUJD😀"].map((v, i) => to(`base64-${i}`, v))

@@ -3,27 +3,36 @@
 import { Document, type Element, type Node } from "../dom.ts"
 import { xmlParser } from "../lazy.ts"
 import { fillDocument } from "./document.ts"
+import { isXmlName } from "./text.ts"
 import { parseTree, treeOf, type Tree } from "./tree.ts"
 
 const trees = new WeakMap<Document, Tree>()
 const documents = new WeakMap<Tree, { readonly nodes: ReadonlyArray<Node>; rows?: Map<Node, number> }>()
 
-/** Letters in names of which it is certain that KoSIT's validator (Xerces) allows them; it knows those of an old Unicode. */
-const NAME = /^[\0-\x7f\xb7\xc0-\xff\u0391-\u03a1\u03a3-\u03ce\u0410-\u044f\u4e00-\u9fa5]*$/
+const versionOf = (xml: string) => /^<\?xml[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*["']([^"']*)/.exec(xml)?.[1] ?? "1.0"
+
+/** XML 1.1 has more line ends than 1.0. */
+export const withLineEnds = (xml: string): string => (versionOf(xml) === "1.1" ? xml.replace(/\r[\n\x85]|[\r\x85\u2028]/g, "\n") : xml)
 
 /** Parse XML that parseTree leaves out, without what the full parser accepts and Xerces does not. */
 const parseOther = (xml: string): Document => {
-  const version = /^<\?xml[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*["']([^"']*)/.exec(xml)?.[1] ?? "1.0"
+  const version = versionOf(xml)
   if (version !== "1.0" && version !== "1.1") throw new Error(`XML version ${version} does not exist`)
-  if (version === "1.1") {
-    if (/[\x7f-\x84\x86-\x9f]/.test(xml)) throw new Error("control characters must be written as references in XML 1.1")
-    // More line ends than in 1.0.
-    xml = xml.replace(/\r[\n\x85]|[\r\x85\u2028]/g, "\n")
+  if (version === "1.1" && /[\x7f-\x84\x86-\x9f]/.test(xml)) throw new Error("control characters must be written as references in XML 1.1")
+  xml = withLineEnds(xml)
+  const parser = xmlParser.get()
+  let doc: Document
+  try {
+    doc = parser.parseXmlDocument(xml)
+  } catch (e) {
+    // Such as &#1;, which only version 1.1 allows.
+    if (version === "1.1" && [...xml.matchAll(/&#(?:x([0-9a-f]+)|(\d+));/gi)].some((m) => (m[1] ? parseInt(m[1], 16) : Number(m[2])) < 32)) throw new Error("references to control characters are not supported", { cause: e })
+    throw e
   }
-  const doc = xmlParser.get().parseXmlDocument(xml)
-  if (/[^\0-\xff]/.test(xml)) {
+  // Version 1.1 allows the names that the parser allows.
+  if (version === "1.0" && /[^\0-\x7f]/.test(xml)) {
     const check = (name: string) => {
-      if (!NAME.test(name)) throw new Error(`the name ${name} has characters that are not supported in names`)
+      if (!isXmlName(name)) throw new Error(`the name ${name} has characters that XML 1.0 does not allow in names`)
     }
     const nodes: Node[] = [doc]
     for (let node = nodes.pop(); node; node = nodes.pop()) {

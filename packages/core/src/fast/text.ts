@@ -1,6 +1,6 @@
 // Text as XPath sees it, where JavaScript has other rules: what counts as white space, how strings
 // are ordered, regular expressions, and how a double is written.
-import { DIGITS, TO_LOWER, TO_UPPER, WORDS } from "./characters.ts"
+import { DIGITS, NAME_MORE, NAME_STARTS, TO_LOWER, TO_LOWER_LONGER, TO_UPPER, TO_UPPER_LONGER, WORDS } from "./characters.ts"
 
 /** Whether white space in XML: space, tab, carriage return and line feed, and nothing else. */
 export const isBlank = (s: string): boolean => !/[^ \t\n\r]/.test(s)
@@ -107,13 +107,43 @@ const setOf = (letter: string): string | undefined => {
   return set
 }
 
-const mapping = (data: string, change: (c: string) => string) => {
-  let characters: RegExp | undefined
-  // One by one: JavaScript looks at the neighbours of a sigma.
-  return (s: string): string => (/^[\0-\x7f]*$/.test(s) ? change(s) : s.replace((characters ??= new RegExp(`[${inside(rangesOf(data))}]`, "gu")), change))
+let xmlName: RegExp | undefined
+/**
+ * Whether Xerces, which the KoSIT validator uses, allows a name in XML 1.0. It knows the letters of an
+ * old Unicode, those of the fourth edition of XML. Only to be asked about names of the fifth.
+ */
+export const isXmlName = (name: string): boolean => {
+  if (/^[\0-\x7f]*$/.test(name)) return true
+  if (!xmlName) {
+    const start = `A-Z_a-z${inside(rangesOf(NAME_STARTS))}`
+    const part = `[${start}][${start}\\-.0-9${inside(rangesOf(NAME_MORE))}]*`
+    xmlName = new RegExp(`^${part}(?::${part})?$`, "u")
+  }
+  return xmlName.test(name)
 }
-export const upperCase = mapping(TO_UPPER, (s) => s.toUpperCase())
-export const lowerCase = mapping(TO_LOWER, (s) => s.toLowerCase())
+
+/** Only ASCII is left to JavaScript, whose tables change with its version. */
+const mapping = (runs: string, longer: string, ascii: (s: string) => string) => {
+  let characters: Map<string, string> | undefined
+  const read = () => {
+    const out = new Map<string, string>()
+    const numbers = (s: string) => s.split(" ").filter(Boolean).map((r) => r.split(",").map((n) => parseInt(n, 36)))
+    let from = 0
+    for (const [gap, count, step, by] of numbers(runs)) {
+      from += gap!
+      for (let i = 0, c = from; i < count!; i++, c += step!) out.set(String.fromCodePoint(c), String.fromCodePoint(c + by!))
+    }
+    for (const [c, ...to] of numbers(longer)) out.set(String.fromCodePoint(c!), String.fromCodePoint(...to))
+    return out
+  }
+  return (s: string): string => {
+    if (/^[\0-\x7f]*$/.test(s)) return ascii(s)
+    const known = (characters ??= read())
+    return s.replace(/[\0-\x7f]+|[^\0-\x7f]/gu, (c) => (c <= "\x7f" ? ascii(c) : (known.get(c) ?? c)))
+  }
+}
+export const upperCase = mapping(TO_UPPER, TO_UPPER_LONGER, (s) => s.toUpperCase())
+export const lowerCase = mapping(TO_LOWER, TO_LOWER_LONGER, (s) => s.toLowerCase())
 
 /** Undefined if it is not certain that JavaScript understands the pattern as XPath does. */
 export const translatePattern = (pattern: string, flags = ""): RegExp | undefined => {
@@ -209,9 +239,16 @@ export const isAnyURI = (text: string): boolean => {
 const isBracketed = (authority: string): boolean => {
   const [, address, port = "0"] = /^(?:[^@[\]]*@)?(\[[0-9A-Fa-f:.]+\])(?::(\d*))?$/.exec(authority) ?? []
   if (!address || Number(port) > 65535) return false
-  try {
-    return new URL(`http://${address}/`).hostname !== ""
-  } catch {
-    return false
-  }
+  // At most eight groups, of which "::" stands for one or more; the last two can be an IPv4 address.
+  const [before = "", after, more] = address.slice(1, -1).split("::")
+  if (more !== undefined) return false
+  const groups = (s: string) => (s === "" ? [] : s.split(":"))
+  const last = after === undefined || after === "" ? before : after
+  const all = [...groups(before), ...groups(after ?? "")]
+  const ipv4 = last.includes(".") && !(after === "") ? all.pop() : undefined
+  if (ipv4 !== undefined && !isIPv4(ipv4)) return false
+  const count = all.length + (ipv4 === undefined ? 0 : 2)
+  return all.every((g) => /^[0-9A-Fa-f]{1,4}$/.test(g)) && (after === undefined ? count === 8 : count < 8)
 }
+/** Zeros in front are fine, up to three digits. */
+const isIPv4 = (s: string): boolean => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(s) && s.split(".").every((n) => Number(n) < 256)

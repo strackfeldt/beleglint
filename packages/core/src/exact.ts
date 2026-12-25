@@ -437,10 +437,12 @@ export const exact = {
     if (s.length > 10) throw new NumberError("FODT0001: more than 9 digits of a second are not supported")
     return parseFloat(s)
   },
-  // The addition makes up for the error of the double, as in 0.579 * 1000.
-  milliseconds: (fraction: number): number => Math.floor(fraction * 1000 + 1e-6),
-  isWhole: (...fractions: ReadonlyArray<number>): void => {
-    if (fractions.some((f) => Math.abs(f * 1000 - Math.round(f * 1000)) > 1e-6)) throw new NumberError("FODT0002: the difference of times with more than milliseconds is not supported")
+  /** What a Date can hold of it. */
+  milliseconds: (fraction: number): number => {
+    // The double nearest to 9 digits always gives the whole number of nanoseconds back.
+    const nanoseconds = Math.round(fraction * 1e9)
+    if (nanoseconds % 1e6 !== 0) throw new NumberError("FODT0002: to compare or subtract times with more than milliseconds is not supported")
+    return nanoseconds / 1e6
   },
   formatInteger: (x: Decimal, picture: string) => {
     const digits = /^#*(\d+)$/.exec(picture)?.[1]

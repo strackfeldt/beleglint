@@ -1,6 +1,7 @@
 // XML Schema validation with libxml2: the reference for what is valid, and the only source of messages.
-import { XmlBufferInputProvider, XmlDocument, XmlValidateError, XsdValidator, xmlRegisterInputProvider } from "libxml2-wasm"
+import { ParseOption, XmlBufferInputProvider, XmlDocument, XmlParseError, XmlValidateError, XsdValidator, xmlRegisterInputProvider } from "libxml2-wasm"
 import { isAnyURI, trim } from "./fast/text.ts"
+import { declareUtf8, decodeXml, UnreadableError } from "./input.ts"
 import type { XsdStep } from "./types.ts"
 
 export type { XsdValidator }
@@ -49,7 +50,7 @@ const isMistaken = (message: string): boolean => {
   let validator = dateTypes.get(type)
   if (!validator) dateTypes.set(type, (validator = xml(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="v" type="xs:${type}"/></xs:schema>`, (doc) => XsdValidator.fromDoc(doc))))
   const v = validator
-  return xml(`<v>${trim(value).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</v>`, (doc) => {
+  return xml(`<v>${trim(value).replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)}</v>`, (doc) => {
     try {
       v.validate(doc)
       return true
@@ -60,9 +61,43 @@ const isMistaken = (message: string): boolean => {
   })
 }
 
+const NAMESPACE_ERROR = /is not a valid URI\s*$/
+/**
+ * Any text can be the name of a namespace, but libxml2 wants a URI. Others are written as one here;
+ * no schema that it reads can know them.
+ */
+const withValidNamespaces = (bytes: Uint8Array): Uint8Array =>
+  new TextEncoder().encode(
+    declareUtf8(decodeXml(bytes))
+      .replace(/<!--[^]*?-->|<!\[CDATA\[[^]*?\]\]>|<\?[^]*?\?>|<(?:"[^"]*"|'[^']*'|[^>"'])*>/g, (tag) =>
+        /^<[!?]/.test(tag)
+          ? tag
+          : tag.replace(/(\s)([^\s=]+)(\s*=\s*)("[^"]*"|'[^']*')/g, (all, blank: string, name: string, equals: string, quoted: string) => {
+              const uri = quoted.slice(1, -1)
+              return !/^xmlns(?::|$)/.test(name) || uri === "" || /^[A-Za-z][A-Za-z0-9+.-]*:(?!\/\/[^/]*:[^/]*[^/\d])(?:[A-Za-z0-9._~:/?#@!$&()*+,;=-]|%[0-9A-Fa-f]{2})*$/.test(uri) ? all : `${blank}${name}${equals}"urn:x:${encodeURIComponent(uri).replace(/'/g, "%27")}"`
+            }),
+      ),
+  )
+
+const read = (bytes: Uint8Array): XmlDocument => {
+  // Whether an xml:id is a name and occurs only once is no question of being well-formed.
+  const parse = (b: Uint8Array) => XmlDocument.fromBuffer(b, { option: ParseOption.XML_PARSE_SKIP_IDS })
+  try {
+    try {
+      return parse(bytes)
+    } catch (e) {
+      if (!(e instanceof XmlParseError) || !e.details.every((d) => NAMESPACE_ERROR.test(d.message))) throw e
+      return parse(withValidNamespaces(bytes))
+    }
+  } catch (e) {
+    if (!(e instanceof XmlParseError)) throw e
+    throw new UnreadableError(e.message.trim().split("\n")[0], { cause: e })
+  }
+}
+
 /** @param corrected whether to leave out errors that are mistaken; for shipped schemas */
 export const schemaErrors = (validator: XsdValidator, bytes: Uint8Array, corrected: boolean): Array<{ message: string; line?: number }> => {
-  const xdoc = XmlDocument.fromBuffer(bytes)
+  const xdoc = read(bytes)
   try {
     validator.validate(xdoc)
     return []

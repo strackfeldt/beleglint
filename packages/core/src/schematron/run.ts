@@ -190,7 +190,8 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks): Schematro
       const { evaluateXPathToString } = engine()
       try {
         return evaluateXPathToString(expr(), nodeOf(row), null, null, options)
-      } catch {
+      } catch (e) {
+        problems.push({ expr: expr(), id: a.id, error: message(e) })
         return onError
       }
     }

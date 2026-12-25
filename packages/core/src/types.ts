@@ -110,12 +110,14 @@ export interface StepReport {
   readonly name: string
   readonly kind: "xsd" | "schematron"
   readonly file: string
+  /** `passed` means that no rule found an error. Rules that could not be evaluated are in the report's `problems`; it is not `valid` or `complete` then. */
   readonly status: "passed" | "failed" | "skipped"
   readonly reason?: string
   readonly durationMs: number
 }
 
 export interface EngineProblem {
+  /** The name of a step, or `selection` if it is not known whether a custom rule set is for the document. */
   readonly step: string
   readonly ruleId: string | undefined
   readonly expr: string

@@ -169,7 +169,6 @@ const patches = [
     `const c=new Date(0);c.setUTCFullYear(a.v,a.h-1,a.o);c.setUTCHours(a.l-b.getHours(),a.s-b.getMinutes(),a.D,__bl.milliseconds(a.ma));return c`,
   ],
   ["fractions of a second", `l=b[8]?parseFloat(b[8]):0`, `l=b[8]?__bl.fraction(b[8]):0`],
-  ["difference of dates", `a=(Nb(a,c).getTime()-Nb(b,c).getTime())/1E3;return new zb(a)`, `__bl.isWhole(a.ma,b.ma);a=(Nb(a,c).getTime()-Nb(b,c).getTime())/1E3;return new zb(a)`],
   ["xs:date", `[7,function(a){return/^`, `[7,function(a){return __bl.isDay(a)&&/^`],
   ["xs:gMonthDay", `[13,function(a){return/^`, `[13,function(a){return __bl.isDay(a)&&/^`],
   // --- Bytes

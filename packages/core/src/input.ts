@@ -1,6 +1,6 @@
 // Turning user input (string / bytes; XML or PDF) into bytes + a parsed document. Pure.
 import type { Document } from "./dom.ts"
-import { parseDocument } from "./fast/documents.ts"
+import { parseDocument, withLineEnds } from "./fast/documents.ts"
 import { Missing, xmlParser } from "./lazy.ts"
 import type { Input } from "./types.ts"
 import { extractInvoiceFromPdf, isPdf } from "./pdf/extract.ts"
@@ -16,6 +16,11 @@ export interface ParsedInput {
 
 export type ParseResult = { readonly ok: true; readonly value: ParsedInput } | { readonly ok: false; readonly error: string }
 
+/** The document has something that libxml2 cannot read, although it is well-formed. */
+export class UnreadableError extends Error {
+  override readonly name = "UnreadableError"
+}
+
 /** The encoding that the BOM or the XML declaration says, and the length of the BOM. */
 const encodingOf = (bytes: Uint8Array): readonly [string, number] => {
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return ["utf-8", 3]
@@ -29,8 +34,11 @@ const encodingOf = (bytes: Uint8Array): readonly [string, number] => {
 /** Decode XML bytes honouring the BOM and the XML declaration's encoding. */
 export const decodeXml = (bytes: Uint8Array): string => {
   const [encoding, start] = encodingOf(bytes)
-  return new TextDecoder(encoding, { fatal: true }).decode(bytes.subarray(start))
+  // Only one mark is no part of the document.
+  return new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(bytes.subarray(start))
 }
+
+export const declareUtf8 = (xml: string) => xml.replace(/^(<\?xml[^>]*?\sencoding\s*=\s*)(?:"[^"]*"|'[^']*')/, '$1"UTF-8"')
 
 /** Parse user input. PDF extraction is asynchronous (DecompressionStream), hence a Promise. */
 export const parseInputAsync = async (input: Input): Promise<ParseResult> => {
@@ -46,11 +54,20 @@ const toBytes = (input: Input) => (typeof input === "string" ? new TextEncoder()
 const parseXml = (bytes: Uint8Array, source: "xml" | "pdf", attachment?: string, text?: string): ParseResult => {
   let t: string
   try {
-    t = text ?? decodeXml(bytes)
+    t = text?.replace(/^\ufeff/, "") ?? decodeXml(bytes)
   } catch (e) {
     return { ok: false, error: `cannot decode XML: ${(e as Error).message}` }
   }
   try {
+    if (t.startsWith("\ufeff")) throw new Error("there is more than one byte order mark")
+    // libxml2 reads the bytes. The encoding that text declares is the one that it had once, and
+    // libxml2 does not know the line ends of XML 1.1.
+    const lines = withLineEnds(t)
+    if (lines !== t || (text !== undefined && (t !== text || !/^utf-?8$/i.test(encodingOf(bytes)[0])))) {
+      t = lines
+      bytes = new TextEncoder().encode(declareUtf8(t))
+      text = t
+    }
     const doc = parseDocument(t, bytes, text !== undefined || /^utf-?8$/i.test(encodingOf(bytes)[0]))
     return { ok: true, value: { source, ...(attachment ? { attachment } : {}), bytes, doc } }
   } catch (e) {

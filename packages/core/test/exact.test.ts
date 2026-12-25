@@ -6,6 +6,7 @@ import { parseDocument, treeOfDocument } from "../src/fast/documents.ts"
 import { BAIL, begin, compileXPath, finish, joined } from "../src/fast/xpath.ts"
 import { namesOf } from "../src/schematron/program.ts"
 import { createValidator, customRuleSet } from "../src/index.ts"
+import { isAnyURI, lowerCase, upperCase } from "../src/fast/text.ts"
 import { evaluateXPathToString } from "../src/xpath.ts"
 
 const NBSP = "\u00a0"
@@ -256,5 +257,182 @@ it("reads XML like KoSIT's validator also where that is unusual", async () => {
   expect((await v.validate(version("1.1"))).valid).toBe(true)
   await expect(v.validate(version("1.2"))).rejects.toThrow(/XML version 1.2/)
   await expect(v.validate(version("1.1", ubl.replace("<cbc:DocumentCurrencyCode", "<cbc:Note>\u0090</cbc:Note>$&")))).rejects.toThrow(/control characters/)
-  await expect(v.validate(ubl.replace("<cbc:DocumentCurrencyCode", "<?\u0370 a?>$&"))).rejects.toThrow(/not supported in names/)
+  await expect(v.validate(ubl.replace("<cbc:DocumentCurrencyCode", "<?\u0370 a?>$&"))).rejects.toThrow(/does not allow in names/)
+})
+
+const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")
+const encodings: Readonly<Record<string, (xml: string) => string | Uint8Array>> = {
+  text: (xml) => xml,
+  "text with a mark": (xml) => "\ufeff" + xml,
+  "UTF-8": (xml) => new TextEncoder().encode(xml),
+  "UTF-8 with a mark": (xml) => new TextEncoder().encode("\ufeff" + xml),
+  "UTF-16LE": (xml) => new Uint8Array(Buffer.from("\ufeff" + xml.replace("UTF-8", "UTF-16"), "utf16le")),
+  "UTF-16BE": (xml) => new Uint8Array(Buffer.from("\ufeff" + xml.replace("UTF-8", "UTF-16"), "utf16le").swap16()),
+  "ISO-8859-1": (xml) => new Uint8Array(Buffer.from(xml.replace("UTF-8", "ISO-8859-1"), "latin1")),
+}
+it.each(Object.keys(encodings))("looks at the XML version and control characters in %s", async (name) => {
+  const v = createValidator()
+  const check = (version: string, note: string) => v.validate(encodings[name]!(fixture("en16931.ubl.xml").replace('version="1.0"', `version="${version}"`).replace("<cbc:DocumentCurrencyCode", `<cbc:Note>${note}</cbc:Note>$&`)))
+  expect((await check("1.0", "a\x7f")).valid).toBe(true)
+  expect((await check("1.1", "a&#x7f;")).valid).toBe(true)
+  await expect(check("1.2", "a")).rejects.toThrow(/XML version 1.2/)
+  await expect(check("1.1", "a\x7f")).rejects.toThrow(/control characters/)
+})
+
+it("rejects a second byte order mark", async () => {
+  for (const encode of Object.values(encodings).slice(0, 4)) await expect(createValidator().validate(encode("\ufeff\ufeff" + fixture("en16931.ubl.xml")))).rejects.toThrow(/byte order mark/)
+})
+
+it.each(["UTF-16", "ISO-8859-1", "x-none"])("ignores that text says it is %s", async (encoding) => {
+  // Longer in UTF-8, and not valid for a schema that reads it as something else.
+  const xml = fixture("en16931.ubl.xml").replace("UTF-8", encoding).replace(/(<cbc:IssueDate>)([^<]*)/, "$1 $2")
+  expect((await createValidator().validate(xml)).valid).toBe(true)
+  const r = await createValidator().validate(xml.replace(/<cbc:IssueDate>[^<]*/, "<cbc:IssueDate>ä"))
+  expect(r.findings.map((f) => f.message).join()).toContain("'ä'")
+})
+
+it.each(["\u2028", "\u0085", "\r", "\r\u0085"])("ends a line in XML 1.1 with %j", async (end) => {
+  const v = createValidator()
+  const at = (field: string, blank: string) => fixture("en16931.ubl.xml").replace('version="1.0"', 'version="1.1"').replace(new RegExp(`(<cbc:${field}[^>]*>)`), `$1${blank}`)
+  for (const field of ["IssueDate", "PayableAmount"]) {
+    expect((await v.validate(at(field, end))).valid).toBe(true)
+    expect((await v.validate(new TextEncoder().encode(at(field, end)))).valid).toBe(true)
+    // A reference stays what it is.
+    expect((await v.validate(at(field, "&#x2028;"))).valid).toBe(false)
+  }
+})
+
+it.each([
+  ["Czech", "účetnictví", "ČísloObjednávky"],
+  ["Polish", "poł", "NumerZamówienia"],
+  ["Hungarian", "könyvelés", "űrlapőr"],
+  ["Greek", "λογιστήριο", "ΑριθμόςΤιμολογίου"],
+  ["Ukrainian", "облік", "НомерРахунку"],
+])("reads names in %s", async (_, prefix, name) => {
+  const v = createValidator()
+  const ubl = fixture("en16931.ubl.xml")
+  const extended = (uri: string) =>
+    ubl.replace(
+      /<(?:\w+:)?Invoice\b[^>]*>/,
+      `$&<e:UBLExtensions xmlns:e="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2"><e:UBLExtension><e:ExtensionContent><${prefix}:${name} xmlns:${prefix}="${uri}" ${prefix}:${name}="1" ${name}="2"/></e:ExtensionContent></e:UBLExtension></e:UBLExtensions>`,
+    )
+  for (const xml of [ubl.replace("<cbc:DocumentCurrencyCode", `<?${name} a?>$&`), ubl.replace("<cbc:DocumentCurrencyCode", `<cbc:Note xmlns:${prefix}="urn:a">a</cbc:Note>$&`), extended("urn:a"), extended(`http://example.com/${name}`), extended("a b")])
+    expect((await v.validate(xml)).valid).toBe(true)
+  expect((await v.validate(fixture("xrechnung.cii.xml").replace(/<rsm:ExchangedDocument>/, `<?${name} a?>$&`))).valid).toBe(true)
+})
+
+describe("text that means something elsewhere", () => {
+  const TEXTS = ["]]&gt;", "&amp;", "&amp;lt;", "&lt;", "&lt;/v>", "&gt;", "&quot;", "&apos;", "' is not a valid value of the atomic type 'xs:date'.", "&#9;", "&#10;", "&#13;", "\x7f", "&#x85;", "{$x}(:", "$1$&amp;\\1", "<![CDATA[<a>&]]>"]
+  it.each(["en16931.ubl.xml", "xrechnung.cii.xml"])("does not get in the way of the check of %s", { timeout: 60_000 }, async (name) => {
+    const v = createValidator()
+    const xml = fixture(name)
+    const places = [...xml.matchAll(/>([^<>\s][^<>]*)<\/|\s(?!xmlns|version|encoding)[\w:]+="([^"]*)"/g)]
+    expect(places.length).toBeGreaterThan(20)
+    for (const [i, m] of places.entries()) {
+      const value = m[1] ?? m[2]!
+      const at = m.index + m[0].indexOf(m[1] === undefined ? `"${value}"` : `>${value}`) + 1
+      // Every place gets every text over time, with and without the old value and blanks around.
+      for (const [j, text] of TEXTS.entries()) {
+        if (m[1] === undefined && text.includes("<")) continue
+        const changed = [text, ` ${text} `, ` ${value}${text} `][(i + j) % 3]!
+        const report = await v.validate(xml.slice(0, at) + changed + xml.slice(at + value.length)).catch((e: Error) => e)
+        // The specification identifier decides about the rule set.
+        if (report instanceof Error) expect(report.name).toBe("beleglint/NoMatchingRuleSet")
+        else expect(report.problems).toEqual([])
+      }
+    }
+  })
+
+  it.each(TEXTS)("is no date: %j", async (text) => {
+    const r = await createValidator().validate(fixture("en16931.ubl.xml").replace(/(<cbc:IssueDate>)([^<]*)/, (_, tag: string, v: string) => `${tag} ${v}a${text} `))
+    expect([r.valid, r.findings.some((f) => f.ruleId === "XSD")]).toEqual([false, true])
+  })
+
+  it("is an input error if it is too much for the XML Schema check", async () => {
+    const deep = fixture("en16931.ubl.xml").replace("<cbc:DocumentCurrencyCode", `<cbc:Note>${"<a>".repeat(400)}${"</a>".repeat(400)}</cbc:Note>$&`)
+    const result = await createValidator().validate(deep).catch((e: Error) => e)
+    if (result instanceof Error) expect(result.name).toBe("beleglint/InputError")
+    else expect(result.valid).toBe(false)
+  })
+})
+
+it("does not take an xml:id for more than any attribute", async () => {
+  const xml = fixture("en16931.ubl.xml").replace(
+    /<(?:\w+:)?Invoice\b[^>]*>/,
+    '$&<e:UBLExtensions xmlns:e="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2"><e:UBLExtension><e:ExtensionContent><p:a xmlns:p="urn:p" xml:id="1 2"><p:a xml:id="b"/><p:a xml:id="b"/></p:a></e:ExtensionContent></e:UBLExtension></e:UBLExtensions>',
+  )
+  expect((await createValidator().validate(xml)).valid).toBe(true)
+})
+
+const ownSchema = (test: string, functions = "") => `<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><ns prefix="u" uri="urn:u"/><ns prefix="xs" uri="http://www.w3.org/2001/XMLSchema"/>${functions}
+  <pattern><rule context="/*"><assert id="OWN" test="${test}">not ok</assert></rule></pattern></schema>`
+
+it("tells functions apart that differ only in white space", async () => {
+  const functions = (blank: string) => `<xsl:function name="u:ok" as="xs:boolean"><xsl:param name="x"/><xsl:sequence select="normalize-space('${blank}') = ''"/></xsl:function>`
+  for (const [blank, valid] of [[" ", true], [NBSP, false], [" ", true], ["\u3000", false]] as const) {
+    const own = customRuleSet({ id: "own", syntax: "ubl-invoice", schematron: { "own.sch": ownSchema("u:ok(.)", functions(blank)) } })
+    expect((await createValidator({ customRuleSets: [own] }).validate(fixture("en16931.ubl.xml"), { ruleSet: "own" })).valid).toBe(valid)
+  }
+})
+
+it("is neither valid nor complete if a rule could not be evaluated", async () => {
+  const own = customRuleSet({ id: "own", syntax: "ubl-invoice", schematron: { "own.sch": ownSchema("matches('Σ', '\\p{Lu}')") } })
+  const r = await createValidator({ customRuleSets: [own] }).validate(fixture("en16931.ubl.xml"), { ruleSet: "own" })
+  expect([r.valid, r.complete, r.problems.map((p) => p.ruleId)]).toEqual([false, false, ["OWN"]])
+})
+
+it("says so if it cannot tell whether a rule set is for the document", async () => {
+  const xpath = "matches('Σ', '\\p{Lu}')"
+  const own = customRuleSet({ id: "en16931-ubl-invoice", syntax: "ubl-invoice", match: { xpath, namespaces: {} }, schematron: { "own.sch": ownSchema("false()") } })
+  const v = createValidator({ customRuleSets: [own] })
+  const r = await v.validate(fixture("en16931.ubl.xml"))
+  expect([r.valid, r.complete]).toEqual([false, false])
+  expect(r.problems).toEqual([{ step: "selection", ruleId: undefined, expr: xpath, error: expect.stringContaining(`${own.ruleSet.id}@${own.ruleSet.version}`) }])
+  // Nothing else is for this document.
+  await expect(v.validate("<a/>")).rejects.toThrow(/en16931-ubl-invoice@.*matches\(/)
+  // Whoever asks for a rule set does not need the match.
+  expect((await v.validate(fixture("en16931.ubl.xml"), { ruleSet: `${own.ruleSet.id}@${own.ruleSet.version}` })).problems).toEqual([])
+})
+
+it.each([
+  ["xs:dateTime(v[1]) > xs:dateTime(v[2])", ["2026-01-01T00:00:00.999999999Z", "2026-01-01T00:00:01Z"]],
+  ["xs:dateTime(v[1]) - xs:dateTime(v[2])", ["2026-01-01T00:00:00.999999999Z", "2026-01-01T00:00:00Z"]],
+  ["xs:time(v[1]) - xs:time(v[2])", ["00:00:00.999999999Z", "00:00:00Z"]],
+  ["xs:time(v[1]) = xs:time(v[2])", ["00:00:00.0000001Z", "00:00:00Z"]],
+])("does not round times: %s", (expr, values) => expect(() => evaluate(expr, values)).toThrow(/milliseconds/))
+
+it("calculates with every millisecond", () => {
+  for (let i = 0; i < 1000; i++) {
+    const fraction = `0.${String(i).padStart(3, "0")}`
+    const expected = i === 0 ? "PT0S" : `PT${String(i / 1000)}S`
+    expect(evaluate("xs:time(v[1]) - xs:time(v[2])", [`00:00:0${fraction}Z`, "00:00:00Z"])).toBe(expected)
+  }
+})
+
+it.each([
+  ["http://[::ffff:192.168.01.01]", true],
+  ["http://[::ffff:192.168.001.255]", true],
+  ["http://[1:2:3:4:5:6:1.2.3.4]:80/", true],
+  ["http://[1:2:3:4:5:6:7::]", true],
+  ["http://[::]", true],
+  ["http://[::ffff:192.168.1.256]", false],
+  ["http://[::ffff:192.168.0001.1]", false],
+  ["http://[1:2:3:4:5:6:7:1.2.3.4]", false],
+  ["http://[1:2:3:4:5:6:7:8::]", false],
+  ["http://[1::2::3]", false],
+  ["http://[1.2.3.4]", false],
+  ["http://[::00001]", false],
+])("knows whether %s is an address", (uri, valid) => expect(isAnyURI(uri)).toBe(valid))
+
+it("does not ask JavaScript about upper and lower case", () => {
+  // What a newer version of Node could know.
+  const [upper, lower] = [String.prototype.toUpperCase, String.prototype.toLowerCase]
+  try {
+    String.prototype.toUpperCase = function () { return /[^\0-\x7f]/.test(this as string) ? "?" : upper.call(this) }
+    String.prototype.toLowerCase = function () { return /[^\0-\x7f]/.test(this as string) ? "?" : lower.call(this) }
+    expect([upperCase("aßéσςǆ\u{10428}ა"), lowerCase("AÉΣİǅ\u{10400}ᲐᲐ")]).toEqual(["ASSÉΣΣǄ\u{10400}ა", "aéσi̇ǆ\u{10428}ᲐᲐ"])
+  } finally {
+    String.prototype.toUpperCase = upper
+    String.prototype.toLowerCase = lower
+  }
 })
