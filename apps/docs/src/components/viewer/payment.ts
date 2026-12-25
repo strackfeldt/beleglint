@@ -122,7 +122,7 @@ export interface PaymentFacts {
   readonly withoutClaim: boolean
   /** Who owes the amount due, and to whom. Undefined if nothing is due or the file does not clearly say it. */
   readonly debt: { readonly debtor: "buyer" | "seller"; readonly toPayee: boolean } | undefined
-  /** Whether the claim was sold, but the file does not say to whom. */
+  /** Whether someone other than the seller is to be paid, but the file does not say who. */
   readonly lacksPayee: boolean
   /** Whether the buyer has to pay. Undefined if that is not certain. */
   readonly owes: boolean | undefined
@@ -165,8 +165,10 @@ export const paymentFacts = (result: ReadResult): PaymentFacts => {
       : due === undefined
         ? direction === "invoice" || undefined // the amount is only missing
         : direction === "invoice" ? isPositive(due) : isNegative(due)
-  const toPayee = invoice.payee !== undefined || doubts.payee !== undefined
-  const lacksPayee = !withoutClaim && buyerPays === true && !toPayee && typeCode !== undefined && FACTORED.includes(typeCode)
+  const toPayee = invoice.payee !== undefined || (doubts.payee?.entries.some((u) => !DETAILS.test(placeOf(u.location))) ?? false)
+  // There is a payee, but only with an address, for example; or there has to be one.
+  const hasUnnamed = !toPayee && doubts.payee?.kind === "also"
+  const lacksPayee = !withoutClaim && buyerPays === true && !toPayee && (hasUnnamed || (!doubts.payee && typeCode !== undefined && FACTORED.includes(typeCode)))
   const owes = withoutClaim ? false : lacksPayee ? undefined : buyerPays
   const isDue = due !== undefined && (isPositive(due) || isNegative(due))
   const payeeUnclear = doubts.payee !== undefined && doubts.payee.kind !== "also"

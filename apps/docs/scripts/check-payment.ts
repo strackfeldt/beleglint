@@ -195,6 +195,12 @@ await test("who owes whom, by the type and the payee", async () => {
     // Named where the reader has no field for it, or twice.
     await says(withPayee(party("<cac:PartyLegalEntity><cbc:RegistrationName>Alpha</cbc:RegistrationName></cac:PartyLegalEntity>")), t.payee, "Alpha")
     await says(withPayee(party(called("Alpha")), party(called("Beta"))), undefined)
+    // An address alone does not say who it is.
+    for (const type of ["380", "393"]) {
+      const inUbl = swap(withPayee(party("<cac:PostalAddress><cbc:CityName>Hamburg</cbc:CityName></cac:PostalAddress>")), ...(type === "380" ? [] : [[TYPE, TYPE.replace("380", type)] as const]))
+      const inCii = typed(type, ["<ram:SpecifiedTradeSettlementPaymentMeans>", "<ram:PayeeTradeParty><ram:PostalTradeAddress><ram:CityName>Hamburg</ram:CityName></ram:PostalTradeAddress></ram:PayeeTradeParty>$&"])
+      for (const xml of [inUbl, inCii]) hasNot(await says(xml, undefined, t.missing, "Hamburg"), SELLER)
+    }
     // The claim was sold, but it does not say to whom.
     for (const type of ["393", "472", "473", "501"]) hasNot(await says(typed(type), undefined, t.missing), SELLER)
     for (const type of ["396", "502"]) {
