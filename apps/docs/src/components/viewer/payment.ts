@@ -20,6 +20,15 @@ export const INVOICE_CODES = [
   "527", "553", "575", "623", "633", "751", "780", "817", "870", "875", "876", "877", "935",
 ]
 
+/**
+ * Types that claim no payment, such as a pro forma invoice, a valuation or a document for customs, or that do not say
+ * clearly who pays, such as a commission note or the reversal of a debit. This list and the next one are the same as in
+ * packages/core/src/pdf/view.ts, so that the viewer and a PDF of the same invoice agree.
+ */
+const WITHOUT_CLAIM = ["102", "130", "202", "203", "204", "325", "382", "456", "457", "458", "553", "751", "817", "870", "935"]
+/** Types whose claim was sold to someone else, who is named as the payee. */
+const FACTORED = ["393", "396", "472", "473", "501", "502"]
+
 /** The names of the elements on the way to an entry, without the ones that hold everything else. */
 export const placeOf = (location: string) =>
   location
@@ -109,6 +118,12 @@ export interface PaymentFacts {
   readonly doubts: Readonly<Partial<Record<Topic, Doubt>>>
   /** Undefined if the file does not say it, or says both. */
   readonly direction: Direction | undefined
+  /** Whether the type of the document claims no payment, or does not say clearly who pays. */
+  readonly withoutClaim: boolean
+  /** Who owes the amount due, and to whom. Undefined if nothing is due or the file does not clearly say it. */
+  readonly debt: { readonly debtor: "buyer" | "seller"; readonly toPayee: boolean } | undefined
+  /** Whether the claim was sold, but the file does not say to whom. */
+  readonly lacksPayee: boolean
   /** Whether the buyer has to pay. Undefined if that is not certain. */
   readonly owes: boolean | undefined
   readonly termsUnclear: boolean
@@ -143,11 +158,18 @@ export const paymentFacts = (result: ReadResult): PaymentFacts => {
 
   const { due } = totals
   const isSure = !doubts.amount || doubts.amount.kind === "also"
-  const owes =
+  const withoutClaim = typeCode !== undefined && !doubts.kind && WITHOUT_CLAIM.includes(typeCode)
+  const buyerPays =
     !isSure || direction === undefined
       ? undefined
       : due === undefined
         ? direction === "invoice" || undefined // the amount is only missing
         : direction === "invoice" ? isPositive(due) : isNegative(due)
-  return { doubts, direction, owes, termsUnclear }
+  const toPayee = invoice.payee !== undefined || doubts.payee !== undefined
+  const lacksPayee = !withoutClaim && buyerPays === true && !toPayee && typeCode !== undefined && FACTORED.includes(typeCode)
+  const owes = withoutClaim ? false : lacksPayee ? undefined : buyerPays
+  const isDue = due !== undefined && (isPositive(due) || isNegative(due))
+  const payeeUnclear = doubts.payee !== undefined && doubts.payee.kind !== "also"
+  const debt = withoutClaim || owes === undefined || !isDue || (owes && payeeUnclear) ? undefined : { debtor: owes ? ("buyer" as const) : ("seller" as const), toPayee }
+  return { doubts, direction, withoutClaim, debt, lacksPayee, owes, termsUnclear }
 }

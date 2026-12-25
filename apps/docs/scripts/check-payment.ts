@@ -130,9 +130,9 @@ await test("4. who owes whom", async () => {
   const amount = (value: string) => [/(<ram:DuePayableAmount[^>]*>)1297(\.00)?/, `$1${value}`] as const
   const cases = [
     [[], "€1,297.00", "The buyer owes the seller this amount.", true],
-    [[amount("-1297.00")], "−€1,297.00", "The amount of this invoice is negative: the seller owes the buyer €1,297.00.", false],
+    [[amount("-1297.00")], "−€1,297.00", "The amount due is negative: the seller owes the buyer €1,297.00.", false],
     [[[code, "<ram:TypeCode>381<"]], "€1,297.00", "The seller owes the buyer this amount.", false],
-    [[[code, "<ram:TypeCode>381<"], amount("-1297.00")], "−€1,297.00", "The amount of this credit note is negative: the buyer owes the seller €1,297.00.", true],
+    [[[code, "<ram:TypeCode>381<"], amount("-1297.00")], "−€1,297.00", "The amount due is negative: the buyer owes the seller €1,297.00.", true],
   ] as const
   for (const [changes, shown, words, buyerPays] of cases) {
     const page = await show(swap(cii, ...changes))
@@ -149,6 +149,68 @@ await test("4. who owes whom", async () => {
     has(page, "Factor")
     assert.equal(page.panel.includes("Pay to someone other than the seller"), buyerPays, page.panel)
     assert.equal(page.panel.includes("Collected by direct debit"), buyerPays, page.panel)
+  }
+})
+
+// The PDF that beleglint creates uses the same sentences for the same types.
+await test("who owes whom, by the type and the payee", async () => {
+  const typed = (type: string, ...changes: ReadonlyArray<readonly [RegExp | string, string]>) => swap(cii, ...(type === "380" ? [] : [[/<ram:TypeCode>380</, `<ram:TypeCode>${type}<`] as const]), ...changes)
+  const negative = [/(<ram:DuePayableAmount[^>]*>)1297(\.00)?/, "$1-1297.00"] as const
+  const payee = ["<ram:SpecifiedTradeSettlementPaymentMeans>", "<ram:PayeeTradeParty><ram:Name>Factor</ram:Name></ram:PayeeTradeParty>$&"] as const
+  const debit = [[/(<ram:SpecifiedTradeSettlementPaymentMeans>\s*<ram:TypeCode>)58/, "$159"], [/<ram:PayeePartyCreditorFinancialAccount>.*?<\/ram:PayeePartyCreditorFinancialAccount>/s, ""]] as const
+  const words = {
+    en: {
+      buyer: "The buyer owes the seller this amount.", payee: "The buyer owes this amount, to be paid to the payee named here.", seller: "The seller owes the buyer this amount.",
+      negativeInvoice: "The amount due is negative: the seller owes the buyer €1,297.00.", negativeCredit: "The amount due is negative: the buyer owes the seller €1,297.00.", negativePayee: "The amount due is negative: the buyer owes €1,297.00, to be paid to the payee named here.",
+      any: /owes/, name: "Payee", missing: "Payee missing", other: "Pay to someone other", collected: "Collected by direct debit", noClaim: "This type of document does not ask for a payment, or does not clearly say who pays.", by: "by 31 December 2026", date: "Due date in the file: 31 December 2026",
+    },
+    de: {
+      buyer: "Diesen Betrag schuldet der Käufer dem Verkäufer.", payee: "Der Käufer schuldet diesen Betrag, zu zahlen an den hier genannten Zahlungsempfänger.", seller: "Diesen Betrag schuldet der Verkäufer dem Käufer.",
+      negativeInvoice: "Der offene Betrag ist negativ: Der Verkäufer schuldet dem Käufer 1.297,00 €.", negativeCredit: "Der offene Betrag ist negativ: Der Käufer schuldet dem Verkäufer 1.297,00 €.", negativePayee: "Der offene Betrag ist negativ: Der Käufer schuldet 1.297,00 €, zu zahlen an den hier genannten Zahlungsempfänger.",
+      any: /schuldet/, name: "Empfänger", missing: "Empfänger fehlt", other: "Zahlung an jemand anderen", collected: "Wird per Lastschrift eingezogen", noClaim: "Diese Art von Dokument verlangt keine Zahlung oder sagt nicht klar, wer zahlt.", by: "bis 31. Dezember 2026", date: "Fälligkeitsdatum in der Datei: 31. Dezember 2026",
+    },
+  }
+  for (const locale of ["en", "de"] as const) {
+    const t = words[locale]
+    const says = async (xml: string, sentence: string | undefined, ...more: ReadonlyArray<string>) => {
+      const page = await show(xml, locale)
+      if (sentence === undefined) hasNot(page, t.any)
+      else {
+        has(page, sentence)
+        assert.equal(page.panel.split(sentence).length, 2)
+      }
+      has(page, ...more)
+      return page
+    }
+    await says(typed("380"), t.buyer, `${t.name} ${SELLER}`)
+    await says(typed("380", negative), t.negativeInvoice)
+    await says(typed("381"), t.seller)
+    await says(typed("381", negative), t.negativeCredit)
+    // 1. Someone else is to be paid.
+    await says(typed("380", payee), t.payee, "Factor", t.other)
+    await says(typed("393", payee), t.payee, "Factor")
+    await says(typed("381", payee, negative), t.negativePayee, "Factor")
+    await says(typed("380", payee, negative), t.negativeInvoice)
+    await says(typed("381", payee), t.seller)
+    // Named where the reader has no field for it, or twice.
+    await says(withPayee(party("<cac:PartyLegalEntity><cbc:RegistrationName>Alpha</cbc:RegistrationName></cac:PartyLegalEntity>")), t.payee, "Alpha")
+    await says(withPayee(party(called("Alpha")), party(called("Beta"))), undefined)
+    // The claim was sold, but it does not say to whom.
+    for (const type of ["393", "472", "473", "501"]) hasNot(await says(typed(type), undefined, t.missing), SELLER)
+    for (const type of ["396", "502"]) {
+      hasNot(await says(typed(type, negative), undefined, t.missing), SELLER)
+      await says(typed(type), t.seller)
+    }
+    await says(typed("393", negative), t.negativeInvoice)
+    hasNot(await says(typed("393", ...debit), undefined, t.missing), t.collected)
+    // 2. No claim, or not clear who pays: the panel does not ask for a payment in any other way.
+    for (const type of ["102", "130", "202", "203", "204", "325", "382", "456", "457", "458", "553", "751", "817", "870", "935"]) {
+      hasNot(await says(typed(type), undefined, t.noClaim, t.date, "DE02 1203"), SELLER, t.by)
+      hasNot(await says(typed(type, negative), undefined, t.noClaim), SELLER)
+      hasNot(await says(typed(type, payee, ...debit), undefined, t.noClaim, `${t.name} Factor`), t.other, t.collected)
+    }
+    hasNot(await show(swap(ubl, [TYPE, TYPE.replace("380", "325")]), locale), t.any, SELLER)
+    has(await show(typed("380", ...debit), locale), t.collected)
   }
 })
 
