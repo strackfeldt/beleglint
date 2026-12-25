@@ -69,7 +69,7 @@ const novelty = (xml: string) => {
     if (c.pass && !seen.has(`${k}|pass`)) fresh.push(`${k}|pass`)
     if (c.fail && !seen.has(`${k}|fail`)) fresh.push(`${k}|fail`)
   }
-  return { fresh, schematronRan: r.schematronRan }
+  return { fresh, schematronRan: r.schematron.some(Boolean) }
 }
 
 interface PoolItem {

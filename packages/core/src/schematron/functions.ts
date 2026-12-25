@@ -6,13 +6,13 @@
 // rule-set versions with different `u:` functions can be loaded side by side (fontoxpath's module
 // registry is global).
 //
-// A few functions cannot be evaluated faithfully by fontoxpath (xs:integer is a JS double, so
-// big-integer `mod 97` is wrong). Those have native implementations, pinned to a fingerprint of the
-// upstream definition: if upstream changes the function, compilation fails instead of silently
+// A function that is slow to interpret can have a native implementation, pinned to a fingerprint of
+// the upstream definition: if upstream changes the function, compilation fails instead of silently
 // running stale native code.
 import type { Element, Node } from "../dom.ts"
 import type { UserFunction } from "../fast/xpath.ts"
 import { fontoxpath } from "../lazy.ts"
+import { isBlank } from "../fast/text.ts"
 import { Scope, letPrefix, stringLiteral, type Let } from "./lets.ts"
 import { SchematronCompileError } from "./errors.ts"
 
@@ -39,6 +39,23 @@ export const fingerprint = (text: string): string => {
     h = Math.imul(h, 0x01000193) >>> 0
   }
   return h.toString(16).padStart(8, "0")
+}
+
+/** Tells texts apart that differ in anything, also in white space. Not for secrets. */
+const keyOf = (text: string): string =>
+  [0x811c9dc5, 0x9e3779b1, 0xc2b2ae35, 0x27d4eb2f]
+    .map((seed) => {
+      let h = seed
+      for (let i = 0; i < text.length; i++) h = Math.imul((h ^ text.charCodeAt(i)) + (seed >>> 7), 0x01000193) ^ (h >>> 15)
+      return (h >>> 0).toString(16).padStart(8, "0")
+    })
+    .join("")
+
+/** Everything that a function definition says. */
+const contentOf = (node: Node): unknown => {
+  if (node.nodeType !== 1) return node.nodeType === 3 ? node.textContent : null
+  const e = node as Element
+  return [e.namespaceURI, e.localName, e.attributes.map((a) => [a.name, a.value]), e.childNodes.map(contentOf)]
 }
 
 export interface NativeFunction {
@@ -89,7 +106,7 @@ const translateSequence = (nodes: ReadonlyArray<Node>): string => {
     const n = nodes[i]!
     if (n.nodeType === 3 || n.nodeType === 4) {
       const text = n.nodeValue ?? ""
-      if (text.trim() !== "") items.push(stringLiteral(text))
+      if (!isBlank(text)) items.push(stringLiteral(text))
       continue
     }
     if (n.nodeType !== 1) continue
@@ -153,7 +170,9 @@ export const translateFunctions = (
 ): CompiledFunctions => {
   const fns = [...fnElements]
   if (fns.length === 0) return { namespaces: {}, moduleImports: {}, native: [], definitions: new Map(), register: () => {} }
-  const suffix = `#beleglint-${fingerprint(schemaKey)}`
+  // fontoxpath knows functions by name only, for all schemas. Included files may differ, too.
+  const uriOf = (fn: Element) => fn.lookupNamespaceURI(splitQName(fn.getAttribute("name") ?? "")[0])
+  const suffix = `#beleglint-${keyOf(JSON.stringify([schemaKey, Object.entries(schemaNamespaces).sort(([a], [b]) => (a < b ? -1 : 1)), fns.map((f) => [uriOf(f), contentOf(f)]), globals.map((g) => [g.name, g.value])]))}`
   // Constant globals referenced from function bodies: bound inside the function (no context item).
   const fnScope = (params: ReadonlySet<string>) => new Scope(globals, [], (l) => l.value, params)
   const globalValue = (name: string) => {

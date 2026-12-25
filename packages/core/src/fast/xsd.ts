@@ -1,10 +1,11 @@
 // XML Schema validation of ordinary documents, straight from the .xsd files.
 //
 // The answer is either "certainly valid" or "ask libxml2": libxml2 decides every other case and
-// writes all messages. So a construct or value that is missing here costs time, never correctness;
-// what must not happen is accepting something libxml2 rejects. Checks are therefore stricter than
+// writes the messages, except for a few values that it does not check. So a construct or value that is
+// missing here costs time, never correctness; what must not happen is accepting something invalid. Checks are therefore stricter than
 // the specification wherever that keeps them simple (no surrounding white space, no time zones, ...).
 import type { XsdStep } from "../types.ts"
+import { isAnyURI, normalizeSpace } from "./text.ts"
 import { CDATA, nameId, NOT_BLANK, parseTree, TEXTS, workOn, type Tree } from "./tree.ts"
 
 const XSD = "http://www.w3.org/2001/XMLSchema"
@@ -58,7 +59,7 @@ const isTime = (s: string): boolean => /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.tes
 /** 0-63 for the characters of the alphabet, 64 for white space. */
 const BASE64 = new Uint8Array(128).fill(255)
 ;[..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"].forEach((c, i) => (BASE64[c.charCodeAt(0)] = i))
-BASE64[32] = BASE64[10] = BASE64[9] = 64
+BASE64[32] = BASE64[13] = BASE64[10] = BASE64[9] = 64
 
 const isBase64 = (s: string): boolean => {
   let end = s.length
@@ -104,7 +105,7 @@ const BUILT_IN: Readonly<Record<string, Check>> = {
   date: isDate,
   time: isTime,
   dateTime: (s) => s[10] === "T" && isDate(s.slice(0, 10)) && isTime(s.slice(11)),
-  anyURI: (s) => /^(?:(?:https?:\/\/|urn:(?=[A-Za-z0-9])|mailto:)[A-Za-z0-9._~\/-]*|[A-Za-z0-9._-]*)$/.test(s),
+  anyURI: isAnyURI,
   base64Binary: isBase64,
 }
 
@@ -425,7 +426,18 @@ export const schemaFiles = (step: XsdStep, read: (path: string) => string): Sche
 
 // ---------------------------------------------------------------------------------------------
 
-export type FastSchema = (tree: Tree) => boolean
+export interface FastSchema {
+  /** Whether a document is certainly valid. */
+  readonly isValid: (tree: Tree) => boolean
+  /** Values that libxml2 accepts and XML Schema, as KoSIT's validator reads it, does not: of xs:base64Binary and xs:anyURI. */
+  readonly errors: (tree: Tree) => ReadonlyArray<{ readonly message: string; readonly line?: number; /** The place and value, as valueOfError gives them for libxml2's error. */ readonly same: string }>
+}
+
+/** The element or attribute and the value that an error of libxml2 is about. Messages differ in the white space of values. */
+export const valueOfError = (message: string): string | undefined => {
+  const m = /^(Element '[^']*'(?:, attribute '[^']*')?: )'([^]*)' is not a valid value of /.exec(message)
+  return m ? m[1]! + normalizeSpace(m[2]!) : undefined
+}
 
 const checkOf = ({ type, facets, fixed }: CheckInfo): Check => {
   let check = BUILT_IN[type]!
@@ -486,7 +498,7 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
     return true
   }
 
-  return (t) => {
+  const isValidDocument = (t: Tree): boolean => {
     if (!t.plain || t.nodes) return false
     workOn(t)
     try {
@@ -497,4 +509,49 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
       workOn(undefined)
     }
   }
+
+  const typesOfChildren = new Map<Type, Map<number, () => Type | undefined>>()
+  const childrenOfType = (type: Type) => {
+    let found = typesOfChildren.get(type)
+    if (!found) {
+      typesOfChildren.set(type, (found = new Map()))
+      const add = (p: Particle): void => (p.kind === "element" ? void found!.set(p.name, p.type) : p.items.forEach(add))
+      if (type.children) add(type.children)
+    }
+    return found
+  }
+  const errors = (t: Tree) => {
+    const found: Array<{ message: string; line?: number; same: string }> = []
+    const check = (row: number, element: number, check: Check | undefined) => {
+      if (check !== isBase64 && check !== isAnyURI) return
+      const value = t.value(row)
+      const other = check === isBase64 ? /[^A-Za-z0-9+/= \t\n\r]/u.exec(value)?.[0] : undefined
+      if (check === isBase64 ? other === undefined : isAnyURI(value)) return
+      const { namespace, local } = t.nameOf(t.name[element]!)
+      const line = t.nodes ? undefined : t.source.slice(0, t.from[element]).split("\n").length
+      const where = `Element '${namespace ? `{${namespace}}` : ""}${local}'${row === element ? "" : `, attribute '${t.nameOf(t.name[row]!).local}'`}`
+      const what = other === undefined ? `'${value}' is not a valid value of the atomic type 'xs:anyURI'.` : `The value contains '${other}', which is not allowed in the atomic type 'xs:base64Binary'.`
+      found.push({ message: `${where}: ${what}`, same: `${where}: ${normalizeSpace(value)}`, ...(line ? { line } : {}) })
+    }
+    const visit = (row: number, type: Type | undefined) => {
+      if (!type) return
+      for (let a = row + 1; a <= row + t.attrs[row]!; a++) check(a, row, type.attributes.get(t.name[a]!)?.check)
+      check(row, row, type.text)
+      if (!type.children) return
+      const types = childrenOfType(type)
+      for (let c = row + 1 + t.attrs[row]!; c < t.end[row]!; c = t.end[c]!) visit(c, types.get(t.name[c]!)?.())
+    }
+    workOn(t)
+    try {
+      if (t.size < 2) return found
+      const { namespace, local } = t.nameOf(t.name[1]!)
+      const root = source.root(namespace, local)
+      if (root !== undefined) visit(1, typeOf(root))
+      return found
+    } finally {
+      workOn(undefined)
+    }
+  }
+
+  return { isValid: isValidDocument, errors }
 }

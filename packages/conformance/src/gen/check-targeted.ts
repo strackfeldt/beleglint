@@ -33,9 +33,9 @@ for (const f of files) {
     if (c.fail > 0 && neverFailed.has(k)) mine.push(`${k} (failed)`), closed.add(`${k}|fail`)
     if (c.pass > 0 && neverHeld.has(k)) mine.push(`${k} (held)`), closed.add(`${k}|held`)
   }
-  const errors = [...new Set(r.schematron.flatMap((s) => [...s]))].filter((e) => e.endsWith("|error")).map((e) => e.split("|")[0])
+  const errors = [...new Set(r.schematron.flatMap((s) => [...(s?.keys() ?? [])]))].filter((e) => e.endsWith("|error")).map((e) => e.split("|")[0])
   console.log(`${f}`)
-  console.log(`  scenario=${r.scenario ?? "none"} xsdValid=${r.xsdValid} schematronRan=${r.schematronRan} accept=${r.accept}`)
+  console.log(`  scenario=${r.scenario ?? "none"} xsdValid=${r.xsdValid} schematronRan=${r.schematron.some(Boolean)} accept=${r.accept}`)
   if (r.problems.length) console.log(`  ENGINE PROBLEMS: ${r.problems.join("; ")}`)
   if (errors.length) console.log(`  errors: ${errors.join(", ")}`)
   console.log(`  closes ${mine.length} gaps: ${mine.sort().join(", ") || "-"}`)

@@ -13,11 +13,11 @@ In a few places the KoSIT build of a rule differs from the published file. beleg
 
 ## Compared on every change
 
-Every pull request runs beleglint and the KoSIT validator on more than 1,000 documents: the XRechnung test suite, the EN 16931 examples, and generated and mutated invoices. For each document, these must agree:
+Every pull request runs beleglint and the KoSIT validator on more than 4,000 documents: the XRechnung test suite, the EN 16931 examples, generated and mutated invoices, and invoices with unusual values such as no-break spaces, very long numbers and dates that do not exist. For each document, these must agree:
 
 - the rule set chosen
 - whether the XML Schema accepts it
-- the set of rules that fired, with their severity
+- which rules fired and how often, with their severity
 - accept or reject
 
 One difference fails the build. A weekly run repeats this with new random invoices.
@@ -29,4 +29,4 @@ One difference fails the build. A weekly run repeats this with new random invoic
 - **ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED.** Their rules are not included yet; such files are rejected with [`NoMatchingRuleSet`](/docs/errors).
 - **The facts.** A valid invoice can still have the wrong price, tax rate or recipient.
 
-Technical limits: at most 1,024 nested elements, no `DOCTYPE`, and no integers above 2<sup>53</sup> in rule expressions (the report is then marked incomplete).
+Technical limits: at most 1,024 nested elements, no `DOCTYPE`, and no numbers with more than 5,000 digits in rule expressions (the report is then marked incomplete).
