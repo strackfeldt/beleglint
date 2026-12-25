@@ -123,6 +123,8 @@ export const malformedVariants = (xml: string): CorpusItem[] => {
         return Object.entries({ "utf-8": enc(s), "utf-8-marked": enc("\ufeff" + s), "utf-16le": le(s), "utf-16le-marked": le("\ufeff" + s), "utf-16be": le(s).swap16(), "utf-16be-marked": le("\ufeff" + s).swap16() }).map(([label, bytes]) => [`${label}-says-${name || "nothing"}`, new Uint8Array(bytes)])
       }),
     ),
+    "utf-16le-bare": new Uint8Array(Buffer.from(xml.replace(/^[^]*?(?=<(?:\w+:)?Invoice)/, ""), "utf16le")),
+    "utf-16be-bare": new Uint8Array(Buffer.from(xml.replace(/^[^]*?(?=<(?:\w+:)?Invoice)/, ""), "utf16le").swap16()),
     "no-declaration": xml.replace(/^<\?xml[^>]*\?>/, ""),
     "long-declaration": new Uint8Array(Buffer.from(encoding("ISO-8859-1", note("\xe4")).replace(" encoding", `${" ".repeat(220)}encoding`).replace(/[^\0-\xff]/g, "?"), "latin1")),
     "declaration-out-of-order": xml.replace('version="1.0" encoding="UTF-8"', 'encoding="UTF-8" version="1.0"'),
