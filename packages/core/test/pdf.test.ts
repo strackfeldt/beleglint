@@ -85,6 +85,16 @@ describe("embedInvoice()", () => {
     const utf16 = new Uint8Array(Buffer.from(`\ufeff${xml.replace("UTF-8", "UTF-16")}`, "utf16le"))
     const extracted = await extractInvoiceFromPdf((await embedInvoice(pdf, utf16)).pdf)
     expect(extracted.ok && new Uint8Array(extracted.value.bytes)).toEqual(utf16)
+    // The buffer can be used again at once.
+    for (const given of [utf16, bytes]) {
+      const [buffer, before] = [given.slice(), given.slice()]
+      const results = [embedInvoice(pdf, buffer), createInvoicePdf(buffer, { language: "en" })]
+      buffer.fill(32)
+      for (const { pdf } of await Promise.all(results)) {
+        const again = await extractInvoiceFromPdf(pdf)
+        expect(again.ok && new Uint8Array(again.value.bytes)).toEqual(before)
+      }
+    }
   })
 
   it("makes icons on a page that open the replaced invoice open the new one", async () => {

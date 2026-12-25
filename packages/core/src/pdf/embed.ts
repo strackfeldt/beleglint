@@ -21,8 +21,9 @@ export interface Invoice {
 
 /** Read the XML and find out its profile. */
 export const readInvoice = async (xml: Input): Promise<Invoice> => {
-  // A string is written as UTF-8, whatever its declaration says.
-  const source = typeof xml === "string" ? xml.replace(/^(\ufeff?<\?xml\s[^>]*encoding\s*=\s*["'])[^"']+/, "$1UTF-8") : xml
+  // A string is written as UTF-8, whatever its declaration says. Bytes are copied before anything is awaited, as
+  // the caller may reuse the buffer.
+  const source = typeof xml === "string" ? xml.replace(/^(\ufeff?<\?xml\s[^>]*encoding\s*=\s*["'])[^"']+/, "$1UTF-8") : Uint8Array.from(toBytes(xml))
   const parsed = await withMissing(() => parseInput(source))
   if (!parsed.ok) throw new PdfInputError("xml", `The invoice could not be read: ${parsed.error}`)
   const found = guidelineOf(parsed.value.doc)
@@ -32,8 +33,8 @@ export const readInvoice = async (xml: Input): Promise<Invoice> => {
   }
   const info = profileOf(found.guideline)
   if (!info) throw new PdfInputError("xml", `The guideline identifier of the invoice (BT-24) is not a ZUGFeRD or Factur-X profile: ${found.guideline || "it is missing"}`)
-  // Bytes as they were given, also in another encoding. The caller may reuse the buffer.
-  const bytes = typeof xml === "string" ? parsed.value.bytes : Uint8Array.from(toBytes(xml))
+  // Bytes as they were given, also in another encoding.
+  const bytes = typeof source === "string" ? parsed.value.bytes : source
   return { bytes, doc: parsed.value.doc, info }
 }
 
