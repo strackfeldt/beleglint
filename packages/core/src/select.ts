@@ -138,7 +138,10 @@ export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, d
   // Rule sets that KoSIT knows nothing of come last, so they never change what is chosen without them.
   const rank = (versions: ReadonlyArray<RuleSet>) => (versions.some((r) => r.origin.kind === "kosit-scenario") ? 0 : versions.every((r) => r.origin.kind === "publisher") ? 2 : 1)
   const families = [...matching.entries()].sort(([a, av], [b, bv]) => rank(av) - rank(bv) || a.localeCompare(b))
-  const [id, versions] = families[0]!
+  const [id, all] = families[0]!
+  // The user's rule set may have the ID of a publisher's. Then it takes its place, whatever the date.
+  const own = all.filter((r) => r.origin.kind !== "publisher")
+  const versions = own.length ? own : all
   const equals = families.filter(([, v]) => rank(v) === rank(versions)).map(([id]) => id)
   if (equals.length > 1 && rank(versions) !== 1) return { kind: "none", reason: `the document matches several rule sets (${equals.join(", ")}), so the choice is ambiguous; choose one explicitly` }
   const picked = pickVersion(versions, date)!

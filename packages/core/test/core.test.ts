@@ -156,6 +156,23 @@ describe("ZUGFeRD profiles", () => {
     expect((await v.validate(invoice(profiles.basic[0][0], profiles.basic[1]))).ruleSet?.id).toBe("zz-own")
   })
 
+  it("prefers it also under the same ID, whatever the invoice date", async () => {
+    const official = manifest.ruleSets.find((r) => r.id === "zugferd-minimum")!
+    const own = customRuleSet({
+      id: "zugferd-minimum",
+      syntax: "cii",
+      match: official.match,
+      schematron: { "own.sch": '<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2"><pattern><rule context="/*"><assert id="OWN" test="false()">no</assert></rule></pattern></schema>' },
+    })
+    const v = createValidator({ customRuleSets: [own] })
+    for (const date of ["2026-12-31", official.validFrom, "2030-01-01"]) expect((await v.validate(invoice(profiles.minimum[0][0]), { date })).findings.map((f) => f.ruleId)).toEqual(["OWN"])
+  })
+
+  it("recognises an identifier with a comment inside", async () => {
+    const r = await validate(invoice("urn:factur-x.eu:1p0:mini<!-- -->mum"))
+    expect([r.valid, r.ruleSet?.id]).toEqual([true, "zugferd-minimum"])
+  })
+
   it("does not guess between two profiles", async () => {
     const xml = invoice("urn:factur-x.eu:1p0:minimum").replace(/<ram:GuidelineSpecified.*Parameter>/, (g) => g + g.replace("minimum", "basicwl"))
     await expect(validate(xml)).rejects.toThrow(/zugferd-basic-wl, zugferd-minimum.*ambiguous/)

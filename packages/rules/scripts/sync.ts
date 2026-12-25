@@ -398,7 +398,7 @@ const syncZugferd = async ({ version, release, mustang }: Zugferd): Promise<{ so
       title: `ZUGFeRD ${version} / Factur-X ${facturX} ${title}`,
       syntax: "cii",
       match: {
-        xpath: `exists(/rsm:CrossIndustryInvoice[ rsm:ExchangedDocumentContext/ram:GuidelineSpecifiedDocumentContextParameter/ram:ID/text() = (${ids[0]!.map((v) => `'${v}'`).join(", ")})])`,
+        xpath: `exists(/rsm:CrossIndustryInvoice[ rsm:ExchangedDocumentContext/ram:GuidelineSpecifiedDocumentContextParameter/ram:ID = (${ids[0]!.map((v) => `'${v}'`).join(", ")})])`,
         namespaces: { ...CII },
       },
       spec: `zugferd-${version}`,
