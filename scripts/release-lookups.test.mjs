@@ -32,35 +32,47 @@ const calls = () => (existsSync(join(dir, "calls.txt")) ? readFileSync(join(dir,
 const run = (script, ...args) =>
   spawnSync(process.execPath, [fileURLToPath(new URL(script, import.meta.url)), ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${join(dir, "bin")}${delimiter}${process.env.PATH}` } })
 
+const answered = (release) => JSON.stringify({ data: { repository: { release } } })
+
 test("GitHub release: found", () => {
-  standIn("gh", `end(0, '{"tagName":"desktop-v1.0.0"}\\n')`)
+  standIn("gh", `end(0, ${JSON.stringify(answered({ tagName: "desktop-v1.0.0" }))})`)
   const { status, stdout } = run("./release-exists.mjs", "desktop-v1.0.0")
   assert.deepEqual([status, stdout], [0, "true\n"])
-  assert.deepEqual(calls(), ["gh release view desktop-v1.0.0 --json tagName"])
+  assert.equal(calls().length, 1)
+  assert.match(calls()[0], /^gh api graphql -F owner=\{owner\} -F name=\{repo\} -f tag=desktop-v1\.0\.0 -f query=query/)
 })
 
 test("GitHub release: not found", () => {
-  standIn("gh", `end(1, "", "release not found\\n")`)
+  standIn("gh", `end(0, ${JSON.stringify(answered(null))})`)
   const { status, stdout } = run("./release-exists.mjs", "desktop-v1.0.0")
   assert.deepEqual([status, stdout], [0, "false\n"])
 })
 
-test("GitHub release: any other failure", () => {
-  const failures = [
-    [1, 'Post "https://api.github.com/graphql": dial tcp: connect: connection refused\n'],
-    [1, "non-200 OK status code: 401 Unauthorized body: Bad credentials\n"],
-    [1, "HTTP 403: Resource not accessible by integration\n"],
-    [1, "GraphQL: Could not resolve to a Repository with the name 'a/b'. (repository)\n"],
-    [4, "To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable.\n"],
-    [1, ""],
-    [2, "release not found\n"],
+test("GitHub release: any other answer", () => {
+  const unresolved = "Could not resolve to a Repository with the name 'a/b'."
+  const answers = [
+    [1, "", 'Post "https://api.github.com/graphql": dial tcp: connect: connection refused\n'],
+    [1, '{"message":"Bad credentials","status":"401"}', "gh: Bad credentials (HTTP 401)\n"],
+    [1, "", "gh: HTTP 503\n"],
+    [4, "", "To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable.\n"],
+    [1, JSON.stringify({ data: { repository: null }, errors: [{ type: "NOT_FOUND", message: unresolved }] }), `gh: ${unresolved}\n`],
+    // Never "not released" because of the release alone: the query has to succeed, without errors.
+    [1, answered(null), ""],
+    [1, "", "release not found\n"],
+    [0, JSON.stringify({ data: { repository: { release: null } }, errors: [{ message: "Something went wrong" }] }), ""],
+    [0, '{"data":{"repository":null}}', ""],
+    [0, '{"data":{"repository":{}}}', ""],
+    [0, answered({ tagName: "desktop-v2.0.0" }), ""],
+    [0, "<html>", ""],
+    [0, "", ""],
+    [1, "", ""],
   ]
-  for (const [code, message] of failures) {
-    standIn("gh", `end(${code}, "", ${JSON.stringify(message)})`)
+  for (const answer of answers) {
+    standIn("gh", `end(...${JSON.stringify(answer)})`)
     const { status, stdout, stderr } = run("./release-exists.mjs", "desktop-v1.0.0")
-    assert.deepEqual([status, stdout], [1, ""], message)
+    assert.deepEqual([status, stdout], [1, ""], JSON.stringify(answer))
     assert.match(stderr, /^Could not find out whether desktop-v1\.0\.0 is released, so nothing is released\. gh said: ./)
-    assert.ok(stderr.includes(message.trim()))
+    for (const said of answer.slice(1)) assert.ok(stderr.includes(said.trim()))
   }
 })
 
