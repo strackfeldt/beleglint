@@ -61,16 +61,13 @@ const sellerPayment = (payment: unknown): Container => {
   return { method: SELLER_PAYMENT[method] ? method : "transfer", ...Object.fromEntries(kept.filter(([field, value]) => value !== undefined && !isTheirs(field))) }
 }
 
-/** The payment details for the draft `next` that follows `previous`. */
-const nextPayment = (previous: Draft, next: Draft): Container => sellerPayment(isSameRecipient(previous, next) ? previous.payment : withoutRecipient(previous.payment))
-
 /** A new invoice for the same seller; nothing about the previous customer stays. */
 export const newDraft = (today: string, previous: Draft = {}): Draft => ({
   typeCode: "380",
   issueDate: today,
   seller: previous.seller ?? { address: { country: "DE" }, electronicAddress: { scheme: "EM" } },
   buyer: { address: { country: "DE" }, electronicAddress: { scheme: "EM" } },
-  payment: nextPayment(previous, {}),
+  payment: sellerPayment(isSameRecipient(previous, {}) ? previous.payment : withoutRecipient(previous.payment)),
   lines: [newLine()],
 })
 
@@ -83,7 +80,10 @@ export const offeredDraft = (today: string, previous: Draft, offer: Draft): Draf
   const payment = offer.payment
   // Without a method the form would not show the account.
   const named = isContainer(payment) && payment.method === undefined && ["iban", "accountId", "furtherAccounts"].some((key) => payment[key] !== undefined) ? { payment: { method: "transfer", ...payment } } : {}
-  return { ...newDraft(today, previous), payment: nextPayment(previous, offer), ...rest, ...(isEmpty(seller) ? {} : { seller }), ...named }
+  const own = newDraft(today, previous)
+  // How the user is paid, and their creditor identifier, say nothing about another seller or a payee.
+  const start = isSameRecipient({ seller: own.seller }, offer) ? own : { ...own, payment: { method: "transfer" } }
+  return { ...start, ...rest, ...(isEmpty(seller) ? {} : { seller }), ...named }
 }
 
 /** Adds the objects a missing field belongs to, so that the message is about the field and not the whole group. */

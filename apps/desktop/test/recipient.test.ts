@@ -82,7 +82,7 @@ describe.each(payments)("payment details: %s", (_, payment) => {
   it("stay with the same seller", () => {
     if (payment.creditorIdOwner === "payee") return
     const kept = { method: "transfer", ...payment }
-    const same = [{}, { seller: {} }, { seller }, { seller: { name: " seller  a" } }, { seller: { vatId: "DE 111 111 111" } }, { seller: { name: "Seller A", identifiers: seller.identifiers } }]
+    const same = [{}, { seller: {} }, { seller }, { seller: { name: " Seller  A" } }, { seller: { vatId: "DE 111 111 111" } }, { seller: { name: "Seller A", identifiers: seller.identifiers } }]
     for (const previous of [{ seller, payment }, restarted({ seller, payment })]) {
       expect(newDraft(today, previous).payment).toEqual(kept)
       for (const offer of same) expect(offeredDraft(today, previous, offer).payment).toEqual(kept)
@@ -100,6 +100,24 @@ describe.each(payments)("payment details: %s", (_, payment) => {
 })
 
 describe("another seller", () => {
+  it.each<[string, object]>([
+    ["creditor identifier", { method: "sepa-direct-debit", code: "49", creditorId: "C", creditorIdOwner: "seller" }],
+    ["way to be paid", { method: "other", code: "10" }],
+  ])("starts without the %s of the seller before, and so does a payee", (_, payment) => {
+    for (const offer of [{ seller: other }, { payee: { name: "Factor" } }, { payee: {} }])
+      for (const payee of [{}, { payee: { name: "Factor" } }]) expect(offeredDraft(today, { seller, payment, ...payee }, offer).payment).toEqual({ method: "transfer" })
+  })
+  it.each<[string, object, object]>([
+    ["identifiers", { identifiers: [{ value: "A-123" }] }, { identifiers: [{ value: "A123" }] }],
+    ["identifiers in capitals", { identifiers: [{ value: "a1" }] }, { identifiers: [{ value: "A1" }] }],
+    ["registration IDs", { registrationId: { value: "1.23" } }, { registrationId: { value: "12.3" } }],
+    ["tax numbers", { taxNumber: "1/23" }, { taxNumber: "12/3" }],
+    ["schemes", { identifiers: [{ value: "1:2", scheme: "a" }] }, { identifiers: [{ value: "2", scheme: "a:1" }] }],
+  ])("is recognised by similar %s", (_, before, after) => {
+    const name = { name: "Seller A" }
+    expect(isSameRecipient({ seller: { ...name, ...before } }, { seller: { ...name, ...after } })).toBe(false)
+    expect(isSameRecipient({ seller: { ...name, ...before } }, { seller: { ...name, ...before } })).toBe(true)
+  })
   it("gets nothing of the seller before", () => {
     const draft = offeredDraft(today, { seller, payment: { method: "transfer", iban: "DE1" }, taxRepresentative: { name: "R" } }, { seller: other })
     expect(draft.seller).toEqual(other)

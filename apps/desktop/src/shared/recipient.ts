@@ -14,16 +14,17 @@ const RECIPIENT_FIELDS = ["iban", "accountId", "bic", "accountName", "furtherAcc
 /** Also a payee without any field counts: somebody else is to get the money. */
 const hasPayee = (draft: Draft) => draft.payee !== undefined && draft.payee !== null
 
-const plainName = (value: unknown) => String(value).trim().replace(/\s+/g, " ").toLowerCase()
-const plainId = (value: unknown) => String(value).replace(/[\s./-]/g, "").toUpperCase()
-const plainIdentifier = (value: unknown) => `${plainId(fields(value).scheme ?? "")}:${plainId(fields(value).value ?? "")}`
+const plainText = (value: unknown) => String(value).trim().replace(/\s+/g, " ")
+/** Only VAT IDs are known to be the same without spaces and in capitals. In other numbers any character can matter. */
+const plainVatId = (value: unknown) => String(value).replace(/\s/g, "").toUpperCase()
+const plainIdentifier = (value: unknown) => JSON.stringify([fields(value).scheme ?? "", fields(value).value ?? ""].map(plainText))
 
 /** When in doubt it is another seller: everything that identifies the later one must be known of the earlier one. */
 const isSameSeller = (before: unknown, after: unknown): boolean => {
   if (isEmpty(after)) return true
   const [known, given] = [fields(before), fields(after)]
   const same = [
-    ...[["name", plainName], ["vatId", plainId], ["taxNumber", plainId], ["registrationId", plainIdentifier]].map(([key, plain]) => {
+    ...[["name", plainText], ["vatId", plainVatId], ["taxNumber", plainText], ["registrationId", plainIdentifier]].map(([key, plain]) => {
       const [a, b] = [known[key as string], given[key as string]]
       return isEmpty(b) ? undefined : !isEmpty(a) && (plain as (v: unknown) => string)(a) === (plain as (v: unknown) => string)(b)
     }),
