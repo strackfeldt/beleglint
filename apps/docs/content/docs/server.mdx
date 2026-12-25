@@ -161,7 +161,7 @@ Environment variables, for example `docker run -e BELEGLINT_WORKERS=2 …`:
 | `BELEGLINT_WORKERS` | processors, at most 4 | Invoices processed at the same time |
 | `BELEGLINT_MAX_BODY_MB` | 10 | Largest request |
 | `BELEGLINT_TIMEOUT_SECONDS` | 30 | Longest time in the queue, and longest processing time |
-| `BELEGLINT_TRANSFER_SECONDS` | 60 | Longest time to send a request, and to receive the answer |
+| `BELEGLINT_TRANSFER_SECONDS` | 60 | Longest time to send a request, and to receive the answer. Address and headers must arrive within 10 seconds. |
 | `BELEGLINT_WORKER_MEMORY_MB` | 512 | Memory above which a worker is stopped. Raise it together with the largest request. |
 | `BELEGLINT_HOST`, `BELEGLINT_PORT` | `127.0.0.1`, 8080 | Address outside of the container. Leave both alone in the container. |
 
@@ -208,7 +208,7 @@ The job fails if an invoice is invalid, not fully checked or not an invoice at a
 
 | Input | |
 | --- | --- |
-| `files` | Files, directories or patterns, one per line. Directories are searched for `.xml` and `.pdf` files. Patterns can use `*`, `**`, `?`, `[…]` and `{a,b}` and also find hidden files. Searching a directory, also with `**`, does not follow symbolic links to other directories; a warning says so. To check the invoices there, name the link. |
+| `files` | Files, directories or patterns, one per line. Directories are searched for `.xml` and `.pdf` files. Patterns can use `*`, `**`, `?` and `[…]` and also find hidden files. Braces are ordinary characters: instead of `{a,b}.xml`, write two lines. Searching a directory, also with `**`, does not follow symbolic links to other directories; a warning says so. To check the invoices there, name the link. |
 | `rule-set` | Use this [rule set](/docs/rule-sets) for all files instead of choosing by invoice |
 | `version` | Version of beleglint on npm, default `latest` |
 

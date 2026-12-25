@@ -79,8 +79,8 @@ jobs:
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter beleglint build
-      - if: runner.os != 'Linux' # there, the job "test" runs them
-        run: pnpm --filter @beleglint/server exec vitest run test/action.test.ts
+      - if: runner.os != 'Linux' # there, the job "test" runs them, too
+        run: pnpm --filter @beleglint/server exec vitest run test/action.test.ts test/files.test.ts
       - name: A valid invoice, with beleglint of this checkout
         uses: ./
         with: { files: apps/docs/public/samples/valid.xml }
@@ -111,6 +111,7 @@ jobs:
       IMAGE: ghcr.io/${{ github.repository_owner }}/beleglint-server
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # to build a version from the commit that introduced it
       - uses: actions/setup-node@v4
         with: { node-version: 26 }
       - run: |

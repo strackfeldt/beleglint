@@ -53,7 +53,7 @@ const rawAnswer = (error: ApiError): string => {
 }
 
 export const startServer = async (config: Config, { onRequest, onFault }: Hooks): Promise<{ readonly server: Server; readonly close: () => Promise<void> }> => {
-  const { maxBody, transferMs, workers } = config
+  const { maxBody, transferMs, headersMs, workers } = config
   const pool = createPool({ ...config, maxWaiting: 250, onFault })
   const openapi = describe(config)
   const paths: Readonly<Record<string, object>> = openapi.paths
@@ -191,7 +191,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
   }
 
   const server = createServer({
-    headersTimeout: Math.min(10_000, transferMs),
+    headersTimeout: headersMs,
     requestTimeout: transferMs,
     keepAliveTimeout: 5000,
     connectionsCheckingInterval: 1000,

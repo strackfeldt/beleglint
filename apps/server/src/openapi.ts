@@ -323,10 +323,10 @@ type WithAll<T, K extends keyof T> = Omit<T, K> & { [P in K]-?: NonNullable<T[P]
 
 const content = (schema: Schema) => ({ "application/json": { schema } })
 /** The limits as the settings of this server have them. */
-type Limits = Pick<Config, "maxBody" | "transferMs" | "timeoutMs">
-const errorsWith = ({ maxBody, transferMs, timeoutMs }: Limits) => {
+type Limits = Pick<Config, "maxBody" | "transferMs" | "headersMs" | "timeoutMs">
+const errorsWith = ({ maxBody, transferMs, headersMs, timeoutMs }: Limits) => {
   const more: Partial<Record<ErrorCode, string>> = {
-    "request-timeout": `sending the request took longer than ${transferMs / 1000} seconds`,
+    "request-timeout": `sending the address and headers took longer than ${headersMs / 1000} seconds, or the whole request longer than ${transferMs / 1000} seconds`,
     "too-large": `the body is larger than ${maxBody / 1024 / 1024} MB`,
     "headers-too-large": `the address and headers are larger than ${maxHeaderSize / 1024} KB`,
     "limit-exceeded": `processing takes longer than ${timeoutMs / 1000} seconds or needs too much memory`,

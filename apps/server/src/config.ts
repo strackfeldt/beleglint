@@ -10,6 +10,8 @@ export interface Config {
   readonly timeoutMs: number
   /** How long a client may take to send a request, and to read the answer. */
   readonly transferMs: number
+  /** How long the address and headers may take of that time. */
+  readonly headersMs: number
   readonly workers: number
   /** JavaScript heap, and memory outside of it, of one worker. */
   readonly workerMemoryMb: number
@@ -25,12 +27,14 @@ export const readConfig = (env: Readonly<Record<string, string | undefined>>): C
     if (!/^\d+$/.test(text) || value < min || value > max) throw new ConfigError(`${name} must be a whole number from ${min} to ${max}, not "${text}"`)
     return value
   }
+  const transferMs = number("BELEGLINT_TRANSFER_SECONDS", 60, 1, 600) * 1000
   return {
     host: env.BELEGLINT_HOST || "127.0.0.1",
     port: number("BELEGLINT_PORT", 8080, 0, 65535),
     maxBody: number("BELEGLINT_MAX_BODY_MB", 10, 1, 100) * 1024 * 1024,
     timeoutMs: number("BELEGLINT_TIMEOUT_SECONDS", 30, 1, 600) * 1000,
-    transferMs: number("BELEGLINT_TRANSFER_SECONDS", 60, 1, 600) * 1000,
+    transferMs,
+    headersMs: Math.min(10_000, transferMs),
     workers: number("BELEGLINT_WORKERS", Math.min(4, availableParallelism()), 1, 256),
     workerMemoryMb: number("BELEGLINT_WORKER_MEMORY_MB", 512, 128, 8192),
   }

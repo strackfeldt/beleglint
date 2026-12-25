@@ -1,13 +1,14 @@
 // Finds the files that the input "files" names. Whatever it cannot look at is an error or a warning:
 // an invoice that nobody checked must not look like a valid one.
 import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs"
-import { isAbsolute, matchesGlob, parse } from "node:path"
+import { isAbsolute, parse } from "node:path"
 
 const windows = process.platform === "win32"
 const separators = windows ? /[\\/]+/ : /\/+/
+const endsInSeparator = windows ? /[\\/]$/ : /\/$/
 
 /** Not path.join(): it shortens link/../name to name, which is another file if "link" is a symbolic link. */
-const child = (dir, name) => (dir === "" || /[\\/]$/.test(dir) ? dir + name : `${dir}/${name}`)
+const child = (dir, name) => (dir === "" || endsInSeparator.test(dir) ? dir + name : `${dir}/${name}`)
 
 /** Where a file really is. If that cannot be found out, checking the file will say why. */
 export const realPath = (file) => {
@@ -41,18 +42,22 @@ const statOf = (path) => {
 }
 const isDirectory = (path) => statOf(path || ".")?.isDirectory() ?? false
 
-/** a{b,c}d is abd and acd. Other braces, such as {1..3}, are left for matchesGlob. */
-const withoutBraces = (pattern) => {
-  const match = /\{([^{}]*,[^{}]*)\}/.exec(pattern)
-  if (!match) return [pattern]
-  return match[1].split(",").flatMap((part) => withoutBraces(pattern.slice(0, match.index) + part + pattern.slice(match.index + match[0].length)))
-}
-
-/** The name itself, or a pattern for it. Unlike in a shell, "*" also stands for hidden files and for a backslash. */
-const matches = (name, pattern) => {
-  if (name === pattern) return true
-  const plain = (text) => (windows ? text : text.replaceAll("\\", "\u0001"))
-  return [name, name.replace(/^\./, "\u0001")].some((text) => matchesGlob(plain(text), plain(pattern)))
+/**
+ * "*", "?" and "[…]" in the name of a file or directory. All other characters stand for themselves, and
+ * unlike in a shell, "*" also finds hidden files.
+ */
+const toRegExp = (pattern) => {
+  const escaped = (character) => character.replace(/[\\\][^-]/, "\\$&")
+  // A range that runs backwards, such as z-a, has no characters
+  const setOf = (characters) => characters.replace(/(.)-(.)|./gsu, (text, from, to) => (from === undefined ? escaped(text) : from > to ? "" : `${escaped(from)}-${escaped(to)}`))
+  const plain = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")
+  // In brackets, a "]" that comes first is an ordinary character
+  const source = pattern.replace(/(\*)|(\?)|\[([!^]?)(\]?[^\]]*)\]|[^*?[]+|\[/g, (text, any, one, not, characters) => {
+    if (any) return ".*"
+    if (one) return "."
+    return characters ? `[${not && "^"}${setOf(characters)}]` : plain(text)
+  })
+  return new RegExp(`^${source}$`, process.platform === "linux" ? "su" : "sui")
 }
 
 /**
@@ -61,11 +66,14 @@ const matches = (name, pattern) => {
  */
 export const findFiles = (lines) => {
   const files = new Set()
+  /** Links that were not followed, with what was looked for behind them. */
+  const links = new Map()
+  /** The directories that were searched to the bottom, with what for. */
   const searched = new Set()
-  const links = new Set()
+  const everything = "" // every .xml and .pdf file
+  const key = (dir, wanted) => JSON.stringify([realPath(dir || "."), wanted])
 
   const read = (dir) => {
-    searched.add(realPath(dir || "."))
     try {
       return readdirSync(dir || ".", { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))
     } catch (e) {
@@ -73,9 +81,9 @@ export const findFiles = (lines) => {
     }
   }
   /** While searching a directory, links are not followed, because they can lead in a circle. Those that a line or a "*" in it names are. */
-  const isLinkedDirectory = (entry, path) => {
+  const isLinkedDirectory = (entry, path, wanted) => {
     if (!entry.isSymbolicLink() || !isDirectory(path)) return false
-    links.add(path)
+    links.set(key(path, wanted), { path, wanted })
     return true
   }
 
@@ -85,35 +93,38 @@ export const findFiles = (lines) => {
     if (segment === "**") {
       if (rest[0] === "**") return expand(place, rest)
       if (!isDirectory(place)) return []
+      const wanted = rest.join("/")
+      searched.add(key(place, wanted))
       const deeper = read(place).flatMap((entry) => {
         const path = child(place, entry.name)
         if (entry.isDirectory()) return expand(path, segments)
-        return isLinkedDirectory(entry, path) || rest.length ? [] : [path]
+        return isLinkedDirectory(entry, path, wanted) || rest.length ? [] : [path]
       })
       return [...expand(place, rest), ...deeper]
     }
-    if (!/[*?[\]{}()]/.test(segment)) {
+    if (!/[*?[]/.test(segment)) {
       const path = child(place, segment)
       return exists(path) ? expand(path, rest) : []
     }
     if (!isDirectory(place)) return []
-    return read(place).flatMap(({ name }) => (matches(name, segment) ? expand(child(place, name), rest) : []))
+    const pattern = toRegExp(segment)
+    // The name itself counts, too: it may look like a pattern.
+    return read(place).flatMap(({ name }) => (name === segment || pattern.test(name) ? expand(child(place, name), rest) : []))
   }
 
   /** Like beleglint itself, but the action has to know how many results to expect. */
-  const search = (dir) =>
-    read(dir).flatMap((entry) => {
+  const search = (dir) => {
+    searched.add(key(dir, everything))
+    return read(dir).flatMap((entry) => {
       const path = child(dir, entry.name)
       if (entry.isDirectory()) return search(path)
-      return isLinkedDirectory(entry, path) || !/\.(xml|pdf)$/i.test(entry.name) ? [] : [path]
+      return isLinkedDirectory(entry, path, everything) || !/\.(xml|pdf)$/i.test(entry.name) ? [] : [path]
     })
+  }
 
   for (const line of lines) {
-    const found = withoutBraces(line).flatMap((pattern) => {
-      const { root } = parse(pattern)
-      return expand(root, pattern.slice(root.length).split(separators).filter(Boolean))
-    })
-    if (exists(line)) found.push(line) // a name may look like a pattern
+    const { root } = parse(line)
+    const found = expand(root, line.slice(root.length).split(separators).filter(Boolean))
     if (!found.length) throw new Error(`No file matches "${line}".`)
     const all = found.flatMap((path) => (isDirectory(path) ? search(path) : [path]))
     if (!all.length) throw new Error(`There are no .xml or .pdf files in "${line}".`)
@@ -124,5 +135,6 @@ export const findFiles = (lines) => {
       files.add(realPath(path))
     }
   }
-  return { files: [...files], links: [...links].filter((link) => !searched.has(realPath(link))) }
+  const isSearched = ([same, { path, wanted }]) => searched.has(same) || (/\.(xml|pdf)$/i.test(wanted) && searched.has(key(path, everything)))
+  return { files: [...files], links: [...links].filter((link) => !isSearched(link)).map(([, { path }]) => path) }
 }

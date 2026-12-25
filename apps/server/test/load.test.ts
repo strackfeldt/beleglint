@@ -50,6 +50,18 @@ describe("time", () => {
     }
   })
 
+  it("ends headers that take too long after the time that the description names", async () => {
+    const other = await start() // the defaults, where headers have less time than the whole request
+    const description = await (await fetch(`${other.url}/openapi.json`)).json()
+    const seconds = Number(/headers took longer than (\d+) seconds/.exec(description.paths["/v1/validate"].post.responses["408"].description)![1])
+    const started = Date.now()
+    expect(await other.raw("POST /v1/validate HTTP/1.1\r\nHost: x\r\nX-Slow: ").answer).toMatch(/^HTTP\/1\.1 408 /)
+    const took = (Date.now() - started) / 1000
+    expect(took).toBeGreaterThanOrEqual(seconds)
+    expect(took).toBeLessThan(seconds + 3)
+    await other.stop()
+  })
+
   it("answers a body that stops after a complete request on the same connection", async () => {
     const good = `${head("/v1/validate", `Content-Length: ${Buffer.byteLength(ubl)}`)}${ubl}`
     const { answer } = server.raw(`${good}${head("/v1/validate", "Content-Length: 5")}ab`)

@@ -119,7 +119,7 @@ describe("the action", () => {
     mkdirSync(join(dir, "hidden/.deep"), { recursive: true })
     writeFileSync(join(dir, "hidden/.a.xml"), ubl)
     writeFileSync(join(dir, "hidden/.deep/b.xml"), ubl)
-    for (const files of ["hidden", "hidden/**/*.xml", "hidden/{.a,*/b}.xml"]) expect(action({ files }).summary, files).toContain("2 of 2 valid")
+    for (const files of ["hidden", "hidden/**/*.xml", "hidden/.a.xml\nhidden/*/b.xml"]) expect(action({ files }).summary, files).toContain("2 of 2 valid")
   })
 
   it.skipIf(windows)("takes a name that looks like a pattern for both", () => {
@@ -130,7 +130,6 @@ describe("the action", () => {
     const names = (files: string) => [...action({ files }).stdout.matchAll(/^("names.*"): /gm)].map(([, name]) => JSON.parse(name!)).sort()
     expect(names("names/*.xml")).toEqual(["names/*.xml", "names/b.xml", "names/back\\slash.xml", "names/{a,b}.xml"])
     expect(names("names/[x]/*.xml")).toEqual(["names/[x]/a.xml", "names/x/a.xml"])
-    expect(names("names/{a,b}.xml")).toEqual(["names/b.xml", "names/{a,b}.xml"])
   })
 
   it.skipIf(windows)("fails if it cannot look into something", () => {

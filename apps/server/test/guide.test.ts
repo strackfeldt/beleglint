@@ -38,7 +38,8 @@ describe.each([
     writeFileSync(join(dir, name), here(code))
   }
   const start = (command: string, ...args: string[]) => {
-    const { status, stdout, stderr, error } = spawnSync(command, args, { cwd: dir, encoding: "utf8" })
+    // PHP without a configuration would print its warnings to standard output
+    const { status, stdout, stderr, error } = spawnSync(command, command === "php" ? ["-d", "display_errors=stderr", ...args] : args, { cwd: dir, encoding: "utf8" })
     if (error) throw error
     return { status, stdout, stderr }
   }

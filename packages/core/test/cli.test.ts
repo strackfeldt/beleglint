@@ -107,6 +107,16 @@ describe("text output", () => {
 })
 
 describe("input", () => {
+  it.skipIf(process.platform === "win32")("does not take a backslash in a name for a separator", async () => {
+    mkdirSync(join(dir, "slash/archive\\"), { recursive: true })
+    save("slash/archive\\/invoice.xml", wrongTotal)
+    save("slash/archive\\invoice.xml", ubl)
+    for (const path of ["slash/archive\\", "slash/../slash/archive\\"]) {
+      const { stdout } = await run(["--json", path])
+      expect((JSON.parse(stdout) as Output).files).toMatchObject([{ file: `${path}/invoice.xml`, status: "invalid" }])
+    }
+  })
+
   it.skipIf(process.platform === "win32")("searches the directory that a path with a link and .. leads to", async () => {
     mkdirSync(join(dir, "archive/sub"), { recursive: true })
     mkdirSync(join(dir, "archive/out"))

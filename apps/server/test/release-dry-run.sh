@@ -27,11 +27,14 @@ done
 # A copy, because the version of the checkout is still 0.0.0
 git -C ../.. ls-files -z --cached --others --exclude-standard | (cd ../.. && xargs -0 cp --parents -t "$work")
 app=$work/apps/server
+commit() { git -C "$work" add --all && git -C "$work" -c user.name=test -c user.email=test@example.org -c commit.gpgsign=false commit --quiet --message "$1"; }
+git -C "$work" init --quiet
 version() {
   jq --arg v "$1" '.version = $v' package.json > "$app/package.json"
   printf '# @beleglint/server\n\n## %s\n\n- Dry run\n' "$1" > "$app/CHANGELOG.md"
+  commit "$1"
 }
-export BUILDX_BUILDER=$builder IMAGE=localhost:5055/beleglint-server GITHUB_API_URL=http://127.0.0.1:5056 GITHUB_REPOSITORY=a/b GITHUB_SHA=main GH_TOKEN=none
+export BUILDX_BUILDER=$builder IMAGE=localhost:5055/beleglint-server GITHUB_API_URL=http://127.0.0.1:5056 GITHUB_REPOSITORY=a/b GH_TOKEN=none
 digest() { docker buildx imagetools inspect "$IMAGE:$1" --format '{{.Manifest.Digest}}'; }
 check() { if [ "$2" != "$3" ]; then echo "$1: $2 instead of $3"; exit 1; fi; }
 
@@ -40,6 +43,7 @@ if node "$app/release.mjs"; then echo "the first run should have failed"; exit 1
 first=$(digest 1.2.0)
 check "drafts" "$(curl -s "$GITHUB_API_URL/state" | jq '[.[] | select(.draft)] | length')" 1
 echo "// changed" >> "$app/src/main.ts" # another build would give another image
+commit later
 node "$app/release.mjs"
 check "the continued version" "$(digest 1.2.0)" "$first"
 check "latest" "$(digest latest)" "$first"

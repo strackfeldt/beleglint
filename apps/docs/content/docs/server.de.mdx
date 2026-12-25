@@ -161,7 +161,7 @@ Umgebungsvariablen, zum Beispiel `docker run -e BELEGLINT_WORKERS=2 …`:
 | `BELEGLINT_WORKERS` | Prozessoren, höchstens 4 | So viele Rechnungen werden gleichzeitig verarbeitet |
 | `BELEGLINT_MAX_BODY_MB` | 10 | Größte Anfrage |
 | `BELEGLINT_TIMEOUT_SECONDS` | 30 | Längste Wartezeit und längste Verarbeitungszeit |
-| `BELEGLINT_TRANSFER_SECONDS` | 60 | Längste Zeit, um eine Anfrage zu senden und die Antwort zu empfangen |
+| `BELEGLINT_TRANSFER_SECONDS` | 60 | Längste Zeit, um eine Anfrage zu senden und die Antwort zu empfangen. Adresse und Header müssen innerhalb von 10 Sekunden ankommen. |
 | `BELEGLINT_WORKER_MEMORY_MB` | 512 | Speicher, ab dem ein Worker beendet wird. Erhöhe ihn zusammen mit der größten Anfrage. |
 | `BELEGLINT_HOST`, `BELEGLINT_PORT` | `127.0.0.1`, 8080 | Adresse außerhalb des Containers. Im Container lässt du beide unverändert. |
 
@@ -208,7 +208,7 @@ Der Job schlägt fehl, wenn eine Rechnung ungültig, nicht vollständig geprüft
 
 | Eingabe | |
 | --- | --- |
-| `files` | Dateien, Verzeichnisse oder Muster, eines je Zeile. In Verzeichnissen wird nach `.xml`- und `.pdf`-Dateien gesucht. Muster können `*`, `**`, `?`, `[…]` und `{a,b}` enthalten und finden auch versteckte Dateien. Beim Durchsuchen eines Verzeichnisses, auch mit `**`, folgt die Action symbolischen Links auf andere Verzeichnisse nicht; eine Warnung weist darauf hin. Nenne den Link, um die Rechnungen dort zu prüfen. |
+| `files` | Dateien, Verzeichnisse oder Muster, eines je Zeile. In Verzeichnissen wird nach `.xml`- und `.pdf`-Dateien gesucht. Muster können `*`, `**`, `?` und `[…]` enthalten und finden auch versteckte Dateien. Geschweifte Klammern sind normale Zeichen: Schreib statt `{a,b}.xml` zwei Zeilen. Beim Durchsuchen eines Verzeichnisses, auch mit `**`, folgt die Action symbolischen Links auf andere Verzeichnisse nicht; eine Warnung weist darauf hin. Nenne den Link, um die Rechnungen dort zu prüfen. |
 | `rule-set` | Diesen [Regelsatz](/de/docs/rule-sets) für alle Dateien verwenden, statt ihn je Rechnung zu wählen |
 | `version` | Version von beleglint auf npm, Standard `latest` |
 
