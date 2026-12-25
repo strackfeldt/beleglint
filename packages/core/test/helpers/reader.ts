@@ -54,6 +54,8 @@ export const reader = (mode: Mode) => {
 export const problem = (mode: Mode, { result, ms, mb }: Outcome) => (mb === 0 || mb > MAX_MB[mode] || ms > MAX_MS || result.length > 1500 ? `${result.slice(0, 200)} (${Math.round(ms)} ms, ${Math.round(mb)} MB)` : undefined)
 
 export const SECONDS = Number(process.env["FUZZ_SECONDS"] ?? 15)
+/** Enough for a last file that does not end, twice, so that the test can still name its seed. */
+export const RANDOM_TIMEOUT = SECONDS * 1000 + 2 * MAX_WAIT + 30_000
 
 /** Reads random files and returns what went wrong. */
 export const tryRandom = async (mode: Mode, make: (seed: number) => Uint8Array | string): Promise<string[]> => {

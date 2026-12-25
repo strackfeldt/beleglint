@@ -2,7 +2,7 @@
 // FUZZ_SECONDS is how long random files are tried, FUZZ_SEED the first of them.
 import { describe, expect, it } from "vitest"
 import { known, oddPdf } from "./helpers/odd-pdfs.ts"
-import { problem, reader, SECONDS, tryRandom } from "./helpers/reader.ts"
+import { problem, RANDOM_TIMEOUT, reader, SECONDS, tryRandom } from "./helpers/reader.ts"
 
 describe("odd PDFs", () => {
   const names = Object.keys(known)
@@ -14,7 +14,7 @@ describe("odd PDFs", () => {
     expect(outcome.result).not.toBe("ok")
   })
 
-  it.each(["read", "write"] as const)(`%s: random ones, for ${SECONDS} seconds`, { timeout: SECONDS * 1000 + 90_000 }, async (mode) => {
+  it.each(["read", "write"] as const)(`%s: random ones, for ${SECONDS} seconds`, { timeout: RANDOM_TIMEOUT }, async (mode) => {
     expect(await tryRandom(mode, (seed) => oddPdf(seed, mode === "write"))).toEqual([])
   })
 })
