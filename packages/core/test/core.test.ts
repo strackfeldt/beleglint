@@ -31,6 +31,25 @@ describe("decimal arithmetic (patched fontoxpath)", () => {
 })
 
 describe("validate()", () => {
+  it("asks for the manifest again after it could not be loaded, and only then", async () => {
+    const dir = dirname(createRequire(import.meta.url).resolve("@beleglint/rules/manifest.json"))
+    let requests = 0
+    const v = createValidator({
+      rules: {
+        manifest: async () => {
+          if (++requests === 1) throw new Error("offline")
+          return JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"))
+        },
+        file: async (path) => readFileSync(join(dir, "data", path)),
+      },
+    })
+    const first = await Promise.allSettled([v.validate(xr), v.validate(xr)])
+    expect(first.map((r) => r.status)).toEqual(["rejected", "rejected"])
+    expect(requests).toBe(1)
+    expect((await v.validate(xr)).valid).toBe(true)
+    await v.validate(xr)
+    expect(requests).toBe(2)
+  })
   it("accepts a valid XRechnung CII invoice and selects the KoSIT rule set", async () => {
     const r = await validate(xr)
     expect(r.valid).toBe(true)
