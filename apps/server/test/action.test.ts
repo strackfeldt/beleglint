@@ -49,6 +49,14 @@ describe("the action", () => {
     expect(summary).toContain("[BR-CO-16](https://beleglint.vercel.app/rules/BR-CO-16)")
   })
 
+  it("finds the line in UTF-16, too", () => {
+    const utf16 = Buffer.from(`\ufeff${wrongTotal.replace(/encoding="[^"]*"/, 'encoding="UTF-16"')}`, "utf16le")
+    writeFileSync(join(dir, "little.xml"), utf16)
+    writeFileSync(join(dir, "big.xml"), Buffer.from(utf16).swap16())
+    const { stdout } = action({ files: "little.xml\nbig.xml" })
+    for (const name of ["little", "big"]) expect(stdout).toContain(`::error file=${name}.xml,line=${lineOf(wrongTotal, "<cac:LegalMonetaryTotal>")},title=BR-CO-16::`)
+  })
+
   it("takes patterns, several lines and a rule set", () => {
     const { status, stdout } = action({ files: "  out/*.xml \n\nout/valid.xml\n", "rule-set": "en16931-ubl-invoice@1.3.17" })
     expect([status, stdout]).toEqual([0, '"out/valid.xml": valid\n'])

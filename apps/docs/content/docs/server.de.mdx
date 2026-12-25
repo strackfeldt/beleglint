@@ -112,7 +112,7 @@ Die Anfrage nennt die Syntax, `ubl` oder `cii`, und hat dieselben Felder wie [`c
 curl --data-binary @invoice.json http://127.0.0.1:8080/v1/create
 ```
 
-Die Antwort enthält die Rechnung in `xml`, die berechneten Summen in `totals`, Warnungen in `issues` und den Prüfbericht in `report`. Die Datei eines Anhangs (`content`) wird als Base64 gesendet.
+Die Antwort enthält die Rechnung in `xml`, die berechneten Summen in `totals`, Warnungen in `issues` und den Prüfbericht in `report`. Die Datei eines Anhangs (`content`) wird als Base64 gesendet. Sende Beträge als Strings, zum Beispiel `"95.00"`; eine JSON-Zahl mit mehr Stellen, als JavaScript fassen kann, wird abgelehnt und nicht gerundet.
 
 ## Die API
 

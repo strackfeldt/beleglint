@@ -98,7 +98,11 @@ jobs:
           version=$(jq -r .version apps/server/package.json)
           release=false
           # 0.0.0: the first version is still waiting in the "Version packages" PR.
-          if [ "$version" != 0.0.0 ] && ! gh release view "server-v$version" --json tagName; then release=true; fi
+          if [ "$version" != 0.0.0 ] && ! found=$(gh release view "server-v$version" --json tagName 2>&1); then
+            # Any other error must not publish a version again.
+            if [ "$found" != "release not found" ]; then echo "$found"; exit 1; fi
+            release=true
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "release=$release" | tee -a "$GITHUB_OUTPUT"
       - if: steps.check.outputs.release == 'true'

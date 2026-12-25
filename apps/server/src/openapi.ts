@@ -315,7 +315,7 @@ const schemas = {
   VatCategory: oneOf(["S", "Z", "E", "AE", "K", "G", "O"]),
   Payment: payment,
   Period: period,
-  Decimal: { type: ["string", "number"], description: 'An exact decimal, preferably a string such as "95.00".' },
+  Decimal: { type: ["string", "number"], description: 'An exact decimal, preferably a string such as "95.00". A number with more digits than a double can hold is refused.' },
 }
 type WithAll<T, K extends keyof T> = Omit<T, K> & { [P in K]-?: NonNullable<T[P]> }
 

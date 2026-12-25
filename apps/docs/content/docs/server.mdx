@@ -112,7 +112,7 @@ The request names the syntax, `ubl` or `cii`, and has the same fields as [`creat
 curl --data-binary @invoice.json http://127.0.0.1:8080/v1/create
 ```
 
-The answer has the invoice in `xml`, the calculated `totals`, warnings in `issues` and the `report`. The file of an attachment (`content`) is sent as Base64.
+The answer has the invoice in `xml`, the calculated `totals`, warnings in `issues` and the `report`. The file of an attachment (`content`) is sent as Base64. Send amounts as strings, such as `"95.00"`; a JSON number with more digits than JavaScript can hold is refused, not rounded.
 
 ## The API
 

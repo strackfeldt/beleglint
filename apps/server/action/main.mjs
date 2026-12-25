@@ -54,6 +54,9 @@ const batches = (files) => {
   return all
 }
 
+/** Like beleglint, which reads UTF-16 by its byte order mark. In the other encodings tags look the same. */
+const textOf = (bytes) => new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8").decode(bytes)
+
 const main = async () => {
   const lines = input("files").split("\n").map((line) => line.trim()).filter(Boolean)
   if (!lines.length) throw new Error('The input "files" is empty.')
@@ -71,7 +74,7 @@ const main = async () => {
 
   const checked = results.map((result) => {
     const file = relative(process.cwd(), result.file).replaceAll("\\", "/")
-    const place = result.status !== "error" && result.report.document.source === "xml" && result.report.findings.length ? lineFinder(readFileSync(result.file, "utf8")) : () => undefined
+    const place = result.status !== "error" && result.report.document.source === "xml" && result.report.findings.length ? lineFinder(textOf(readFileSync(result.file))) : () => undefined
     return { file, status: result.status, findings: findingsOf(result, place) }
   })
   for (const { file, status, findings } of checked) {

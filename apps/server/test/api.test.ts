@@ -124,6 +124,17 @@ describe("/v1/create", () => {
     expect((await body(await server.create({ syntax: "ubl", invoice }))).totals).toMatchObject({ net: "1140.00", vat: "216.60", due: "1356.60" })
   })
 
+  it("never rounds a number while reading it", async () => {
+    const withPrice = (price: string) => JSON.stringify({ syntax: "ubl", invoice: { ...invoice, lines: [{ ...invoice.lines[0], quantity: 1, unitPrice: "PRICE" }] } }).replace('"PRICE"', price)
+    const due = async (price: string) => (await body(await server.post("/v1/create", withPrice(price)))).totals?.due
+    expect(await due('"1.00499999999999999"')).toBe("1.19")
+    for (const price of ["1.00499999999999999", "9007199254740993", "1e999", `1.${"0".repeat(200)}`])
+      expect(await failed(await server.post("/v1/create", withPrice(price))), price).toMatchObject({ code: "bad-request", message: expect.stringContaining("as a string") })
+    for (const [price, expected] of [["95", "113.05"], ["95.00", "113.05"], ["9.5e1", "113.05"], ["0.1", "0.12"], ["0.0", "0.00"], ["1000", "1190.00"]]) expect(await due(price!), price).toBe(expected)
+    // createInvoice takes no such small numbers, but says so.
+    expect(await failed(await server.post("/v1/create", withPrice("1E-7")))).toMatchObject({ code: "invalid-input", issues: [{ path: ["lines", 0, "unitPrice"] }] })
+  })
+
   it("names the field that is wrong, as the description does", async () => {
     const [line] = invoice.lines
     const wrong: Array<[object, Array<string | number>]> = [
