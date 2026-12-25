@@ -125,7 +125,7 @@ beleglint does not choose the VAT category; that is a tax decision.
 | `M` | IPSI, Ceuta and Melilla | `rate`; seller VAT ID or tax number |
 | `B` | Split payment, Italy | `rate`; only Italian addresses, in UBL also only items from Italy, and no category `S` in the invoice |
 
-With `B`, the buyer pays the VAT to the tax office. It is therefore added to the amount already paid (`totals.prepaid`), and the amount due is without it. Do not include it in `prepaidAmount`.
+With `B`, the buyer pays the VAT to the tax office. As the [guide of the Italian agency AgID](https://peppol-docs.agid.gov.it/docs/docs/ENG/invoice/guide/bis/main.html) prescribes, it is therefore added to the amount already paid (`totals.prepaid`), and the amount due is without it: for €100 plus €22 VAT, €22 is stated as paid and €100 is due. Do not include this VAT in `prepaidAmount`.
 
 A tax representative (`taxRepresentative`) can take the place of the seller's VAT ID or tax number.
 
@@ -158,9 +158,9 @@ paymentTerms: "#SKONTO#TAGE=7#PROZENT=2.00#\n"
 
 | `method` | Fields |
 | --- | --- |
-| `"transfer"` | `iban`, or `accountId` for an account without one; optionally `bic` and `accountName`; `code: "30"` if it is not a SEPA transfer |
+| `"transfer"` | `iban`, or `accountId` for an account without one; optionally `bic` and `accountName`; `code: "30"` or [another code for a transfer](https://docs.peppol.eu/poacc/billing/3.0/codelist/UNCL4461/) if it is not a SEPA transfer |
 | `"card"` | `cardNumber`, optionally `cardholder`; `code: "54"` for a credit card, `"55"` for a debit card |
-| `"sepa-direct-debit"` | `mandateId`, `creditorId`, `debtorIban`; optional in plain EN 16931. `code: "49"` if it is not a SEPA direct debit |
+| `"sepa-direct-debit"` | `mandateId`, `creditorId`, `debtorIban`; optional in plain EN 16931. `code: "49"` if it is not a SEPA direct debit; `creditorIdOwner: "payee"` if the creditor identifier belongs to the payee |
 | `"other"` | `code` from UNTDID 4461, such as `"10"` for cash |
 
 Each can have a `reference`, the text for the bank statement, and a `text` that describes the payment means. If the buyer can choose between several accounts, add the others:
@@ -180,7 +180,7 @@ payee: { name: "Factoring Bank AG", registrationId: { value: "HRB 98765" } },
 taxRepresentative: { name: "Fiskal Vertretung GmbH", vatId: "DE111111125", address: { country: "DE" } }
 ```
 
-The payee must not be the seller ([BR-17](/rules/BR-17)). A representative does not identify the seller, who still needs a VAT ID, `registrationId` or `identifiers`.
+The payee must not have the name or an identifier of the seller ([BR-17](/rules/BR-17)). A representative does not identify the seller, who still needs a VAT ID, `registrationId` or `identifiers`.
 
 ## Items
 
@@ -232,14 +232,26 @@ precedingInvoices: [{ number: "RE-2026-0042", issueDate: "2026-12-22" }]
 
 ## Differences between UBL and CII
 
-Every field can be written in both. In a few cases one syntax, or its official rules, holds less. You then get an error that names the field:
+Almost every field can be written in both. In a few cases one syntax, or its official rules, holds less. You then get an error that names the field.
 
-- CII has room for one entry in `precedingInvoices`, UBL for several.
-- A UBL credit note states the due date with the payment, so `dueDate` needs `payment` there.
-- CII does not accept rate 0 for VAT category `L`.
-- With VAT category `B`, UBL accepts an `originCountry` only if it is Italy.
+Not in UBL:
 
-UBL has no field for the subject of a note, so EN 16931 puts the code before the text: `#REG#…`. It also has separate documents for invoices and credit notes; `typeCode` decides which one is written.
+- A note with three characters between its first two number signs, such as `#REG#…` or `Order #123# cancelled`. UBL has no field for the subject of a note, so EN 16931 puts the code before the text, and this text would be read as a code. Give a code as `subjectCode`.
+- `dueDate` in a credit note without `payment`, because it is stated there
+- `originCountry` other than Italy with VAT category `B`
+- A VAT rate below 0.5 % if its VAT is 0.50 or more
+- A payee with the trading name of the seller, or with the value of one of the seller's identifiers, even in another scheme
+
+Not in CII:
+
+- More than one entry in `precedingInvoices`
+- Rate 0 for VAT category `L`
+- `taxCurrency.vat` of 0 if the VAT total is negative, or the other way round (XRechnung only)
+- A payee with the value of the seller's `registrationId`, even in another scheme
+
+One case is no error: CII has no place for `creditorIdOwner`, so it does not say whose creditor identifier it is.
+
+UBL also has separate documents for invoices and credit notes; `typeCode` decides which one is written.
 
 ## Errors
 
@@ -273,6 +285,8 @@ await createInvoice(input, { syntax: "ubl", validator })
 ```
 
 With `validate: false` only the input checks run, and no rules are loaded. Use this only if you validate the XML elsewhere.
+
+The amounts are exact at any size, but the rules are checked with floating point. From about 10 trillion, a correct invoice can therefore be rejected, and not always in both syntaxes.
 
 ## Not supported
 

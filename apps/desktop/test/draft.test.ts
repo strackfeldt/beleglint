@@ -44,6 +44,18 @@ describe("newDraft", () => {
     expect(draft).toMatchObject({ seller, payment: { method: "transfer", iban: "DE1", bic: "B", accountName: "Seller" } })
     expect(draft.payment).not.toHaveProperty("reference")
   })
+  it("keeps every account of the seller", () => {
+    const payment = { method: "transfer", accountId: "00123", bic: "MARKDEF1100", furtherAccounts: [{ accountId: "00234" }] }
+    expect(next(payment).payment).toEqual(payment)
+    const iban = { method: "transfer", iban: "DE1", furtherAccounts: [{ iban: "DE2" }] }
+    expect(next(iban).payment).toEqual(iban)
+  })
+  it("replaces the card of the previous customer by a transfer", () => {
+    expect(next({ method: "card", code: "54", cardNumber: "4711", cardholder: "x" }).payment).toEqual({ method: "transfer" })
+  })
+  it("does not take the creditor identifier of a payee for the seller's", () => {
+    expect(next({ method: "sepa-direct-debit", creditorId: "C1", creditorIdOwner: "payee" }).payment).toEqual({ method: "sepa-direct-debit" })
+  })
   it("keeps nothing of the previous customer's direct debit", () => {
     const draft = next({ method: "sepa-direct-debit", mandateId: "M1", creditorId: "C1", debtorIban: "DE2", reference: "Invoice 1" })
     expect(draft.payment).toEqual({ method: "sepa-direct-debit", creditorId: "C1" })

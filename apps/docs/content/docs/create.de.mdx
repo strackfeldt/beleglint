@@ -125,7 +125,7 @@ beleglint wählt die Steuerkategorie nicht für dich; das ist eine steuerliche E
 | `M` | IPSI, Ceuta und Melilla | `rate`; USt-IdNr. oder Steuernummer des Verkäufers |
 | `B` | Split Payment, Italien | `rate`; nur italienische Anschriften, in UBL auch nur Artikel aus Italien, und keine Kategorie `S` in der Rechnung |
 
-Bei `B` zahlt der Käufer die Umsatzsteuer ans Finanzamt. Sie wird deshalb zum bereits gezahlten Betrag addiert (`totals.prepaid`), und der Zahlbetrag enthält sie nicht. Gib sie nicht in `prepaidAmount` an.
+Bei `B` zahlt der Käufer die Umsatzsteuer ans Finanzamt. Wie es der [Leitfaden der italienischen Agentur AgID](https://peppol-docs.agid.gov.it/docs/docs/ENG/invoice/guide/bis/main.html) vorgibt, wird sie deshalb zum bereits gezahlten Betrag addiert (`totals.prepaid`), und der Zahlbetrag enthält sie nicht: Bei 100 € plus 22 € Umsatzsteuer stehen 22 € als gezahlt und 100 € als zu zahlen in der Rechnung. Gib diese Steuer nicht in `prepaidAmount` an.
 
 Ein Steuervertreter (`taxRepresentative`) kann die USt-IdNr. oder Steuernummer des Verkäufers ersetzen.
 
@@ -158,9 +158,9 @@ paymentTerms: "#SKONTO#TAGE=7#PROZENT=2.00#\n"
 
 | `method` | Felder |
 | --- | --- |
-| `"transfer"` | `iban`, oder `accountId` für ein Konto ohne IBAN; optional `bic` und `accountName`; `code: "30"`, wenn es keine SEPA-Überweisung ist |
+| `"transfer"` | `iban`, oder `accountId` für ein Konto ohne IBAN; optional `bic` und `accountName`; `code: "30"` oder [ein anderer Code für eine Überweisung](https://docs.peppol.eu/poacc/billing/3.0/codelist/UNCL4461/), wenn es keine SEPA-Überweisung ist |
 | `"card"` | `cardNumber`, optional `cardholder`; `code: "54"` für Kreditkarte, `"55"` für Debitkarte |
-| `"sepa-direct-debit"` | `mandateId`, `creditorId`, `debtorIban`; bei reiner EN 16931 optional. `code: "49"`, wenn es keine SEPA-Lastschrift ist |
+| `"sepa-direct-debit"` | `mandateId`, `creditorId`, `debtorIban`; bei reiner EN 16931 optional. `code: "49"`, wenn es keine SEPA-Lastschrift ist; `creditorIdOwner: "payee"`, wenn die Gläubiger-ID dem Zahlungsempfänger gehört |
 | `"other"` | `code` aus UNTDID 4461, zum Beispiel `"10"` für Barzahlung |
 
 Dazu passen jeweils `reference`, der Verwendungszweck, und `text`, eine Beschreibung der Zahlungsart. Kann der Käufer zwischen mehreren Konten wählen, ergänze die weiteren:
@@ -180,7 +180,7 @@ payee: { name: "Factoring Bank AG", registrationId: { value: "HRB 98765" } },
 taxRepresentative: { name: "Fiskal Vertretung GmbH", vatId: "DE111111125", address: { country: "DE" } }
 ```
 
-Der Zahlungsempfänger darf nicht der Verkäufer sein ([BR-17](/de/rules/BR-17)). Ein Steuervertreter identifiziert den Verkäufer nicht; dieser braucht weiterhin eine USt-IdNr., `registrationId` oder `identifiers`.
+Der Zahlungsempfänger darf weder den Namen noch eine Kennung des Verkäufers haben ([BR-17](/de/rules/BR-17)). Ein Steuervertreter identifiziert den Verkäufer nicht; dieser braucht weiterhin eine USt-IdNr., `registrationId` oder `identifiers`.
 
 ## Artikel
 
@@ -232,14 +232,26 @@ precedingInvoices: [{ number: "RE-2026-0042", issueDate: "2026-12-22" }]
 
 ## Unterschiede zwischen UBL und CII
 
-Jedes Feld lässt sich in beiden schreiben. In wenigen Fällen fasst eine Syntax weniger, oder ihre offiziellen Regeln lassen weniger zu. Dann bekommst du einen Fehler, der das Feld nennt:
+Fast jedes Feld lässt sich in beiden schreiben. In wenigen Fällen fasst eine Syntax weniger, oder ihre offiziellen Regeln lassen weniger zu. Dann bekommst du einen Fehler, der das Feld nennt.
 
-- CII hat Platz für einen Eintrag in `precedingInvoices`, UBL für mehrere.
-- In einer UBL-Gutschrift steht das Fälligkeitsdatum bei der Zahlung, deshalb braucht `dueDate` dort `payment`.
-- CII akzeptiert bei Steuerkategorie `L` keinen Satz von 0.
-- Bei Steuerkategorie `B` akzeptiert UBL als `originCountry` nur Italien.
+Nicht in UBL:
 
-UBL hat kein Feld für das Thema einer Bemerkung, deshalb stellt EN 16931 den Code vor den Text: `#REG#…`. Außerdem gibt es dort getrennte Dokumente für Rechnungen und Gutschriften; `typeCode` entscheidet, welches geschrieben wird.
+- Eine Bemerkung mit drei Zeichen zwischen den ersten beiden Rauten, etwa `#REG#…` oder `Auftrag #123# storniert`. UBL hat kein Feld für das Thema einer Bemerkung, deshalb stellt EN 16931 den Code vor den Text, und dieser Text würde als Code gelesen. Gib einen Code als `subjectCode` an.
+- `dueDate` in einer Gutschrift ohne `payment`, weil es dort steht
+- Ein anderer `originCountry` als Italien bei Steuerkategorie `B`
+- Ein Steuersatz unter 0,5 %, wenn die Steuer 0,50 oder mehr beträgt
+- Ein Zahlungsempfänger mit dem Handelsnamen des Verkäufers oder dem Wert einer seiner Kennungen, auch in einem anderen Schema
+
+Nicht in CII:
+
+- Mehr als ein Eintrag in `precedingInvoices`
+- Ein Satz von 0 bei Steuerkategorie `L`
+- `taxCurrency.vat` von 0 bei negativer Umsatzsteuer oder umgekehrt (nur XRechnung)
+- Ein Zahlungsempfänger mit dem Wert der `registrationId` des Verkäufers, auch in einem anderen Schema
+
+Ein Fall ist kein Fehler: CII hat keinen Platz für `creditorIdOwner` und sagt deshalb nicht, wem die Gläubiger-ID gehört.
+
+In UBL gibt es außerdem getrennte Dokumente für Rechnungen und Gutschriften; `typeCode` entscheidet, welches geschrieben wird.
 
 ## Fehler
 
@@ -273,6 +285,8 @@ await createInvoice(input, { syntax: "ubl", validator })
 ```
 
 Mit `validate: false` wird nur die Eingabe geprüft, und es werden keine Regeln geladen. Nutze das nur, wenn du das XML an anderer Stelle prüfst.
+
+Die Beträge sind in jeder Höhe exakt, aber die Regeln werden mit Gleitkommazahlen geprüft. Ab etwa 10 Billionen kann deshalb eine richtige Rechnung abgelehnt werden, und das nicht immer in beiden Syntaxen.
 
 ## Nicht unterstützt
 

@@ -13,3 +13,12 @@
 - Attachments as a link or only a reference, notes with a subject code, and reason codes without a text
 
 Plain EN 16931 also accepts every invoice type code of the standard.
+
+Existing calls give the same XML, with one exception: in UBL, a note such as `#REG#text` is now an error, because it would be read as a subject code. Write `{ text, subjectCode: "REG" }` instead.
+
+For TypeScript, creating invoices needs no changes. Code that reads the input types may need some, because more can be written now:
+
+- `notes` can hold objects, and `attachments` can hold an `AttachmentReference` without `filename`, `mimeType` and `content`.
+- `reason` of an allowance or charge and `exemptionReason` of category `E` can be missing if there is a code.
+- A `transfer` has either `iban` or `accountId`, and more values for `code`. `Payment` also has the method `card`.
+- `CreateOptions` is a type instead of an interface; interfaces can still extend it.

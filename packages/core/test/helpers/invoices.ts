@@ -147,8 +147,13 @@ const seeded = (seed: number) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
 
-/** Correct invoices of every kind createInvoice supports. The same seed gives the same invoice. */
-export const randomInvoice = (seed: number): InvoiceInput => {
+type Syntax = "ubl" | "cii"
+
+/**
+ * Correct invoices of every kind createInvoice supports. The same seed gives the same invoice.
+ * With a syntax, some have what only this syntax can hold.
+ */
+export const randomInvoice = (seed: number, syntax?: Syntax): InvoiceInput => {
   const random = seeded(seed)
   const int = (min: number, max: number) => min + Math.floor(random() * (max - min + 1))
   const pick = <T>(values: ReadonlyArray<T>): T => values[int(0, values.length - 1)]!
@@ -173,7 +178,7 @@ export const randomInvoice = (seed: number): InvoiceInput => {
     if (kind === "B") return pick<Vat>([{ category: "B", rate: 22 }, { category: "B", rate: "10.0" }, { category: "E", exemptionReason: "Esente art. 10" }])
     if (kind !== "domestic") return { category: kind, ...(kind === "AE" ? { exemptionReason: "Reverse charge" } : {}) }
     return pick<() => Vat>([
-      () => ({ category: "S", rate: pick([19, "19.00", 7, "7.0", "5.5"]) }),
+      () => ({ category: "S", rate: pick([19, "19.00", 7, "7.0", "5.5", "0.5"]) }),
       () => ({ category: "S", rate: 19 }),
       () => ({ category: "Z" }),
       () => ({ category: "L", rate: pick([7, "9.5", 3]) }),
@@ -241,7 +246,7 @@ export const randomInvoice = (seed: number): InvoiceInput => {
   const representative = represented ? (kind === "B" ? italian({ ...full.taxRepresentative!, vatId: "IT11111111111" }) : pick([full.taxRepresentative!, { ...full.taxRepresentative!, address: { country: "DE" } }])) : undefined
   const seller = represented && chance(0.5) && parties.seller.registrationId ? { ...sellerWithoutVat, address: parties.seller.address } : parties.seller
   const taxPoint = pick(["date", "event", undefined, undefined, undefined])
-  const invoice: InvoiceInput = {
+  const usual: InvoiceInput = {
     number: `T-${seed}`,
     issueDate: "2026-12-22",
     typeCode: pick(["380", "380", "381", "384", "326", "389", "875"] as const),
@@ -283,15 +288,64 @@ export const randomInvoice = (seed: number): InvoiceInput => {
       attachments: some(0.2, () => [...full.attachments!.slice(int(0, 2)), { id: "ANLAGE-4", description: "Plan", filename: "plan.pdf", mimeType: "application/pdf", content: new TextEncoder().encode("%PDF-") }]),
     }),
   }
+  if (chance(0.25)) return hardCase(usual, random, syntax)
+  const invoice = usual
   // Only the sign of the VAT total matters here, and it is known once the invoice is.
   if (!chance(0.25)) return invoice
   const { vat: total } = calculateTotals(invoice)
   return { ...invoice, taxCurrency: { currency: "PLN", vat: total === "0.00" ? 0 : `${total.startsWith("-") ? "-" : ""}${int(1, 900)}.${int(10, 99)}` } }
 }
 
+/** Changes a correct invoice at the edges of the rules, and of what each syntax can hold. */
+const hardCase = <T extends CoreInvoiceInput>(invoice: T, random: () => number, syntax: Syntax | undefined): T => {
+  const [first, ...lines] = invoice.lines
+  const { taxCurrency: _, precedingInvoices: __, ...rest } = invoice
+  const domestic = invoice.lines.every(({ vat }) => ["S", "Z", "L", "M", "E"].includes(vat.category)) && [...(invoice.allowances ?? []), ...(invoice.charges ?? [])].every(({ vat }) => ["S", "Z", "L", "M", "E"].includes(vat.category))
+  const plain = { ...minimal.lines[0]!, quantity: 1 }
+  /** Rate below 0.5 %: the UBL rules accept it for a small amount only. */
+  const lowRate = (unitPrice: string) => ({ ...rest, lines: [...invoice.lines, { ...plain, id: "low", unitPrice, vat: { category: "M" as const, rate: "0.25" } }] })
+  const debit = { ...directDebit.payment, creditorIdOwner: "payee" as const }
+  const payee = { name: "Factoring Bank AG", identifier: { value: "INK-1" } }
+  const cases: Array<() => object> = [
+    () => ({ ...invoice, payment: debit, payee }),
+    () => ({ ...invoice, payment: directDebit.payment, payee }),
+    () => ({ ...invoice, notes: ["Nr. #1", "#AB# und #ABCD#", { text: "#XYZ#", subjectCode: "GS7" }] }),
+    () => ({ ...invoice, payment: { method: "transfer", code: "42", accountId: "0532013000" } }),
+    ...(domestic
+      ? [
+          () => lowRate("150.00"),
+          // A correction whose VAT is one cent.
+          () => ({ ...rest, allowances: [], charges: [], prepaidAmount: 0, lines: [{ ...plain, quantity: -1, unitPrice: "0.03" }], taxCurrency: { currency: "PLN", vat: "-0.04" } }),
+        ]
+      : []),
+    ...(syntax === "ubl"
+      ? [
+          () => ({ ...rest, precedingInvoices: [{ number: "RE-1" }, { number: "RE-2", issueDate: "2026-11-01" }] }),
+          () => ({ ...invoice, seller: { ...invoice.seller, registrationId: { value: "123", scheme: "0088" } }, payee: { name: "Factoring Bank AG", registrationId: { value: "123", scheme: "0002" } } }),
+          ...(domestic
+            ? [
+                () => ({ ...rest, lines: [...invoice.lines, { ...plain, id: "zero", vat: { category: "L", rate: 0 } }] }),
+                () => ({ ...rest, allowances: [], charges: [], prepaidAmount: 0, lines: [{ ...plain, quantity: -1, unitPrice: "0.03" }], taxCurrency: { currency: "PLN", vat: 0 } }),
+              ]
+            : []),
+        ]
+      : []),
+    ...(syntax === "cii"
+      ? [
+          () => ({ ...invoice, notes: ["#REG#wörtlich", { text: "Auftrag #123# storniert" }] }),
+          () => ({ ...invoice, seller: { ...invoice.seller, tradingName: "Muster" }, payee: { name: "Muster" } }),
+          () => ({ ...invoice, seller: { ...invoice.seller, identifiers: [{ value: "123", scheme: "0088" }] }, payee: { name: "Factoring Bank AG", identifier: { value: "123", scheme: "0002" } } }),
+          () => ({ ...invoice, lines: [{ ...first!, originCountry: "CN" }, ...lines] }),
+          ...(domestic ? [() => lowRate("1000.00")] : []),
+        ]
+      : []),
+  ]
+  return cases[Math.floor(random() * cases.length)]!() as T
+}
+
 /** Random invoices for the profile en16931: some of what only XRechnung requires is missing. */
-export const randomCoreInvoice = (seed: number): CoreInvoiceInput => {
-  const { buyerReference, payment, seller, buyer, delivery, dueDate, typeCode, ...rest } = randomInvoice(seed)
+export const randomCoreInvoice = (seed: number, syntax?: Syntax): CoreInvoiceInput => {
+  const { buyerReference, payment, seller, buyer, delivery, dueDate, typeCode, ...rest } = randomInvoice(seed, syntax)
   const random = seeded(-seed)
   const keep = () => random() < 0.5
   const party = <T extends InvoiceInput["seller"] | InvoiceInput["buyer"]>({ electronicAddress, contact, address, ...others }: T) => ({
@@ -312,7 +366,7 @@ export const randomCoreInvoice = (seed: number): CoreInvoiceInput => {
     ...(keep() ? { buyerReference } : {}),
     ...(paid ? { payment: loose } : {}),
     // A UBL credit note has no place for the due date without payment instructions.
-    ...(dueDate && (paid || !isCreditNote(type)) ? { dueDate } : {}),
+    ...(dueDate && (paid || syntax === "cii" || !isCreditNote(type)) ? { dueDate } : {}),
     ...(delivery ? { delivery: keep() ? delivery : { ...delivery, address: { country: delivery.address!.country } } } : {}),
   }
 }

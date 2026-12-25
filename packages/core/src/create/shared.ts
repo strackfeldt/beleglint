@@ -14,6 +14,10 @@ const DEFAULT_CODES = { transfer: "58", card: "48", "sepa-direct-debit": "59" } 
 /** Payment means code (BT-81). */
 export const paymentCode = (p: CorePayment): string => (p.method === "other" ? p.code : (p.code ?? (p.method === "transfer" && p.accountId !== undefined ? "30" : DEFAULT_CODES[p.method])))
 
+/** The creditor identifier (BT-90) of the seller or the payee. */
+export const creditorIdOf = (owner: "seller" | "payee", p: CorePayment | undefined): string | undefined =>
+  p?.method === "sepa-direct-debit" && (p.creditorIdOwner ?? "seller") === owner ? p.creditorId : undefined
+
 /** One element for each bank account; a payment without accounts has one element, too. */
 export const paymentParts = (p: CorePayment | undefined): ReadonlyArray<{ readonly payment: CorePayment; readonly account?: BankAccount; readonly path: Path; readonly first: boolean }> => {
   if (!p) return []

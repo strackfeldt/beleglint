@@ -55,7 +55,7 @@ export const createMcpServer = ({ version, engine, openDraft, onCall }: McpHost)
     {
       title: "Create an invoice",
       description:
-        "Write an XRechnung 3.0 or plain EN 16931 invoice as XML and check it with the official rules. Totals are calculated. Errors name the input field. With saveTo the XML goes to a new file instead of the answer; prefer that over copying the XML.",
+        "Write an XRechnung 3.0 or plain EN 16931 invoice as XML and check it with the official rules. Totals are calculated. Errors name the input field. With saveTo the XML goes to a new file instead of the answer; prefer that over copying the XML. Attachments can only be links or references: this tool cannot embed files.",
       inputSchema: {
         invoice: invoiceSchema,
         syntax: z.enum(["ubl", "cii"]).default("ubl").describe("Whichever the recipient asks for"),

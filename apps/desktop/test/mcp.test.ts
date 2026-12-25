@@ -6,9 +6,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
-import type { InvoiceInput } from "beleglint/create"
+import type { CoreInvoiceInput, InvoiceInput } from "beleglint/create"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { full } from "../../../packages/core/test/helpers/invoices.ts"
+import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomInvoice } from "../../../packages/core/test/helpers/invoices.ts"
+import { draftSchema, invoiceSchema } from "../src/main/invoice-schema.ts"
 import { startMcp } from "../src/main/mcp-http.ts"
 import { preview } from "../src/main/preview.ts"
 import { work } from "../src/main/work.ts"
@@ -159,6 +160,33 @@ describe("tools", () => {
   })
 
   it("logs the calls", () => expect(calls).toContainEqual(["open_draft", true]))
+})
+
+describe("schema", () => {
+  const withoutFiles = ({ attachments: _, ...rest }: CoreInvoiceInput) => rest
+  it("accepts what createInvoice accepts", () => {
+    const random = Array.from({ length: 200 }, (_, seed) => [randomInvoice(seed, "ubl"), randomInvoice(seed, "cii"), randomCoreInvoice(seed)]).flat()
+    for (const input of [minimal, full, card, cash, directDebit, core, ...random])
+      for (const schema of [invoiceSchema, draftSchema]) {
+        const notes = schema === draftSchema ? { notes: [] } : {}
+        expect(schema.safeParse({ ...withoutFiles(input), ...notes }).error).toBeUndefined()
+      }
+  })
+  const line = invoice.lines[0]!
+  it.each<[string, object]>([
+    ["a card without its number", { payment: { method: "card" } }],
+    ["two kinds of account", { payment: { method: "transfer", iban: "DE90", accountId: "001" } }],
+    ["a transfer without an account", { payment: { method: "transfer" } }],
+    ["a further account without a number", { payment: { method: "transfer", iban: "DE90", furtherAccounts: [{ bic: "x" }] } }],
+    ["a rate for Z", { lines: [{ ...line, vat: { category: "Z", rate: 0 } }] }],
+    ["B without a rate", { lines: [{ ...line, vat: { category: "B" } }] }],
+    ["E without a reason", { lines: [{ ...line, vat: { category: "E" } }] }],
+    ["a charge without a reason", { charges: [{ amount: 10, vat: line.vat }] }],
+    ["an amount and a percentage", { lines: [{ ...line, charges: [{ reason: "x", amount: 10, percent: 5, baseAmount: 5 }] }] }],
+  ])("rejects %s in an invoice, but not in a draft", (_, change) => {
+    expect(invoiceSchema.safeParse({ ...invoice, ...change }).success).toBe(false)
+    expect(draftSchema.safeParse({ ...invoice, ...change }).success).toBe(true)
+  })
 })
 
 describe("preview", () => {

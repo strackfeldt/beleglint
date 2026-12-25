@@ -3,7 +3,7 @@ import { lineId, type Path } from "./check.ts"
 import { formatCents, money, normalise } from "./decimal.ts"
 import type { ProfileDefinition } from "./profiles.ts"
 import { isCreditNote } from "./codes.ts"
-import { compactIban, type Document, noteOf, paymentCode, paymentParts, percentPart, prepaidOf, toBase64 } from "./shared.ts"
+import { compactIban, creditorIdOf, type Document, noteOf, paymentCode, paymentParts, percentPart, prepaidOf, toBase64 } from "./shared.ts"
 import { adjustmentCents, type Calculated, rateOf } from "./totals.ts"
 import { attr, group, leaf, type XmlNode } from "./tree.ts"
 import type { Adjustment, CoreAddress, CoreBuyer, CoreInvoiceInput, CoreSeller, Identifier, Period, Vat } from "./types.ts"
@@ -29,13 +29,16 @@ const identification = (id: Identifier, path: Path) => group("cac:PartyIdentific
 const registration = (id: Identifier | undefined, path: Path) => leaf("cbc:CompanyID", id?.value, [...path, "value"], { schemeID: attr(id?.scheme, [...path, "scheme"]) })
 const vatRegistration = (vatId: string, path: Path) => group("cac:PartyTaxScheme", [leaf("cbc:CompanyID", vatId, path), vatScheme], path)
 
+/** The creditor identifier (BT-90) has no element of its own; it is an ID of its owner with this scheme. */
+const creditor = (id: string | undefined) => group("cac:PartyIdentification", [leaf("cbc:ID", id, ["payment", "creditorId"], { schemeID: attr("SEPA") })])
+
 const party = (p: CoreSeller | CoreBuyer, path: Path, creditorId?: string) => {
   const identifiers = "identifier" in p && p.identifier ? [{ ...p.identifier, path: [...path, "identifier"] }] : "identifiers" in p ? (p.identifiers ?? []).map((id, i) => ({ ...id, path: [...path, "identifiers", i] })) : []
   const taxNumber = "taxNumber" in p ? p.taxNumber : undefined
   return group("cac:Party", [
     leaf("cbc:EndpointID", p.electronicAddress?.value, [...path, "electronicAddress", "value"], { schemeID: attr(p.electronicAddress?.scheme, [...path, "electronicAddress", "scheme"]) }),
     identifiers.map((id) => identification(id, id.path)),
-    group("cac:PartyIdentification", [leaf("cbc:ID", creditorId, ["payment", "creditorId"], { schemeID: attr("SEPA") })]),
+    creditor(creditorId),
     group("cac:PartyName", [leaf("cbc:Name", p.tradingName, [...path, "tradingName"])]),
     address("cac:PostalAddress", p.address, [...path, "address"]),
     p.vatId === undefined ? undefined : vatRegistration(p.vatId, [...path, "vatId"]),
@@ -189,13 +192,14 @@ export const toUbl = (invoice: CoreInvoiceInput, { lineNets, groups, totals }: C
     objectReference("cac:AdditionalDocumentReference", invoice.invoicedObject, ["invoicedObject"]),
     credit ? tender : undefined,
     credit ? undefined : group("cac:ProjectReference", [leaf("cbc:ID", invoice.projectReference, ["projectReference"])]),
-    group("cac:AccountingSupplierParty", [party(invoice.seller, ["seller"], payment?.method === "sepa-direct-debit" ? payment.creditorId : undefined)], ["seller"]),
+    group("cac:AccountingSupplierParty", [party(invoice.seller, ["seller"], creditorIdOf("seller", payment))], ["seller"]),
     group("cac:AccountingCustomerParty", [party(invoice.buyer, ["buyer"])], ["buyer"]),
     payee &&
       group(
         "cac:PayeeParty",
         [
           payee.identifier && identification(payee.identifier, ["payee", "identifier"]),
+          creditor(creditorIdOf("payee", payment)),
           group("cac:PartyName", [leaf("cbc:Name", payee.name, ["payee", "name"])]),
           group("cac:PartyLegalEntity", [registration(payee.registrationId, ["payee", "registrationId"])]),
         ],

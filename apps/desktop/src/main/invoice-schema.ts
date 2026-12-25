@@ -10,20 +10,40 @@ const date = z.string().describe("YYYY-MM-DD")
 /** What only XRechnung requires, for the description of a field. */
 const XRECHNUNG = "Required for XRechnung"
 
+/**
+ * Requires one of several groups of fields: `oneOf` exactly one, `anyOf` at least one. Written this way and not
+ * as a union of objects, because the errors of a union do not say what is wrong.
+ */
+const needs = <T extends z.ZodObject>(schema: T, kind: "oneOf" | "anyOf", ...groups: ReadonlyArray<ReadonlyArray<string>>): T =>
+  schema
+    .refine(
+      (value) => {
+        const has = (key: string) => (value as Record<string, unknown>)[key] !== undefined
+        return groups.some((group) => group.every(has)) && (kind === "anyOf" || groups.filter((group) => group.some(has)).length === 1)
+      },
+      `Needs ${kind === "oneOf" ? "either " : ""}${groups.map((group) => group.join(" with ")).join(" or ")}`,
+    )
+    .meta({ allOf: [...((schema.meta()?.["allOf"] as Array<object> | undefined) ?? []), { [kind]: groups.map((required) => ({ required })) }] })
+
 const build = (draft: boolean) => {
   /** A field an invoice must have. In a draft the user can still fill it in. */
   const must = <T extends z.ZodType>(schema: T) => (draft ? (schema.optional() as unknown as T) : schema)
 
-  const vat = z
-    .strictObject({
-      category: must(z.enum(["S", "Z", "E", "AE", "K", "G", "O", "L", "M", "B"])).describe(
-        "S standard or reduced rate, Z zero rated, E exempt (needs exemptionReason or exemptionCode), AE reverse charge, K intra-community supply, G export outside the EU, O not subject to VAT, L IGIC (Canary Islands), M IPSI (Ceuta and Melilla), B split payment (only within Italy). A tax decision: ask the user if it is not clear.",
-      ),
-      rate: decimal.optional().describe("Percent, for categories S, L, M and B only, e.g. 19"),
-      exemptionReason: z.string().optional(),
-      exemptionCode: z.string().optional().describe("VATEX code"),
-    })
-    .describe("VAT category and rate")
+  const category = <const C extends string>(...values: ReadonlyArray<C>) => z.enum(values)
+  const rate = decimal.describe("Percent, e.g. 19")
+  const reason = { exemptionReason: z.string().optional(), exemptionCode: z.string().optional().describe("VATEX code") }
+  const vat = (
+    draft
+      ? z.strictObject({ category: category("S", "Z", "E", "AE", "K", "G", "O", "L", "M", "B").optional(), rate: rate.optional(), ...reason })
+      : z.discriminatedUnion("category", [
+          z.strictObject({ category: category("S", "L", "M", "B"), rate }),
+          z.strictObject({ category: z.literal("Z") }),
+          needs(z.strictObject({ category: z.literal("E"), ...reason }), "anyOf", ["exemptionReason"], ["exemptionCode"]),
+          z.strictObject({ category: category("AE", "K", "G", "O"), ...reason }),
+        ])
+  ).describe(
+    "VAT category: S standard or reduced rate, Z zero rated, E exempt (needs exemptionReason or exemptionCode), AE reverse charge, K intra-community supply, G export outside the EU, O not subject to VAT, L IGIC (Canary Islands), M IPSI (Ceuta and Melilla), B split payment (only within Italy). S, L, M and B need a rate. A tax decision: ask the user if it is not clear.",
+  )
   const address = z.strictObject({
     line1: z.string().optional(),
     line2: z.string().optional(),
@@ -43,14 +63,22 @@ const build = (draft: boolean) => {
     electronicAddress: z.strictObject({ scheme: must(z.string()), value: must(z.string()) }).optional().describe(`${XRECHNUNG}. Scheme "EM" is an e-mail address`),
   }
   const invoicedObject = z.strictObject({ value: must(z.string()), scheme: z.string().optional().describe("UNTDID 1153 code") }).optional().describe("What is invoiced, e.g. a meter or subscription number")
-  const account = { iban: z.string().optional(), accountId: z.string().optional().describe("Account number, only if there is no IBAN"), bic: z.string().optional(), accountName: z.string().optional() }
+  const bank = { bic: z.string().optional(), accountName: z.string().optional() }
+  const accountNumber = { iban: z.string().optional(), accountId: z.string().optional().describe("Account number, only if there is no IBAN"), ...bank }
+  /** Where an account must be given: by its IBAN or by another number. */
+  const withAccount = <T extends z.ZodObject>(schema: T) => (draft ? schema : needs(schema, "oneOf", ["iban"], ["accountId"]))
+  const furtherAccounts = z.array(withAccount(z.strictObject(accountNumber))).optional().describe("More accounts of the seller to choose from")
   const contact = z.strictObject({ name: z.string().optional(), phone: z.string().optional(), email: z.string().optional() }).optional()
-  const adjustment = {
-    reason: z.string().optional().describe("Give this, reasonCode or both"),
-    reasonCode: z.string().optional().describe("UNTDID 5189 for allowances, 7161 for charges"),
-    amount: decimal.optional().describe("Either this, or percent and baseAmount"),
-    percent: decimal.optional(),
-    baseAmount: decimal.optional(),
+  const adjustment = <T extends z.ZodRawShape>(more: T) => {
+    const schema = z.strictObject({
+      reason: z.string().optional(),
+      reasonCode: z.string().optional().describe("UNTDID 5189 for allowances, 7161 for charges"),
+      amount: decimal.optional().describe("Either this, or percent and baseAmount"),
+      percent: decimal.optional(),
+      baseAmount: decimal.optional(),
+      ...more,
+    })
+    return draft ? schema : needs(needs(schema, "anyOf", ["reason"], ["reasonCode"]), "oneOf", ["amount"], ["percent", "baseAmount"])
   }
   const period = z.strictObject({ start: date.optional(), end: date.optional() })
   const line = {
@@ -64,8 +92,8 @@ const build = (draft: boolean) => {
     priceDiscount: decimal.optional().describe("Discount on the price; needs grossPrice"),
     priceBaseQuantity: decimal.optional(),
     vat: must(vat),
-    allowances: z.array(z.strictObject(adjustment)).optional(),
-    charges: z.array(z.strictObject(adjustment)).optional(),
+    allowances: z.array(adjustment({})).optional(),
+    charges: z.array(adjustment({})).optional(),
     period: period.optional(),
     note: z.string().optional(),
     sellerItemId: z.string().optional(),
@@ -80,6 +108,29 @@ const build = (draft: boolean) => {
     invoicedObject,
     accountingReference: z.string().optional().describe("Where the buyer books the line"),
   } satisfies Record<keyof Line, z.ZodType>
+
+  const anyPayment = { text: z.string().optional().describe("The payment means in words"), reference: z.string().optional().describe("For the bank statement") }
+  const transfer = { method: z.literal("transfer"), code: z.string().optional().describe('"58" SEPA (default for an IBAN) or "30" any other'), ...accountNumber, furtherAccounts, ...anyPayment }
+  const card = {
+    method: z.literal("card"),
+    code: z.enum(["48", "54", "55"]).optional().describe('"48" any card (default), "54" credit card, "55" debit card'),
+    cardNumber: z.string().regex(/^\d{4,6}$/, "Give only the last 4 to 6 digits of the card number").describe("Only the last 4 to 6 digits, never the full number"),
+    cardholder: z.string().optional(),
+    ...anyPayment,
+  }
+  const debit = {
+    method: z.literal("sepa-direct-debit"),
+    code: z.enum(["49", "59"]).optional().describe('"59" SEPA (default) or "49" any other'),
+    mandateId: z.string().optional().describe(XRECHNUNG),
+    creditorId: z.string().optional().describe(`${XRECHNUNG}. The creditor identifier of the seller`),
+    creditorIdOwner: z.enum(["seller", "payee"]).optional().describe('"payee" if the creditor identifier belongs to the payee'),
+    debtorIban: z.string().optional().describe(`${XRECHNUNG}. The account of the buyer`),
+    ...anyPayment,
+  }
+  const other = { method: z.literal("other"), code: z.string().describe('UNTDID 4461 code, e.g. "10" for cash'), ...anyPayment }
+  const payment = draft
+    ? z.strictObject({ ...card, ...debit, ...other, ...transfer, method: z.enum(["transfer", "card", "sepa-direct-debit", "other"]), code: z.string() }).partial()
+    : z.discriminatedUnion("method", [withAccount(z.strictObject(transfer)), z.strictObject(card), z.strictObject(debit), z.strictObject(other)])
 
   return z.strictObject({
     number: must(z.string()),
@@ -134,28 +185,10 @@ const build = (draft: boolean) => {
       .describe("Tax representative of the seller"),
     delivery: z.strictObject({ date: date.optional(), name: z.string().optional(), locationId: identifier.optional(), address: address.optional() }).optional(),
     period: period.optional(),
-    payment: z
-      .strictObject({
-        method: must(z.enum(["transfer", "card", "sepa-direct-debit", "other"])),
-        code: z.string().optional().describe('transfer: "58" SEPA (default for an IBAN), "30" any other; card: "48" any (default), "54" credit or "55" debit card; other: UNTDID 4461 code, e.g. "10" for cash'),
-        iban: account.iban.describe("transfer"),
-        accountId: account.accountId.describe("transfer: account number, only if there is no IBAN"),
-        bic: account.bic.describe("transfer"),
-        accountName: account.accountName.describe("transfer"),
-        furtherAccounts: z.array(z.strictObject(account)).optional().describe("transfer: more accounts of the seller to choose from"),
-        cardNumber: z.string().regex(/^\d{4,6}$/, "Give only the last 4 to 6 digits of the card number").optional().describe("card: only the last 4 to 6 digits, never the full number"),
-        cardholder: z.string().optional().describe("card"),
-        mandateId: z.string().optional().describe("sepa-direct-debit"),
-        creditorId: z.string().optional().describe("sepa-direct-debit"),
-        debtorIban: z.string().optional().describe("sepa-direct-debit"),
-        text: z.string().optional().describe("The payment means in words"),
-        reference: z.string().optional().describe("For the bank statement"),
-      })
-      .optional()
-      .describe(XRECHNUNG),
+    payment: payment.optional().describe(XRECHNUNG),
     lines: must(z.array(z.strictObject(line))),
-    allowances: z.array(z.strictObject({ ...adjustment, vat: must(vat) })).optional(),
-    charges: z.array(z.strictObject({ ...adjustment, vat: must(vat) })).optional(),
+    allowances: z.array(adjustment({ vat: must(vat) })).optional(),
+    charges: z.array(adjustment({ vat: must(vat) })).optional(),
     prepaidAmount: decimal.optional().describe("Already paid by the buyer. Not the VAT of category B, which is added to it"),
     roundingAmount: decimal.optional(),
     expectedTotals: z.strictObject({ net: decimal.optional(), vat: decimal.optional(), gross: decimal.optional(), due: decimal.optional() }).optional().describe("Totals of another system. Any difference is an error."),

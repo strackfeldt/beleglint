@@ -1,10 +1,10 @@
 // Input checks: everything that would make the XML impossible to write, silently wrong, or rejected
 // by a rule whose finding would not say which field to change. The official rules check the rest.
 import { exact, format, minus, normalise, parseDecimal } from "./decimal.ts"
-import { CREDIT_NOTE_CODES, INVOICE_CODES, XRECHNUNG_CODES } from "./codes.ts"
+import { CREDIT_NOTE_CODES, INVOICE_CODES, TRANSFER_CODES, XRECHNUNG_CODES } from "./codes.ts"
 import { hasRule, type ProfileDefinition } from "./profiles.ts"
 import { paymentCode, paymentParts } from "./shared.ts"
-import type { Adjustment, Attachment, BankAccount, Classification, Contact, CoreAddress, CoreBuyer, CoreInvoiceInput, CorePayment, CoreSeller, Identifier, InvoiceIssue, InvoiceNote, Line, Payee, Period, TaxCurrency, TaxRepresentative, Vat } from "./types.ts"
+import type { Adjustment, Attachment, AttachmentReference, BankAccount, Classification, Contact, CoreAddress, CoreBuyer, CoreInvoiceInput, CorePayment, CoreSeller, Identifier, InvoiceIssue, InvoiceNote, Line, Payee, Period, TaxCurrency, TaxRepresentative, Vat } from "./types.ts"
 
 export type Path = ReadonlyArray<string | number>
 
@@ -75,7 +75,8 @@ const array =
   (check: Check): Check =>
   (value, path, issues) => {
     if (!Array.isArray(value)) return issues.add(path, `Expected an array, got ${show(value)}.`)
-    value.forEach((item, i) => check(item, [...path, i], issues))
+    // Not forEach, which skips the holes of a sparse array.
+    Array.from(value).forEach((item, i) => check(item, [...path, i], issues))
   }
 
 // Characters XML 1.0 cannot hold, not even escaped. The u flag makes lone surrogates match.
@@ -148,6 +149,12 @@ const address = (ids: { city?: string; postalCode?: string; country: string }) =
     country: required("country code", country, ids.country),
   })
 
+/** The rules check the country prefix, but the UBL rule accepts a single letter, also before a space. */
+const vatId: Check = (value, path, issues) => {
+  if (typeof value === "string" && /^\s*(\S\s|\S{1,2}\s*$)/.test(value)) issues.add(path, `Expected a VAT ID with country prefix, such as "DE123456789"; got ${show(value)}.`, "BR-CO-09")
+  else text(value, path, issues)
+}
+
 const identifier = object<Identifier>({ value: required("identifier", text), scheme: optional(text) })
 
 /** An object or document the invoice is about; the scheme is a UNTDID 1153 code. */
@@ -163,7 +170,7 @@ const seller = object<CoreSeller>({
   name: required("seller name (BT-27)", text, "BR-06"),
   tradingName: optional(text),
   address: required("seller address (BG-5)", address({ city: "BR-DE-3", postalCode: "BR-DE-4", country: "BR-09" }), "BR-08"),
-  vatId: optional(text),
+  vatId: optional(vatId),
   taxNumber: optional(text),
   registrationId: optional(identifier),
   identifiers: optional(array(identifier)),
@@ -187,7 +194,7 @@ const buyer = object<CoreBuyer>({
   name: required("buyer name (BT-44)", text, "BR-07"),
   tradingName: optional(text),
   address: required("buyer address (BG-8)", address({ city: "BR-DE-8", postalCode: "BR-DE-9", country: "BR-11" }), "BR-10"),
-  vatId: optional(text),
+  vatId: optional(vatId),
   registrationId: optional(identifier),
   identifier: optional(identifier),
   electronicAddress: requiredBy("PEPPOL-EN16931-R010", "buyer electronic address (BT-49)", electronicAddress("BR-63")),
@@ -202,28 +209,33 @@ const payee = object<Payee>({
 
 const taxRepresentative = object<TaxRepresentative>({
   name: required("name of the tax representative (BT-62)", text, "BR-18"),
-  vatId: required("VAT ID of the tax representative (BT-63)", text, "BR-56"),
+  vatId: required("VAT ID of the tax representative (BT-63)", vatId, "BR-56"),
   address: required("address of the tax representative (BG-12)", address({ country: "BR-20" }), "BR-19"),
 })
 
+/** The rules for a category have their own numbers for lines (05), allowances (06) and charges (07). */
+type VatPlace = "lines" | "allowances" | "charges"
+const RATE_RULE = { lines: "05", allowances: "06", charges: "07" } as const
+export const rateRule = (rules: string, place: VatPlace) => `${rules}-${RATE_RULE[place]}`
+
 const vatWithRate = (ruleId?: string) =>
-  object<Extract<Vat, { category: "L" }>>({ category: optional(text), rate: required("VAT rate", notNegative("The rate must not be negative.", ruleId)) })
+  object<Extract<Vat, { category: "L" | "M" | "B" }>>({ category: optional(text), rate: required("VAT rate", notNegative("The rate must not be negative.", ruleId)) })
 const exemption = { exemptionReason: optional(text), exemptionCode: optional(text) }
-const vatShapes: Record<Vat["category"], Check> = {
+const vatShapes = (place: VatPlace): Record<Vat["category"], Check> => ({
   S: object<Extract<Vat, { category: "S" }>>({
     category: optional(text),
-    rate: required("VAT rate", positive('The rate of category S must be above 0; use "Z", "E" or another category for 0 %.', "BR-S-05")),
+    rate: required("VAT rate", positive('The rate of category S must be above 0; use "Z", "E" or another category for 0 %.', rateRule("BR-S", place))),
   }),
   Z: object<Extract<Vat, { category: "Z" }>>({ category: optional(text) }),
   E: object<Extract<Vat, { category: "E" }>>({ category: optional(text), ...exemption, exemptionReason: requiredUnless("exemptionCode", required('reason for the exemption, e.g. "Steuerfrei nach § 19 UStG", or exemptionCode', text, "BR-E-10")) }),
   ...(() => {
-    const check = object<Extract<Vat, { category: "O" }>>({ category: optional(text), ...exemption })
+    const check = object<Extract<Vat, { category: "AE" | "K" | "G" | "O" }>>({ category: optional(text), ...exemption })
     return { AE: check, K: check, G: check, O: check }
   })(),
-  L: vatWithRate("BR-IG-05"),
-  M: vatWithRate("BR-IP-05"),
+  L: vatWithRate(rateRule("BR-IG", place)),
+  M: vatWithRate(rateRule("BR-IP", place)),
   B: vatWithRate(),
-}
+})
 
 /** Pick the shape of a union member by its discriminating field. */
 const union =
@@ -235,17 +247,17 @@ const union =
     if (typeof value !== "object" || value === null) return issues.add(path, `Expected an object, got ${show(value)}.`)
     issues.add([...path, key], `Expected ${Object.keys(shapes).map((s) => `"${s}"`).join(", ")}; got ${tag === undefined ? "nothing" : show(tag)}.`)
   }
-const vat = union("category", vatShapes)
+const vat = { lines: union("category", vatShapes("lines")), allowances: union("category", vatShapes("allowances")), charges: union("category", vatShapes("charges")) }
 
 const adjustment =
-  (reasonRule: string, withVat: boolean): Check =>
+  (reasonRule: string, vat?: Check): Check =>
   (value, path, issues) => {
     const v = (typeof value === "object" && value !== null ? value : {}) as { amount?: unknown; percent?: unknown; baseAmount?: unknown }
     const byPercent = v.percent !== undefined || v.baseAmount !== undefined
     if (byPercent && v.amount !== undefined)
       return issues.add([...path, "amount"], "Give either amount, or percent and baseAmount; the amount is then calculated.", "PEPPOL-EN16931-R040")
     const missingVat = "VAT category"
-    const shared = { reason: requiredUnless("reasonCode", required("reason or reasonCode", text, reasonRule)), reasonCode: optional(text), ...(withVat ? { vat: required(missingVat, vat) } : {}) }
+    const shared = { reason: requiredUnless("reasonCode", required("reason or reasonCode", text, reasonRule)), reasonCode: optional(text), ...(vat ? { vat: required(missingVat, vat) } : {}) }
     const check = byPercent
       ? object<Extract<Adjustment, { percent: unknown }>>({
           ...shared,
@@ -277,9 +289,9 @@ const line = object<Line>({
   grossPrice: optional(notNegative("Prices must not be negative.", "BR-28")),
   priceDiscount: optional(notNegative("A discount must not be negative; a surcharge belongs in charges or in the price.", "PEPPOL-EN16931-R044")),
   priceBaseQuantity: optional(positive("Must be above 0.", "PEPPOL-EN16931-R121")),
-  vat: required("VAT category", vat, "BR-CO-04"),
-  allowances: optional(array(adjustment("BR-42", false))),
-  charges: optional(array(adjustment("BR-44", false))),
+  vat: required("VAT category", vat.lines, "BR-CO-04"),
+  allowances: optional(array(adjustment("BR-42"))),
+  charges: optional(array(adjustment("BR-44"))),
   period: optional(period("BR-CO-20", "BR-30")),
   note: optional(text),
   sellerItemId: optional(text),
@@ -322,7 +334,7 @@ const otherCode: Check = (value, path, issues) => {
 const transferCode: Check = (value, path, issues) => {
   if (DEBIT.includes(value as string)) issues.add(path, `Code ${value} is a direct debit; use method "sepa-direct-debit".`, "BR-DE-25-b")
   else if (CARD.includes(value as string)) issues.add(path, `Code ${value} is a card payment; use method "card".`, "BR-DE-24-b")
-  else paymentMeansCode(value, path, issues)
+  else if (!(TRANSFER_CODES as ReadonlyArray<unknown>).includes(value)) issues.add(path, `Expected the UNTDID 4461 code of a transfer, such as "30" or "58"; got ${show(value)}. For other payments use method "other".`)
 }
 
 const either: Check = (_, path, issues) => issues.add(path, "Give either iban or accountId.")
@@ -351,6 +363,7 @@ const payment = union("method", {
     code: optional(oneOf(DEBIT)),
     mandateId: requiredBy("PEPPOL-EN16931-R061", "mandate reference (BT-89)", text),
     creditorId: requiredBy("BR-DE-30", "creditor identifier (BT-90)", text),
+    creditorIdOwner: optional(oneOf(["seller", "payee"])),
     debtorIban: requiredBy("BR-DE-31", "IBAN of the debited account (BT-91)", text),
   }),
   other: object<Extract<CorePayment, { method: "other" }>>({ ...anyPayment, code: required("payment means code (BT-81)", otherCode, "BR-49") }),
@@ -360,7 +373,7 @@ const payment = union("method", {
 const attachment: Check = (value, path, issues) => {
   const v = (typeof value === "object" && value !== null ? value : {}) as { filename?: unknown; mimeType?: unknown; content?: unknown }
   const part = v.filename !== undefined || v.mimeType !== undefined || v.content !== undefined ? required : (_: string, check: Check) => optional(check)
-  object<Attachment>({
+  object<Attachment | AttachmentReference>({
     id: required("reference (BT-122)", text, "BR-52"),
     description: optional(text),
     url: optional(text),
@@ -429,8 +442,8 @@ const input = object<CoreInvoiceInput>({
     },
     "BR-16",
   ),
-  allowances: optional(array(adjustment("BR-33", true))),
-  charges: optional(array(adjustment("BR-38", true))),
+  allowances: optional(array(adjustment("BR-33", vat.allowances))),
+  charges: optional(array(adjustment("BR-38", vat.charges))),
   prepaidAmount: optional(amount),
   roundingAmount: optional(amount),
   attachments: optional(array(attachment)),
@@ -440,11 +453,15 @@ const input = object<CoreInvoiceInput>({
 // ---------------------------------------------------------------------------------------------
 // Conditions between fields
 
+export interface VatEntry {
+  readonly vat: Vat
+  readonly path: readonly [VatPlace, number, "vat"]
+}
 /** Every VAT entry of the invoice with its field. */
-export const vatEntries = (invoice: CoreInvoiceInput): Array<{ readonly vat: Vat; readonly path: Path }> => [
-  ...invoice.lines.map((l, i) => ({ vat: l.vat, path: ["lines", i, "vat"] })),
-  ...(invoice.allowances ?? []).map((a, i) => ({ vat: a.vat, path: ["allowances", i, "vat"] })),
-  ...(invoice.charges ?? []).map((c, i) => ({ vat: c.vat, path: ["charges", i, "vat"] })),
+export const vatEntries = (invoice: CoreInvoiceInput): VatEntry[] => [
+  ...invoice.lines.map((l, i): VatEntry => ({ vat: l.vat, path: ["lines", i, "vat"] })),
+  ...(invoice.allowances ?? []).map((a, i): VatEntry => ({ vat: a.vat, path: ["allowances", i, "vat"] })),
+  ...(invoice.charges ?? []).map((c, i): VatEntry => ({ vat: c.vat, path: ["charges", i, "vat"] })),
 ]
 
 const unique = (values: ReadonlyArray<string | undefined>, path: (i: number) => Path, what: string, issues: Issues, ruleId?: string) =>
@@ -454,9 +471,11 @@ const unique = (values: ReadonlyArray<string | undefined>, path: (i: number) => 
 
 export const lineId = (l: Line, index: number) => l.id ?? String(index + 1)
 
-/** Rules that say the seller, or the tax representative, must have a tax ID. BR-DE-16 is for all of these. */
-const SELLER_TAX_ID = { S: "BR-S-02", Z: "BR-Z-02", E: "BR-E-02", AE: "BR-AE-02", L: "BR-IG-02", M: "BR-IP-02" } as const
-const isTaxed = (category: string): category is keyof typeof SELLER_TAX_ID => Object.hasOwn(SELLER_TAX_ID, category)
+/** How the names of the rules for a VAT category start. */
+const VAT_RULES = { S: "BR-S", Z: "BR-Z", E: "BR-E", AE: "BR-AE", K: "BR-IC", G: "BR-G", O: "BR-O", L: "BR-IG", M: "BR-IP", B: "BR-B" } as const
+/** The rule about the VAT IDs of the parties: one each for lines, allowances and charges. */
+const PARTY_RULE = { lines: "02", allowances: "03", charges: "04" } as const
+const partyRule = ({ vat, path }: VatEntry) => `${VAT_RULES[vat.category]}-${PARTY_RULE[path[0]]}`
 
 const checkPrice = (l: Line, path: Path, issues: Issues) => {
   if (l.grossPrice === undefined) {
@@ -468,15 +487,18 @@ const checkPrice = (l: Line, path: Path, issues: Issues) => {
     issues.add([...path, "unitPrice"], `The net price must be grossPrice − priceDiscount = ${format(net)}, got ${l.unitPrice}.`, "PEPPOL-EN16931-R046")
 }
 
-/** The rules only accept a payee who is not the seller. */
-const checkPayee = ({ seller, payee }: CoreInvoiceInput, issues: Issues) => {
-  if (!payee) return
-  const same = (field: keyof Payee, value: string | undefined, others: ReadonlyArray<string | undefined>) => {
-    if (value !== undefined && others.includes(value)) issues.add(["payee", field], "This is the seller. Leave the payee out unless somebody else receives the payment.", "BR-17")
+export const sameId = (a: Identifier | undefined, b: Identifier | undefined) => a !== undefined && a.value === b?.value && a.scheme === b.scheme
+
+/** The rules only accept a payee who is not the seller. What only one syntax compares is in syntax.ts. */
+const checkPayee = ({ seller, payee, payment }: CoreInvoiceInput, issues: Issues) => {
+  if (!payee) {
+    if (payment?.method === "sepa-direct-debit" && payment.creditorIdOwner === "payee") issues.add(["payment", "creditorIdOwner"], "The invoice has no payee. Add one, or leave this out if the identifier is the seller's.")
+    return
   }
-  same("name", payee.name, [seller.name, seller.tradingName])
-  same("identifier", payee.identifier?.value, (seller.identifiers ?? []).map((id) => id.value))
-  same("registrationId", payee.registrationId?.value, [seller.registrationId?.value])
+  const isSeller = (field: keyof Payee, what: string) => issues.add(["payee", field], `The seller has the same ${what}. Leave the payee out unless somebody else receives the payment.`, "BR-17")
+  if (payee.name === seller.name) isSeller("name", "name")
+  if (seller.identifiers?.some((id) => sameId(payee.identifier, id))) isSeller("identifier", "identifier")
+  if (sameId(payee.registrationId, seller.registrationId)) isSeller("registrationId", "registration ID")
   if (payee.identifier?.scheme === "SEPA") issues.add(["payee", "identifier"], "Give the SEPA creditor identifier as payment.creditorId.")
 }
 
@@ -495,8 +517,8 @@ const checkSplitPayment = (invoice: CoreInvoiceInput, issues: Issues) => {
 const checkConditions = (invoice: CoreInvoiceInput, issues: Issues) => {
   const { seller, buyer, taxRepresentative, delivery, period, lines } = invoice
   const entries = vatEntries(invoice)
-  const first = (...categories: Array<Vat["category"]>) => entries.find((e) => categories.includes(e.vat.category))?.vat.category
-  const needs = (path: Path, what: string, category: string, ruleId: RuleIds) => issues.add(path, `VAT category ${category} needs ${what}.`, ruleId)
+  const first = (...categories: Array<Vat["category"]>) => entries.find((e) => categories.includes(e.vat.category))
+  const needs = (path: Path, what: string, entry: VatEntry, ruleId: RuleIds = partyRule(entry)) => issues.add(path, `VAT category ${entry.vat.category} needs ${what}.`, ruleId)
 
   if (!seller.vatId && !seller.registrationId && !seller.identifiers?.length)
     issues.add(["seller", "vatId"], "The seller needs a VAT ID, a registration ID or another identifier. A tax number alone is not enough.", "BR-CO-26")
@@ -504,20 +526,22 @@ const checkConditions = (invoice: CoreInvoiceInput, issues: Issues) => {
     if (id.scheme === "SEPA") issues.add(["seller", "identifiers", i], "Give the SEPA creditor identifier as payment.creditorId.")
   })
 
-  const taxed = entries.map((e) => e.vat.category).find(isTaxed)
-  if (taxed && !seller.vatId && !seller.taxNumber && !taxRepresentative) needs(["seller", "vatId"], "the seller's VAT ID or tax number", taxed, ["BR-DE-16", SELLER_TAX_ID[taxed]])
+  const taxed = first("S", "Z", "E", "AE", "L", "M")
+  if (taxed && !seller.vatId && !seller.taxNumber && !taxRepresentative) needs(["seller", "vatId"], "the seller's VAT ID or tax number", taxed, ["BR-DE-16", partyRule(taxed)])
   const vatIdOnly = first("K", "G")
-  if (vatIdOnly && !seller.vatId && !taxRepresentative) needs(["seller", "vatId"], "the seller's VAT ID", vatIdOnly, vatIdOnly === "K" ? "BR-IC-02" : "BR-G-02")
-  if (first("AE") && !buyer.vatId && !buyer.registrationId) needs(["buyer", "vatId"], "the buyer's VAT ID or registration ID", "AE", "BR-AE-02")
-  if (first("K")) {
-    if (!buyer.vatId) needs(["buyer", "vatId"], "the buyer's VAT ID", "K", "BR-IC-02")
-    if (!delivery?.date && !period) needs(["delivery", "date"], "a delivery date or an invoicing period", "K", "BR-IC-11")
-    if (!delivery?.address) needs(["delivery", "address"], "the delivery address", "K", "BR-IC-12")
+  if (vatIdOnly && !seller.vatId && !taxRepresentative) needs(["seller", "vatId"], "the seller's VAT ID", vatIdOnly)
+  const [reverse, supply, untaxed] = [first("AE"), first("K"), first("O")]
+  if (reverse && !buyer.vatId && !buyer.registrationId) needs(["buyer", "vatId"], "the buyer's VAT ID or registration ID", reverse)
+  if (supply) {
+    if (!buyer.vatId) needs(["buyer", "vatId"], "the buyer's VAT ID", supply)
+    if (!delivery?.date && !period) needs(["delivery", "date"], "a delivery date or an invoicing period", supply, "BR-IC-11")
+    if (!delivery?.address) needs(["delivery", "address"], "the delivery address", supply, "BR-IC-12")
   }
-  if (first("O")) {
-    if (seller.vatId) issues.add(["seller", "vatId"], "With VAT category O the invoice must not contain VAT IDs. Identify the seller by registrationId or identifiers.", "BR-O-02")
-    if (buyer.vatId) issues.add(["buyer", "vatId"], "With VAT category O the invoice must not contain VAT IDs.", "BR-O-02")
-    if (taxRepresentative) issues.add(["taxRepresentative"], "With VAT category O the invoice must not contain VAT IDs, so it cannot name a tax representative.", "BR-O-02")
+  if (untaxed) {
+    const rule = partyRule(untaxed)
+    if (seller.vatId) issues.add(["seller", "vatId"], "With VAT category O the invoice must not contain VAT IDs. Identify the seller by registrationId or identifiers.", rule)
+    if (buyer.vatId) issues.add(["buyer", "vatId"], "With VAT category O the invoice must not contain VAT IDs.", rule)
+    if (taxRepresentative) issues.add(["taxRepresentative"], "With VAT category O the invoice must not contain VAT IDs, so it cannot name a tax representative.", rule)
     const other = entries.find((e) => e.vat.category !== "O")
     if (other) issues.add([...other.path, "category"], `VAT category O cannot be combined with other categories, here ${other.vat.category}.`, "BR-O-11")
   }

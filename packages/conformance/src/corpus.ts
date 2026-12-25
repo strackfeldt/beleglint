@@ -95,8 +95,8 @@ export const createdInvoices = async (count: number): Promise<CorpusItem[]> => {
   for (let seed = 1; seed <= count; seed++)
     for (const syntax of ["ubl", "cii"] as const) {
       const name = `created/${String(seed).padStart(4, "0")}`
-      const { xml } = await createInvoice(randomInvoice(seed), { syntax, validate: false })
-      const core = await createInvoice(randomCoreInvoice(seed), { syntax, profile: "en16931", validate: false })
+      const { xml } = await createInvoice(randomInvoice(seed, syntax), { syntax, validate: false })
+      const core = await createInvoice(randomCoreInvoice(seed, syntax), { syntax, profile: "en16931", validate: false })
       items.push({ name: `${name}.${syntax}.xml`, origin: "created", bytes: enc.encode(xml) }, { name: `${name}.en16931.${syntax}.xml`, origin: "created", bytes: enc.encode(core.xml) })
     }
   return items

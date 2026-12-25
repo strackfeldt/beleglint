@@ -48,7 +48,7 @@ describe("createInvoice()", () => {
 
   // The conformance harness checks more of these, also with KoSIT.
   it("writes valid invoices from random input", async () => {
-    for (let seed = 1; seed <= 20; seed++) for (const syntax of SYNTAXES) await createInvoice(randomInvoice(seed), { syntax })
+    for (let seed = 1; seed <= 30; seed++) for (const syntax of SYNTAXES) await createInvoice(randomInvoice(seed, syntax), { syntax })
   }, 30_000)
 
   it("skips the rules with validate: false", async () => {
@@ -344,12 +344,24 @@ describe("fields", () => {
   it.each<[InvoiceInput["payment"], string]>([
     [{ method: "transfer", iban: "DE02120300000000202051" }, "58"],
     [{ method: "transfer", accountId: "0532013000" }, "30"],
-    [{ method: "transfer", code: "31", iban: "DE02120300000000202051" }, "31"],
+    [{ method: "transfer", code: "42", iban: "DE02120300000000202051" }, "42"],
     [{ ...directDebit.payment, code: "49" } as InvoiceInput["payment"], "49"],
   ])("writes the payment code (%#)", async (payment, code) => {
     const [ubl, cii] = await both({ ...minimal, payment })
     expect(read(ubl!, "PaymentMeans/PaymentMeansCode")).toBe(code)
     expect(read(cii!, `${S}/SpecifiedTradeSettlementPaymentMeans/TypeCode`)).toBe(code)
+  })
+
+  it("writes the creditor identifier of the seller or the payee", async () => {
+    const input: InvoiceInput = { ...directDebit, payee: { name: "Factoring Bank AG", identifier: { value: "F-1" } } }
+    const [seller] = await both(input)
+    expect(read(seller!, `${SP}/PartyIdentification/ID/@schemeID`)).toBe("SEPA")
+    expect(read(seller!, "PayeeParty/PartyIdentification[2]")).toBeUndefined()
+    const [payee, cii] = await both(set(input, ["payment", "creditorIdOwner"], "payee"))
+    expect(read(payee!, `${SP}/PartyIdentification`)).toBeUndefined()
+    expect(read(payee!, "PayeeParty/PartyIdentification[2]/ID")).toBe("DE98ZZZ09999999999")
+    expect(read(payee!, "PayeeParty/PartyIdentification[2]/ID/@schemeID")).toBe("SEPA")
+    expect(read(cii!, `${S}/CreditorReferenceID`)).toBe("DE98ZZZ09999999999")
   })
 
   it("repeats neither due date nor text for further accounts in a UBL credit note", async () => {
@@ -461,7 +473,7 @@ describe("profile en16931", () => {
   }, 60_000)
 
   it("writes valid invoices from random input", async () => {
-    for (let seed = 1; seed <= 20; seed++) for (const syntax of SYNTAXES) await createInvoice(randomCoreInvoice(seed), { syntax, profile })
+    for (let seed = 1; seed <= 30; seed++) for (const syntax of SYNTAXES) await createInvoice(randomCoreInvoice(seed, syntax), { syntax, profile })
   }, 30_000)
 
   it("is not the default", async () => {
@@ -653,8 +665,19 @@ describe("input checks", () => {
     [card, "payment.iban", "DE02120300000000202051", ["payment.iban -"]],
     [full, "payee.name", undefined, ["payee.name BR-17"]],
     [full, "payee.name", "Muster GmbH", ["payee.name BR-17"]],
-    [full, "payee.name", "Muster", ["payee.name BR-17"]],
-    [full, "payee.identifier.value", "K-17", ["payee.identifier BR-17"]],
+    [full, "payee.name", "Muster", []],
+    [full, "payee.identifier", { value: "4000001123452", scheme: "0088" }, ["payee.identifier BR-17"]],
+    [full, "payee.identifier", { value: "4000001123452", scheme: "0002" }, []],
+    [directDebit, "payment.creditorIdOwner", "payee", ["payment.creditorIdOwner -"]],
+    [directDebit, "payment.creditorIdOwner", "buyer", ["payment.creditorIdOwner -"]],
+    [minimal, "payment.code", "10", ["payment.code -"]],
+    [minimal, "payment.code", "31", ["payment.code -"]],
+    [minimal, "payment.code", "99", ["payment.code -"]],
+    [minimal, "seller.vatId", "D", ["seller.vatId BR-CO-09"]],
+    [minimal, "seller.vatId", "A 123", ["seller.vatId BR-CO-09"]],
+    [full, "allowances.0.vat", { category: "S", rate: 0 }, ["allowances[0].vat.rate BR-S-06"]],
+    [full, "charges.0.vat", { category: "L", rate: -1 }, ["charges[0].vat.rate BR-IG-07"]],
+    [{ ...full, seller: { ...full.seller, vatId: "DE1" } }, "allowances.0.vat", { category: "O" }, ["seller.vatId BR-O-03", "buyer.vatId BR-O-03", "taxRepresentative BR-O-03", "lines[0].vat.category BR-O-11"]],
     [full, "payee.registrationId.value", "4000001987658", ["payee.registrationId BR-17"]],
     [full, "payee.identifier.scheme", "SEPA", ["payee.identifier -"]],
     [full, "payee.iban", "x", ["payee.iban -"]],
@@ -725,6 +748,10 @@ describe("input checks", () => {
     expect(brief(inputIssues(set(base, parse(field), value)))).toEqual(expected)
   })
 
+  it("survives holes in a list", () => {
+    expect(brief(inputIssues({ ...minimal, lines: [, minimal.lines[0]] }))).toEqual(["lines[0] -"])
+  })
+
   it.each([undefined, null, "x", [], 5])("survives %o", (input) => {
     expect(brief(inputIssues(input))).toEqual([" -"])
   })
@@ -750,6 +777,60 @@ describe("input checks", () => {
   })
 })
 
+// Each case is valid in one syntax and an input error in the other. The guide lists them.
+describe("what only one syntax can hold", () => {
+  const { buyerReference, payment: _, ...unpaid } = minimal
+  const line = minimal.lines[0]!
+  const one = (vat: object, over: object = {}) => ({ ...minimal, lines: [{ ...line, quantity: 1, unitPrice: 1000, vat, ...over }] })
+  const correction = (vat: unknown) => ({ ...one({ category: "S", rate: 19 }, { quantity: -1, unitPrice: "0.03" }), taxCurrency: { currency: "GBP", vat } })
+  const withPayee = (seller: object, payee: object) => ({ ...minimal, seller: { ...minimal.seller, ...seller }, payee: { name: "Factoring Bank AG", ...payee } })
+  const zero = { category: "L", rate: 0 }
+  const split = one({ category: "B", rate: 22 }, { originCountry: "CN" })
+  const italian = { postalCode: "00184", city: "Roma", country: "IT" }
+
+  it.each<[string, "ubl" | "cii", unknown, string, Profile?]>([
+    ["a note that starts like a subject code", "cii", { ...minimal, notes: ["#REG#wörtlich"] }, "notes[0] BR-CL-08"],
+    ["a note with a subject code inside", "cii", { ...minimal, notes: ["x", { text: "Auftrag #123# storniert" }] }, "notes[1].text BR-CL-08"],
+    ["a UBL credit note with a due date, but no payment", "cii", { ...unpaid, typeCode: "381" }, "payment -", "en16931"],
+    ["a foreign item with split payment", "cii", { ...split, seller: { ...minimal.seller, vatId: "IT12345678901", address: italian }, buyer: { ...minimal.buyer, address: italian } }, "lines[0].originCountry BR-B-01"],
+    ["a rate below 0.5 % (M)", "cii", one({ category: "M", rate: "0.25" }), "lines[0].vat.rate BR-CO-17"],
+    ["a rate below 0.5 % (L)", "cii", one({ category: "L", rate: "0.499" }), "lines[0].vat.rate BR-CO-17"],
+    ["a payee with the seller's trading name", "cii", withPayee({ tradingName: "Muster" }, { name: "Muster" }), "payee.name BR-17"],
+    ["a payee with the seller's identifier in another scheme", "cii", withPayee({ identifiers: [{ value: "123", scheme: "0088" }] }, { identifier: { value: "123", scheme: "0002" } }), "payee.identifier BR-17"],
+    ["several preceding invoices", "ubl", { ...minimal, precedingInvoices: [{ number: "1" }, { number: "2" }] }, "precedingInvoices[1] -"],
+    ["rate 0 for L in a line", "ubl", one(zero), "lines[0].vat.rate BR-IP-05"],
+    ["rate 0 for L in an allowance", "ubl", { ...minimal, allowances: [{ reason: "x", amount: 1, vat: zero }] }, "allowances[0].vat.rate BR-IP-06"],
+    ["rate 0 for L in a charge", "ubl", { ...minimal, charges: [{ reason: "x", amount: 1, vat: zero }] }, "charges[0].vat.rate BR-IP-07"],
+    ["negative VAT that is zero in the second currency", "ubl", correction(0), "taxCurrency.vat PEPPOL-EN16931-R055"],
+    ["zero VAT that is negative in the second currency", "ubl", { ...one({ category: "Z" }), taxCurrency: { currency: "GBP", vat: "-0.01" } }, "taxCurrency.vat PEPPOL-EN16931-R055"],
+    ["a payee with the seller's registration ID in another scheme", "ubl", withPayee({ registrationId: { value: "123", scheme: "0088" } }, { registrationId: { value: "123", scheme: "0002" } }), "payee.registrationId BR-17"],
+  ])("%s", async (_, accepting, input, expected, profile = "xrechnung") => {
+    expect((await createInvoice(input as InvoiceInput, { syntax: accepting, profile })).report?.valid).toBe(true)
+    const error = await createInvoice(input as InvoiceInput, { syntax: accepting === "ubl" ? "cii" : "ubl", profile }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(InvoiceInputError)
+    expect(brief((error as InvoiceInputError).issues)).toEqual([expected])
+  })
+
+  it.each<[string, unknown, Profile?]>([
+    ["number signs that are no subject code", { ...minimal, notes: ["#1", "#AB#", "#ABCD#", "a # bc # d"] }],
+    ["a small amount at a rate below 0.5 %", one({ category: "M", rate: "0.25" }, { unitPrice: "197.99" })],
+    ["a rate of 0.5 %", one({ category: "M", rate: "0.5" })],
+    ["VAT that is negative in both currencies", correction("-0.01")],
+    ["negative VAT that is zero in the second currency, without XRechnung", correction(0), "en16931"],
+  ])("both can hold %s", async (_, input, profile = "xrechnung") => {
+    for (const syntax of SYNTAXES) expect((await createInvoice(input as InvoiceInput, { syntax, profile })).report?.valid).toBe(true)
+  })
+
+  // A rejection by the rules would mean that an input check is missing.
+  it("is never left to the rules", async () => {
+    for (let seed = 1; seed <= 60; seed++)
+      for (const [made, syntax] of [["ubl", "cii"], ["cii", "ubl"]] as const) {
+        const error = await createInvoice(randomInvoice(seed, made), { syntax }).then(() => undefined, (e: unknown) => e)
+        if (error) expect(error, `seed ${seed}`).toBeInstanceOf(InvoiceInputError)
+      }
+  }, 30_000)
+})
+
 describe("findings of the official rules", () => {
   const cases: Array<[InvoiceInput, string, unknown, string]> = [
     [full, "notes.2.subjectCode", "XXX", "BR-CL-08"],
@@ -760,7 +841,6 @@ describe("findings of the official rules", () => {
     [full, "lines.0.originCountry", "XX", "BR-CL-15"],
     [full, "lines.0.invoicedObject.scheme", "NOPE", "BR-CL-07"],
     [{ ...minimal, payment: { method: "transfer", iban: "DE02120300000000202051", furtherAccounts: [{ iban: "x" }] } }, "payment.furtherAccounts.0.iban", "DE00", "BR-DE-19"],
-    [minimal, "payment.code", "99", "BR-CL-16"],
     [full, "currency", "XXY", "BR-CL-04"],
     [full, "seller.address.country", "XX", "BR-CL-14"],
     [full, "buyer.electronicAddress.scheme", "NOPE", "BR-CL-25"],

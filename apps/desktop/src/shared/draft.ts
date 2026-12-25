@@ -39,9 +39,15 @@ export const hasRate = (category: unknown): boolean => ["S", "L", "M", "B"].incl
 
 export const newLine = () => ({ unit: "C62", vat: { category: "S", rate: "19" } })
 
-/** The payment details that belong to the seller. The debtor's account, the mandate and references belong to one customer or invoice. */
+/**
+ * The payment details that belong to the seller. The debtor's account, the mandate and references belong to one
+ * customer or invoice. So does a card, which the form cannot edit either; a transfer takes its place.
+ */
 const sellerPayment = (payment: unknown): Container => {
-  const own = ["method", "code", "iban", "bic", "accountName", "creditorId"].flatMap((key) => {
+  if (getAt(payment, ["method"]) === "card") return { method: "transfer" }
+  // The payee is not kept, so neither is its identifier.
+  const debit = getAt(payment, ["creditorIdOwner"]) === "payee" ? [] : ["creditorId"]
+  const own = ["method", "code", "iban", "accountId", "bic", "accountName", "furtherAccounts", ...debit].flatMap((key) => {
     const value = getAt(payment, [key])
     return value === undefined ? [] : [[key, value] as const]
   })

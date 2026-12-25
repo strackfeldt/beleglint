@@ -4,7 +4,7 @@
 // them under the plain names, because it is the default.
 import type { BeleglintValidator } from "../index.ts"
 import type { Report, Severity } from "../types.ts"
-import type { CREDIT_NOTE_CODES, INVOICE_CODES, XRECHNUNG_CODES } from "./codes.ts"
+import type { CREDIT_NOTE_CODES, INVOICE_CODES, TRANSFER_CODES, XRECHNUNG_CODES } from "./codes.ts"
 
 /** An exact decimal such as "12.50". A number is read as its shortest decimal text. */
 export type Decimal = number | string
@@ -26,13 +26,18 @@ export interface Identifier {
  */
 export type Vat =
   | { readonly category: "S"; readonly rate: Decimal }
-  | { readonly category: "L" | "M" | "B"; readonly rate: Decimal }
+  | { readonly category: "L"; readonly rate: Decimal }
+  | { readonly category: "M"; readonly rate: Decimal }
+  | { readonly category: "B"; readonly rate: Decimal }
   | { readonly category: "Z" }
   /** Needs a reason, a code (VATEX) or both. */
   | { readonly category: "E"; readonly exemptionReason: string; readonly exemptionCode?: string }
   | { readonly category: "E"; readonly exemptionReason?: undefined; readonly exemptionCode: string }
   /** Code (VATEX) and German reason text have defaults. */
-  | { readonly category: "AE" | "K" | "G" | "O"; readonly exemptionReason?: string; readonly exemptionCode?: string }
+  | { readonly category: "AE"; readonly exemptionReason?: string; readonly exemptionCode?: string }
+  | { readonly category: "K"; readonly exemptionReason?: string; readonly exemptionCode?: string }
+  | { readonly category: "G"; readonly exemptionReason?: string; readonly exemptionCode?: string }
+  | { readonly category: "O"; readonly exemptionReason?: string; readonly exemptionCode?: string }
 
 export interface CoreAddress {
   readonly line1?: string
@@ -184,11 +189,21 @@ export interface Line {
   readonly accountingReference?: string
 }
 
-/** A bank account (BG-17), by its IBAN or, where there is none, its national number. */
-export type BankAccount = { readonly bic?: string; readonly accountName?: string } & (
-  | { readonly iban: string; readonly accountId?: undefined }
-  | { readonly accountId: string; readonly iban?: undefined }
-)
+export interface IbanAccount {
+  readonly iban: string
+  readonly accountId?: undefined
+  readonly bic?: string
+  readonly accountName?: string
+}
+/** An account without an IBAN, by its national number. */
+export interface OtherAccount {
+  readonly accountId: string
+  readonly iban?: undefined
+  readonly bic?: string
+  readonly accountName?: string
+}
+/** A bank account (BG-17). */
+export type BankAccount = IbanAccount | OtherAccount
 
 interface AnyPayment {
   /** The payment means in words (BT-82). */
@@ -197,9 +212,29 @@ interface AnyPayment {
   readonly reference?: string
 }
 
+interface AnyTransfer extends AnyPayment {
+  readonly method: "transfer"
+  /** More accounts to choose from. */
+  readonly furtherAccounts?: ReadonlyArray<BankAccount>
+}
+
+/** To an account with an IBAN. */
+export interface IbanTransfer extends AnyTransfer, IbanAccount {
+  /** 58 (default) is a SEPA credit transfer, 30 any other. Or another UNTDID 4461 code for a transfer. */
+  readonly code?: (typeof TRANSFER_CODES)[number]
+}
+/** To an account without an IBAN, so it cannot be a SEPA transfer. */
+export interface OtherTransfer extends AnyTransfer, OtherAccount {
+  /** 30 (default) is any credit transfer. Or another UNTDID 4461 code for a transfer, except 58. */
+  readonly code?: Exclude<(typeof TRANSFER_CODES)[number], "58">
+}
+
+/** Whose creditor identifier (BT-90) it is, default "seller". CII has no place for this. */
+type CreditorIdOwner = "seller" | "payee"
+
 type SharedPayment =
-  /** 58 is a SEPA credit transfer and the default for an IBAN, 30 any other. Or another UNTDID 4461 code. */
-  | (AnyPayment & { readonly method: "transfer"; readonly code?: string; /** More accounts to choose from. */ readonly furtherAccounts?: ReadonlyArray<BankAccount> } & BankAccount)
+  | IbanTransfer
+  | OtherTransfer
   /** 48 (default) is any payment card, 54 a credit card, 55 a debit card. */
   | (AnyPayment & {
       readonly method: "card"
@@ -214,23 +249,34 @@ type SharedPayment =
 
 export type CorePayment =
   | SharedPayment
-  | (AnyPayment & { readonly method: "sepa-direct-debit"; readonly code?: "49" | "59"; readonly mandateId?: string; readonly creditorId?: string; readonly debtorIban?: string })
+  | (AnyPayment & { readonly method: "sepa-direct-debit"; readonly code?: "49" | "59"; readonly mandateId?: string; readonly creditorId?: string; readonly creditorIdOwner?: CreditorIdOwner; readonly debtorIban?: string })
 
 export type Payment =
   | SharedPayment
   /** 59 (default) is a SEPA direct debit, 49 any other. */
-  | (AnyPayment & { readonly method: "sepa-direct-debit"; readonly code?: "49" | "59"; readonly mandateId: string; readonly creditorId: string; readonly debtorIban: string })
+  | (AnyPayment & { readonly method: "sepa-direct-debit"; readonly code?: "49" | "59"; readonly mandateId: string; readonly creditorId: string; readonly creditorIdOwner?: CreditorIdOwner; readonly debtorIban: string })
 
-/** A supporting document (BG-24): a file in the invoice, a link, both, or only a reference. */
-export type Attachment = {
+/** A supporting document (BG-24) as a file in the invoice. */
+export interface Attachment {
+  readonly id: string
+  readonly description?: string
+  /** Where the document is, too (BT-124). */
+  readonly url?: string
+  readonly filename: string
+  readonly mimeType: string
+  readonly content: Uint8Array
+}
+
+/** A supporting document (BG-24) outside the invoice: a link, or only a reference. */
+export interface AttachmentReference {
   readonly id: string
   readonly description?: string
   /** Where the document is (BT-124). */
   readonly url?: string
-} & (
-  | { readonly filename: string; readonly mimeType: string; readonly content: Uint8Array }
-  | { readonly filename?: undefined; readonly mimeType?: undefined; readonly content?: undefined }
-)
+  readonly filename?: undefined
+  readonly mimeType?: undefined
+  readonly content?: undefined
+}
 
 /** A note with the subject it is about (BG-1). */
 export interface InvoiceNote {
@@ -315,7 +361,7 @@ export interface CoreInvoiceInput {
   readonly prepaidAmount?: Decimal
   /** BT-114 */
   readonly roundingAmount?: Decimal
-  readonly attachments?: ReadonlyArray<Attachment>
+  readonly attachments?: ReadonlyArray<Attachment | AttachmentReference>
   /** Totals of your own system. Any difference, even one cent, rejects the invoice. Never written to it. */
   readonly expectedTotals?: { readonly net?: Decimal; readonly vat?: Decimal; readonly gross?: Decimal; readonly due?: Decimal }
 }
@@ -381,9 +427,13 @@ export interface InvoiceIssue {
 }
 
 /** Which specification the invoice follows. Default "xrechnung"; every other profile must be named. */
-export type ProfileOption<P extends Profile = "xrechnung"> = "xrechnung" extends P ? { readonly profile?: P } : { readonly profile: P }
+export type ProfileOption<P extends Profile = Profile> = "xrechnung" extends P ? { readonly profile?: P } : { readonly profile: P }
 
-export type CreateOptions<P extends Profile = "xrechnung"> = ProfileOption<P> & {
+/**
+ * Without a type argument, options for any profile; they go with an `InvoiceInput`, which fits all.
+ * To create a `CoreInvoiceInput`, use `CreateOptions<"en16931">`.
+ */
+export type CreateOptions<P extends Profile = Profile> = ProfileOption<P> & {
   readonly syntax: "ubl" | "cii"
   /** Check the result with the official rules. Default true. Input checks always run. */
   readonly validate?: boolean
