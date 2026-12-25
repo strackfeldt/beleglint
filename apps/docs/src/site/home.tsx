@@ -41,6 +41,7 @@ const en = {
   check: "Check your invoice",
   getApp: "Get the desktop app",
   privacy: "XML or PDF. Your invoice is checked in this browser tab and never uploaded.",
+  many: "Check many at once",
   desktop: "On your computer",
   desktopText: "The desktop app does the same without a browser, for whole folders at once. It also writes invoices, and works with your AI assistant.",
   tour: "Parts of the desktop app",
@@ -86,6 +87,7 @@ const text: Localized<typeof en> = {
     check: "Rechnung prüfen",
     getApp: "Desktop-App holen",
     privacy: "XML oder PDF. Deine Rechnung wird in diesem Browser-Tab geprüft und nie hochgeladen.",
+    many: "Viele auf einmal prüfen",
     desktop: "Auf deinem Computer",
     desktopText: "Die Desktop-App kann dasselbe ohne Browser, auch für ganze Ordner auf einmal. Sie schreibt außerdem Rechnungen und arbeitet mit deinem KI-Assistenten zusammen.",
     tour: "Bereiche der Desktop-App",
@@ -154,7 +156,12 @@ export function Home({ locale }: { locale: Locale }) {
         <div className="mt-10 max-sm:-mx-2">
           <Checker locale={locale} sampleTitles={sampleTitles} />
         </div>
-        <p className="mt-4 text-center text-sm text-fd-muted-foreground">{t.privacy}</p>
+        <p className="mt-4 text-center text-sm text-fd-muted-foreground">
+          {t.privacy}{" "}
+          <Link href={localize(locale, "/batch")} className={`${link} whitespace-nowrap`}>
+            {t.many}
+          </Link>
+        </p>
       </div>
 
       <Section id="desktop">

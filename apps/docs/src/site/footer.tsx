@@ -7,7 +7,7 @@ type Column = { readonly title: string; readonly links: ReadonlyArray<readonly [
 const text: Localized<{ columns: ReadonlyArray<Column>; independent: string }> = {
   en: {
     columns: [
-      { title: "Product", links: [["Check an invoice", "/#checker"], ["Desktop app", "/#desktop"], ["Command line", "/docs/cli"], ["For AI agents", "/docs/agents"]] },
+      { title: "Product", links: [["Check an invoice", "/#checker"], ["Check many invoices", "/batch"], ["Desktop app", "/#desktop"], ["Command line", "/docs/cli"], ["For AI agents", "/docs/agents"]] },
       { title: "Documentation", links: [["Quick start", "/docs"], ["Create invoices", "/docs/create"], ["Rule reference", "/rules"], ["Comparison with KoSIT", "/docs/conformance"]] },
       { title: "Project", links: [["GitHub", repoUrl], ["npm", "https://www.npmjs.com/package/beleglint"], ["Releases", `${repoUrl}/releases`], ["MIT licence", `${repoUrl}/blob/main/LICENSE`]] },
     ],
@@ -15,7 +15,7 @@ const text: Localized<{ columns: ReadonlyArray<Column>; independent: string }> =
   },
   de: {
     columns: [
-      { title: "Produkt", links: [["Rechnung prüfen", "/#checker"], ["Desktop-App", "/#desktop"], ["Kommandozeile", "/docs/cli"], ["Für KI-Agenten", "/docs/agents"]] },
+      { title: "Produkt", links: [["Rechnung prüfen", "/#checker"], ["Viele Rechnungen prüfen", "/batch"], ["Desktop-App", "/#desktop"], ["Kommandozeile", "/docs/cli"], ["Für KI-Agenten", "/docs/agents"]] },
       { title: "Dokumentation", links: [["Schnellstart", "/docs"], ["Rechnungen erstellen", "/docs/create"], ["Regeln nachschlagen", "/rules"], ["Vergleich mit KoSIT", "/docs/conformance"]] },
       { title: "Projekt", links: [["GitHub", repoUrl], ["npm", "https://www.npmjs.com/package/beleglint"], ["Versionen", `${repoUrl}/releases`], ["MIT-Lizenz", `${repoUrl}/blob/main/LICENSE`]] },
     ],
