@@ -7,10 +7,10 @@ import { known, oddPdf } from "./helpers/odd-pdfs.ts"
 
 const SECONDS = Number(process.env["FUZZ_SECONDS"] ?? 15)
 const SEED = Number(process.env["FUZZ_SEED"] ?? 1)
-/** Time of the processor, so other tests that run meanwhile do not count. No file takes more than 2 seconds here. */
-const MAX_MS = 15_000
+/** Time of the processor, so other tests that run meanwhile do not count. The worst files take up to 10 seconds here, and longer in CI. */
+const MAX_MS = 25_000
 /** For a file that waits instead of working. Other tests may take the processor meanwhile. */
-const MAX_WAIT = 45_000
+const MAX_WAIT = 60_000
 const MAX_MB = 700
 
 interface Outcome {

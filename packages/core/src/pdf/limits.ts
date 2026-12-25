@@ -9,8 +9,11 @@ export const MAX_STREAM = 100 * MB
 export const MAX_UNPACKED = 200 * MB
 /** Estimated size of the objects that are in memory at the same time. */
 export const MAX_OBJECTS = 250 * MB
-/** Of those that are only looked at. The runtime may not free the last one before the next one is read. */
-const MAX_PASSING = 125 * MB
+/**
+ * Of those that are only looked at. The runtime may not free the last one before the next one is read. The largest
+ * object of our 3,088 sample PDFs takes 0.7 MB. With everything at its limit, Node takes up to 700 MB.
+ */
+const MAX_PASSING = 60 * MB
 /**
  * Tags and attributes of the invoice, estimated by counting "<" and "=". A line usually has 50 to 100, and very
  * detailed ones 270, so 10,000 lines always fit. Validating an invoice of this size takes about 1 GB.
@@ -21,6 +24,11 @@ export const MAX_MARKUP = 3_000_000
 const VISITS = 100 * MB
 const VISITS_PER_BYTE = 10
 const VISITS_PER_UNPACKED_BYTE = 5
+/**
+ * But never more than this, as a small file can unpack to a lot of nothing. Counted so that a visit takes 25 ns at
+ * most, this is about 10 seconds. A tagged PDF of 340,000 objects whose table is wrong needs nearly all of it.
+ */
+const MAX_VISITS = 400_000_000
 /** Filters of one part. Real PDFs have one or two. */
 export const MAX_FILTERS = 16
 /** Attached files. */
@@ -84,7 +92,7 @@ export class Budget {
    */
   visit(count: number) {
     this.visits += count
-    if (this.visits > VISITS + VISITS_PER_BYTE * this.fileSize + VISITS_PER_UNPACKED_BYTE * this.unpackedBytes) this.stop("reading it takes too much work")
+    if (this.visits > Math.min(MAX_VISITS, VISITS + VISITS_PER_BYTE * this.fileSize + VISITS_PER_UNPACKED_BYTE * this.unpackedBytes)) this.stop("reading it takes too much work")
   }
 
   file(count: number) {

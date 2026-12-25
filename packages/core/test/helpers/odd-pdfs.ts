@@ -28,10 +28,32 @@ const packed = (entries: string, data: Part) => stream(`/Filter /FlateDecode ${e
 const CATALOG = ["<< /Type /Catalog >>"]
 const MB = 1024 * 1024
 
+/** Object streams that unpack to almost 200 MB of nothing, which allows more work. */
+const BLANK = 99 * MB
+const blankStream = () => packed("/Type /ObjStm /N 0 /First 0", Buffer.alloc(BLANK, " "))
+
 /** An object stream whose members all start at the same place. */
-const members = (count: number, body: Part) => {
+const members = (count: number, body: Part, padded = false) => {
   const table = Array.from({ length: count }, (_, i) => `${i + 10} 0 `).join("")
-  return file([CATALOG, packed(`/Type /ObjStm /N ${count} /First ${table.length}`, Buffer.concat([Buffer.from(table), bytesOf(body)]))])
+  const data = Buffer.concat([Buffer.from(table), bytesOf(body)])
+  const blanks = Buffer.alloc(padded ? BLANK - data.length : 0, " ")
+  return file([CATALOG, packed(`/Type /ObjStm /N ${count} /First ${table.length}`, Buffer.concat([data, blanks])), ...(padded ? [blankStream()] : [])])
+}
+/** Texts that stay in memory, as files refer to them, and an object of many more texts that is read again and again. */
+const keptTexts = (files: number, passing: number) => {
+  let [head, body] = ["", ""]
+  const add = (n: number, value: string) => {
+    head += `${n} ${body.length} `
+    body += `${value} `
+  }
+  for (let i = 0; i < files; i++) {
+    add(1000 + 2 * i, `<< /EF ${1001 + 2 * i} 0 R >>`)
+    add(1001 + 2 * i, `[${"(a)".repeat(4200)}]`)
+  }
+  const at = body.length
+  for (let i = 0; i < 100; i++) head += `${5000 + i} ${at} `
+  body += `[${`(${"a".repeat(65)})`.repeat(passing)}]`
+  return file([CATALOG, packed(`/Type /ObjStm /N ${2 * files + 100} /First ${head.length}`, head + body), blankStream()])
 }
 const xrefStream = (entries: string, data: Part) => file([CATALOG, packed(`/Type /XRef /Root 1 0 R ${entries}`, data)], (o) => `startxref\n${o[1]}\n%%EOF\n`)
 const table = (rows: string, offset: number) => `xref\n${rows}trailer\n<< /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`
@@ -85,6 +107,12 @@ export const known: Readonly<Record<string, () => Uint8Array>> = {
     const head = numbers.map((n) => `${n} 0 `).join("")
     return file([CATALOG, packed(`/Type /ObjStm /N ${numbers.length} /First ${head.length}`, `${head}0`)])
   },
+  "names of codes, many times": () => members(200_000, `[${"/#61#61".repeat(100_000)}]`, true),
+  "long names of codes, many times": () => members(1000, `[${`/${"#61".repeat(1300)} `.repeat(20_000)}]`),
+  "numbers, many times": () => members(200_000, `[${"1 1 1 ".repeat(50_000)}]`, true),
+  "dictionaries with numbers as names, many times": () => members(200_000, `<<${Array.from({ length: 65_536 }, (_, i) => `/${1 + i * 65_536} 0`).join("")}>>`, true),
+  "lists that are nested too deeply, many times": () => members(200_000, "[".repeat(600), true),
+  "many texts at the same time": () => keptTexts(110, 160_000),
   "digits instead of objects": () => file([CATALOG, ["1".repeat(MB)]]),
   "numbers and spaces instead of objects": () => file([CATALOG, [`1${" ".repeat(1000)}`.repeat(1000)], ["1 ".repeat(MB)]]),
   "widths that cancel each other out": () => xrefStream("/Size 9 /W [1000000000000 -1000000000000 0]", "a".repeat(100)),
@@ -174,14 +202,16 @@ export const oddPdf = (seed: number): Uint8Array => {
     const parms = r() < 0.2 ? `/DecodeParms << /Predictor ${pick("2", "12", number())} /Columns ${number()} /Colors ${number()} >>` : ""
     return [...stream(`${entries} /Filter [${filters}] ${parms}`, data, pick(String(data.length), String(data.length), number(), ref())).slice(0, r() < 0.1 ? 2 : 3)]
   }
+  /** Objects that are read many times, and room for the work that they make. */
+  const padded = r() < 0.1
   const objectStream = () => {
     const count = size(30_000)
     const [body, step] = [value(), pick(0, 0, 1, 7)]
-    const head = Array.from({ length: count }, (_, i) => `${(i % 5000) + 3} ${i * step} `).join("")
-    return packed(`/Type /ObjStm /N ${pick(String(count), number())} /First ${pick(String(head.length), String(head.length), number())}`, head + body)
+    const head = Array.from({ length: count }, (_, i) => `${(i % (padded ? count : 5000)) + 3} ${i * step} `).join("")
+    return packed(`/Type /ObjStm /N ${pick(String(count), number())} /First ${pick(String(head.length), String(head.length), number())}`, padded ? (head + body).padEnd(BLANK) : head + body)
   }
   const object = (): Part[] => pick(() => [value()], () => anyStream(""), () => anyStream("/Type /EmbeddedFile"), objectStream, () => filespec(pick("(factur-x.xml)", "(a.xml)", ref(), value()), ref()), () => [`${pick("1 0 obj ", "2 0 obj<<>>stream\n", "3 0 obj(", "4 0 obj%", "endstream ", "obj ", "1 ").repeat(size(100_000))}`])()
-  const objects: Part[][] = [CATALOG, ...Array.from({ length: 1 + size(12) }, object)]
+  const objects: Part[][] = [CATALOG, ...(padded ? [objectStream(), blankStream()] : Array.from({ length: 1 + size(12) }, object))]
   if (r() < 0.3) for (let i = size(2000); i > 0; i--) objects.push(filespec(ref(), ref()))
   const widths = `[${pick("1 2 1", "1 2 1", "0 0 0", "1 8 8", `${number()} ${number()} ${number()}`)}]`
   if (r() < 0.4) objects.push(packed(`/Type /XRef /Root 1 0 R /Size ${pick("9", "1000000", number())} /W ${widths} ${pick("", `/Index [${times(`${number()} ${number()} `, size(1000))}]`)} /Prev ${number()}`, Buffer.alloc(size(5 * MB), r() < 0.5 ? 1 : 0)))

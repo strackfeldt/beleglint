@@ -77,6 +77,9 @@ const FIRST_ITEM = 160 // room for more is made at once
 const DICTIONARY = 200
 const ENTRY = 150 // of a table of objects
 const MAX_DEPTH = 500
+const NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)$/
+/** Work for each character of a name that is written with codes such as #20. Hardly any name is. */
+const ESCAPED = 10
 /** A number may have any number of digits. The test files of veraPDF have one with 65,571. */
 const MAX_TOKEN = 100_000
 /**
@@ -88,7 +91,8 @@ const MAX_NAME = 4000
 const MAX_NUMBER = 99_999_999
 const DELIM = new Set([...("()<>[]{}/%".split("").map((c) => c.charCodeAt(0)))])
 /** What ends a name or number, as a table, as every byte of them is looked up. */
-const STOP = Uint8Array.from({ length: 256 }, (_, c) => (WS.has(c) || DELIM.has(c) ? 1 : 0))
+const STOP = Uint8Array.from({ length: 256 }, (_, c) => (WS.has(c) ? 2 : DELIM.has(c) ? 1 : 0))
+const BLANK = 2
 
 class Parser {
   readonly b: Uint8Array
@@ -104,7 +108,7 @@ class Parser {
   skipWs() {
     const start = this.pos
     for (;;) {
-      while (this.pos < this.b.length && WS.has(this.b[this.pos]!)) this.pos++
+      while (STOP[this.b[this.pos]!] === BLANK) this.pos++
       if (this.b[this.pos] === 0x25 /* % */) {
         while (this.pos < this.b.length && this.b[this.pos] !== 10 && this.b[this.pos] !== 13) this.pos++
         continue
@@ -120,13 +124,61 @@ class Parser {
     while (this.pos < end && !STOP[this.b[this.pos]!]) this.pos++
     const length = this.pos - start
     this.budget.visit(length)
-    if (length > most) throw new Error("a name or number is too long")
+    if (length > most) this.fail("a name or number is too long")
     this.budget.object(length)
-    return latin1(this.b.subarray(start, this.pos))
+    // Most are short, for which a view of their own would take most of the time.
+    if (length > 20) return latin1(this.b.subarray(start, this.pos))
+    let s = ""
+    for (let i = start; i < this.pos; i++) s += String.fromCharCode(this.b[i]!)
+    return s
+  }
+
+  /** The number of an object, or undefined if there is no digit. Not exact for one that is too large to exist. */
+  private digits(): number | undefined {
+    const start = this.pos
+    let n = 0
+    for (let c: number | undefined; isDigit((c = this.b[this.pos])); this.pos++) n = n * 10 + c! - 0x30
+    this.budget.visit(this.pos - start)
+    return this.pos > start ? n : undefined
+  }
+
+  /** "12 0 R", or undefined without having moved. Most numbers are none, so nothing is created before that is known. */
+  private reference(): PdfRef | undefined {
+    const start = this.pos
+    const num = this.digits()
+    if (num !== undefined) {
+      this.skipWs()
+      const gen = this.digits()
+      if (gen !== undefined) {
+        this.skipWs()
+        if (this.b[this.pos] === 0x52 /* R */ && STOP[this.b[this.pos + 1] ?? 32]) {
+          this.pos++
+          this.budget.object(REFERENCE)
+          return new PdfRef(num, gen)
+        }
+      }
+    }
+    this.pos = start
+    return undefined
+  }
+
+  private name(): PdfName {
+    this.pos++
+    this.budget.object(NAME)
+    const written = this.token(MAX_NAME)
+    if (!written.includes("#")) return new PdfName(written)
+    this.budget.visit(ESCAPED * written.length)
+    return new PdfName(written.replace(/#([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))))
+  }
+
+  private fail(reason: string): never {
+    // Creating an error takes a while, and it passes every level.
+    this.budget.visit(200 + 10 * this.depth)
+    throw new Error(reason)
   }
 
   value(): PdfValue | PdfString {
-    if (++this.depth > MAX_DEPTH) throw new Error("PDF objects are nested too deeply")
+    if (++this.depth > MAX_DEPTH) this.fail("PDF objects are nested too deeply")
     try {
       return this.read()
     } finally {
@@ -138,12 +190,8 @@ class Parser {
     this.skipWs()
     this.budget.object(VALUE)
     const c = this.b[this.pos]
-    if (c === undefined) throw new Error("unexpected end of PDF")
-    if (c === 0x2f /* / */) {
-      this.pos++
-      this.budget.object(NAME)
-      return new PdfName(this.token(MAX_NAME).replace(/#([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))))
-    }
+    if (c === undefined) this.fail("unexpected end of PDF")
+    if (c === 0x2f /* / */) return this.name()
     if (c === 0x3c /* < */) {
       if (this.b[this.pos + 1] === 0x3c) return this.dict()
       return this.hexString()
@@ -163,32 +211,17 @@ class Parser {
         arr.push(this.value() as PdfValue)
       }
     }
+    const ref = this.reference()
+    if (ref) return ref
     const tok = this.token()
     if (tok === "") {
       this.pos++
       return null
     }
+    if (c <= 0x39) return NUMBER.test(tok) ? Number(tok) : tok
     if (tok === "true") return true
     if (tok === "false") return false
     if (tok === "null") return null
-    if (/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(tok)) {
-      // Possibly "n g R".
-      if (/^\d+$/.test(tok)) {
-        const save = this.pos
-        this.skipWs()
-        const gen = this.token()
-        if (/^\d+$/.test(gen)) {
-          this.skipWs()
-          if (this.b[this.pos] === 0x52 /* R */ && (WS.has(this.b[this.pos + 1] ?? 32) || DELIM.has(this.b[this.pos + 1] ?? 32))) {
-            this.pos++
-            this.budget.object(REFERENCE)
-            return new PdfRef(Number(tok), Number(gen))
-          }
-        }
-        this.pos = save
-      }
-      return Number(tok)
-    }
     return tok // keyword (e.g. "stream", "endobj", "obj") — callers check
   }
 
@@ -203,7 +236,7 @@ class Parser {
         return d
       }
       const k = this.value()
-      if (!(k instanceof PdfName)) throw new Error("dictionary key is not a name")
+      if (!(k instanceof PdfName)) this.fail("dictionary key is not a name")
       d.set(k.name, this.value() as PdfValue)
     }
   }
@@ -415,7 +448,7 @@ const ascii85 = (data: Uint8Array, budget: Budget): Uint8Array => {
 const unpredict = (data: Uint8Array, parms: PdfDict | undefined, budget: Budget): Uint8Array => {
   const predictor = num(parms?.get("Predictor")) ?? 1
   if (predictor < 2) return data
-  budget.visit(4 * data.length)
+  budget.visit(data.length)
   const colors = int(parms?.get("Colors")) ?? 1
   const bpc = int(parms?.get("BitsPerComponent")) ?? 8
   const columns = int(parms?.get("Columns")) ?? 1
@@ -554,10 +587,13 @@ class PdfObjects {
   private readonly header: number
   private readonly budget: Budget
   private places = new Map<number, Place>()
-  private readonly containers = new Map<Place, Container | undefined>()
+  /** By the position of their stream. */
+  private readonly containers = new Map<number, Container | undefined>()
   private readonly kept = new Map<number, PdfObject | undefined>()
   /** Places from a scan of the file, for objects that the table places wrongly. */
   private scanned: Map<number, Place> | undefined
+  /** Whether an object could not be read at its place in the table. An earlier version may be readable. */
+  private damaged = false
 
   private constructor(b: Uint8Array, budget: Budget) {
     this.b = b
@@ -590,19 +626,32 @@ class PdfObjects {
     return v
   }
 
-  /** All objects, one at a time: each is forgotten when the next one is read. */
-  *[Symbol.iterator](): Generator<PdfObject> {
-    for (const n of this.places.keys()) {
-      const object = this.kept.get(n) ?? this.read(n)
-      if (object) yield object
-      this.budget.release()
-    }
+  /** The numbers of all objects. */
+  numbers() {
+    return this.places.keys()
+  }
+
+  /** An object that is forgotten at the next `release` of the budget. */
+  look(n: number): PdfObject | undefined {
+    return this.kept.get(n) ?? this.read(n)
+  }
+
+  /**
+   * If an object could not be read so far, look for all versions of the objects, once. True if that was done, and
+   * reading again may find more: an update of the PDF may have a damaged version of an object, but not the first.
+   */
+  async findEarlier(): Promise<boolean> {
+    if (!this.damaged || this.scanned) return false
+    this.scanned = await this.scan()
+    return true
   }
 
   private read(n: number): PdfObject | undefined {
     const place = this.places.get(n)
     const object = place && this.readAt(place)
-    if (object || !place || this.places === this.scanned || !this.scanned) return object
+    if (object || !place || this.places === this.scanned) return object
+    this.damaged = true
+    if (!this.scanned) return undefined
     const other = this.scanned.get(n)
     return other && this.readAt(other)
   }
@@ -656,8 +705,8 @@ class PdfObjects {
   private async openContainer(place: Place | undefined): Promise<Container | undefined> {
     // Only streams of the file itself can hold objects.
     if (!place || "container" in place) return undefined
-    if (this.containers.has(place)) return this.containers.get(place)
-    this.containers.set(place, undefined) // what cannot be read is not tried again
+    if (this.containers.has(place.at)) return this.containers.get(place.at)
+    this.containers.set(place.at, undefined) // what cannot be read is not tried again
     const object = this.readAt(place)
     if (!object?.stream || !(object.value instanceof Map)) return undefined
     const dict = object.value
@@ -675,7 +724,7 @@ class PdfObjects {
         this.budget.release()
       }
       const container = { data, offsets: offsets!, numbers: numbers! }
-      this.containers.set(place, container)
+      this.containers.set(place.at, container)
       return container
     } catch (e) {
       passLimit(e)
@@ -813,6 +862,13 @@ class PdfObjects {
     for (const [n, place] of direct) this.places.set(n, place)
     for (const [n, e] of entries) {
       if (!("container" in e)) continue
+      const place = this.places.get(e.container)
+      if (place && "at" in place && !this.containers.has(place.at) && !this.readAt(place)) {
+        // Damaged, so an earlier version of the whole stream.
+        this.scanned ??= await this.scan()
+        const other = this.scanned.get(e.container)
+        if (other) this.places.set(e.container, other)
+      }
       const container = await this.openContainer(this.places.get(e.container))
       const offset = container?.offsets[e.index]
       if (container && offset !== undefined) this.places.set(n, { container, offset })
@@ -908,33 +964,35 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
     const value = objects.resolve(v)
     return value instanceof PdfString ? undefined : value
   }
-  const out: Attachment[] = []
-  const seen = new Set<number>()
-  for (const o of objects) {
-    const fs = o.value
-    if (!(fs instanceof Map)) continue
-    const ef = resolve(fs.get("EF"))
-    if (!(ef instanceof Map)) continue
+  /** By the number of their stream. */
+  const out = new Map<number, Attachment>()
+  const readFile = async (fs: PdfObject["value"] | undefined, again = false) => {
+    const ef = fs instanceof Map ? resolve(fs.get("EF")) : undefined
+    if (!(fs instanceof Map) || !(ef instanceof Map)) return
     const ref = ef.get("UF") ?? ef.get("F")
     const streamNum = ref instanceof PdfRef ? ref.num : undefined
-    if (streamNum === undefined || seen.has(streamNum)) continue
+    if (streamNum === undefined || (!again && out.has(streamNum))) return
     const stream = objects.get(streamNum)
-    if (!stream?.stream || !(stream.value instanceof Map)) continue
-    seen.add(streamNum)
-    budget.file(seen.size)
+    if (!stream?.stream || !(stream.value instanceof Map)) return
+    budget.file(out.size + 1)
     const nameRaw = fs.get("UF") ?? fs.get("F")
     // Many files may share one long name.
     const fileName = decodeText(nameRaw instanceof PdfRef ? objects.get(nameRaw.num)?.value : nameRaw, true) ?? `attachment-${streamNum}`
     try {
       const { bytes, complete } = await decode(stream.value, stream.stream.data, resolve, budget)
       const rel = name(resolve(fs.get("AFRelationship")))
-      out.push({ name: fileName, bytes, ...(rel ? { relationship: rel } : {}), ...(complete ? {} : { incomplete: true }) })
+      out.set(streamNum, { name: fileName, bytes, ...(rel ? { relationship: rel } : {}), ...(complete ? {} : { incomplete: true }) })
     } catch (e) {
       passLimit(e) // undecodable attachment: skip
     }
   }
+  for (const n of objects.numbers()) {
+    await readFile(objects.look(n)?.value)
+    if (await objects.findEarlier()) await readFile(objects.look(n)?.value, true)
+    budget.release()
+  }
   if (budget.exceeded) throw budget.exceeded
-  return out
+  return [...out.values()]
 }
 
 const looksLikeInvoice = (b: Uint8Array) => /<(\w+:)?(CrossIndustryInvoice|Invoice|CreditNote)\b/.test(latin1(b.subarray(0, 4096)))

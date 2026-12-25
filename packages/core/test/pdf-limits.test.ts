@@ -72,7 +72,7 @@ describe("a small PDF cannot use up the memory", () => {
     ["an object stream with many short texts", () => objectStream("/N 1 /First 4", deflateSync(Buffer.from(`5 0 [${"()".repeat(5_900_000)}]`))), OBJECTS],
     ["an object stream with many short hexadecimal texts", () => objectStream("/N 1 /First 4", deflateSync(Buffer.from(`5 0 [${"<>".repeat(5_900_000)}]`))), OBJECTS],
     ["an object stream with nested lists", () => objectStream("/N 1 /First 4", deflateSync(Buffer.from(`5 0 [${"[[[[[[[0]]]]]]]".repeat(700_000)}]`))), OBJECTS],
-    ["an object stream with a long text", () => objectStream("/N 1 /First 4", deflateSync(Buffer.from(`5 0 [${`(${"a".repeat(1_000_000)})`.repeat(90)}]`))), "none"],
+    ["an object stream with a long text", () => objectStream("/N 1 /First 4", deflateSync(Buffer.from(`5 0 [${`(${"a".repeat(1_000_000)})`.repeat(50)}]`))), "none"],
     ["a cross-reference stream", () => xrefStream("/W [1 2 1] /Size 9", zeros(300)), PART],
     ["a cross-reference stream with many entries", () => xrefStream("/W [1 2 1] /Size 900000000", zeros(90)), OBJECTS],
     ["a cross-reference stream with empty entries", () => xrefStream("/W [0 0 0] /Size 900000000", zeros(1)), OBJECTS],
@@ -180,7 +180,51 @@ describe("large but real", () => {
   it("reads PDFs with hundreds of thousands of objects", async () => {
     expect((await tagged(341_000, table)).ok).toBe(true)
     expect((await tagged(170_000, (o) => table(o.map((at, i) => (i === 9 ? at + 1 : at))))).ok).toBe(true)
+    // Object 9 is not where the table says, but the last one is damaged.
+    expect((await tagged(170_000, (o) => `171000 0 obj\n<< /Bad 1 2 >>\nendobj\n${table(o).replace("trailer", `171000 1\n${String(o.at(-1)).padStart(10, "0")} 00000 n \ntrailer`).replace(/startxref\n(\d+)/, (_, at: string) => `startxref\n${Number(at) + 40}`)}`)).ok).toBe(true)
     expect((await tagged(170_000, () => "trailer\n<< /Root 1 0 R >>\n%%EOF\n")).ok).toBe(true)
+  })
+
+  it("reads an earlier version of what an update has damaged", async () => {
+    const xml = (n: number) => invoice(`<a>${n}</a>`)
+    const spec = (stream: number) => `<< /Type /Filespec /F (factur-x.xml) /EF << /F ${stream} 0 R >> >>`
+    const catalog = ["<< /Type /Catalog /AF [2 0 R] >>"]
+    const container = (entries: string, text: string) => stream(`/Type /ObjStm /N 1 /First 4 ${entries}`, Buffer.from(text))
+    const inner = Buffer.from("2 0 obj\n<< /Type /Filespec /F (other.xml) /EF << /F 3 0 R >> >>\nendobj\n")
+    /** The file with a table, and more objects with a table of their own. */
+    const updated = (objects: Part[][], updates: ReadonlyArray<readonly [number, string]>, packed: ReadonlyArray<readonly [number, number]> = []) => {
+      let text = Buffer.from(pdf(objects, table)).toString("latin1")
+      const start = /startxref\n(\d+)/.exec(text)![1]!
+      const places = new Map(updates.map(([n, value]) => {
+        const at = text.length
+        text += `${n} 0 obj\n${value}\nendobj\n`
+        return [n, [1, at, 0]]
+      })) // prettier-ignore
+      for (const [n, inside] of packed) places.set(n, [2, inside, 0])
+      const at = text.length
+      places.set(90, [1, at, 0])
+      const rows = Buffer.concat([...places.values()].map(([type, a, b]) => Buffer.from([type!, a! >> 16, (a! >> 8) & 255, a! & 255, b!])))
+      const own = `90 0 obj\n<< /Type /XRef /Size 91 /Root 1 0 R /Prev ${start} /W [1 3 1] /Index [${[...places.keys()].map((n) => `${n} 1`).join(" ")}] /Length ${rows.length} >>\nstream\n${rows.toString("latin1")}\nendstream\nendobj\n`
+      return Buffer.from(`${text}${own}startxref\n${at}\n%%EOF\n`, "latin1")
+    }
+    const read = async (file: Uint8Array) => (await listAttachments(file)).map((a) => [a.name, Buffer.from(a.bytes).toString()])
+    const first = [["factur-x.xml", xml(1).toString()]]
+    const objects = [catalog, [spec(3)], stream("", xml(1))]
+    const bad = `${spec(3).slice(0, -2)} /Desc (x) /Bad 1 2 >>`
+    expect(await read(updated(objects, [[2, bad]]))).toEqual(first)
+    // Twice, next to another update, and what the attachment refers to.
+    expect(await read(updated(objects, [[2, bad], [5, "null"], [2, bad]]))).toEqual(first) // prettier-ignore
+    expect(await read(updated(objects, [[3, "<< /Bad 1 2 >>\nstream\n\nendstream"]]))).toEqual(first)
+    expect(await read(updated([catalog, [spec(3).replace("<< /F 3 0 R >>", "4 0 R")], stream("", xml(1)), ["<< /F 3 0 R >>"]], [[4, "<< /F 3 0 R /Bad 1 2 >>"]]))).toEqual(first)
+    expect(await read(updated([catalog, [spec(3).replace("(factur-x.xml)", "4 0 R")], stream("", xml(1)), ["(factur-x.xml)"]], [[4, "<< /Bad 1 2 >>"]]))).toEqual(first)
+    // An object with the same number in an attached PDF is not an earlier version.
+    expect(await read(updated([...objects, stream("", inner)], [[2, bad]]))).toEqual(first)
+    // In an object stream: the object, or the whole stream.
+    expect(await read(updated([catalog, ["null"], stream("", xml(1)), container("", `2 0 ${spec(3)}`)], [[2, bad]]))).toEqual([])
+    expect(await read(updated([catalog, ["null"], stream("", xml(1)), container("", `2 0 ${spec(3)}`)], [[4, "<< /Bad 1 2 >>\nstream\n\nendstream"]], [[2, 4]]))).toEqual(first)
+    // An update that is not damaged counts, and so does one that removes the file.
+    expect(await read(updated(objects, [[2, spec(5)], [5, `<< /Length ${xml(2).length} >>\nstream\n${xml(2).toString()}\nendstream`]]))).toEqual([["factur-x.xml", xml(2).toString()]]) // prettier-ignore
+    expect(await read(updated(objects, [[2, "null"]]))).toEqual([])
   })
 
   it("reads a file whose length is an object of its own, also with a sign", async () => {
