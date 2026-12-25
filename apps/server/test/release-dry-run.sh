@@ -20,6 +20,9 @@ docker buildx create --name "$builder" --driver-opt network=host >/dev/null
 # The first attempt to publish the draft fails.
 node test/helpers/github.ts 5056 PATCH &
 github=$!
+for url in http://127.0.0.1:5055/v2/ http://127.0.0.1:5056/state; do
+  curl -sS --fail --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null "$url" 2>/dev/null
+done
 
 # A copy, because the version of the checkout is still 0.0.0
 git -C ../.. ls-files -z --cached --others --exclude-standard | (cd ../.. && xargs -0 cp --parents -t "$work")
