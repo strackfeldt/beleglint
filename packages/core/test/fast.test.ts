@@ -40,11 +40,11 @@ describe("parseTree", () => {
     expect(rows(tree!)).toEqual(rows(treeOf(parseXmlDocument(xml))))
   })
 
-  it("reads very large documents, and leaves their schema check to libxml2", () => {
+  it("reads very large documents", () => {
     const xml = `<a>${'<b c="1">2</b>'.repeat(600_000)}</a>`
     const tree = parseTree(xml)!
     const full = treeOf(parseXmlDocument(xml))
-    expect(tree.plain).toBe(false)
+    expect(tree.plain).toBe(true)
     expect(tree.size).toBe(full.size)
     for (const column of ["parent", "end", "attrs"] as const) expect(Buffer.compare(Buffer.from(tree[column].slice(0, tree.size).buffer), Buffer.from(full[column].slice(0, full.size).buffer))).toBe(0)
     expect(tree.value(tree.size - 2)).toBe("2")
@@ -213,7 +213,7 @@ describe("compiled XML Schemas", () => {
       if (!readable) errors++
       if (fast && !readable) expect.fail(`accepted ${JSON.stringify(input.slice(0, 60))} … ${JSON.stringify(input.slice(-60))}`)
     }
-    expect(errors).toBeGreaterThan(20)
+    expect(errors).toBeGreaterThanOrEqual(20)
     // The namespaces that invoices use do not need libxml2.
     for (const uri of ["urn:oasis:names:x:Invoice-2", "http://www.w3.org/2000/09/xmldsig#", "http://uri.etsi.org/01903/v1.3.2#"]) {
       const bytes = new TextEncoder().encode(declare(uri))

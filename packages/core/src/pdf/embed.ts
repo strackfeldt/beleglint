@@ -8,7 +8,7 @@ import { conform, conformObjects, filesOf, replaceLzw } from "./conform.ts"
 import { dict, isDict, latin1, openPdf, pdfName, type PdfDict, type PdfDocument, PdfRef, PdfString, text, type Value } from "./document.ts"
 import { PdfConformanceError, PdfInputError } from "./errors.ts"
 import { decodeText, extractInvoice, INVOICE_NAMES, isInvoice, isPdf, type PdfValue } from "./extract.ts"
-import { MAX_FILES, PdfLimitError } from "./limits.ts"
+import { MAX_FILES, MAX_STREAM, PdfLimitError } from "./limits.ts"
 import { guidelineOf, profileOf, type ProfileInfo } from "./profile.ts"
 import type { EmbedOptions, InvoicePdf, PdfProblem } from "./types.ts"
 import { type Description, writeXmp } from "./xmp.ts"
@@ -36,6 +36,8 @@ export const readInvoice = async (xml: Input, options: ParseOptions): Promise<In
   if (!info) throw new PdfInputError("xml", `The guideline identifier of the invoice (BT-24) is not a ZUGFeRD or Factur-X profile: ${found.guideline || "it is missing"}`)
   // Bytes as they were given, also in another encoding.
   const bytes = typeof source === "string" ? parsed.value.bytes : source
+  // Nobody could check the PDF with beleglint, as it reads no larger parts.
+  if (bytes.length > MAX_STREAM) throw new PdfInputError("size", `The XML of the invoice has more than ${MAX_STREAM / 1024 / 1024} MB, which is too large for a PDF.`)
   return { bytes, doc: parsed.value.doc, info }
 }
 

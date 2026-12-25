@@ -3,7 +3,7 @@ import type { Document } from "./dom.ts"
 import { parseDocument } from "./fast/documents.ts"
 import { declaredEncoding, decodeXml, isUtf8 } from "./encoding.ts"
 import { Missing, xmlParser } from "./lazy.ts"
-import { maxTagsOf, TooManyTags, XmlLimitError } from "./xml-limits.ts"
+import { MAX_XML, maxTagsOf, TooManyTags, XmlLimitError } from "./xml-limits.ts"
 import type { Input } from "./types.ts"
 import { extractInvoiceFromPdf, isPdf } from "./pdf/extract.ts"
 
@@ -54,6 +54,9 @@ export const parseInputAsync = async (input: Input, options: ParseOptions = {}):
 export const toBytes = (input: Input) => (typeof input === "string" ? new TextEncoder().encode(input) : input instanceof Uint8Array ? input : new Uint8Array(input))
 
 export const parseXml = (bytes: Uint8Array, source: "xml" | "pdf", attachment?: string, text?: string, maxTags = maxTagsOf({})): ParseResult => {
+  const named = attachment ? ` (${attachment})` : ""
+  const tooLong = { ok: false, error: `the invoice is too large${named}: its XML has more than ${MAX_XML / 1024 / 1024} MB`, tooLarge: true } as const
+  if (bytes.length > MAX_XML) return tooLong
   let xml: string
   try {
     // Text is decoded already, whatever encoding it declares.
@@ -65,15 +68,17 @@ export const parseXml = (bytes: Uint8Array, source: "xml" | "pdf", attachment?: 
     if (xml.startsWith("\ufeff")) throw new Error("there is more than one byte order mark")
     const isUtf16 = bytes[0]! >= 0xfe || bytes[0] === 0 || bytes[1] === 0
     if (isUtf16 || !isUtf8(declaredEncoding(xml))) bytes = new TextEncoder().encode((xml = plain(xml)))
+    // Some encodings are shorter than UTF-8.
+    if (bytes.length > MAX_XML) return tooLong
     const doc = parseDocument(xml, bytes, maxTags)
     return { ok: true, value: { source, ...(attachment ? { attachment } : {}), bytes, doc } }
   } catch (e) {
     if (e instanceof Missing) throw e
-    if (e instanceof TooManyTags) return { ok: false, error: `the invoice is too large${attachment ? ` (${attachment})` : ""}: ${e.message}`, tooLarge: true }
-    if (e instanceof XmlLimitError) return { ok: false, error: `XML limit exceeded${attachment ? ` (${attachment})` : ""}: ${e.message}`, tooLarge: true }
+    if (e instanceof TooManyTags) return { ok: false, error: `the invoice is too large${named}: ${e.message}`, tooLarge: true }
+    if (e instanceof XmlLimitError) return { ok: false, error: `XML limit exceeded${named}: ${e.message}`, tooLarge: true }
     const kind = xmlParser.get().errorKind(e)
     const reason = kind === "Unsupported" ? "unsupported XML" : kind === "Limit" ? "XML limit exceeded" : "not well-formed XML"
-    return { ok: false, error: `${reason}${attachment ? ` (${attachment})` : ""}: ${(e as Error).message.split("\n")[0]}` }
+    return { ok: false, error: `${reason}${named}: ${(e as Error).message.split("\n")[0]}` }
   }
 }
 

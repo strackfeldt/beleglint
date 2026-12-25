@@ -6,7 +6,7 @@
 // read with certainty (malformed input, DOCTYPE, unusual names) yields undefined
 // and is left to the full parser in xml.ts, whose result treeOf turns into the same table.
 import type { Attr, Document, Element, Node } from "../dom.ts"
-import { checkName, checkTags } from "../xml-limits.ts"
+import { checkName, checkTags, countInText } from "../xml-limits.ts"
 
 /** Text directly inside an element: one run, several runs (split by elements or comments), not blank. */
 export const TEXT = 1
@@ -280,8 +280,6 @@ const textBetween = (s: string, from: number, to: number): string => {
   return out
 }
 
-/** Beyond this, libxml2's limits could matter: the document is read here, but its schema check is left to libxml2. */
-const PLAIN_LENGTH = 8_000_000
 const MAX_DEPTH = 200
 const MAX_NAME = 1000
 /** URIs that are certainly valid; libxml2 checks those of namespaces, and rejects relative ones. */
@@ -351,8 +349,9 @@ export const parseTree = (xml: string, maxTags = Infinity): Tree | undefined => 
     if (encoding !== undefined && !ENCODINGS.test(encoding)) return undefined
     i = m[0].length
   }
-  const t = new Tree(s, Math.max(64, length >> 4))
-  t.plain = length <= PLAIN_LENGTH && (encoding === undefined || /^utf-8$/i.test(encoding))
+  // One row for 16 characters, but a long document is mostly attachments. The table grows if not.
+  const t = new Tree(s, Math.min(Math.max(64, length >> 4), 1 << 20))
+  t.plain = encoding === undefined || /^utf-8$/i.test(encoding)
   // "]]>" may only end a CDATA section; look closer only if it occurs at all.
   let cdataEnd = s.indexOf("]]>")
   // The next one from the current position on; searching again for every value would be quadratic.
@@ -384,7 +383,7 @@ export const parseTree = (xml: string, maxTags = Infinity): Tree | undefined => 
   let current = 0
   let rootSeen = false
   let size = 1
-  let tags = 0
+  let tags = countInText(s, maxTags)
   // For the attributes of the current tag.
   let declarations: Map<string, string> | undefined
   const raws: string[] = []

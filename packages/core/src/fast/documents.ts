@@ -37,8 +37,7 @@ export const parseDocument = (xml: string, bytes?: Uint8Array, maxTags = Infinit
   const tree = parseTree(xml, maxTags)
   if (!tree) return parseOther(xml, maxTags)
   tree.bytes = bytes
-  // libxml2 has limits of its own for very long input.
-  if (!bytes || bytes.length > 9_000_000) tree.plain = false
+  if (!bytes) tree.plain = false
   const doc = new Document()
   Object.defineProperty(doc, "childNodes", {
     configurable: true,

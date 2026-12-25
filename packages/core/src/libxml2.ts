@@ -63,9 +63,14 @@ const isMistaken = (message: string): boolean => {
   })
 }
 
-const parse = (xml: Uint8Array) =>
-  // Whether an xml:id is a name and occurs only once is no question of being well-formed.
-  XmlDocument.fromBuffer(xml, { option: ParseOption.XML_PARSE_SKIP_IDS })
+/**
+ * SKIP_IDS: whether an xml:id is a name and occurs only once is no question of being well-formed.
+ * HUGE: otherwise texts may only have 10 MB. xml-limits.ts says what protects us instead.
+ * NOCDATA: the schema check joins all parts of a text one by one, and this makes its CDATA sections one part
+ * with what is around them.
+ */
+const OPTIONS = { option: ParseOption.XML_PARSE_SKIP_IDS | ParseOption.XML_PARSE_HUGE | ParseOption.XML_PARSE_NOCDATA }
+const parse = (xml: Uint8Array) => XmlDocument.fromBuffer(xml, OPTIONS)
 const unreadable = (e: unknown) => (e instanceof XmlParseError ? new UnreadableError(e.message.trim().split("\n")[0], { cause: e }) : e)
 
 /**

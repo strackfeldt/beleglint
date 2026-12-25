@@ -1,10 +1,15 @@
 // How large an invoice may be. The size of the XML says little: attachments take up no more than their
 // length, but every tag and attribute takes up many times its own. So these are counted, by both
 // parsers while they read, and wherever the XML comes from.
+//
+// libxml2 runs without its own limits for depth, names and entities, because they come with one of 10 MB
+// for a text, which attachments exceed. It only sees what our parsers have read, so they limit all that:
+// names and depth here, and entities, as documents with a DOCTYPE are rejected.
 
 /**
- * Elements, attributes, comments and processing instructions. A line usually has around 25, and a very
- * detailed one 110, so 10,000 lines always fit. An invoice of this size takes 1 to 1.5 GB.
+ * Elements, attributes, comments, processing instructions, CDATA sections and references such as `&amp;`.
+ * A line usually has around 25, and a very detailed one 110, so 10,000 lines always fit. An invoice of this
+ * size takes 1 to 1.5 GB.
  */
 export const MAX_TAGS = 1_500_000
 
@@ -29,6 +34,48 @@ export class TooManyTags extends XmlLimitError {
 export const checkTags = (count: number, max: number) => {
   if (count > max) throw new TooManyTags(max)
 }
+
+/** The CDATA sections and references of a document: the parsers begin to count from here. */
+export const countInText = (xml: string, max: number): number => {
+  let count = 0
+  for (const start of ["&", "<![CDATA["]) for (let i = xml.indexOf(start); i >= 0 && count <= max; i = xml.indexOf(start, i + 1)) count++
+  checkTags(count, max)
+  checkPieces(xml)
+  return count
+}
+
+/** Characters that libxml2 may copy to join texts, which takes it up to 3 seconds. */
+const MAX_JOINED = 3e10
+
+/**
+ * Comments and processing instructions cut a text into pieces. The schema check of libxml2 joins them one by
+ * one, and goes through all it has so far each time. What looks like a comment in a CDATA section counts, too.
+ */
+const checkPieces = (xml: string) => {
+  let joined = 0
+  /** Where the text began, and where its last piece did. */
+  let start = 0
+  let piece = 0
+  let [comment, instruction] = [xml.indexOf("<!--"), xml.indexOf("<?", 1)]
+  while (comment >= 0 || instruction >= 0) {
+    const isComment = comment >= 0 && (instruction < 0 || comment < instruction)
+    const at = isComment ? comment : instruction
+    if (xml.indexOf("<", piece) < at) start = xml.lastIndexOf(">", at) + 1
+    joined += at - start
+    if (joined > MAX_JOINED) throw new XmlLimitError("a long text has very many comments or processing instructions inside")
+    const end = xml.indexOf(isComment ? "-->" : "?>", at + 2)
+    if (end < 0) return
+    piece = end + (isComment ? 3 : 2)
+    if (comment >= 0 && comment < piece) comment = xml.indexOf("<!--", piece)
+    if (instruction >= 0 && instruction < piece) instruction = xml.indexOf("<?", piece)
+  }
+}
+
+/**
+ * Bytes of XML, enough for attachments of 180 MB. libxml2 has at most 2 GB of memory, needs several times
+ * the size of the file, and libxml2-wasm does not notice when there is none left.
+ */
+export const MAX_XML = 250 * 1024 * 1024
 
 export const checkName = (length: number) => {
   if (length > MAX_NAME) throw new XmlLimitError(`a name or namespace has more than ${MAX_NAME.toLocaleString("en")} characters`)
@@ -57,7 +104,7 @@ const isDeclaration = (xml: string, at: number) => {
  * Whether the XML is well-formed is not looked at. Stops at a DOCTYPE, which that parser rejects.
  */
 export const checkLimits = (xml: string, maxTags: number) => {
-  let tags = 0
+  let tags = countInText(xml, maxTags)
   let depth = 0
   // The XML declaration is none of the processing instructions.
   const start = /^\uFEFF?<\?xml[ \t\r\n]/.test(xml) ? xml.indexOf("?>") : 0

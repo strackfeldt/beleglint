@@ -145,6 +145,9 @@ export interface RunOptions {
   readonly hooks?: RunHooks
 }
 
+/** Messages repeat the value, which can be a whole attachment. */
+const short = (message: string) => (message.length > 1000 ? `${message.slice(0, 1000)}…` : message)
+
 /** libxml2's errors, and those that it does not know. Each of its errors is for one place, of which several can have the same value. */
 const schemaErrors = (c: Extract<CompiledStep, { kind: "xsd" }>, tree: Tree, bytes: Uint8Array, doc: Document): ReadonlyArray<{ readonly message: string; readonly line?: number }> => {
   if (tree.bytes === bytes && c.isValid?.(tree)) return []
@@ -181,7 +184,7 @@ export const runRuleSet = (compiled: CompiledRuleSet, bytes: Uint8Array, doc: Do
       const tree = treeOfDocument(doc)
       const errors = schemaErrors(c, tree, bytes, doc)
       for (const err of errors)
-        findings.push({ ruleId: "XSD", severity: severityOf(ruleSet, "XSD", "error"), declared: "error", message: err.message, ...(err.line ? { line: err.line } : {}), step: c.step.name })
+        findings.push({ ruleId: "XSD", severity: severityOf(ruleSet, "XSD", "error"), declared: "error", message: short(err.message), ...(err.line ? { line: err.line } : {}), step: c.step.name })
       xsdFailed ||= errors.length > 0
       steps.push({ name: c.step.name, kind: "xsd", file: c.step.schema, status: errors.length ? "failed" : "passed", durationMs: performance.now() - t0 })
       continue

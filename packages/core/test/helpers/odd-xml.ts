@@ -36,6 +36,11 @@ export const known: Readonly<Record<string, readonly [() => string, string]>> = 
   "long values that are compared with each other": [() => ubl.replace(SUBTOTAL, () => many(1500, (i) => SUBTOTAL.replace(/(<cac:TaxCategory>\s*<cbc:ID>)[^<]*/, `$1${long(18_000, i)}`))), "ok"],
   "very many wrong URIs": [() => ubl.replace("<cac:AccountingSupplierParty>", (tag) => many(150_000, (i) => `<cac:AdditionalDocumentReference><cbc:ID schemeURI="http://a#b#${i}">1</cbc:ID></cac:AdditionalDocumentReference>\n`) + tag), "ok"],
   "very many wrong dates": [() => ubl.replace("<cac:AccountingSupplierParty>", (tag) => many(150_000, () => "<cac:AdditionalDocumentReference><cbc:ID>1</cbc:ID><cbc:IssueDate>x</cbc:IssueDate></cac:AdditionalDocumentReference>\n") + tag), "ok"],
+  // Only libxml2 can say what is wrong with these, and it joins the pieces of a text one by one.
+  "a text of very many CDATA sections": [() => inUbl(`<x>${"a<![CDATA[b]]>".repeat(1_400_000)}</x>`), "ok"],
+  "a long text of very many references": [() => inUbl(`<x>${"a".repeat(50_000_000)}${"a&#65;".repeat(1_400_000)}</x>`), "ok"],
+  "a text with very many comments": [() => inUbl(`<x>${"a<!---->".repeat(1_400_000)}</x>`), "very many comments"],
+  "a long text with many instructions": [() => inUbl(`<x>${"a".repeat(100_000_000)}${"a<?b?>".repeat(2000)}</x>`), "very many comments"],
   "a tag that never ends": [() => `<a ${" ".repeat(50_000_000)}`, "not well-formed"],
   "quotes that never end": [() => `<é ${`a="' `.repeat(5_000_000)}`, "not well-formed|tags and attributes"],
 }
