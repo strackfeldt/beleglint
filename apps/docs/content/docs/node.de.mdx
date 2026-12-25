@@ -1,0 +1,68 @@
+---
+title: Node.js
+description: Hochgeladene Rechnungen in einem Node-Server prüfen.
+---
+
+In Node findet beleglint seine Regeldateien selbst. Du musst nichts kopieren oder einstellen.
+
+## 1. Installieren
+
+```package-install
+npm install beleglint
+```
+
+Node ab Version 20.6. Wie du eine einzelne Datei in einem Skript prüfst, steht im [Schnellstart](/de/docs#eine-datei-prüfen).
+
+## 2. Uploads prüfen
+
+Dieser Server braucht kein weiteres Paket. Er nimmt eine XML- oder PDF-Datei entgegen und antwortet mit dem [Prüfbericht](/de/docs/report) als JSON:
+
+```js title="server.mjs"
+import { createServer } from "node:http"
+import { buffer } from "node:stream/consumers"
+import { createValidator, InputError, NoMatchingRuleSet } from "beleglint"
+
+const validator = createValidator()
+// optional: vor der ersten Anfrage kompilieren
+await validator.warmUp("xrechnung-ubl-invoice")
+
+const server = createServer(async (request, response) => {
+  const reply = (status, body) => {
+    response.writeHead(status, { "content-type": "application/json" })
+    response.end(JSON.stringify(body))
+  }
+  if (request.method !== "POST") return reply(405, { error: "Use POST" })
+  try {
+    reply(200, await validator.validate(await buffer(request)))
+  } catch (error) {
+    // Es liegt an der Datei, nicht am Server.
+    if (error instanceof InputError || error instanceof NoMatchingRuleSet) {
+      return reply(422, { error: error.message })
+    }
+    console.error(error)
+    reply(500, { error: "The invoice could not be checked" })
+  }
+})
+
+server.listen(3000, "127.0.0.1") // nur von diesem Computer aus erreichbar
+```
+
+Erstelle den Validator einmal und behalte ihn. Er kompiliert die Regeln bei der ersten Rechnung einer Art und verwendet sie danach wieder.
+
+Auch eine ungültige Rechnung bekommt eine normale Antwort, mit `"valid": false` im Bericht. Nur Dateien, die sich gar nicht prüfen lassen, landen in `catch`, zum Beispiel ein PDF ohne eingebettete Rechnung. [Alle Fehler](/de/docs/errors)
+
+## 3. Ausprobieren
+
+Starte den Server, lade die [fehlerhafte Beispielrechnung](/samples/broken.xml) herunter und schicke sie aus einem zweiten Terminal:
+
+```sh
+node server.mjs
+```
+
+```sh
+curl --data-binary @broken.xml http://127.0.0.1:3000
+```
+
+Der Server liest jeden Upload in den Speicher. Begrenze die Größe der Uploads, bevor du `"127.0.0.1"` entfernst und andere Computer darauf zugreifen lässt.
+
+In einem Framework ändert sich nur, wie du die Datei liest: Übergib die Bytes des Uploads an `validator.validate`.
