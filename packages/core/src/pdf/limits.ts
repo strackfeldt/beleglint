@@ -9,6 +9,8 @@ export const MAX_STREAM = 100 * MB
 export const MAX_UNPACKED = 200 * MB
 /** Estimated size of the objects that are in memory at the same time. */
 export const MAX_OBJECTS = 250 * MB
+/** Of those that are only looked at. The runtime may not free the last one before the next one is read. */
+const MAX_PASSING = 125 * MB
 /**
  * Tags and attributes of the invoice, estimated by counting "<" and "=". A line usually has 50 to 100, and very
  * detailed ones 270, so 10,000 lines always fit. Validating an invoice of this size takes about 1 GB.
@@ -57,7 +59,7 @@ export class Budget {
     this.passingBytes += bytes
     // Creating something takes longer than looking at it.
     this.visit(bytes / 8)
-    if (this.keptBytes + this.passingBytes > MAX_OBJECTS) this.stop("it has too many objects")
+    if (this.passingBytes > MAX_PASSING || this.keptBytes + this.passingBytes > MAX_OBJECTS) this.stop("it has too many objects")
   }
 
   /** Whatever `read` counts stays in memory. */

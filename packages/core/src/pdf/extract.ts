@@ -642,7 +642,7 @@ class PdfObjects {
     const p = new Parser(this.b, this.budget, place.at)
     p.skipWs()
     const digits = p.token()
-    return /^\d+$/.test(digits) ? int(Number(digits)) : undefined
+    return /^\+?\d+$/.test(digits) ? int(Number(digits)) : undefined
   }
 
   /** The stated length of a stream if it ends there, or else the distance to its end. */

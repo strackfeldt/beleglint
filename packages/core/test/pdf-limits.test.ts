@@ -183,6 +183,15 @@ describe("large but real", () => {
     expect((await tagged(170_000, () => "trailer\n<< /Root 1 0 R >>\n%%EOF\n")).ok).toBe(true)
   })
 
+  it("reads a file whose length is an object of its own, also with a sign", async () => {
+    const xml = invoice("<a>endstream</a>")
+    for (const length of [`${xml.length}`, `+${xml.length}`])
+      for (const end of [table, () => "trailer\n<< /Root 1 0 R >>\n"]) {
+        const file = pdf([["<< /Type /Catalog /AF [2 0 R] >>"], ["<< /Type /Filespec /F (factur-x.xml) /EF << /F 3 0 R >> >>"], ["<< /Length 4 0 R >>\nstream\n", xml, "\nendstream"], [length]], end)
+        expect((await listAttachments(file)).map((a) => Buffer.from(a.bytes))).toEqual([xml])
+      }
+  })
+
   it("reads an invoice next to 90 MB of other attachments", async () => {
     const xml = readFileSync(new URL("fixtures/xrechnung.cii.xml", import.meta.url))
     const noise = new Uint8Array(45 * MB)

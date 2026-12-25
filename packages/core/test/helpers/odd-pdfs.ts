@@ -107,6 +107,7 @@ export const known: Readonly<Record<string, () => Uint8Array>> = {
   },
   "filters that leave the data as it is": () => file([CATALOG, filespec("(a.xml)", "3 0 R"), stream(`/Filter [${"/FlateDecode ".repeat(900_000)}]`, quine)]),
   "files that share one long name": () => file([CATALOG, packed("/Type /ObjStm /N 1 /First 7", `9999 0 (${"a".repeat(MB)})`), ...Array.from({ length: 3000 }, (_, i) => [filespec("9999 0 R", `${2 * i + 4} 0 R`), stream("", "a")]).flat()]),
+  "large objects, one after the other": () => members(100, `[${"<<>>".repeat(900_000)}]`),
   "very many files": () => file([CATALOG, ...Array.from({ length: 20_000 }, (_, i) => [filespec(`(${"a".repeat(200)}${i})`, `${2 * i + 3} 0 R`), stream("", "a")]).flat()]),
   "very many streams that are cut off": () => file([CATALOG, ...Array.from({ length: 15_000 }, () => stream("/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode", deflateSync(Buffer.from("5 0 null")).subarray(0, -6)))]),
   "very many objects": () => file([CATALOG, ["1 0 obj ".repeat(5 * MB)]]),
