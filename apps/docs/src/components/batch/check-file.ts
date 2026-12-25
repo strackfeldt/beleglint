@@ -1,6 +1,6 @@
 // Reads one file and has it checked, both within a time limit.
 import type { Report } from "beleglint"
-import type { startValidator } from "../checker/use-validator"
+import type { startValidator } from "../checker/start-validator.ts"
 import type { CheckError } from "../checker/validator.worker.ts"
 import { orAbort } from "./abort.ts"
 import { MAX_BYTES, type Picked } from "./files.ts"

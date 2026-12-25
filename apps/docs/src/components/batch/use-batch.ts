@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { startValidator } from "@/components/checker/use-validator"
+import { startValidator } from "@/components/checker/start-validator"
 import type { CheckError } from "@/components/checker/validator.worker.ts"
 import { checkFile, type Outcome } from "./check-file"
 import { collect, type Picked, type Source } from "./files"
@@ -54,8 +54,8 @@ export const useBatch = () => {
             const outcome = await checkFile(validator, files[i]!, signal)
             if ("error" in outcome) {
               const { error } = outcome
-              // Without the checker or the rules every other file would fail, too.
-              if (error.kind === "start" || error.kind === "rules") {
+              // Every other file would fail, too.
+              if (error.kind === "start" || error.kind === "rules" || error.kind === "outdated" || error.kind === "insecure") {
                 problem = error
                 return controller.abort()
               }

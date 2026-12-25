@@ -45,6 +45,9 @@ const en = {
   error: (e: CheckError): string => {
     if (e.kind === "start") return "The checker could not start. Reload the page and try again."
     if (e.kind === "crash") return "The check stopped unexpectedly. The file may be too large for this browser. Reload the page before you try again."
+    if (e.kind === "cancelled") return "The check was stopped. Try again."
+    if (e.kind === "insecure") return "This page needs a secure connection to check invoices. Open it with https:// at the start of the address."
+    if (e.kind === "outdated") return "There is a newer version of this page. Reload it to check with the current rules."
     if (e.kind === "rules") return `The rules could not be loaded. Check your connection, then reload the page and try again. (${e.message})`
     if (e.kind === "NoMatchingRuleSet") return `${en.noRuleSet(e)} Choose one manually.`
     if (e.kind === "RuleSetNotFound") return `Unknown rule set “${e.requested}”.`
@@ -95,6 +98,9 @@ export const text: Localized<CheckerText> = {
     error: (e) => {
       if (e.kind === "start") return "Die Prüfung konnte nicht starten. Lade die Seite neu und versuch es noch einmal."
       if (e.kind === "crash") return "Die Prüfung wurde unerwartet beendet. Vielleicht ist die Datei zu groß für diesen Browser. Lade die Seite neu, bevor du es noch einmal versuchst."
+      if (e.kind === "cancelled") return "Die Prüfung wurde beendet. Versuch es noch einmal."
+      if (e.kind === "insecure") return "Diese Seite braucht eine sichere Verbindung, um Rechnungen zu prüfen. Öffne sie mit https:// am Anfang der Adresse."
+      if (e.kind === "outdated") return "Es gibt eine neuere Version dieser Seite. Lade sie neu, um mit den aktuellen Regeln zu prüfen."
       if (e.kind === "rules") return `Die Regeln konnten nicht geladen werden. Prüf deine Verbindung, lade dann die Seite neu und versuch es noch einmal. (${e.message})`
       if (e.kind === "NoMatchingRuleSet") return `${text.de.noRuleSet(e)} Wähle selbst einen aus.`
       if (e.kind === "RuleSetNotFound") return `Unbekannter Regelsatz „${e.requested}“.`

@@ -1,4 +1,4 @@
-import type { startValidator } from "./use-validator"
+import type { startValidator } from "./start-validator.ts"
 
 type Validator = Pick<ReturnType<typeof startValidator>, "call" | "stop">
 
@@ -15,7 +15,7 @@ export const renewing = (start: () => Validator): Validator => {
       }
       const used = current
       const response = await used.call(...request)
-      if (used === current && !response.ok && response.error.kind === "rules") failed = true
+      if (used === current && !response.ok && (response.error.kind === "rules" || response.error.kind === "outdated")) failed = true
       return response
     },
     stop: () => current.stop(),

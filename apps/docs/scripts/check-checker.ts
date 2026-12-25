@@ -4,12 +4,13 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { createValidator, RuleFileError, type Report, type RuleSource } from "beleglint"
+import { createValidator, RuleFileError, type Manifest, type Report, type RuleSource } from "beleglint"
 import { checkFile } from "../src/components/batch/check-file.ts"
 import { collect, type Source } from "../src/components/batch/files.ts"
 import { renewing } from "../src/components/checker/renewing.ts"
 import type { Response } from "../src/components/checker/validator.worker.ts"
-import { verifiedRules } from "../src/components/checker/verified-rules.ts"
+import { startValidator } from "../src/components/checker/start-validator.ts"
+import { canVerify, OUTDATED, verifiedRules } from "../src/components/checker/verified-rules.ts"
 import { ruleFixes } from "../src/lib/rule-fixes.ts"
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
@@ -49,7 +50,107 @@ await assert.rejects(verified.file("not/in/the/manifest.sch"))
 const outdated = verifiedRules({ ...shipped, file: async () => new Uint8Array(3) }, shipped.file)
 const { path, bytes } = (await shipped.manifest()).files[0]!
 assert.equal((await outdated.file(path)).length, bytes)
+// A page that is still open gets the manifest of a newer deployment. What it does not know must not lead to a verdict.
+const manifest = await shipped.manifest()
+const key = (await createValidator().validate(valid)).ruleSet!
+const changed = (change: (ruleSet: Record<string, any>) => void) => {
+  const newer = structuredClone(manifest) as unknown as { ruleSets: Array<Record<string, any>> }
+  change(newer.ruleSets.find((r) => r.id === key.id && r.version === key.version)!)
+  return { ...shipped, manifest: async () => newer as unknown as Manifest }
+}
+const newer = {
+  "unknown step kind": (r) => r.steps.push({ kind: "json-schema", name: "New", file: "new.json" }),
+  "step kind named like an object's own function": (r) => r.steps.push({ kind: "toString", name: "New" }),
+  "unknown field of a step": (r) => (r.steps[1].variables = { strict: true }),
+  "unknown field of a rule set": (r) => (r.alsoRun = ["another"]),
+  "unknown field of the match": (r) => (r.match.unless = "true()"),
+} satisfies Record<string, (ruleSet: Record<string, any>) => void>
+for (const [name, change] of Object.entries(newer)) {
+  const source = changed(change)
+  await assert.rejects(createValidator({ rules: verifiedRules(source, source.file) }).validate(invalid), (e) => e instanceof RuleFileError && e.message === OUTDATED, name)
+}
+// The validator itself also refuses a kind it does not know.
+await assert.rejects(createValidator({ rules: changed(newer["unknown step kind"]) }).validate(invalid), RuleFileError)
+// More rule sets, sources or files are no problem.
+const more = { ...shipped, manifest: async () => ({ ...manifest, comment: "new", ruleSets: [...manifest.ruleSets, { ...manifest.ruleSets[0]!, id: "another" }] }) }
+assert.equal((await createValidator({ rules: verifiedRules(more, more.file) }).validate(invalid)).valid, false)
+
+// On a page without a secure connection, browsers leave out crypto.subtle.
+assert.ok(canVerify())
+const { crypto } = globalThis
+for (const value of [{}, undefined]) {
+  Object.defineProperty(globalThis, "crypto", { value, configurable: true })
+  assert.equal(canVerify(), false)
+}
+Object.defineProperty(globalThis, "crypto", { value: crypto, configurable: true })
 console.log("Rule files: ok")
+
+// --- Stopping a worker ------------------------------------------------------------------------
+
+{
+  const posted: unknown[] = []
+  let terminated = false
+  class FakeWorker {
+    onmessage?: (e: { data: unknown }) => void
+    onerror?: () => void
+    postMessage(message: unknown) {
+      assert.ok(!terminated, "sent something to a stopped worker")
+      posted.push(message)
+    }
+    terminate() {
+      terminated = true
+    }
+  }
+  let worker!: FakeWorker
+  Object.assign(globalThis, { Worker: class extends FakeWorker { constructor() { super(); worker = this } } })
+  const kindOf = async (response: Promise<Response>) => {
+    const r = await soon(response)
+    return r.ok ? "ok" : r.error.kind
+  }
+
+  // Both a request that was sent and those after the end are answered.
+  const running = startValidator()
+  worker.onmessage!({ data: { ready: true } })
+  const sent = running.call({ kind: "ruleSets" })
+  await tick()
+  assert.equal(posted.length, 1)
+  running.stop()
+  assert.equal(await kindOf(sent), "cancelled")
+  assert.equal(await kindOf(running.call({ kind: "ruleSets" })), "cancelled")
+  worker.onmessage!({ data: { id: 1, ok: true } }) // too late
+
+  // Stopped before it was ready, and in the same moment as it became ready.
+  for (const isReady of [false, true]) {
+    terminated = false
+    const starting = startValidator()
+    const waiting = [starting.call({ kind: "ruleSets" }), starting.call({ kind: "ruleSets" })]
+    if (isReady) worker.onmessage!({ data: { ready: true } })
+    starting.stop()
+    worker.onmessage!({ data: { ready: true } })
+    assert.deepEqual(await Promise.all(waiting.map(kindOf)), ["cancelled", "cancelled"])
+    await tick()
+  }
+  assert.equal(posted.length, 1)
+
+  // The case of the home page: one request fails, another is still running, and the next one starts a new worker.
+  terminated = false
+  const renewed = renewing(startValidator)
+  const old = worker
+  old.onmessage!({ data: { ready: true } })
+  const [failing, stuck] = [renewed.call({ kind: "ruleSets" }), renewed.call({ kind: "ruleSets" })]
+  await tick()
+  old.onmessage!({ data: { id: 1, ok: false, error: { kind: "rules", message: "" } } })
+  assert.equal(await kindOf(failing), "rules")
+  const again = renewed.call({ kind: "ruleSets" })
+  assert.equal(await kindOf(stuck), "cancelled")
+  assert.ok(terminated && worker !== old)
+  terminated = false // the new one runs
+  worker.onmessage!({ data: { ready: true } })
+  await tick()
+  worker.onmessage!({ data: { id: 1, ok: true } })
+  assert.equal(await kindOf(again), "ok")
+}
+console.log("Stopping a worker: ok")
 
 // --- Trying again after the rules could not be loaded -----------------------------------------
 

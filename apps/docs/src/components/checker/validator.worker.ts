@@ -2,7 +2,7 @@
 // the files of the rule set a document needs — and compiled rule sets stay cached in the worker.
 import { createValidator, InputError, NoMatchingRuleSet, RuleFileError, RuleSetCompileError, RuleSetNotFound, rulesFromUrl, type Report, type RuleSet, type ValidateOptions } from "beleglint"
 import { bySeverity } from "./severity"
-import { verifiedRules } from "./verified-rules"
+import { canVerify, OUTDATED, verifiedRules } from "./verified-rules"
 
 export type Request =
   | { readonly id: number; readonly kind: "validate"; readonly bytes: Uint8Array; readonly options: ValidateOptions; readonly maxFindings?: number }
@@ -19,6 +19,12 @@ export type CheckError =
   | { readonly kind: "start" }
   /** It started, but has crashed since. */
   | { readonly kind: "crash" }
+  /** It was stopped before it answered. */
+  | { readonly kind: "cancelled" }
+  /** The rules cannot be verified without a secure connection. */
+  | { readonly kind: "insecure" }
+  /** The rules are from a newer deployment than this page. */
+  | { readonly kind: "outdated" }
   | { readonly kind: "NoMatchingRuleSet"; readonly specificationId?: string; readonly profile?: string }
   | { readonly kind: "RuleSetNotFound"; readonly requested: string }
   | { readonly kind: "InputError" | "rules" | "other"; readonly message: string }
@@ -46,6 +52,7 @@ const describeError = (e: unknown): CheckError => {
   if (e instanceof NoMatchingRuleSet)
     return { kind: "NoMatchingRuleSet", ...(e.specificationId ? { specificationId: short(e.specificationId) } : {}), ...(e.profile ? { profile: e.profile } : {}) }
   if (e instanceof RuleSetNotFound) return { kind: "RuleSetNotFound", requested: e.requested }
+  if (e instanceof RuleFileError && e.message === OUTDATED) return { kind: "outdated" }
   // Rules that do not compile were not delivered correctly, for example by a proxy that answers with a page of its own.
   const rules = e instanceof RuleFileError || e instanceof RuleSetCompileError
   return { kind: e instanceof InputError ? "InputError" : rules ? "rules" : "other", message: short(e instanceof Error ? e.message : String(e)) }
@@ -71,6 +78,7 @@ const trim = (report: Report, max: number): Report => ({
 
 self.onmessage = async (ev: MessageEvent<Request>) => {
   const req = ev.data
+  if (!canVerify()) return post({ id: req.id, ok: false, error: { kind: "insecure" } })
   try {
     if (req.kind === "ruleSets") {
       const [ruleSets, manifest] = await Promise.all([validator.ruleSets(), validator.manifest()])

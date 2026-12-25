@@ -1,4 +1,30 @@
-import type { Manifest, RuleSource } from "beleglint"
+import type { Manifest, RuleSet, RuleSource } from "beleglint"
+
+/** Message of the error for a manifest that is newer than this code. */
+export const OUTDATED = "this page is older than the rules"
+
+type Fields<T> = Readonly<Record<keyof T, true>>
+type Step<Kind> = Extract<RuleSet["steps"][number], { readonly kind: Kind }>
+const ruleSetFields: Fields<RuleSet> = {
+  id: true, version: true, title: true, syntax: true, match: true, spec: true, validFrom: true, validUntil: true, releasedAt: true,
+  steps: true, severityOverrides: true, origin: true, kositComparable: true,
+}
+const matchFields: Fields<RuleSet["match"]> = { xpath: true, namespaces: true }
+const stepFields: { readonly [K in RuleSet["steps"][number]["kind"]]: Fields<Step<K>> } = {
+  xsd: { kind: true, name: true, schema: true, files: true },
+  schematron: { kind: true, name: true, file: true, includes: true, phase: true },
+}
+const onlyHas = (value: object, fields: object | undefined) => fields !== undefined && Object.keys(value).every((key) => Object.hasOwn(fields, key))
+
+/**
+ * A page that is still open gets the manifest of a newer deployment. beleglint ignores fields it does not know,
+ * but they could change what a rule set checks.
+ */
+const isUnderstood = ({ ruleSets }: Manifest) =>
+  ruleSets.every((r) => onlyHas(r, ruleSetFields) && onlyHas(r.match, matchFields) && r.steps.every((step) => onlyHas(step, Object.hasOwn(stepFields, step.kind) ? stepFields[step.kind] : undefined)))
+
+/** Browsers only offer checksums on pages with a secure connection (HTTPS or localhost). */
+export const canVerify = () => globalThis.crypto?.subtle !== undefined
 
 const hex = (buffer: ArrayBuffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("")
 
@@ -12,7 +38,10 @@ const hex = (buffer: ArrayBuffer) => [...new Uint8Array(buffer)].map((b) => b.to
 export const verifiedRules = (source: RuleSource, reload: RuleSource["file"]): RuleSource => {
   let manifest: Promise<Manifest> | undefined
   const load = () => {
-    const loading = (manifest ??= source.manifest())
+    const loading = (manifest ??= source.manifest().then((m) => {
+      if (!isUnderstood(m)) throw new Error(OUTDATED)
+      return m
+    }))
     loading.catch(() => manifest === loading && (manifest = undefined))
     return loading
   }
