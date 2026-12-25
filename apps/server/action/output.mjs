@@ -78,28 +78,40 @@ const labels = { valid: "✅ valid", invalid: "❌ invalid", incomplete: "⚠️
 const cell = (text) => text.replace(/\s+/g, " ").replace(/[&<>|\\`*_{}[\]()#+!~@:]/g, (c) => `&#${c.charCodeAt(0)};`)
 
 const MAX_ROWS = 100
-/** GitHub drops a summary of more than 1 MB. */
-const MAX_LENGTH = 400_000
+/** In bytes. GitHub drops a summary of more than 1 MiB; the rest is room for the lines that say what is missing. */
+const MAX_SIZE = 1_000_000
 
 /** @param {ReadonlyArray<{ file: string, status: keyof typeof labels, findings: Shown[] }>} files */
 export const summaryOf = (files) => {
-  const valid = files.filter((f) => f.status === "valid").length
-  let text = `## Invoices\n\n${valid} of ${files.length} valid\n\n`
+  let text = ""
+  let size = 0
+  const add = (part) => {
+    text += part
+    size += Buffer.byteLength(part)
+  }
+  const fits = (part) => size + Buffer.byteLength(part) <= MAX_SIZE
+
+  add(`## Invoices\n\n${files.filter((f) => f.status === "valid").length} of ${files.length} valid\n\n`)
   let left = 0
   // Whatever needs attention comes first and is never cut off by a long list of valid files.
   for (const { file, status, findings } of files.toSorted((a, b) => Number(a.status === "valid") - Number(b.status === "valid"))) {
-    if (text.length > MAX_LENGTH) {
+    const heading = `**${cell(file)}**: ${labels[status]}\n\n`
+    if (!fits(heading)) {
       left++
       continue
     }
-    text += `**${cell(file)}**: ${labels[status]}\n\n`
+    add(heading)
     if (!findings.length) continue
-    text += "| Severity | Rule | Line | Message |\n| --- | --- | --- | --- |\n"
+    add("| Severity | Rule | Line | Message |\n| --- | --- | --- | --- |\n")
+    let shown = 0
     for (const { severity, title, message, line, rule } of findings.slice(0, MAX_ROWS)) {
       const name = rule && /^[\w.-]+$/.test(title) ? `[${title}](https://beleglint.vercel.app/rules/${title})` : cell(title)
-      text += `| ${severity} | ${name} | ${line ?? ""} | ${cell(message.slice(0, 1000))} |\n`
+      const row = `| ${severity} | ${name} | ${line ?? ""} | ${cell(message.slice(0, 1000))} |\n`
+      if (!fits(row)) break
+      add(row)
+      shown++
     }
-    text += findings.length > MAX_ROWS ? `\n${findings.length - MAX_ROWS} more\n\n` : "\n"
+    add(shown < findings.length ? `\n${findings.length - shown} more\n\n` : "\n")
   }
   return left ? `${text}${left} more files are not shown.\n` : text
 }

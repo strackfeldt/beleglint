@@ -110,4 +110,20 @@ describe("the action", () => {
     expect(summary).toMatch(/\d+ more files are not shown\.\n$/)
     expect(summary.indexOf("**1.xml**")).toBeGreaterThan(0)
   })
+
+  it.each(["日", "|", "😀"])("measures the summary in bytes and after escaping: %s", (character) => {
+    const finding = { severity: "error" as const, title: "X", message: character.repeat(5000) }
+    const files = Array.from({ length: 300 }, (_, i) => ({ file: `${character.repeat(80)}${i}.xml`, status: "invalid" as const, findings: Array.from({ length: 150 }, () => finding) }))
+    for (const count of [1, 2, 4, 300]) {
+      const summary = summaryOf(files.slice(0, count))
+      expect(Buffer.byteLength(summary)).toBeLessThan(1024 * 1024)
+      // Every finding is either shown or counted, and so is every file.
+      const shown = summary.match(/^\| error /gm)!.length
+      const more = [...summary.matchAll(/^(\d+) more$/gm)].reduce((sum, m) => sum + Number(m[1]), 0)
+      const listed = summary.match(/: ❌ invalid$/gm)!.length
+      const left = Number(/^(\d+) more files are not shown\.$/m.exec(summary)?.[1] ?? 0)
+      expect(shown + more).toBe(listed * 150)
+      expect(listed + left).toBe(count)
+    }
+  })
 })
