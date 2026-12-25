@@ -60,14 +60,15 @@ const isMistaken = (message: string): boolean => {
   })
 }
 
-export const schemaErrors = (validator: XsdValidator, bytes: Uint8Array): Array<{ message: string; line?: number }> => {
+/** @param corrected whether to leave out errors that are mistaken; for shipped schemas */
+export const schemaErrors = (validator: XsdValidator, bytes: Uint8Array, corrected: boolean): Array<{ message: string; line?: number }> => {
   const xdoc = XmlDocument.fromBuffer(bytes)
   try {
     validator.validate(xdoc)
     return []
   } catch (e) {
     if (!(e instanceof XmlValidateError)) throw e
-    return e.details.map((d) => ({ message: d.message.trim(), ...(d.line ? { line: d.line } : {}) })).filter((d) => !isMistaken(d.message))
+    return e.details.map((d) => ({ message: d.message.trim(), ...(d.line ? { line: d.line } : {}) })).filter((d) => !corrected || !isMistaken(d.message))
   } finally {
     xdoc.dispose()
   }

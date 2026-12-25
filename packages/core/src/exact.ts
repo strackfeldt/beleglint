@@ -5,8 +5,8 @@
 // has doubles for them. Here a decimal is a number if that stands for it (fast/decimal.ts) and a Long
 // otherwise. A Long refuses to become a number: whatever part of fontoxpath does not know it fails,
 // and the report is incomplete instead of wrong.
-import { addParts, compareParts, float, multiplyParts, numberOf, parseDecimal, partsOf, strip, type Parts } from "./fast/decimal.ts"
-import { compareText, doubleText, globalPattern, normalizeSpace, split, substring, trim } from "./fast/text.ts"
+import { addParts, compareParts, float, multiplyParts, numberOf, parseDecimal, partsOf, strip, withoutZeros, type Parts } from "./fast/decimal.ts"
+import { compareText, doubleText, globalPattern, lowerCase, normalizeSpace, split, substring, translatePattern, trim, upperCase } from "./fast/text.ts"
 
 /** Longer numbers would take too long to calculate with. */
 const MAX_DIGITS = 5000
@@ -50,7 +50,7 @@ const readDecimal = (s: string): Decimal | undefined => {
   const m = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))$/.exec(s)
   if (!m) return undefined
   const whole = (m[2] ?? "").replace(/^0+/, "")
-  const fraction = (m[3] ?? m[4] ?? "").replace(/0+$/, "")
+  const fraction = withoutZeros(m[3] ?? m[4] ?? "")
   if (whole.length + fraction.length > MAX_DIGITS) throw new NumberError("FOAR0002: number with too many digits")
   const digits = BigInt(whole + fraction || "0")
   return make([m[1] === "-" ? -digits : digits, fraction.length])
@@ -247,8 +247,14 @@ const convert = (value: Decimal, from: NumberType, to: NumberType): Decimal => {
   if (to === 3) return toDouble(value)
   if (isDecimal(from)) return to === 5 ? truncate(value) : value
   if (!Number.isFinite(value)) throw new Error(`FOCA0002: Can not cast ${value as number} to xs:decimal`)
-  const exact = fromDouble(value as number)
-  return to === 5 ? truncate(exact) : exact
+  return to === 5 ? wholeOfDouble(value as number) : fromDouble(value as number)
+}
+
+/** Of a double: every digit up to 2^63, and then those that Saxon would write. */
+const wholeOfDouble = (x: number): Decimal => {
+  // The largest xs:long.
+  if (x === 2 ** 63) return make([9223372036854775807n, 0])
+  return truncate(x < 2 ** 63 && x >= -(2 ** 63) ? fromDouble(x) : make(partsOf(x)))
 }
 
 /** The type in which two numbers are compared and calculated with. */
@@ -273,10 +279,7 @@ const calculate = (op: Operator, a: Numeric, b: Numeric): Numeric => {
     if (y === 0) return zero()
     if (Number.isNaN(x) || Number.isNaN(y) || !Number.isFinite(x)) throw new NumberError("FOAR0002: One of the operands of idiv is NaN or the first operand is (-)INF")
     const quotient = Number.isFinite(y) ? x / y : 0
-    const q = type === 6 ? Math.fround(quotient) : quotient
-    if (q === 2 ** 63) return { type: 5, value: make([9223372036854775807n, 0]) }
-    // Of larger doubles, Saxon takes the digits that it would write.
-    return { type: 5, value: truncate(q < 2 ** 63 && q >= -(2 ** 63) ? fromDouble(q) : make(partsOf(q))) }
+    return { type: 5, value: wholeOfDouble(type === 6 ? Math.fround(quotient) : quotient) }
   }
   const value = BINARY[op](x, y)
   return { type, value: type === 6 ? Math.fround(value) : value }
@@ -290,7 +293,8 @@ const order = (a: { readonly type: number; readonly value: Value }, b: { readonl
   if (typeof x === "string" && typeof y === "string") return compareText(x, y)
   if (typeof x === "boolean" || typeof y === "boolean") return Number(x) - Number(y)
   if (isDecimal(a.type as NumberType) && isDecimal(b.type as NumberType)) return typeof x === "number" && typeof y === "number" ? x - y : compareParts(partsFrom(x as Decimal), partsFrom(y as Decimal))
-  const type = common(a.type as NumberType, b.type as NumberType)
+  // Saxon does not make an integer on the left a float for that, but both doubles.
+  const type = a.type === 5 && b.type === 6 ? 3 : common(a.type as NumberType, b.type as NumberType)
   const [p, q] = [convert(x as Decimal, a.type as NumberType, type) as number, convert(y as Decimal, b.type as NumberType, type) as number]
   return p < q ? -1 : p > q ? 1 : p === q ? 0 : NaN
 }
@@ -339,6 +343,19 @@ const regex = (pattern: string): RegExp => {
   return re
 }
 
+/** For fn:matches. `compile` is that of xspattern, for what translatePattern leaves out. */
+const matcher = (pattern: string, compile: (pattern: string) => (s: string) => boolean): ((s: string) => boolean) => {
+  const re = translatePattern(pattern)
+  if (re) return (s) => re.test(s)
+  const test = compile(pattern)
+  if (!/\\[dDwWpP]/.test(pattern)) return test
+  return (s) => {
+    // It has the categories of a newer Unicode than Saxon. These are the same in both.
+    if (/[^\0-\u036f\u2010-\u2027\u20ac]/.test(s)) throw new NumberError(`the pattern ${pattern} is not supported for all characters of this text`)
+    return test(s)
+  }
+}
+
 /** fn:replace: `$1` is a group, `$0` the whole match, and `\` stands before a literal `$` or `\`. */
 const replace = (s: string, pattern: string, replacement: string): string => {
   const re = regex(pattern)
@@ -354,7 +371,7 @@ const replace = (s: string, pattern: string, replacement: string): string => {
       const digits = /^\d+/.exec(replacement.slice(i + 1))?.[0]
       if (!digits) throw new Error(`FORX0004: invalid replacement: ${replacement}`)
       // Of the digits, as many count as give the number of a group; the first one always does.
-      let n = digits.length
+      let n = digits[0] === "0" ? 1 : digits.length
       while (n > 1 && Number(digits.slice(0, n)) > groups) n--
       parts.push(Number(digits.slice(0, n)))
       i += n
@@ -395,6 +412,12 @@ export const exact = {
     return HOLDS[op]!(order)
   },
   equal: (a: Numeric, b: Numeric) => order(a, b) === 0,
+  /** For fn:distinct-values and the like, where Saxon has other rules than anywhere else for a float or a long decimal. */
+  same: (a: Numeric, b: Numeric) => {
+    if (isDecimal(a.type) !== isDecimal(b.type) && (a.type === 6 || b.type === 6 || typeof a.value !== "number" || typeof b.value !== "number"))
+      throw new NumberError("FOAR0002: xs:float, or a long number and xs:double, are not supported together with other numbers here")
+    return order(a, b) === 0
+  },
   isTrue: (x: Decimal) => typeof x !== "number" || (x !== 0 && !Number.isNaN(x)),
   negative: (x: Numeric): Decimal => (isDecimal(x.type) ? negative(x.value) : -(x.value as number)),
   abs: (x: Numeric): Decimal => abs(x.value),
@@ -409,6 +432,16 @@ export const exact = {
     const year = BigInt(m[1] ?? 4)
     return m[2] !== "02" || m[3] !== "29" || (year % 4n === 0n && (year % 100n !== 0n || year % 400n === 0n))
   },
+  /** Saxon counts nanoseconds. */
+  fraction: (s: string): number => {
+    if (s.length > 10) throw new NumberError("FODT0001: more than 9 digits of a second are not supported")
+    return parseFloat(s)
+  },
+  // The addition makes up for the error of the double, as in 0.579 * 1000.
+  milliseconds: (fraction: number): number => Math.floor(fraction * 1000 + 1e-6),
+  isWhole: (...fractions: ReadonlyArray<number>): void => {
+    if (fractions.some((f) => Math.abs(f * 1000 - Math.round(f * 1000)) > 1e-6)) throw new NumberError("FODT0002: the difference of times with more than milliseconds is not supported")
+  },
   formatInteger: (x: Decimal, picture: string) => {
     const digits = /^#*(\d+)$/.exec(picture)?.[1]
     if (!digits) throw new Error(`fn:format-integer does not support the picture ${picture}`)
@@ -418,6 +451,9 @@ export const exact = {
   },
   compareText,
   normalizeSpace,
+  upperCase,
+  lowerCase,
+  matcher,
   substring,
   tokenize: (s: string, pattern: string) => split(s, regex(pattern)),
   replace,

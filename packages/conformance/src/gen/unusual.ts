@@ -73,7 +73,7 @@ export const unusualVariants = (base: ReadonlyArray<CorpusItem>, ruleSets: Reado
       }
       if (value.length < 2000) {
         const changes = e.localName!.endsWith("BinaryObject") ? BINARY : isNumber(e, value) ? NUMBERS : /^\d{4}-\d\d-\d\d$|^\d{8}$/.test(value) ? DATES : TEXTS
-        attempt(place, changes, changes === BINARY ? BINARY.length : changes === DATES ? 1 : 2, (v) => (e.textContent = v), value)
+        attempt(place, changes, changes === BINARY ? BINARY.length : 2, (v) => (e.textContent = v), value)
         e.textContent = old
       }
       for (const a of e.attributes.filter((a) => !a.name.startsWith("xmlns"))) {

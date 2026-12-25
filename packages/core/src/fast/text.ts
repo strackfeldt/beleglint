@@ -1,10 +1,19 @@
 // Text as XPath sees it, where JavaScript has other rules: what counts as white space, how strings
 // are ordered, regular expressions, and how a double is written.
+import { DIGITS, TO_LOWER, TO_UPPER, WORDS } from "./characters.ts"
 
 /** Whether white space in XML: space, tab, carriage return and line feed, and nothing else. */
 export const isBlank = (s: string): boolean => !/[^ \t\n\r]/.test(s)
 
-export const trim = (s: string): string => s.replace(/^[ \t\n\r]+/, "").replace(/[ \t\n\r]+$/, "")
+const isBlankCode = (c: number) => c === 32 || c === 10 || c === 13 || c === 9
+export const trim = (s: string): string => {
+  // Not /\s+$/, which looks at all white space inside again and again.
+  let end = s.length
+  while (end > 0 && isBlankCode(s.charCodeAt(end - 1))) end--
+  let start = 0
+  while (start < end && isBlankCode(s.charCodeAt(start))) start++
+  return s.slice(start, end)
+}
 
 export const normalizeSpace = (s: string): string => {
   // Nothing to do for a value without white space other than single inner spaces.
@@ -60,9 +69,51 @@ export const doubleText = (x: number): string => {
 
 // XML Schema regular expressions to JavaScript, for the constructs both share. JavaScript also takes
 // braces and brackets that mean nothing for themselves, which is an error in XPath.
-const ESCAPES: Readonly<Record<string, string>> = { s: " \\t\\n\\r", d: "\\p{Nd}", w: "\\p{L}\\p{M}\\p{N}\\p{S}" }
-/** What \w leaves out. It is not the same as what \W is in JavaScript. */
-const NOT_W = "\\p{P}\\p{Z}\\p{C}"
+type Range = readonly [from: number, to: number]
+/** Reads what packages/conformance/src/characters.ts writes. */
+const rangesOf = (data: string): Range[] => {
+  const numbers = data.split(" ").map((n) => parseInt(n || "0", 36))
+  const out: Range[] = []
+  for (let i = 0, end = 0; i < numbers.length; i += 2) {
+    const from = end + numbers[i]!
+    end = from + numbers[i + 1]!
+    out.push([from, end])
+  }
+  return out
+}
+const inside = (ranges: ReadonlyArray<Range>) => ranges.map(([a, b]) => `\\u{${a.toString(16)}}${a === b ? "" : `-\\u{${b.toString(16)}}`}`).join("")
+const others = (ranges: ReadonlyArray<Range>): Range[] => {
+  const out: Range[] = []
+  let next = 0
+  for (const [a, b] of ranges) {
+    if (a > next) out.push([next, a - 1])
+    next = b + 1
+  }
+  return next <= 0x10ffff ? [...out, [next, 0x10ffff]] : out
+}
+// The start of a name in XML, and all of a name.
+const NAME_START: ReadonlyArray<Range> = [[0x3a, 0x3a], [0x41, 0x5a], [0x5f, 0x5f], [0x61, 0x7a], [0xc0, 0xd6], [0xd8, 0xf6], [0xf8, 0x2ff], [0x370, 0x37d], [0x37f, 0x1fff], [0x200c, 0x200d], [0x2070, 0x218f], [0x2c00, 0x2fef], [0x3001, 0xd7ff], [0xf900, 0xfdcf], [0xfdf0, 0xfffd], [0x10000, 0xeffff]]
+const NAME: ReadonlyArray<Range> = [...NAME_START, [0x2d, 0x2e] as const, [0x30, 0x39] as const, [0xb7, 0xb7] as const, [0x300, 0x36f] as const, [0x203f, 0x2040] as const].sort((a, b) => a[0] - b[0])
+const SETS: Readonly<Record<string, () => ReadonlyArray<Range>>> = { s: () => [[9, 10], [13, 13], [32, 32]], d: () => rangesOf(DIGITS), w: () => rangesOf(WORDS), i: () => NAME_START, c: () => NAME }
+const sets = new Map<string, string>()
+/** The characters of \s, \d, \w, \i and \c, and with a capital letter all others, to be put in brackets. */
+const setOf = (letter: string): string | undefined => {
+  let set = sets.get(letter)
+  if (set === undefined) {
+    const ranges = SETS[letter.toLowerCase()]?.()
+    if (!ranges) return undefined
+    sets.set(letter, (set = inside(letter === letter.toLowerCase() ? ranges : others(ranges))))
+  }
+  return set
+}
+
+const mapping = (data: string, change: (c: string) => string) => {
+  let characters: RegExp | undefined
+  // One by one: JavaScript looks at the neighbours of a sigma.
+  return (s: string): string => (/^[\0-\x7f]*$/.test(s) ? change(s) : s.replace((characters ??= new RegExp(`[${inside(rangesOf(data))}]`, "gu")), change))
+}
+export const upperCase = mapping(TO_UPPER, (s) => s.toUpperCase())
+export const lowerCase = mapping(TO_LOWER, (s) => s.toLowerCase())
 
 /** Undefined if it is not certain that JavaScript understands the pattern as XPath does. */
 export const translatePattern = (pattern: string, flags = ""): RegExp | undefined => {
@@ -77,20 +128,15 @@ export const translatePattern = (pattern: string, flags = ""): RegExp | undefine
     // Characters that stand for themselves. A pair of surrogates is one, thanks to the flag `u`.
     if (c < " " && !/[\t\n\r]/.test(c)) return undefined
     // In a class, a hyphen is only clear at its start and end and between two single characters.
-    if (inClass && c === "-" && !(start === i || pattern[i + 1] === "]" || (single && pattern[i + 1] !== "-" && !/^\\[sdwSDW]/.test(pattern.slice(i + 1))))) return undefined
+    if (inClass && c === "-" && !(start === i || pattern[i + 1] === "]" || (single && pattern[i + 1] !== "-" && !/^\\[sdwicSDWIC]/.test(pattern.slice(i + 1))))) return undefined
     if (!(c >= "\udc00" && c <= "\udfff")) single = inClass && c !== "-" && (pattern[i - 1] !== "-" || i - 1 === start)
     if (c === "\\") {
       const e = pattern[++i]
       if (e === undefined) return undefined
-      const set = ESCAPES[e]
+      const set = setOf(e)
       if (set) {
         single = false
         out += inClass ? set : `[${set}]`
-      } else if (e === "S" || e === "D" || e === "W") {
-        // The complement cannot be written inside a class.
-        if (inClass && e !== "W") return undefined
-        out += e === "W" ? (inClass ? NOT_W : `[${NOT_W}]`) : `[^${ESCAPES[e.toLowerCase()]}]`
-        single = false
       } else if (e === "-") out += inClass ? "\\-" : "-"
       else if (/[.\\?*+{}()[\]|^$nrt]/.test(e)) out += "\\" + e
       else return undefined

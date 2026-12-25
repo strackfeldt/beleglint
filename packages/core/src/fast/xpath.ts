@@ -8,7 +8,7 @@
 import { NumberError, numbers, type Decimal, type Long } from "../exact.ts"
 import { add, divide, fromDouble, multiply, parseDecimal, subtract } from "./decimal.ts"
 import { parseXPath, type Ast, type Axis, type Comparison, type Mention, type NameTest, type Step, type Test } from "./parse.ts"
-import { compareText, doubleText, isBlank, normalizeSpace, split, substring, translatePattern, trim } from "./text.ts"
+import { compareText, doubleText, isBlank, normalizeSpace, split, substring, translatePattern, trim, upperCase } from "./text.ts"
 import { nameId, TEXT, TEXTS, workOn, type Tree } from "./tree.ts"
 
 export const BAIL = Symbol("evaluate with fontoxpath")
@@ -1477,7 +1477,7 @@ const call = (prefix: string, local: string, args: ReadonlyArray<Ast>, env: Env)
     case "string-length/1":
       return ofStrings("integer", strings(), countPoints)
     case "upper-case/1":
-      return ofStrings("string", strings(), (s) => s.toUpperCase())
+      return ofStrings("string", strings(), upperCase)
     case "contains/2": {
       const [list, code] = args as [Ast, Ast]
       if (list.kind === "string" && isPadded(code)) {
@@ -1829,9 +1829,14 @@ export const compileXPath = (source: string | Ast, names: Names, variable: (name
 
 /** `string-join((e) ! string(.), ' ')` */
 export const joined = (e: Expr): ((n: number) => string) | undefined => {
+  const all = texts(e)
+  return all && ((n) => all(n).join(" "))
+}
+/** Every item as text. */
+export const texts = (e: Expr): ((n: number) => string[]) | undefined => {
   try {
     const text = stringOf(e.type)
-    return (n) => e.all(n).map(text).join(" ")
+    return (n) => e.all(n).map(text)
   } catch (x) {
     if (x === UNSUPPORTED) return undefined
     throw x

@@ -63,6 +63,15 @@ describe("decimals are exact", () => {
     ["xs:decimal(v) div 3", ["1"], "0.333333333333333333"],
     ["xs:decimal(v) * xs:decimal(v)", ["123456789012345678901234567890"], "15241578753238836750495351562536198787501905199875019052100"],
     ["count(distinct-values(v/xs:decimal(.)))", ["19", "19.00", "19.0000000000000001"], "2"],
+    ["string(xs:integer(xs:double(v)))", ["1e23"], "100000000000000000000000"],
+    ["string(xs:integer(xs:double(v)))", ["9223372036854775808"], "9223372036854775807"],
+    ["string(xs:integer(xs:float(v)))", ["1e20"], "100000002004087730000"],
+    ["string(xs:decimal(xs:double(v)))", ["1e23"], "99999999999999991611392"],
+    ["xs:integer(v) = xs:float(v)", ["16777217"], "false"],
+    ["xs:float(v) = xs:integer(v)", ["16777217"], "true"],
+    ["xs:decimal(v) = xs:float(v)", ["0.1"], "true"],
+    ["count(index-of(v, 1))", ["1", "1", "2", "1"], "0"],
+    ["count(index-of(v, '1'))", ["1", "1", "2", "1"], "3"],
     // Not by the standard, but KoSIT's validator tells them apart when one side is the text of the invoice.
     ["v = round(sum(v) * 10 * 10) div 100", ["-0.00"], "true"],
     ["v[2] = sum(v[1])", ["-0.00", "0.00"], "false"],
@@ -73,6 +82,20 @@ describe("text consists of characters, not of UTF-16 units", () => {
   it.each([
     ["string-length(v)", "😀😀", "2"],
     ["substring(v, 2, 1)", "a😀b", "😀"],
+    ["lower-case(v)", "ΣΣ", "σσ"],
+    ["upper-case(v)", "ßäŉ", "SSÄʼN"],
+    // Newer than the tables of the reference.
+    ["upper-case(v)", "ა\u0282", "ა\u0282"],
+    ["matches(v, '^\\d$')", "\u{10D40}", "false"],
+    ["matches(v, '^\\D$')", "\u{10D40}", "true"],
+    ["matches(v, '^\\d$')", "٣", "true"],
+    ["matches(v, '^\\w$')", "§", "false"],
+    ["matches(v, '^[^\\w]$')", "ა", "false"],
+    ["matches(v, '^\\p{Lu}')", "Ä", "true"],
+    ["replace(v, '(a)', '$01')", "a", "a1"],
+    ["replace(v, '(a)(b)', '$02')", "ab", "ab2"],
+    ["v castable as xs:date", "2026-01-01+14:01", "true"],
+    ["v castable as xs:dateTime", "2026-01-01T00:00:00+14:01", "false"],
     ["matches(v, '^.$')", "😀", "true"],
     ["translate(v, '😀', 'x')", "a😀", "ax"],
     ["compare(v, '\uff21')", "😀", "1"],
@@ -181,4 +204,57 @@ it("reports wrong base64 once, whoever finds it", async () => {
   const reference = (data: string) => `<cac:AdditionalDocumentReference><cbc:ID>1</cbc:ID><cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="application/pdf" filename="a.pdf">${data}</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>`
   const r = await createValidator().validate(ubl.replace("<cac:AccountingSupplierParty>", `${reference("ab$$c")}${reference("QUJD\u00a0")}$&`))
   expect(r.findings.map((f) => f.ruleId)).toEqual(["XSD", "XSD"])
+})
+
+it("rejects a date with a digit that is one only in a newer Unicode", async () => {
+  const cii = readFileSync(new URL("./fixtures/xrechnung.cii.xml", import.meta.url), "utf8")
+  const v = createValidator()
+  expect((await v.validate(cii)).valid).toBe(true)
+  const r = await v.validate(cii.replace(/(<ram:IssueDateTime><udt:DateTimeString format="102">2)0/, "$1\u{10D40}"))
+  expect([r.valid, r.complete]).toEqual([false, true])
+  expect(r.findings.map((f) => f.ruleId)).toEqual(expect.arrayContaining(["CII-DT-097", "BR-TMP-7"]))
+})
+
+it.each([
+  ["xs:dateTime(v[1]) - xs:dateTime(v[2])", ["2026-01-01T01:00:00.0001+01:00", "2026-01-01T00:00:00Z"]],
+  ["matches(v, '\\p{L}')", ["ა"]],
+  ["count(distinct-values((xs:float(v), xs:decimal(v))))", ["16777217"]],
+])("does not guess: %s", (expr, values) => expect(() => evaluate(expr, values)).toThrow())
+
+it.each([
+  ["zeros after the point", (n: number) => `0.${"0".repeat(n)}1`],
+  ["zeros inside", (n: number) => `1${"0".repeat(n)}1`],
+  ["digits", (n: number) => "7".repeat(n)],
+  ["blanks inside", (n: number) => `1${" ".repeat(n)}1`],
+])("reads long values in linear time: %s", (_, value) => {
+  const read = (n: number) => {
+    const start = performance.now()
+    try {
+      evaluate("xs:decimal(v) > 0", [value(n)])
+    } catch {
+      // Too many digits, or no number.
+    }
+    return performance.now() - start
+  }
+  read(1000)
+  // With a square, half a million would take minutes.
+  expect(read(500_000)).toBeLessThan(2000)
+})
+
+it("leaves URIs in the user's own schema to libxml2", async () => {
+  const xsd = '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="a" type="xs:anyURI"/></xs:schema>'
+  const { ruleSet } = customRuleSet({ id: "own", syntax: "ubl-invoice", schematron: {} })
+  const own = { ruleSet: { ...ruleSet, steps: [{ kind: "xsd" as const, name: "own", schema: "own.xsd", files: ["own.xsd"] }] }, files: { "own.xsd": xsd } }
+  const errors = async (uri: string) => (await createValidator({ customRuleSets: [own] }).validate(`<a>${uri}</a>`, { ruleSet: "own" })).findings.length
+  expect([await errors("http://example.com/a"), await errors("http://x?a=[b]")]).toEqual([0, 1])
+})
+
+it("reads XML like KoSIT's validator also where that is unusual", async () => {
+  const ubl = readFileSync(new URL("./fixtures/en16931.ubl.xml", import.meta.url), "utf8")
+  const v = createValidator()
+  const version = (n: string, xml = ubl) => xml.replace('version="1.0"', `version="${n}"`)
+  expect((await v.validate(version("1.1"))).valid).toBe(true)
+  await expect(v.validate(version("1.2"))).rejects.toThrow(/XML version 1.2/)
+  await expect(v.validate(version("1.1", ubl.replace("<cbc:DocumentCurrencyCode", "<cbc:Note>\u0090</cbc:Note>$&")))).rejects.toThrow(/control characters/)
+  await expect(v.validate(ubl.replace("<cbc:DocumentCurrencyCode", "<?\u0370 a?>$&"))).rejects.toThrow(/not supported in names/)
 })

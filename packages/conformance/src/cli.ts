@@ -21,6 +21,7 @@ import { Effect } from "effect"
 import { parseXmlDocument, serializeToWellFormedString, type Element } from "slimdom"
 import type { RunHooks } from "beleglint/effect"
 import { CORPUS_DIR, createdInvoices, retargetedVariants, upstreamInvoices, type CorpusItem } from "./corpus.ts"
+import { malformedVariants } from "./gen/malformed.ts"
 import { unusualVariants } from "./gen/unusual.ts"
 import { assertKeys, compiled, describe, kositConfigs, diff, isEmpty, loadManifest, runOurs, type Diff } from "./compare.ts"
 import { KOSIT_VALIDATOR, kositConfigDir, startDaemon, type Daemon, type KositResult } from "./kosit.ts"
@@ -50,7 +51,9 @@ const program = Effect.gen(function* () {
   const tagOf = (cfg: string) => manifest.sources.find((s) => s.repo === "itplr-kosit/validator-configuration-xrechnung" && s.version === cfg)!.tag
 
   const base = upstreamInvoices()
-  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated"), ...extraCorpus("targeted", "targeted"), ...unusualVariants(base, manifest.ruleSets, Number(opt("--unusual") ?? 3)), ...(yield* Effect.promise(() => createdInvoices(75)))]
+  // The first one that is accepted and declares its version and encoding, for malformedVariants to change.
+  const plain = base.find((i) => i.bytes.length < 50_000 && /^<\?xml version="1\.0" encoding="UTF-8"\?>[^]*<cbc:DocumentCurrencyCode/.test(new TextDecoder().decode(i.bytes)))!
+  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated"), ...extraCorpus("targeted", "targeted"), ...malformedVariants(new TextDecoder().decode(plain.bytes)), ...unusualVariants(base, manifest.ruleSets, Number(opt("--unusual") ?? 3)), ...(yield* Effect.promise(() => createdInvoices(75)))]
   const filter = opt("--filter")
   if (filter) corpus = corpus.filter((c) => c.name.includes(filter))
   const limit = opt("--limit")

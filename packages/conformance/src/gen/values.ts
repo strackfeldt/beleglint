@@ -29,6 +29,9 @@ export const TEXTS: ReadonlyArray<Change> = [
   ["lower-case", (v) => v.toLowerCase()],
   ["fullwidth-letter", (v) => "Ａ" + v],
   to("punctuation", "|#~^\\$1[](){}"),
+  // Newer than Saxon's tables: Georgian and Cherokee small letters, and digits of Garay.
+  to("newer-letters", "აᲐꭰ\u{10D40}"),
+  to("sigmas", "ΟΔΟΣ ΣΣ"),
   to("long", "Straße 😀 ".repeat(120)),
 ]
 export const MORE = "0000000000000000001"
@@ -61,6 +64,8 @@ export const NUMBERS: ReadonlyArray<Change> = [
 ]
 export const DATES: ReadonlyArray<Change> = [
   to("no-such-day", "2026-02-30"),
+  // A digit in Unicode 16, but not for Saxon.
+  ["newer-digit", (v) => v[0] + "\u{10D40}" + v.slice(2)],
   to("no-leap-year", "1900-02-29"),
   ["utc", (v) => v + "Z"],
   ["time-zone", (v) => v + "+14:00"],

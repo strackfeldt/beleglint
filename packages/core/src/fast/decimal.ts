@@ -35,12 +35,20 @@ export const partsOf = (x: number): Parts => {
   return [BigInt(m[1]! + m[2]! + fraction), fraction.length - Number(m[4] ?? 0)]
 }
 
+/** Without zeros at the end. Not with /0+$/, which looks at all zeros inside again and again. */
+export const withoutZeros = (digits: string): string => {
+  let end = digits.length
+  while (end > 0 && digits.charCodeAt(end - 1) === 48) end--
+  return digits.slice(0, end)
+}
+
 /** The digits without zeros at the end. */
 export const strip = (parts: Parts): Parts => {
   const [digits, scale] = parts
   if (digits % 10n !== 0n) return parts
   if (digits === 0n) return [0n, 0]
-  const zeros = /0+$/.exec(digits.toString())![0].length
+  const text = digits.toString()
+  const zeros = text.length - withoutZeros(text).length
   return [digits / 10n ** BigInt(zeros), scale - zeros]
 }
 
@@ -60,7 +68,7 @@ export const parseDecimal = (s: string): number | undefined => {
   if (s.length <= 15) return parseFloat(s) + 0
   const digits = s.replace(/^[+-]?0*/, "")
   const point = digits.indexOf(".")
-  const significant = point < 0 ? digits : digits.replace(/0+$/, "").replace(".", "").replace(/^0+/, "")
+  const significant = point < 0 ? digits : withoutZeros(digits).replace(".", "").replace(/^0+/, "")
   return significant.length <= 15 && s.length <= 100 ? parseFloat(s) + 0 : undefined
 }
 

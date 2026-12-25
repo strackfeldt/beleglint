@@ -39,7 +39,7 @@ jobs:
           key: kosit-${{ hashFiles('packages/conformance/src/kosit.ts', 'packages/rules/manifest.json') }}
       - name: Compare the XPath engines with Saxon
         working-directory: packages/conformance
-        run: node --conditions=source src/expressions.ts
+        run: node --conditions=source src/characters.ts && node --conditions=source src/expressions.ts
         env: { GITHUB_TOKEN: "${{ github.token }}" }
       - name: Compare with KoSIT
         working-directory: packages/conformance

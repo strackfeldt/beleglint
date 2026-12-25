@@ -98,6 +98,7 @@ export const runOurs = (bytes: Uint8Array, config: string, manifest: Manifest, h
 }
 
 export interface Diff {
+  readonly wellFormed?: { kosit: boolean; ours: boolean }
   readonly scenario?: { kosit: string | undefined; ours: string | undefined }
   readonly xsd?: { kosit: boolean | undefined; ours: boolean | undefined }
   /** Findings that one side has more of: "sch1:BR-51|error", with "×2" if it is more than one. */
@@ -112,12 +113,14 @@ export interface Diff {
   readonly problems: ReadonlyArray<string>
 }
 
-export const isEmpty = (d: Diff) => !d.scenario && !d.xsd && d.onlyKosit.length === 0 && d.onlyOurs.length === 0 && !d.accept && !d.ran && !d.processing && d.problems.length === 0
+export const isEmpty = (d: Diff) => !d.wellFormed && !d.scenario && !d.xsd && d.onlyKosit.length === 0 && d.onlyOurs.length === 0 && !d.accept && !d.ran && !d.processing && d.problems.length === 0
 
 export const diff = (kosit: KositResult, ours: OurResult): Diff => {
   const onlyKosit: string[] = []
   const onlyOurs: string[] = []
   const out: { -readonly [K in keyof Diff]?: Diff[K] } = {}
+  const kWellFormed = kosit.steps.get("val-xml") === true
+  if (kWellFormed !== ours.wellFormed) out.wellFormed = { kosit: kWellFormed, ours: ours.wellFormed }
   if (kosit.scenario !== ours.scenario) out.scenario = { kosit: kosit.scenario, ours: ours.scenario }
   const kXsd = kosit.steps.get("val-xsd")
   if (kosit.scenario && ours.scenario && kXsd !== ours.xsdValid) out.xsd = { kosit: kXsd, ours: ours.xsdValid }
@@ -154,6 +157,7 @@ export const diff = (kosit: KositResult, ours: OurResult): Diff => {
 
 export const describe = (d: Diff): string =>
   [
+    d.wellFormed ? `well-formed: KoSIT=${d.wellFormed.kosit} ours=${d.wellFormed.ours}` : "",
     d.scenario ? `scenario: KoSIT=${d.scenario.kosit ?? "none"} ours=${d.scenario.ours ?? "none"}` : "",
     d.xsd ? `xsd: KoSIT=${d.xsd.kosit} ours=${d.xsd.ours}` : "",
     d.onlyKosit.length ? `more in KoSIT: ${d.onlyKosit.join(", ")}` : "",

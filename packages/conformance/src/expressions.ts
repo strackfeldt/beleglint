@@ -11,9 +11,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseXmlDocument } from "slimdom"
 import "../../core/src/eager.ts"
-import { BAIL, begin, compileXPath, finish, joined } from "../../core/src/fast/xpath.ts"
+import { BAIL, begin, compileXPath, finish, texts } from "../../core/src/fast/xpath.ts"
 import { parseDocument, treeOfDocument } from "../../core/src/fast/documents.ts"
-import { evaluateXPathToString } from "../../core/src/xpath.ts"
+import { evaluateXPathToStrings } from "../../core/src/xpath.ts"
 import { namesOf } from "../../core/src/schematron/program.ts"
 import { CACHE, fetchAsset, KOSIT_VALIDATOR } from "./kosit.ts"
 
@@ -48,6 +48,10 @@ const ONE = [
   "xs:decimal(a) = (7, 19, 0)", "xs:decimal(a) = xs:double(a)", "xs:double(a) = xs:decimal(a)", "xs:decimal(a) &lt; xs:double('19')", "string-length(substring-after(a, '.')) &lt;= 2", "string-length(substring-after(string(xs:decimal(a)), '.'))", "concat(xs:decimal(a), '')", "concat(a, '&#xA0;', a)", "format-number(xs:decimal(a), '0.00')", "distinct-values((xs:decimal(a), 19, 7))",
   "format-integer(xs:integer(a), '00')", "format-integer(xs:integer(a), '1')", "xs:dateTime(concat(a, 'T00:00:00')) = xs:dateTime('2026-01-01T00:00:00')", "xs:gMonthDay(substring(a, 5))", "xs:hexBinary(a) = xs:hexBinary('AB')", "string(xs:hexBinary(a))", "xs:nonNegativeInteger(a)", "xs:long(a)", "xs:date(a) > xs:date('2026-01-01')", "xs:date(a) = xs:date('2026-01-01')", "xs:date(a) &lt;= xs:date('2026-01-01')", "year-from-date(xs:date(a))", "a &lt; '2026-01-01'", "xs:date(a) + xs:dayTimeDuration('P1D')", "days-from-duration(xs:date(a) - xs:date('2025-12-31'))",
   "if (a) then 1 else 2", "exists(a[. != ''])", "a[normalize-space()] = a", "count(a[. = 19])", "a/text()", "exists(a/text())", "a[string-length(.) = 1]", "for $x in a return upper-case($x)", "some $x in ('a', 'b') satisfies $x = a", "every $x in tokenize(a, ' ') satisfies $x != ''", "name(a)", "deep-equal(a, a)", "xs:string(a) = string(a)", "xs:decimal(a) eq 19", "string(a) eq 'a'", "string(a) lt 'b'",
+  "tokenize(a, ' ')", "tokenize(a, '\\s')", "tokenize(normalize-space(a), ' ')", "(a, a)", "(a, '')", "a[2]", "string-to-codepoints(a)", "matches(a, '^\\p{Lu}')", "matches(a, '\\P{L}')", "matches(a, '^[\\d\\s]+$')", "matches(a, '[^\\d]')", "matches(a, '^[\\D]+$')", "matches(a, '^\\I')", "matches(a, '\\C')", "matches(a, '^\\d{4}-\\d{2}-\\d{2}$')", "matches(a, '^\\s*(\\d{4})(1[0-2]|0[1-9]){1}(3[01]|[12][0-9]|0[1-9]){1}\\s*$')",
+  "replace(a, '(a)', '$01')", "replace(a, '(a)(b)', '$02')", "replace(a, '(.)', '$10$1')", "replace(a, '(.)(.)', '$2$1$3$0')", "replace(a, 'a', '$0$0')",
+  "xs:integer(xs:double(a))", "xs:integer(xs:float(a))", "xs:decimal(xs:float(a))", "xs:long(xs:double(a))", "xs:integer(a) = xs:float(a)", "xs:float(a) = xs:integer(a)", "xs:integer(a) &lt; xs:float(a)", "xs:integer(a) > xs:float(a)", "xs:decimal(a) = xs:float(a)", "xs:decimal(a) &lt; xs:float(a)", "xs:double(a) = xs:float(a)", "count(distinct-values((xs:float(a), xs:decimal(a))))", "count(distinct-values((xs:float(a), xs:integer(a))))", "count(distinct-values((xs:double(a), xs:decimal(a))))", "deep-equal(xs:integer(a), xs:float(a))",
+  "xs:date(concat('2026-01-01', a))", "string(a) castable as xs:dateTime", "string(a) castable as xs:time", "string(a) castable as xs:gYearMonth", "xs:dateTime(a) - xs:dateTime('2026-01-01T00:00:00Z')", "xs:dateTime(a) = xs:dateTime('2026-01-01T00:00:00Z')", "xs:dateTime(a) > xs:dateTime('2026-01-01T00:00:00Z')", "xs:time(a) > xs:time('00:00:00Z')", "index-of(a, 19)", "index-of(a, string(a))", "index-of((19, 7, 19.0, 1e0), xs:decimal(a))",
 ]
 /** On two values. */
 const TWO = [
@@ -56,12 +60,14 @@ const TWO = [
 ]
 /** On the elements `v`, of which there may be none. */
 const MANY = [
-  "sum(v)", "sum(v/xs:decimal(.))", "sum(v) = sum(v/xs:decimal(.))", "v = sum(v)", "v = round(sum(v) * 10 * 10) div 100", "v[1] = round(sum(v[1]) * 10 * 10) div 100", "v[1] &lt; sum(v[1])", "xs:decimal(sum(v))", "round(sum(v/xs:decimal(.)) * 100) div 100", "round(xs:decimal(sum(v)) * xs:decimal(100)) div xs:decimal(100)", "round((xs:decimal(sum(v)) * 100)) div 100", "round(xs:decimal(sum(v)) * 1)", "avg(v/xs:decimal(.))", "avg(v)", "max(v)", "min(v)", "max(v/xs:decimal(.))", "min(v/xs:decimal(.))", "max(v/string(.))", "min(v/string(.))", "max(v/xs:date(.))", "min(v/xs:date(.))", "sum((1, 0.5, 2e0))", "sum((0.1, 0.2, 0e0))", "sum((0.1, 0.2, 0e0)) = 0.3", "sum((v/xs:decimal(.), 0e0))", "avg((v/xs:decimal(.), 0e0))", "sum((v/xs:decimal(.), xs:float('0.1')))", "1 div 10000000000000000000", "1 idiv xs:float('0.1')", "max((v/xs:decimal(.), 1e0))", "count(distinct-values(v))", "string-join(distinct-values(v), '|')", "count(distinct-values(v/xs:decimal(.)))", "count(distinct-values(v/normalize-space(.)))", "v = 19", "v = v[2]", "v != v", "not(v &lt; 10)", "string-join(v, '|')", "string-join(sort(v/string(.)), '|')", "every $x in v satisfies xs:decimal($x) > 0", "some $x in v satisfies $x = '10'", "for $x in v return xs:decimal($x) * 2", "sum(for $x in v return xs:decimal($x) * 0.1)", "index-of(v/string(.), 'a')", "count(v[. = preceding-sibling::v])", "string-join(v ! normalize-space(.), '|')", "sum(v/number(.))", "v[1] = v[last()]", "deep-equal(v[1], v[2])",
+  "sum(v)", "sum(v/xs:decimal(.))", "sum(v) = sum(v/xs:decimal(.))", "v = sum(v)", "v = round(sum(v) * 10 * 10) div 100", "v[1] = round(sum(v[1]) * 10 * 10) div 100", "v[1] &lt; sum(v[1])", "xs:decimal(sum(v))", "round(sum(v/xs:decimal(.)) * 100) div 100", "round(xs:decimal(sum(v)) * xs:decimal(100)) div xs:decimal(100)", "round((xs:decimal(sum(v)) * 100)) div 100", "round(xs:decimal(sum(v)) * 1)", "avg(v/xs:decimal(.))", "avg(v)", "max(v)", "min(v)", "max(v/xs:decimal(.))", "min(v/xs:decimal(.))", "max(v/string(.))", "min(v/string(.))", "max(v/xs:date(.))", "min(v/xs:date(.))", "sum((1, 0.5, 2e0))", "sum((0.1, 0.2, 0e0))", "sum((0.1, 0.2, 0e0)) = 0.3", "sum((v/xs:decimal(.), 0e0))", "avg((v/xs:decimal(.), 0e0))", "sum((v/xs:decimal(.), xs:float('0.1')))", "1 div 10000000000000000000", "1 idiv xs:float('0.1')", "max((v/xs:decimal(.), 1e0))", "count(distinct-values(v))", "string-join(distinct-values(v), '|')", "count(distinct-values(v/xs:decimal(.)))", "count(distinct-values(v/normalize-space(.)))", "v = 19", "v = v[2]", "v != v", "not(v &lt; 10)", "string-join(v, '|')", "string-join(sort(v/string(.)), '|')", "every $x in v satisfies xs:decimal($x) > 0", "some $x in v satisfies $x = '10'", "for $x in v return xs:decimal($x) * 2", "sum(for $x in v return xs:decimal($x) * 0.1)", "index-of(v/string(.), 'a')", "count(v[. = preceding-sibling::v])", "string-join(v ! normalize-space(.), '|')", "sum(v/number(.))", "v[1] = v[last()]", "deep-equal(v[1], v[2])", "index-of(v, 1)", "index-of(v, '1')", "index-of(v/xs:decimal(.), 1)", "index-of(v, v[1])", "distinct-values(v)", "distinct-values(v/xs:decimal(.))", "v", "v/string(.)", "sort(v/xs:decimal(.))", "reverse(v)", "v[position() > 1]", "tokenize(string-join(v, ' '), ' ')",
 ]
 
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/[\r\n\t\u0085\u2028]/g, (c) => `&#${c.charCodeAt(0)};`)
 const unescape = (s: string) => s.replace(/&#x([0-9A-F]+);/g, (_, h: string) => String.fromCodePoint(parseInt(h, 16))).replace(/&lt;/g, "<")
-const values = [...new Set([...TEXTS, ...NUMBERS, ...DATES])]
+/** Digits, letters and times that engines know from some version of Unicode or some precision on. */
+const NEWER = ["2\u{10D40}261222", "\u{10D40}", "\u{1E950}", "\uA9F0", "\u{11F50}", "20261222", "ΣΣ", "ΑΣ Σ", "ß", "İ", "ı", "ŉ", "ǆ", "ǅ", "ა", "Ა", "ꭰ", "Ꭰ", "\u0282", "\uA7C5", "§", "¶", "\u2308", "\u037F", "\u{1F1E6}", "_:x", "a-b.c", "a b", " ", "  ", "ab ab", "1e23", "9223372036854775808", "-9223372036854775808", "16777217", "16777217.5", "1.8e19", "2026-01-01T01:00:00.0001+01:00", "2026-01-01T00:00:00.5Z", "2026-01-01T00:00:00.579Z", "2026-01-01T00:00:00.1234567891Z", "2026-01-01T00:00:00+14:01", "2026-01-01T00:00:00+14:00", "2026-01-01T00:00:00Z", "+14:01", "+14:59", "-14:59", "+15:00", "+13:60", "00:00:00.0001Z", "10:00:00+14:30", "2026-01+14:30"]
+const values = [...new Set([...TEXTS, ...NUMBERS, ...DATES, ...NEWER])]
 const PAIRS = ["0.1", "0.2", "0.30", "1", "-1", "3", "7", "19", "19.0000000000000001", "19.00", "100", "0.005", "1.005", "9007199254740993", "9007199254740992", "1000000000000000.00", "-999999999999881.01", "119.00", "99999999999999999999.99", "0.000000000000000001", "123456789012345678901234567890", "0", "33.333333333333333333", "1e2", "10000000000000000000", "9223372036854775807", "9223372036854775808", "-9223372036854775809", "30", "1000", "0.9", "16777217", "\u00a01", "a", "a\u00a0", ""]
 
 interface Group {
@@ -80,6 +86,10 @@ const DIR = join(CACHE, "expressions")
 mkdirSync(DIR, { recursive: true })
 const XS = `xmlns:xs="http://www.w3.org/2001/XMLSchema"`
 
+/** Every item with its length, so that one with a space is not like two, and none is not like an empty one. */
+const encode = (items: ReadonlyArray<string>) => `${items.length}${items.map((s) => `:${[...s].map((c) => c.codePointAt(0)).join(" ")}`).join("")}`
+const decode = (s: string) => JSON.stringify(s.split(":").slice(1).map((i) => (i === "" ? "" : String.fromCodePoint(...i.split(" ").map(Number)))))
+
 const reference = async (): Promise<Map<string, string>> => {
   writeFileSync(join(DIR, "cases.xml"), `<all>${GROUPS.map((g) => `<${g.id}>${g.cases.map((c) => `<c>${c}</c>`).join("")}</${g.id}>`).join("")}</all>`)
   writeFileSync(
@@ -87,7 +97,7 @@ const reference = async (): Promise<Map<string, string>> => {
     `<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:err="http://www.w3.org/2005/xqt-errors" ${XS} exclude-result-prefixes="#all">
 <xsl:template match="/"><r>${GROUPS.map(
       (g) => `<xsl:for-each select="/all/${g.id}/c"><xsl:variable name="i" select="position() - 1"/>${g.expressions
-        .map((e, k) => `<v k="${g.id} ${k} {$i}"><xsl:try><xsl:value-of select="string-join((${e.replace(/"/g, "&quot;")}) ! string(.), '|') ! string-join(string-to-codepoints(.) ! string(.), ' ')"/><xsl:catch><xsl:attribute name="e" select="$err:code"/></xsl:catch></xsl:try></v>`)
+        .map((e, k) => `<v k="${g.id} ${k} {$i}"><xsl:try><xsl:value-of select="let $r := (${e.replace(/"/g, "&quot;")}) ! string(.) return string-join((string(count($r)), $r ! (':' || string-join(string-to-codepoints(.) ! string(.), ' '))), '')"/><xsl:catch><xsl:attribute name="e" select="$err:code"/></xsl:catch></xsl:try></v>`)
         .join("")}</xsl:for-each>`,
     ).join("")}</r></xsl:template></xsl:stylesheet>`,
   )
@@ -96,8 +106,7 @@ const reference = async (): Promise<Map<string, string>> => {
   execFileSync(java, ["-Duser.timezone=UTC", "-cp", jar, "net.sf.saxon.Transform", `-s:${join(DIR, "cases.xml")}`, `-xsl:${join(DIR, "expressions.xsl")}`, `-o:${join(DIR, "out.xml")}`], { stdio: ["ignore", "ignore", "inherit"] })
   const out = new Map<string, string>()
   for (const v of parseXmlDocument(readFileSync(join(DIR, "out.xml"), "utf8")).documentElement!.children) {
-    const codes = v.textContent ?? ""
-    out.set(v.getAttribute("k")!, v.hasAttribute("e") ? ERROR : codes === "" ? "" : codes.split(" ").map((c) => String.fromCodePoint(Number(c))).join(""))
+    out.set(v.getAttribute("k")!, v.hasAttribute("e") ? ERROR : v.textContent!)
   }
   return out
 }
@@ -120,16 +129,16 @@ for (const g of GROUPS) {
   const docs = g.cases.map((c) => parseDocument(`<c>${c}</c>`))
   g.expressions.map(unescape).forEach((e, k) => {
     const compiled = compileXPath(e, names, () => undefined)
-    const run = compiled && joined(compiled)
+    const run = compiled && texts(compiled)
     if (!run) uncompiled++
     docs.forEach((doc, i) => {
       const want = saxon.get(`${g.id} ${k} ${i}`)!
-      const show = (got: string) => `${g.cases[i]} → ${JSON.stringify(got)}, Saxon ${want === ERROR ? "error" : JSON.stringify(want)}`
+      const show = (got: string) => `${g.cases[i]} → ${decode(got)}, Saxon ${want === ERROR ? "error" : decode(want)}`
       if (run) {
         begin(treeOfDocument(doc))
         try {
-          const got = run(1)
-          if (got.replaceAll(" ", "|") === want.replaceAll(" ", "|")) fast.same++
+          const got = encode(run(1))
+          if (got === want) fast.same++
           else note(fast, e, show(got))
         } catch (x) {
           if (x !== BAIL) throw x
@@ -140,7 +149,7 @@ for (const g of GROUPS) {
       }
       let got: string
       try {
-        got = evaluateXPathToString(`string-join((${e}) ! string(.), '|')`, doc.documentElement as never, null, null, { namespaceResolver: (p) => (p === "xs" ? "http://www.w3.org/2001/XMLSchema" : null) })
+        got = encode(evaluateXPathToStrings(`(${e}) ! string(.)`, doc.documentElement as never, null, null, { namespaceResolver: (p) => (p === "xs" ? "http://www.w3.org/2001/XMLSchema" : null) }))
       } catch {
         slow.declined++
         if (want !== ERROR) declinedBySlow.set(e, [...(declinedBySlow.get(e) ?? []), g.cases[i]!])

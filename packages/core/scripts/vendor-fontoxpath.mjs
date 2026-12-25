@@ -107,11 +107,11 @@ const patches = [
   ["untyped argument of a function on numbers", `if(v(a.type,19)){c=kd(a,b.type);`, `if(v(a.type,19)){c=kd(a,2===b.type?3:b.type);`],
   // --- Comparisons
   ["general comparison of an untyped value with a number", `let t=e[l],u=void 0,z=void 0;`, `let t=e[l],u=void 0,z=void 0;if(v(f.type,19)&&v(t.type,2)||v(f.type,2)&&v(t.type,19)){if(__bl.compareUntyped(a,__blt(f),__blt(t)))return!0;continue}`],
-  ["keys of maps", `return isNaN(a.value)&&isNaN(b.value)?!0:a.value===b.value;`, `return a.value!==a.value&&b.value!==b.value?!0:__bl.equal(${numeric("a")},${numeric("b")});`],
+  ["keys of maps", `return isNaN(a.value)&&isNaN(b.value)?!0:a.value===b.value;`, `return a.value!==a.value&&b.value!==b.value?!0:__bl.same(${numeric("a")},${numeric("b")});`],
   [
     "equality of items",
     `if((v(a.type,4)||v(a.type,6))&&(v(b.type,4)||v(b.type,6))){var c=kd(a,6),d=kd(b,6);return c.value===d.value||isNaN(a.value)&&isNaN(b.value)}return(v(a.type,4)||v(a.type,6)||v(a.type,3))&&(v(b.type,4)||v(b.type,6)||v(b.type,3))?(c=kd(a,3),d=kd(b,3),c.value===d.value||isNaN(a.value)&&isNaN(b.value)):`,
-    `return v(a.type,2)&&v(b.type,2)?a.value!==a.value&&b.value!==b.value||__bl.equal(${numeric("a")},${numeric("b")}):`,
+    `return v(a.type,2)&&v(b.type,2)?a.value!==a.value&&b.value!==b.value||__bl.same(${numeric("a")},${numeric("b")}):`,
   ],
   ["eq", `return e.value===f.value};`, `return v(e.type,2)?__bl.equal(${numeric("e")},${numeric("f")}):e.value===f.value};`],
   ["ne", `return e.value!==f.value};`, `return v(e.type,2)?!__bl.equal(${numeric("e")},${numeric("f")}):e.value!==f.value};`],
@@ -134,6 +134,10 @@ const patches = [
   ["order by, empty least", `if(isNaN(da.value)&&null!==U&&!isNaN(U.value))`, `if(da.value!==da.value&&null!==U&&U.value===U.value)`],
   ["order by, empty greatest", `if(isNaN(U.value)&&null!==da&&!isNaN(da.value))`, `if(U.value!==U.value&&null!==da&&da.value===da.value)`],
   // --- Text
+  ["fn:upper-case", `g(e.value.toUpperCase(),1))}`, `g(__bl.upperCase(e.value),1))}`],
+  ["fn:lower-case", `g(e.value.toLowerCase(),1))}`, `g(__bl.lowerCase(e.value),1))}`],
+  ["fn:matches", `k=(0,Cd.compile)(h,{language:"xpath"})`, `k=__bl.matcher(h,m=>(0,Cd.compile)(m,{language:"xpath"}))`],
+  ["fn:index-of", `ui("eqOp",h.type,f.type)(h,f,a)?g(k+1,5)`, `__bls(h,f,()=>ui("eqOp",h.type,f.type)(h,f,a))?g(k+1,5)`],
   ["fn:compare", `return a>e?w.m(g(1,5)):a<e?w.m(g(-1,5)):w.m(g(0,5))`, `return w.m(g(__bl.compareText(a,e),5))`],
   ["fn:normalize-space", `a=d.first().value.trim();return w.m(g(a.replace(/\\s+/g," "),1))`, `return w.m(g(__bl.normalizeSpace(d.first().value),1))`],
   [
@@ -162,8 +166,10 @@ const patches = [
     // Date.UTC takes the years 0 to 99 for 1900 to 1999.
     "years before 100",
     `return new Date(Date.UTC(a.v,a.h-1,a.o,a.l-b.getHours(),a.s-b.getMinutes(),a.D,1E3*a.ma))`,
-    `const c=new Date(0);c.setUTCFullYear(a.v,a.h-1,a.o);c.setUTCHours(a.l-b.getHours(),a.s-b.getMinutes(),a.D,1E3*a.ma);return c`,
+    `const c=new Date(0);c.setUTCFullYear(a.v,a.h-1,a.o);c.setUTCHours(a.l-b.getHours(),a.s-b.getMinutes(),a.D,__bl.milliseconds(a.ma));return c`,
   ],
+  ["fractions of a second", `l=b[8]?parseFloat(b[8]):0`, `l=b[8]?__bl.fraction(b[8]):0`],
+  ["difference of dates", `a=(Nb(a,c).getTime()-Nb(b,c).getTime())/1E3;return new zb(a)`, `__bl.isWhole(a.ma,b.ma);a=(Nb(a,c).getTime()-Nb(b,c).getTime())/1E3;return new zb(a)`],
   ["xs:date", `[7,function(a){return/^`, `[7,function(a){return __bl.isDay(a)&&/^`],
   ["xs:gMonthDay", `[13,function(a){return/^`, `[13,function(a){return __bl.isDay(a)&&/^`],
   // --- Bytes
@@ -184,7 +190,18 @@ for (const [what, target, replacement] of patches) {
   src = src.replace(pattern, () => replacement)
 }
 
+// All types with a date or time except xs:dateTime, which is the first one: like Saxon, also with a zone up to 14:59.
+let zones = 0
+src = src.replace(/\|14\n?:\n?0\n?0\)\)\?\$\//g, (zone) => (zones++ ? "|14:[0-5][0-9]))?$/" : zone))
+if (zones !== 8) throw new Error(`vendor-fontoxpath: ${zones} types with a time zone (expected 8)`)
+
 const helper = `
+/** Whether fn:index-of finds a value: text is no number, and to compare the two is no error. */
+const __bls = (h, f, equal) => {
+  const text = (e) => v(e.type,1) || v(e.type,19) || v(e.type,20);
+  if (v(h.type,2) !== v(f.type,2)) return !1;
+  return text(h) || text(f) ? text(h) && text(f) && h.value === f.value : equal();
+};
 const __blt = (e) => v(e.type,2) ? ${numeric("e")} : e;
 `
 const anchor = "const fontoxpath = (function (xspattern, prsc) {"

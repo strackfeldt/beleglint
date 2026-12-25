@@ -18,8 +18,10 @@ export type CompiledStep =
       readonly kind: "xsd"
       readonly step: XsdStep
       readonly validator: XsdValidator
-      /** Knows whether a document is certainly valid; if not, `validator` decides. */
-      readonly fast?: FastSchema | undefined
+      /** Whether a document is certainly valid; if not, `validator` decides. */
+      readonly isValid?: FastSchema["isValid"] | undefined
+      /** Values that `validator` accepts by mistake. Only shipped schemas are checked for them. */
+      readonly errors?: FastSchema["errors"] | undefined
     }
   | { readonly kind: "schematron"; readonly step: SchematronStep; readonly schema: CompiledSchematron }
 
@@ -76,7 +78,8 @@ export const compileRuleSet = (
       return {
         kind: "xsd",
         step,
-        fast: same.fast,
+        isValid: same.isValid,
+        errors: same.errors,
         get validator() {
           return same.validator
         },
@@ -90,7 +93,8 @@ export const compileRuleSet = (
       const compiled: CompiledStep = {
         kind: "xsd",
         step,
-        fast,
+        isValid: fast?.isValid,
+        errors: fast?.errors,
         get validator() {
           try {
             return (validator ??= libxml2.get().compileSchema(step, need))
@@ -142,15 +146,15 @@ export interface RunOptions {
 
 /** libxml2's errors, and those that it does not know. Each of its errors is for one place, of which several can have the same value. */
 const schemaErrors = (c: Extract<CompiledStep, { kind: "xsd" }>, tree: Tree, bytes: Uint8Array): ReadonlyArray<{ readonly message: string; readonly line?: number }> => {
-  if (tree.bytes === bytes && c.fast?.isValid(tree)) return []
-  const known = libxml2.get().schemaErrors(c.validator, bytes)
+  if (tree.bytes === bytes && c.isValid?.(tree)) return []
+  const known = libxml2.get().schemaErrors(c.validator, bytes, c.errors !== undefined)
   const values = known.map((e) => valueOfError(e.message))
   const isNew = ({ same }: { readonly same: string }) => {
     const i = values.indexOf(same)
     if (i >= 0) values[i] = undefined
     return i < 0
   }
-  return [...known, ...(c.fast?.errors(tree) ?? []).filter(isNew)]
+  return [...known, ...(c.errors?.(tree) ?? []).filter(isNew)]
 }
 
 /** Run every step. `bytes` feed the XSD step (libxml2), `doc` the Schematron steps (fontoxpath). */
