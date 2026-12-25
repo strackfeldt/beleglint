@@ -131,12 +131,14 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
       return json(500, new ApiError("internal", "The server failed to process the request.").body)
     })
     if (response.closed) return
-    held += body.length
+    const own = body === description.body ? 0 : body.length // all answers share the description
+    held += own
     const timer = setTimeout(() => response.destroy(), transferMs)
     response.once("close", () => {
-      held -= body.length
+      held -= own
       clearTimeout(timer)
     })
+    if (!server.listening) response.setHeader("connection", "close") // stopping: do not wait for further requests
     if (status === 503) response.setHeader("retry-after", "1")
     response.writeHead(status, { "content-type": "application/json", "content-length": body.length, "cache-control": "no-store", "x-content-type-options": "nosniff" })
     response.end(body)

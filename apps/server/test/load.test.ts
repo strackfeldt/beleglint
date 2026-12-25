@@ -47,6 +47,9 @@ describe("time", () => {
     socket.pause()
     const before = server.printed().length
     for (let i = 0; i < 1500; i++) socket.write("GET /openapi.json HTTP/1.1\r\nHost: x\r\n\r\n")
+    // The description exists once, however often it is asked for: it must not use up the memory for others.
+    await new Promise((r) => setTimeout(r, 500))
+    expect((await server.validate(ubl)).status).toBe(200)
     await until("the server gives up", () => /"path":"\/openapi\.json","bytes"/.test(server.printed().slice(before)))
     socket.destroy()
     await answer
@@ -96,6 +99,9 @@ describe("stopping", () => {
     await new Promise((r) => setTimeout(r, 100))
     const exit = other.stop()
     expect((await answer).status).toBe(200)
+    // The client would keep the connection open for more requests; that must not hold up the end.
+    const answered = Date.now()
     expect(await exit).toEqual([0, null])
+    expect(Date.now() - answered).toBeLessThan(2000)
   })
 })
