@@ -89,6 +89,8 @@ const endless = (count: number, end: string) => {
   return Buffer.from(`${text}${table(`1 ${count}\n${rows}`, text.length)}`, "latin1")
 }
 
+const invoiceOf = (xml: string) => file([CATALOG, filespec("(factur-x.xml)", "3 0 R"), packed("/Type /EmbeddedFile", xml)])
+
 export const known: Readonly<Record<string, () => Uint8Array>> = {
   "a long name, many times": () => members(5000, `/${"a".repeat(MB)}`),
   "a very long name, many times": () => members(500, `/${"a".repeat(10 * MB)}`),
@@ -156,6 +158,20 @@ export const known: Readonly<Record<string, () => Uint8Array>> = {
       return text
     })
   },
+  "one file with very many names": () => file([CATALOG, stream("", "a"), ...Array.from({ length: 20_000 }, (_, i) => filespec(`(${i})`, "2 0 R"))]),
+  "one file that is described very often": () => file([CATALOG, stream("", "a"), packed("/Type /ObjStm /N 1 /First 7", `999999 0 (${"a".repeat(MB)})`), ...Array.from({ length: 200_000 }, () => filespec("999999 0 R", "2 0 R"))]),
+  "a tree of files whose nodes contain each other": () => file([["<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 2 0 R >> >>"], ...Array.from({ length: 1500 }, (_, i) => [`<< /AF 2 0 R /Names 2 0 R /Kids [${Array.from({ length: 1500 }, (_, k) => `${((i + k) % 1500) + 2} 0 R`).join(" ")}] >>`])], "trailer\n<< /Root 1 0 R >>"),
+  "very many pages with one list of files": () => file([["<< /Type /Catalog /Pages 2 0 R >>"], ["<< /Kids 3 0 R >>"], [`[${Array.from({ length: 100_000 }, (_, i) => `${i + 5} 0 R`).join(" ")}]`], [`[${"9 0 R ".repeat(100_000)}]`], ...Array.from({ length: 100_000 }, () => ["<< /AF 4 0 R >>"])], "trailer\n<< /Root 1 0 R >>"),
+  "very many files in one list": () => file([["<< /Type /Catalog /Pages 1 0 R /AF 2 0 R >>"], [`[${"<< /F (factur-x.xml) /EF << >> >>".repeat(300_000)}]`]], "trailer\n<< /Root 1 0 R >>"),
+  "files with two large contents that end differently": () => file([[`<< /Type /Catalog /Pages 1 0 R /AF [${Array.from({ length: 900 }, (_, i) => `<< /F (${i}.xml) /EF << /F 2 0 R /UF 3 0 R >> >>`).join(" ")}] >>`], packed("", `${" ".repeat(90 * MB)}a`), packed("", `${" ".repeat(90 * MB)}b`)], "trailer\n<< /Root 1 0 R >>"),
+  "trailers with a text that never ends": () => file([CATALOG, filespec("(a.xml)", "3 0 R"), stream("", "a")], "trailer(".repeat(MB)),
+  "trailers that are none": () => file([CATALOG, filespec("(a.xml)", "3 0 R"), stream("", "a")], "trailer".repeat(5 * MB)),
+  "lists that contain each other": () => file([["<< /Type /Catalog /Pages 1 0 R /A 4 0 R >>"], filespec("(a.xml)", "3 0 R"), stream("", "a"), ...Array.from({ length: 1000 }, (_, i) => [`[${Array.from({ length: 1000 }, (_, k) => `${((i + k) % 1000) + 4} 0 R`).join(" ")}]`])], "trailer\n<< /Root 1 0 R >>"),
+  "an invoice that begins late": () => invoiceOf("<!-- -->".repeat(10 * MB)),
+  "an invoice with a DOCTYPE that never ends": () => invoiceOf(`<!DOCTYPE a [${"<!---->'".repeat(10 * MB)}`),
+  "an invoice with very many attributes": () => invoiceOf(`<a ${"b='' ".repeat(15 * MB)}`),
+  "an invoice with a very long tag": () => invoiceOf(`<${"a".repeat(90 * MB)}`),
+  "an invoice of blanks": () => invoiceOf(`<a${" ".repeat(90 * MB)}`),
 }
 
 /** A random file. The same seed gives the same one. */
@@ -211,13 +227,16 @@ export const oddPdf = (seed: number): Uint8Array => {
     return packed(`/Type /ObjStm /N ${pick(String(count), number())} /First ${pick(String(head.length), String(head.length), number())}`, padded ? (head + body).padEnd(BLANK) : head + body)
   }
   const object = (): Part[] => pick(() => [value()], () => anyStream(""), () => anyStream("/Type /EmbeddedFile"), objectStream, () => filespec(pick("(factur-x.xml)", "(a.xml)", ref(), value()), ref()), () => [`${pick("1 0 obj ", "2 0 obj<<>>stream\n", "3 0 obj(", "4 0 obj%", "endstream ", "obj ", "1 ").repeat(size(100_000))}`])()
-  const objects: Part[][] = [CATALOG, ...(padded ? [objectStream(), blankStream()] : Array.from({ length: 1 + size(12) }, object))]
+  const objects: Part[][] = [
+    pick(CATALOG, [`<< /Type /Catalog /Pages 1 0 R /${pick("A", "AF")} [${ref()} ${ref()} ${ref()}] ${pick("", `/Names << /EmbeddedFiles ${ref()} >>`)} >>`]),
+    ...(padded ? [objectStream(), blankStream()] : Array.from({ length: 1 + size(12) }, object)),
+  ]
   if (r() < 0.3) for (let i = size(2000); i > 0; i--) objects.push(filespec(ref(), ref()))
   const widths = `[${pick("1 2 1", "1 2 1", "0 0 0", "1 8 8", `${number()} ${number()} ${number()}`)}]`
   if (r() < 0.4) objects.push(packed(`/Type /XRef /Root 1 0 R /Size ${pick("9", "1000000", number())} /W ${widths} ${pick("", `/Index [${times(`${number()} ${number()} `, size(1000))}]`)} /Prev ${number()}`, Buffer.alloc(size(5 * MB), r() < 0.5 ? 1 : 0)))
   return file(objects, (o) => {
     const rows = o.slice(0, -1).map((at) => `${String(at).padStart(10, "0")} 00000 n \n`)
     const start = pick(o.at(-1), o.at(-2), Math.floor(r() * o.at(-1)!))
-    return pick("", `xref\n0 ${pick(String(rows.length + 1), number())}\n0000000000 65535 f \n${times(rows.join(""), size(500))}trailer\n<< /Root 1 0 R /Prev ${pick(String(start), number())} /XRefStm ${pick(String(o.at(-2)), number())} >>\nstartxref\n${start}\n%%EOF\n`, `startxref\n${o.at(-2)}\n`)
+    return pick("", `xref\n0 ${pick(String(rows.length + 1), number())}\n0000000000 65535 f \n${times(rows.join(""), size(500))}trailer\n<< /Root 1 0 R /Prev ${pick(String(start), number())} /XRefStm ${pick(String(o.at(-2)), number())} >>\nstartxref\n${start}\n%%EOF\n`, `startxref\n${o.at(-2)}\n`, times(pick("trailer\n<< /Root 1 0 R >>\n", `trailer ${value()} `), size(1000)))
   })
 }
