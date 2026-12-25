@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { FilePlusIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 import { showDecimal } from "../shared/decimal"
-import { extras, formatPath, getAt, newDraft, newLine, setAt, withGroups, type Path } from "../shared/draft"
+import { change, extras, formatPath, getAt, hasRate, newDraft, newLine, withGroups, type Path } from "../shared/draft"
+import { accountNumbers, canPutBack, dropsDetails, putBack, type RemovedDetails } from "../shared/recipient"
 import type { Draft, InvoiceIssue, Preview, Syntax } from "../shared/types"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -36,6 +37,8 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
   const [preview, setPreview] = useState<Preview>({ lines: [], totals: null })
   const [outcome, setOutcome] = useState<Outcome>()
   const [saving, setSaving] = useState(false)
+  const [removed, setRemoved] = useState<RemovedDetails>()
+  const notice = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const latest = useRef(draft)
   latest.current = draft
@@ -46,12 +49,17 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
     return () => void (current = false)
   }, [draft])
 
+  // The button that removed the payee is gone. The notice takes the focus, not its button, which a held key would press.
+  useEffect(() => removed && notice.current?.focus(), [removed])
+
   const form = useMemo(
     () => ({
       draft,
       errors: new Map((outcome?.issues ?? []).filter((i) => i.severity === "error").map((i) => [formatPath(i.path), issueText(i, locale)])),
       set: (path: Path, value: unknown) => {
-        onChange(setAt(draft, path, value))
+        const next = change(draft, path, value)
+        onChange(next.draft)
+        if (next.removed) setRemoved(next.removed)
         // The message was about the old value. Removing a line moves the others, so then all go.
         const changed = formatPath(path)
         setOutcome((o) => o && !o.saved ? { ...o, issues: o.issues.filter((i) => formatPath(i.path) !== changed) } : undefined)
@@ -89,7 +97,7 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
     <FormContext value={form}>
       <div className="flex h-full flex-col">
         <div className="flex min-h-11 shrink-0 items-center gap-2 border-b py-1.5 pr-3 pl-2">
-          <Button variant="ghost" size="sm" disabled={saving} onClick={() => onReplace(newDraft(today(), draft), c.freshDone)}>
+          <Button variant="ghost" size="sm" disabled={saving} onClick={() => onReplace(newDraft(today(), draft), dropsDetails(draft) ? c.freshWithoutAccount : c.freshDone)}>
             <FilePlusIcon /> {c.fresh}
           </Button>
           <span className="ml-auto text-muted-foreground">{c.due}</span>
@@ -165,7 +173,7 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
                         // Rate and reason belong to the category; the invoice must not keep the old ones.
                         onSelect={(next) => form.set(["lines", i, "vat"], next === "S" ? { category: next, rate: "19" } : { category: next })}
                       />
-                      {category === "S" ? (
+                      {hasRate(category) ? (
                         <DecimalField path={["lines", i, "vat", "rate"]} label={c.rate} />
                       ) : (
                         category !== "Z" && <TextField path={["lines", i, "vat", "exemptionReason"]} label={c.exemptionReason} className="col-span-4 col-start-1" />
@@ -189,6 +197,9 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
                     <Amount key={`${v.category}${v.rate}${v.exemptionReason}`} name={c.vatOf(showDecimal(v.rate, locale), v.category)} value={money(v.tax)} />
                   ))}
                   <Amount name={c.gross} value={totals && money(totals.gross)} />
+                  {totals?.vatBreakdown.filter((v) => v.category === "B").map((v) => (
+                    <Amount key={v.rate} name={c.splitPayment(showDecimal(v.rate, locale))} value={money(v.tax)} />
+                  ))}
                   <dt>{c.prepaid}</dt>
                   <dd className="w-32">
                     <DecimalField path={["prepaidAmount"]} label={c.prepaid} hideLabel />
@@ -219,6 +230,29 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
                     </>
                   )}
                   {method === "other" && <TextField path={["payment", "code"]} label={c.paymentCode} className="col-span-3" />}
+                </div>
+                {/* Always there, because screen readers only announce changes inside a region they know. */}
+                <div role="status">
+                  {removed && canPutBack(draft, removed) && (
+                    <div ref={notice} tabIndex={-1} className="flex items-center gap-3 rounded-md border bg-card px-4 py-3 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium">{c.accountRemoved}</p>
+                        <p className="text-muted-foreground">{c.accountRemovedHint}</p>
+                        <p className="mt-1 text-xs [overflow-wrap:anywhere] select-text">{accountNumbers(removed).join(", ")}</p>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          onChange(putBack(draft, removed))
+                          setRemoved(undefined)
+                          document.getElementById("payment.method")?.focus()
+                        }}
+                      >
+                        {c.putBack}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </section>
 

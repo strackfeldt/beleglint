@@ -5,9 +5,12 @@ import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
-import type { InvoiceInput } from "beleglint/create"
+import { calculateTotals, type CoreInvoiceInput, type InvoiceInput } from "beleglint/create"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomInvoice } from "../../../packages/core/test/helpers/invoices.ts"
+import { draftSchema, invoiceSchema } from "../src/main/invoice-schema.ts"
 import { startMcp } from "../src/main/mcp-http.ts"
 import { preview } from "../src/main/preview.ts"
 import { work } from "../src/main/work.ts"
@@ -110,6 +113,26 @@ describe("tools", () => {
     expect(JSON.parse(result.text).issues[0].path).toEqual(["lines", 0, "quantity"])
   })
 
+  it("creates a plain EN 16931 invoice, which needs less", async () => {
+    const { buyerReference, payment, seller, buyer, ...rest } = invoice
+    const less = { ...rest, typeCode: "71", seller: { name: seller.name, vatId: seller.vatId, address: { country: "DE" } }, buyer: { name: buyer.name, address: { country: "DE" } } }
+    const created = await call("create_invoice", { invoice: less, profile: "en16931", syntax: "cii" })
+    expect(created.isError, created.text).toBe(false)
+    expect(JSON.parse((await call("check_invoice", { xml: JSON.parse(created.text).xml })).text)).toMatchObject({ valid: true, ruleSet: expect.stringMatching(/^en16931-cii@/) })
+
+    const rejected = await call("create_invoice", { invoice: less })
+    expect(rejected.isError).toBe(true)
+    const paths = JSON.parse(rejected.text).issues.map((i: { path: string[] }) => i.path.join("."))
+    expect(paths).toEqual(expect.arrayContaining(["typeCode", "buyerReference", "payment", "seller.contact", "seller.electronicAddress", "seller.address.city"]))
+  })
+
+  it("takes every field but the content of files", async () => {
+    const { attachments, ...rest } = full
+    const links = attachments!.map(({ id, description, url }) => ({ id, ...(description ? { description } : {}), ...(url ? { url } : {}) }))
+    const created = await call("create_invoice", { invoice: { ...rest, attachments: links } })
+    expect(created.isError, created.text).toBe(false)
+  })
+
   it("reads invoices only", async () => {
     const secret = join(dir, "secret.txt")
     await writeFile(secret, "secret")
@@ -126,7 +149,75 @@ describe("tools", () => {
     expect(drafts).toHaveLength(1)
   })
 
+  it("turns away a full card number without repeating it", async () => {
+    const before = drafts.length
+    const payment = { method: "card", cardNumber: "4111111111111111" }
+    for (const tool of ["open_draft", "create_invoice"]) {
+      const result = await call(tool, { invoice: { ...invoice, payment } })
+      expect(result.isError).toBe(true)
+      expect(result.text).not.toContain("4111")
+    }
+    expect(drafts).toHaveLength(before)
+  })
+
   it("logs the calls", () => expect(calls).toContainEqual(["open_draft", true]))
+})
+
+describe("schema", () => {
+  const withoutFiles = ({ attachments: _, ...rest }: CoreInvoiceInput) => rest
+  it("accepts what createInvoice accepts", () => {
+    const random = Array.from({ length: 200 }, (_, seed) => [randomInvoice(seed, "ubl"), randomInvoice(seed, "cii"), randomCoreInvoice(seed)]).flat()
+    for (const input of [minimal, full, card, cash, directDebit, core, ...random])
+      for (const schema of [invoiceSchema, draftSchema]) {
+        const notes = schema === draftSchema ? { notes: [] } : {}
+        expect(schema.safeParse({ ...withoutFiles(input), ...notes }).error).toBeUndefined()
+      }
+  })
+  it("allows the same transfers as createInvoice", async () => {
+    const further = [undefined, [{ iban: "DE02120300000000202051" }], [{ accountId: "1" }]]
+    const validator = new AjvJsonSchemaValidator().getValidator((await client.listTools()).tools.find((t) => t.name === "create_invoice")!.inputSchema as never)
+    const { attachments: _, ...plain } = invoice as CoreInvoiceInput
+    for (const code of [undefined, ...Array.from({ length: 100 }, (_, i) => String(i)), "ZZZ"])
+      for (const account of [{ iban: "DE02120300000000202051" }, { accountId: "1" }])
+        for (const furtherAccounts of further) {
+          const input = { ...plain, payment: { method: "transfer", ...(code ? { code } : {}), ...account, ...(furtherAccounts ? { furtherAccounts } : {}) } }
+          let accepted = true
+          try {
+            calculateTotals(input as InvoiceInput)
+          } catch {
+            accepted = false
+          }
+          expect([invoiceSchema.safeParse(input).success, validator({ invoice: input }).valid], JSON.stringify(input.payment)).toEqual([accepted, accepted])
+        }
+  })
+  const line = invoice.lines[0]!
+  it.each<[string, object]>([
+    ["a card without its number", { payment: { method: "card" } }],
+    ["two kinds of account", { payment: { method: "transfer", iban: "DE90", accountId: "001" } }],
+    ["a transfer without an account", { payment: { method: "transfer" } }],
+    ["a further account without a number", { payment: { method: "transfer", iban: "DE90", furtherAccounts: [{ bic: "x" }] } }],
+    ["the code of cash for a transfer", { payment: { method: "transfer", code: "10", iban: "DE90" } }],
+    ["a SEPA transfer without an IBAN", { payment: { method: "transfer", code: "58", accountId: "001" } }],
+    ["a SEPA transfer with a further account without an IBAN", { payment: { method: "transfer", iban: "DE90", furtherAccounts: [{ accountId: "001" }] } }],
+    ["the owner of a missing creditor identifier", { payment: { method: "sepa-direct-debit", mandateId: "M", creditorIdOwner: "payee" } }],
+    ["a rate for Z", { lines: [{ ...line, vat: { category: "Z", rate: 0 } }] }],
+    ["B without a rate", { lines: [{ ...line, vat: { category: "B" } }] }],
+    ["E without a reason", { lines: [{ ...line, vat: { category: "E" } }] }],
+    ["a charge without a reason", { charges: [{ amount: 10, vat: line.vat }] }],
+    ["an amount and only a percentage", { charges: [{ reason: "x", amount: 10, percent: 5, vat: line.vat }] }],
+    ["an amount and only a base amount", { charges: [{ reason: "x", amount: 10, baseAmount: 5, vat: line.vat }] }],
+    ["a percentage without its base amount", { charges: [{ reason: "x", percent: 5, vat: line.vat }] }],
+    ["an amount and a percentage", { lines: [{ ...line, charges: [{ reason: "x", amount: 10, percent: 5, baseAmount: 5 }] }] }],
+  ])("rejects %s in an invoice, but not in a draft", async (_, change) => {
+    // What the client sees must say the same as the check here.
+    const { tools } = await client.listTools()
+    const published = (name: string) => new AjvJsonSchemaValidator().getValidator(tools.find((t) => t.name === name)!.inputSchema as never)
+    const create = published("create_invoice")
+    expect(create({ invoice }).valid).toBe(true)
+    expect(create({ invoice: { ...invoice, ...change } }).valid).toBe(false)
+    expect(invoiceSchema.safeParse({ ...invoice, ...change }).success).toBe(false)
+    expect(draftSchema.safeParse({ ...invoice, ...change }).success).toBe(true)
+  })
 })
 
 describe("preview", () => {
@@ -137,6 +228,21 @@ describe("preview", () => {
   })
   it.each(["Z", "E", "AE", "K", "G", "O"])("works with VAT category %s", (category) => {
     expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category } }] }).totals?.due).toBe("5.00")
+  })
+  it.each([["L", "5.50"], ["M", "5.50"], ["B", "5.00"]])("works with VAT category %s, which has a rate", (category, due) => {
+    expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category, rate: "10" } }] }).totals?.due).toBe(due)
+  })
+  it("needs no exemption reasons, and none that agree", () => {
+    const line = (vat: object) => ({ quantity: "1", unitPrice: "5", vat: { category: "E", ...vat } })
+    const lines = [line({ exemptionCode: "VATEX-EU-132" }), line({ exemptionReason: "x" }), line({ exemptionReason: "y" }), line({})]
+    expect(preview({ lines, charges: [{ reason: "x", amount: "1", vat: { category: "E" } }] }).totals?.due).toBe("21.00")
+  })
+  it("counts split payment of an allowance", () => {
+    const vat = { category: "B", rate: "22" }
+    expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category: "Z" } }], charges: [{ reason: "x", amount: "1", vat }] }).totals).toMatchObject({ gross: "6.22", due: "6.00" })
+  })
+  it("ignores fields without an influence on the amounts, however incomplete", () => {
+    expect(preview({ lines: [{ quantity: "1", unitPrice: "5", vat: { category: "Z" }, period: {}, classifications: [{}], originCountry: "C" }] }).totals?.due).toBe("5.00")
   })
   it("gives the totals of the invoice itself", async () => {
     const created = await work.create(invoice, "cii")
