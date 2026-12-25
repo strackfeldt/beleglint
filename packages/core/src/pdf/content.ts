@@ -2,7 +2,7 @@
 // content into forms, patterns, Type 3 fonts and annotations, and reports what PDF/A-3 forbids there.
 import { concat, isDict, latin1, nameOf, Parser, type PdfDict, type PdfDocument, PdfName, PdfRef, PdfString, type Stream, type Value, writeValue } from "./document.ts"
 import type { PdfValue } from "./extract.ts"
-import { type FontUse, validName } from "./fonts.ts"
+import { type FontUse, isDifferences, validName } from "./fonts.ts"
 import { type IccHeader, readIcc } from "./icc.ts"
 import { Budget } from "./limits.ts"
 import type { PdfProblemCode } from "./types.ts"
@@ -83,7 +83,7 @@ export class ContentReader {
   private readonly lent = new Map<PdfDict, { readonly resources: PdfDict; readonly users: Set<PdfDict> }>()
   /** Names that content has looked up, by resource dictionary: "Font F1". */
   private readonly looked = new Map<PdfDict, Set<string>>()
-  private readonly separations = new Map<string, string>()
+  private readonly separations = new Map<string, { readonly definition: string; readonly space: PdfValue; readonly tint: PdfValue }>()
   page: number | undefined
 
   constructor(doc: PdfDocument, report: Report) {
@@ -153,8 +153,10 @@ export class ContentReader {
       if (kind === "Separation") {
         const definition = this.definition([s[2]!, s[3]!])
         const known = this.separations.get(names[0] ?? "")
-        if (known !== undefined && known !== definition) this.problem("color", `The spot colour ${names[0]} is defined in different ways.`)
-        this.separations.set(names[0] ?? "", definition)
+        if (!known) this.separations.set(names[0] ?? "", { definition, space: s[2] as PdfValue, tint: s[3] as PdfValue })
+        else if (known.definition !== definition) this.problem("color", `The spot colour ${names[0]} is defined in different ways.`)
+        // The same, but maybe stored in other parts. Some programs, such as veraPDF, take that for a difference.
+        else [s[2], s[3]] = [known.space, known.tint]
       } else {
         const colorants = doc.dict(doc.dict(s[4])?.get("Colorants"))
         if (names.length > 32) this.problem("color", "A colour space has more than 32 colorants.")
@@ -197,15 +199,20 @@ export class ContentReader {
     if (!this.first(dict, `${this.resourceId(resources)} ${isMask}`)) return "checked"
     dict.delete("Alternates")
     dict.delete("OPI")
-    if (doc.get(dict.get("Interpolate")) === true) dict.delete("Interpolate")
+    dict.delete("Interpolate")
     const filter = doc.get(dict.get("Filter"))
-    if ((Array.isArray(filter) ? filter : [filter]).some((f) => doc.name(f) === "JPXDecode")) this.problem("image", "An image is stored as JPEG 2000, which beleglint cannot check.")
+    const jpeg2000 = (Array.isArray(filter) ? filter : [filter]).some((f) => doc.name(f) === "JPXDecode")
+    if (jpeg2000) this.problem("image", "An image is stored as JPEG 2000, which beleglint cannot check.")
     const intent = dict.get("Intent")
     if (intent !== undefined && !INTENTS.has(doc.name(intent) ?? "")) this.problem("image", "An image has an unknown rendering intent.")
     const mask = isMask || doc.get(dict.get("ImageMask")) === true
+    if (dict.has("ImageMask") && typeof doc.get(dict.get("ImageMask")) !== "boolean") this.problem("image", "The settings of an image could not be read.")
     this.bits(doc.get(dict.get("BitsPerComponent")), mask)
-    if (!mask && dict.has("ColorSpace")) await this.space(dict.get("ColorSpace"), resources)
-    for (const key of ["SMask", "Mask"]) if (doc.stream(dict.get(key))) await this.image(dict.get(key)!, resources, key === "Mask")
+    // A mask has no colours. If it names some all the same, no program looks at them.
+    if (!mask && !(jpeg2000 && !dict.has("ColorSpace"))) await this.space(dict.get("ColorSpace"), resources)
+    for (const key of ["SMask", "Mask"])
+      if (doc.stream(dict.get(key))) await this.image(dict.get(key)!, resources, key === "Mask")
+      else if (dict.has(key) && !(key === "Mask" && doc.array(dict.get(key))?.every((n) => doc.integer(n) !== undefined))) this.problem("image", "The mask of an image could not be read.")
     return "checked"
   }
 
@@ -227,10 +234,12 @@ export class ContentReader {
     if (blend !== undefined && (Array.isArray(blend) ? blend : [blend]).some((b) => !BLEND_MODES.has(doc.name(b) ?? ""))) this.problem("content", "The page content uses an unknown blend mode.")
     if (state.has("RI") && !INTENTS.has(doc.name(state.get("RI")) ?? "")) this.problem("content", "The page content uses an unknown rendering intent.")
     if (state.has("OPM") && doc.number(state.get("OPM")) !== 0) this.usage.overprintMode1 = true
-    if (["OP", "op"].some((key) => doc.get(state.get(key)) === true)) this.usage.overprint = true
+    if (["OP", "op"].some((key) => state.has(key) && doc.get(state.get(key)) !== false)) this.usage.overprint = true
     const mask = doc.dict(state.get("SMask"))
     if (mask) await this.form(mask.get("G"), resources, { font: undefined, mode: 0 })
+    else if (state.has("SMask") && doc.name(state.get("SMask")) !== "None") this.problem("content", "The page content uses a mask that could not be read.")
     const font = doc.dict(doc.array(state.get("Font"))?.[0])
+    if (state.has("Font") && !font) this.problem("content", "The page content uses a font that could not be read.")
     return font ? { ...text, font } : text
   }
 
@@ -242,10 +251,16 @@ export class ContentReader {
     dict.delete("OPI")
     if (doc.name(dict.get("Subtype2")) === "PS" || dict.has("PS")) this.problem("content", "The page content contains PostScript.")
     if (dict.has("Ref")) this.problem("content", "The page content refers to another file.")
-    const group = doc.dict(dict.get("Group"))
     const own = this.resourcesOf(dict, resources)
-    if (group?.has("CS")) await this.space(group.get("CS"), own)
+    await this.group(dict, own)
     return this.content(dict, [ref!], own, text)
+  }
+
+  /** What a page or a drawing says about how it is laid over others. */
+  async group(owner: PdfDict, resources: PdfDict): Promise<Verdict> {
+    const group = this.doc.dict(owner.get("Group"))
+    if (owner.has("Group") && !group) return this.problem("content", "The settings for transparency could not be read.")
+    return group?.has("CS") ? this.space(group.get("CS"), resources) : "checked"
   }
 
   /** Find a named resource. */
@@ -289,8 +304,7 @@ export class ContentReader {
     if (!font) return this.problem("content", "Text is shown without a font.")
     this.usage.text ||= strings.some((s) => s.length > 0)
     let use = this.usage.fonts.get(font)
-    if (!use) this.usage.fonts.set(font, (use = { font, page: this.page, shown: new Set(), hidden: new Set(), drawn: false }))
-    if (mode !== 3) use.drawn = true
+    if (!use) this.usage.fonts.set(font, (use = { font, page: this.page, shown: new Set(), hidden: new Set() }))
     for (const s of strings) {
       if (s.length > MAX_STRING) continue // reported with the operands
       const key = latin1(s)
@@ -302,27 +316,31 @@ export class ContentReader {
     return "checked"
   }
 
-  /** The glyphs of a Type 3 font are content of their own. */
-  async type3(font: PdfDict, resources: PdfDict, strings: ReadonlyArray<Uint8Array>, hidden: boolean): Promise<Verdict> {
+  /** The glyphs of a Type 3 font are content of their own, which is also drawn where other text would be invisible. */
+  async type3(font: PdfDict, resources: PdfDict, strings: ReadonlyArray<Uint8Array>): Promise<Verdict> {
     const { doc } = this
     const own = this.resourcesOf(font, resources)
     const glyphs = doc.dict(font.get("CharProcs"))
     if (this.first(font, `glyphs ${this.resourceId(own)}`))
       for (const ref of glyphs?.values() ?? []) {
         const stream = doc.stream(ref)
-        if (stream) await this.content(stream.dict, [ref], own, { font: undefined, mode: 0 })
-        else this.problem("font", "A Type 3 font has a glyph that could not be read.")
+        if (stream) {
+          await this.content(stream.dict, [ref], own, { font: undefined, mode: 0 })
+          // They belong to the font, but some programs look for them at the glyph.
+          const others = doc.dict(stream.dict.get("Resources"))
+          if (others && others !== own) await this.content(stream.dict, [ref], others, { font: undefined, mode: 0 })
+        } else this.problem("font", "A Type 3 font has a glyph that could not be read.")
       }
     let known = this.type3Fonts.get(font)
     if (!known) this.type3Fonts.set(font, (known = { names: this.type3Names(font), checked: new Set() }))
-    const first = doc.number(font.get("FirstChar"))
-    const last = doc.number(font.get("LastChar"))
+    if (!isDifferences(doc, font.get("Encoding"))) return this.problem("font", "The encoding of a Type 3 font could not be read.")
+    const first = doc.integer(font.get("FirstChar"))
+    const last = doc.integer(font.get("LastChar"))
     const widths = doc.array(font.get("Widths"))
     if (first === undefined || last === undefined || widths?.length !== last - first + 1) return this.problem("font", "A Type 3 font has no complete list of widths.")
     for (const s of strings)
       for (const c of s) {
         const name = known.names[c]
-        if (hidden && name !== ".notdef") continue // needs no glyph, but .notdef is never allowed
         if (known.checked.has(c)) continue
         known.checked.add(c)
         const ref = name === undefined || name === ".notdef" ? undefined : glyphs?.get(name)
@@ -330,8 +348,8 @@ export class ContentReader {
         if (!stream) return this.problem("font", "A Type 3 font has no glyph for a character that is shown.")
         const start = await doc.decode(stream).catch(() => new Uint8Array())
         const width = /^\s*([-+.\d]+)(?:\s+[-+.\d]+){1,5}\s+d[01]\b/.exec(latin1(start.subarray(0, 300)))?.[1]
-        const stated = c >= first && c <= last ? doc.number(widths[c - first]) : 0
-        if (width === undefined || !(Math.abs(Number(width) - (stated ?? 0)) <= 1)) return this.problem("font", "The widths of a Type 3 font differ from its glyphs.")
+        const stated = c >= first && c <= last ? (doc.number(widths[c - first]) ?? NaN) : 0
+        if (width === undefined || !(Math.abs(Number(width) - stated) <= 1)) return this.problem("font", "The widths of a Type 3 font differ from its glyphs.")
       }
     return "checked"
   }
@@ -410,7 +428,7 @@ export class ContentReader {
         } else if (op === "Tr") text = { ...text, mode: typeof a === "number" ? a : 0 }
         else if (op === "Tj" || op === "TJ" || op === "'" || op === '"') {
           this.useFont(text, strings(last))
-          if (text.font && doc.name(text.font.get("Subtype")) === "Type3") await this.type3(text.font, resources, strings(last), text.mode === 3)
+          if (text.font && doc.name(text.font.get("Subtype")) === "Type3") await this.type3(text.font, resources, strings(last))
         } else if (op === "g" || op === "G") pending = this.device("Gray", resources)
         else if (op === "rg" || op === "RG") pending = this.device("RGB", resources)
         else if (op === "k" || op === "K") pending = this.device("CMYK", resources)

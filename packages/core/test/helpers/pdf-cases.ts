@@ -29,7 +29,9 @@ const annotation = (entries: string, more: ReadonlyArray<string> = []) => pdfOf(
 const state = (entries: string, more: ReadonlyArray<string> = [], content = `/G gs ${draw}`) => pdfOf(content, `/ExtGState << /G << ${entries} >> >>`, more)
 const colour = (space: string, more: ReadonlyArray<string> = [], content = `/C cs 0 scn ${draw}`) => pdfOf(content, `/ColorSpace << /C ${space} >>`, more)
 
-const profile = (kind: string, version: number, parts: number) => stream(`/N ${parts}`, `\0\0\0\x84\0\0\0\0${String.fromCharCode(version)}\0\0\0${kind}${kind.startsWith("scnr") ? "XYZ " : "XYZ "}${"\0".repeat(12)}acsp${"\0".repeat(92)}`)
+/** The smallest profile that says how to convert colours: a header and one table. */
+export const iccOf = (kind: string, version = 4) => `\0\0\0\x98\0\0\0\0${String.fromCharCode(version)}\0\0\0${kind}XYZ ${"\0".repeat(12)}acsp${"\0".repeat(88)}\0\0\0\x01A2B0\0\0\0\x90\0\0\0\x08mft2\0\0\0\0`
+const profile = (kind: string, version: number, parts: number) => stream(`/N ${parts}`, iccOf(kind, version))
 const FUNCTION = "<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 0 0] /N 1 >>"
 const OTHER = "<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [0 1 0] /N 1 >>"
 
@@ -57,6 +59,9 @@ const composite = ({ font = "/Type /Font", cid = "/Type /Font", map = "/CIDToGID
     NOTO,
     stream(`/Type /CMap /CMapName /Own /CIDSystemInfo << /Registry (Adobe) /Ordering (${ordering}) /Supplement 0 >> /WMode ${mode}`, `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (${ordering}) /Supplement 0 >> def /CMapName /Own def /CMapType 1 def /WMode 0 def 1 begincodespacerange <0000> <ffff> endcodespacerange 1 begincidrange <0000> <ffff> ${first} endcidrange endcmap CMapName currentdict /CMap defineresource pop end end`),
   ])
+
+/** Text that is only there to be searched, as below a scan. */
+const invisible = (font: string, shown = "(A)") => pdfOf(`BT /F 12 Tf 3 Tr 10 10 Td ${shown} Tj ET`, `/Font << /F << /Type /Font ${font} >> >>`)
 
 /** The same file with something else in the place of a text. Only before the objects are looked up, as there is no table of them. */
 const changed = (pdf: Uint8Array, from: string, to: string) => {
@@ -94,6 +99,7 @@ export const CASES: Readonly<Record<string, Uint8Array>> = {
   "long name in a list in a dictionary": pdfOf(`/Span << /A [/${N(128)}] >> BDC EMC`),
   "long name of a point": pdfOf(`/${N(128)} MP`),
   "long name in the content of a form": withForm("", `/${N(128)} BMC EMC`),
+  "glyph with other resources than its font": changed(changed(type3("/Encoding << /Differences [65 /a] >>", text, "500 0 d0 /C cs 0 0 10 10 re f"), "/Resources << >> /FirstChar", "/Resources << /ColorSpace << /C /DeviceGray >> >> /FirstChar"), ">>\nstream\n500 0", "/Resources << /ColorSpace << /C [<< >>] >> >> >>\nstream\n500 0"),
   "long name in a glyph": type3("/Encoding << /Differences [65 /a] >>", text, `500 0 d0 /${N(128)} BMC EMC`),
   "tag that is not UTF-8": pdfOf("/\xff BMC EMC"),
   "large number": pdfOf("2147483648 0 0 1 0 0 cm"),
@@ -220,6 +226,11 @@ export const CASES: Readonly<Record<string, Uint8Array>> = {
   "composite font with a character map in the other direction": composite({ encoding: "8 0 R", mode: 1 }),
   "composite font with a character map with large numbers": composite({ encoding: "8 0 R", first: 65000 }),
   "composite font with CID 0": composite({ text: "0000" }),
+  "invisible text in a font that is not embedded": invisible("/Subtype /Type1 /BaseFont /Helvetica"),
+  "invisible text in a font that is not embedded, without a glyph": invisible("/Subtype /Type1 /BaseFont /Helvetica", "<00>"),
+  "invisible text in a font that is not embedded, with .notdef": invisible("/Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [65 /.notdef] >>"),
+  "invisible text in a TrueType font that is not embedded": invisible("/Subtype /TrueType /BaseFont /A /FirstChar 65 /LastChar 65 /Widths [650] /Encoding /StandardEncoding /FontDescriptor << /Type /FontDescriptor /FontName /A /Flags 32 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 800 /Descent 0 /CapHeight 700 /StemV 80 >>"),
+  "invisible text in a composite font that is not embedded": invisible("/Subtype /Type0 /BaseFont /A /Encoding /GB-EUC-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /A /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>]", "<0041>"),
   "invisible composite font with CID 0": composite({ text: "0000", mode3: "3 Tr" }),
   "composite font with an incomplete list of glyphs": composite({ descriptor: "/CIDSet 8 0 R" }),
   "composite font without a type of its description": composite({ descriptor: "/CIDSet 8 0 R", described: "" }),
@@ -320,6 +331,42 @@ export const CASES: Readonly<Record<string, Uint8Array>> = {
   "page with a damaged box": pdfOf("", "", [], "", "/CropBox 5"),
   "hidden action": pdfOf("", "", [], "/OpenAction << /S /Hide /T (A) >>"),
   "following action": pdfOf("", "", [], "/OpenAction << /S /URI /URI (https://example.com) /Next [<< /S /Named /N /Print >>] >>"),
+  // Values of a wrong type, which programs read in different ways
+  "composite font with widths from a character that is no whole number": composite({ widths: "/DW 632 /W [36.5 [632]]" }),
+  "font with a list of differences that has something else": simple(`/Type /Font /BaseFont /AAAAAA+Noto ${WIDTHS} /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [64 /A 7 0 R] >>`),
+  "font whose first character is no whole number": simple(`/Type /Font /BaseFont /AAAAAA+Noto /FirstChar 65.5 /LastChar 65.5 /Widths [639] ${ENCODING}`, "", text.replace("Td", "Td 3 Tr")),
+  "drawn font with a list of differences that has something else": type3("/Type /Font /Encoding << /Differences [[] 65 /a] >>"),
+  "invisible drawn font without a glyph": type3("/Type /Font /Encoding << /Differences [65 /b] >>", text.replace("Td", "Td 3 Tr")),
+  "image whose soft mask is a name": withImage("/SMask /Foo"),
+  "image whose mask is a dictionary": withImage("/Mask << >>"),
+  "image with a list of colours as its mask": withImage("/Mask [0 0]"),
+  "state whose soft mask is a list": state("/SMask []"),
+  "state without a soft mask": state("/SMask /None"),
+  "state whose font is a name": state("/Font /F"),
+  "page whose transparency is a number": pdfOf(draw, "", [], "", "/Group 1"),
+  "drawing whose transparency is a number": withForm("/Group 1"),
+  "page whose small picture is a name": pdfOf(draw, "", [], "", "/Thumb /Foo"),
+  "annotation whose appearance is a list": annotation("/Subtype /Link /Rect [0 0 10 10] /F 4 /AP []"),
+  "annotation whose settings are no whole number": annotation("/Subtype /Link /Rect [0 0 10 10] /F 4.5"),
+  "annotation whose action is a text": annotation("/Subtype /Link /Rect [0 0 10 10] /F 4 /A (javascript)"),
+  "action that is followed by a name": pdfOf(draw, "", [], "/OpenAction << /S /GoTo /D [3 0 R /Fit] /Next /Foo >>"),
+  "document that opens at a page": pdfOf(draw, "", [], "/OpenAction [3 0 R /Fit]"),
+  "layers whose order is a number": pdfOf("", "", ["<< /Type /OCG /Name (Plan) >>"], "/OCProperties << /OCGs [5 0 R] /D << /Name (A) /Order 1 >> >>"),
+  "layers whose list is a number": pdfOf("", "", [], "/OCProperties << /OCGs 1 /D << /Name (A) >> >>"),
+  "layers with settings that are a number": pdfOf("", "", ["<< /Type /OCG /Name (Plan) >>"], "/OCProperties << /OCGs [5 0 R] /D << /Name (A) >> /Configs [1] >>"),
+  "form whose fields are a number": pdfOf("", "", [], "/AcroForm << /Fields 1 >>"),
+  "form with a field that is a number": pdfOf("", "", [], "/AcroForm << /Fields [1] >>"),
+  "structure whose namespace is no object of its own": pdfOf(draw, "", ["<< /Type /StructTreeRoot /K 6 0 R /Namespaces [] >>", "<< /Type /StructElem /S /Document /P 5 0 R /NS << /Type /Namespace /NS (http://iso.org/pdf2/ssn) >> >>"], "/StructTreeRoot 5 0 R /MarkInfo << /Marked true >>"),
+  "attached file that describes itself": pdfOf(draw, "", ["<< /Type /Filespec /F (a.txt) /EF << /F 6 0 R >> >>", stream("/Type << /Type /Filespec /F (b.txt) /EF << /F 6 0 R >> >>", "x")], "/AF [5 0 R]"),
+  "font whose flags are a text": changed(simple(`/Type /Font /BaseFont /AAAAAA+Noto ${WIDTHS} ${ENCODING}`), "/Flags 32", "/Flags (32)"),
+  "font without flags": changed(simple(`/Type /Font /BaseFont /AAAAAA+Noto ${WIDTHS} ${ENCODING}`), "/Flags 32", ""),
+  "image that is a mask or not": withImage("/ImageMask 1"),
+  "structure that contains itself": pdfOf(draw, "", ["<< /Type /StructTreeRoot /K 6 0 R >>", "<< /Type /StructElem /S /Document /P 5 0 R /K [7 0 R] >>", "<< /Type /StructElem /S /P /P 6 0 R /K 6 0 R >>"], "/StructTreeRoot 5 0 R"),
+  "structure with the same element twice": pdfOf(draw, "", ["<< /Type /StructTreeRoot /K 6 0 R >>", "<< /Type /StructElem /S /Document /P 5 0 R /K [7 0 R 7 0 R] >>", "<< /Type /StructElem /S /P /P 6 0 R >>"], "/StructTreeRoot 5 0 R"),
+  "structure whose types stand for each other": pdfOf(draw, "", ["<< /Type /StructTreeRoot /K 6 0 R /RoleMap << /A /B /B /A >> >>", "<< /Type /StructElem /S /A /P 5 0 R >>"], "/StructTreeRoot 5 0 R"),
+  "bookmarks that lead back": pdfOf(draw, "", ["<< /Type /Outlines /First 6 0 R /Last 6 0 R /Count 1 >>", "<< /Title (A) /Parent 5 0 R /Next 6 0 R /Dest [3 0 R /Fit] >>"], "/Outlines 5 0 R"),
+  "form with a field that is below itself": pdfOf(draw, "", ["<< /T (a) /FT /Tx /Kids [5 0 R] >>"], "/AcroForm << /Fields [5 0 R] >>"),
+  "spot colour whose definitions are stored in different parts": pdfOf(`/A cs 0 scn ${draw} /B cs 0 scn ${draw}`, `/ColorSpace << /A [/Separation /X /DeviceRGB ${FUNCTION}] /B [/Separation /X /DeviceRGB ${FUNCTION.replace("[0 1]", "5 0 R")}] >>`, ["[0 1]"]),
   "layers without a name": pdfOf("", "", ["<< /Type /OCG /Name (Plan) >>"], "/OCProperties << /OCGs [5 0 R] /D << /Order [] /AS [] >> /Configs [<< /Name () >>] >>"),
   "names of the structure": pdfOf("", "", ["<< /Type /StructElem /S /\xff /P 6 0 R >>", "<< /Type /StructTreeRoot /K 5 0 R /RoleMap << /\xff /P /A /\xfe >> >>"], "/StructTreeRoot 6 0 R"),
   "scripts": pdfOf("", "", [], "/Names << /JavaScript << /Names [(a) << /S /JavaScript /JS (a) >>] >> /AlternatePresentations << >> >> /AA << >> /Requirements [] /NeedsRendering false /Extensions << >> /Version /2.0"),
@@ -328,9 +375,12 @@ export const CASES: Readonly<Record<string, Uint8Array>> = {
   "action of a link": annotation("/Subtype /Link /Rect [0 0 10 10] /A << /S /JavaScript /JS (a) >> /PA << /S /Launch >>"),
   "action of a field": pdfOf("", "", ["<< /Type /Annot /Subtype /Widget /FT /Tx /T (A) /Rect [0 0 10 10] /F 4 /A << /S /URI /URI (a) >> /AA << >> /AP << /N 6 0 R >> >>", form("")], "/AcroForm << /Fields [5 0 R] >>", "/Annots [5 0 R]"),
   "attached file without details": pdfOf("", "", ["<< /EF << /F 6 0 R >> /F (a.txt) >>", stream("", "x")], "/Names << /EmbeddedFiles << /Names [(a) 5 0 R] >> >>"),
+  "font that is an attached file, too": changed(simple(`/Type /Font /BaseFont /AAAAAA+Noto ${WIDTHS} ${ENCODING}`), "/Type /Catalog", "/Type /Catalog /Names << /EmbeddedFiles << /Names [(a) << /Type /Filespec /F (a.txt) /EF << /F 7 0 R >> >>] >> >>"),
+  "font file of an unknown type": changed(simple(`/Type /Font /BaseFont /AAAAAA+Noto ${WIDTHS} ${ENCODING}`), "/Filter [/ASCIIHexDecode", "/Subtype /Foo /Filter [/ASCIIHexDecode"),
   "attached file with a wrong type": pdfOf("", "", ["<< /Type /Filespec /EF << /F 6 0 R >> /F (a.txt) >>", stream("/Subtype /foo", "x")], "/Names << /EmbeddedFiles << /Names [(a) 5 0 R] >> >>"),
   "attached file of a note": annotation("/Subtype /FileAttachment /Rect [0 0 10 10] /F 4 /AP << /N 6 0 R >> /FS << /Type /Filespec /F (a.txt) /EF << /F 7 0 R >> >>", [stream("", "x")]),
   "content and annotations that are missing": pdfOf(draw, "/XObject << /X 5 0 R /Y 6 0 R /Z 7 0 R >>", [], "/Outlines 9 0 R", `/Annots [${MISSING}]`, `[4 0 R ${MISSING}]`),
   "attached file that is missing": pdfOf("", "", ["<< /Type /Filespec /F (a.txt) /EF << /F 99 0 R >> >>"], "/Names << /EmbeddedFiles << /Names [(a) 5 0 R] >> >>"),
+  "file outside the PDF whose type stands elsewhere": annotation("/Subtype /Link /Rect [0 0 10 10] /F 4 /A << /S /GoToR /F << /Type 7 0 R /F (a.pdf) >> /D [0 /Fit] >>", ["/Filespec"]),
   "file outside the PDF": annotation("/Subtype /Link /Rect [0 0 10 10] /F 4 /A << /S /GoToR /F << /Type /Filespec /F (a.pdf) /UF (a.pdf) >> /D [0 /Fit] >>"),
 }

@@ -634,6 +634,8 @@ const measure = (b: Uint8Array, start: number, budget: Budget) => {
 type Place = { readonly at: number; readonly stream?: { readonly start: number; readonly length: number } } | { readonly container: Container; readonly offset: number }
 interface Container {
   readonly data: Uint8Array
+  /** False if the end of the data is missing or damaged. */
+  readonly complete: boolean
   /** Where its objects start, by their index. */
   readonly offsets: ReadonlyArray<number | undefined>
   /** Their numbers, if the file has to be read without its cross-reference table. */
@@ -658,6 +660,15 @@ class PdfObjects {
   private scanned: Map<number, Place> | undefined
   /** Whether an object could not be read at its place in the table. An earlier version may be readable. */
   private damaged = false
+  /**
+   * Objects that the file has, but not in a readable form. Reading an invoice goes on without them or with an earlier
+   * version. Whoever writes the file again would lose content that way, so that has to look here.
+   */
+  private readonly failed = new Set<number>()
+  /** The same for a scan of the file, which finds objects that the table does not need. */
+  private scanFailed: ReadonlySet<number> = new Set()
+  /** Set if a scan found an object stream that could not be read, and with it the numbers of its objects. */
+  private lost = false
 
   private constructor(b: Uint8Array, budget: Budget) {
     this.b = b
@@ -682,6 +693,12 @@ class PdfObjects {
     const object = this.budget.keep(() => this.read(n))
     this.kept.set(n, object)
     return object
+  }
+
+  /** Whether the file has this object, but its newest version cannot be read. Unlike an object that is not there, which counts as null. */
+  isUnreadable(n: number): boolean {
+    const object = this.get(n)
+    return this.failed.has(n) || (this.places === this.scanned && this.scanFailed.has(n)) || (object === undefined && (this.places.has(n) || (this.places === this.scanned && this.lost)))
   }
 
   /** What a value stands for, following references. */
@@ -772,7 +789,9 @@ class PdfObjects {
   private read(n: number): PdfObject | undefined {
     const place = this.places.get(n)
     const object = place && this.readAt(place)
-    if (object || !place || this.places === this.scanned) return object
+    if (object || !place) return object
+    this.failed.add(n)
+    if (this.places === this.scanned) return undefined
     this.damaged = true
     if (!this.scanned) return undefined
     const other = this.scanned.get(n)
@@ -834,7 +853,7 @@ class PdfObjects {
     if (!object?.stream || !(object.value instanceof Map)) return undefined
     const dict = object.value
     try {
-      const data = await decodeStream(dict, object.stream.data, (v) => this.resolve(v) as PdfValue | undefined, this.budget)
+      const { bytes: data, complete } = await decode(dict, object.stream.data, (v) => this.resolve(v) as PdfValue | undefined, this.budget)
       const count = int(dict.get("N")) ?? 0
       const first = int(dict.get("First")) ?? 0
       const p = new Parser(data, this.budget)
@@ -846,7 +865,7 @@ class PdfObjects {
         offsets!.push(sum(int(p.value())))
         this.budget.release()
       }
-      const container = { data, offsets: offsets!, numbers: numbers! }
+      const container = { data, complete, offsets: offsets!, numbers: numbers! }
       this.containers.set(place.at, container)
       return container
     } catch (e) {
@@ -980,6 +999,7 @@ class PdfObjects {
       for (const n of missing) {
         const place = this.scanned.get(n)
         if (place) this.places.set(n, place)
+        if (!place || this.scanFailed.has(n)) this.failed.add(n)
       }
     }
     for (const [n, place] of direct) this.places.set(n, place)
@@ -991,10 +1011,12 @@ class PdfObjects {
         this.scanned ??= await this.scan()
         const other = this.scanned.get(e.container)
         if (other) this.places.set(e.container, other)
+        this.failed.add(e.container)
       }
       const container = await this.openContainer(this.places.get(e.container))
       const offset = container?.offsets[e.index]
       if (container && offset !== undefined) this.places.set(n, { container, offset })
+      if (!container?.complete || offset === undefined || this.failed.has(e.container)) this.failed.add(n)
       this.budget.release()
     }
   }
@@ -1009,6 +1031,7 @@ class PdfObjects {
     const last = new Map(starts.map((m) => [m.num, { at: m.end }]))
     const places = new Map<number, Place>()
     const streams = new Set<number>()
+    const failed = new Set<number>()
     let skipUntil = 0
     for (const { num: n, start, end: at } of starts) {
       if (start < skipUntil) continue
@@ -1018,8 +1041,10 @@ class PdfObjects {
         o = this.parse(at)
       } catch (e) {
         passLimit(e)
+        failed.add(n)
         continue
       }
+      failed.delete(n)
       streams.delete(n)
       if (o.streamStart === undefined || !(o.value instanceof Map)) {
         places.set(n, { at })
@@ -1037,8 +1062,10 @@ class PdfObjects {
     this.places = places // for what the streams refer to
     for (const n of streams) {
       const container = await this.openContainer(places.get(n))
+      if (!container?.complete) this.lost = true
       container?.numbers.forEach((num, i) => {
         const offset = container.offsets[i]
+        if (num !== undefined && !container.complete) failed.add(num)
         if (num === undefined || offset === undefined || num > MAX_NUMBER || direct.has(num)) return
         budget.keep(() => budget.object(ENTRY))
         places.set(num, { container, offset })
@@ -1046,6 +1073,7 @@ class PdfObjects {
       budget.release()
     }
     this.places = usual
+    this.scanFailed = failed
     this.kept.clear() // an object may have another place in the table
     return places
   }

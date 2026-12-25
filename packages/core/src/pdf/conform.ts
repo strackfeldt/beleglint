@@ -49,8 +49,9 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
   // Actions: what remains of a value that may hold a chain of actions.
   const checked = new Map<PdfDict, boolean>()
   const allowed = (v: Value | undefined, depth = 0): boolean => {
+    if (doc.get(v) === undefined) return true
     const action = doc.dict(v)
-    if (!action) return true // a destination
+    if (!action) return false
     let result = checked.get(action)
     if (result === undefined) {
       checked.set(action, true) // for a chain that ends in itself
@@ -62,6 +63,7 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
     const kind = doc.name(action.get("S"))
     if (!ACTIONS.has(kind ?? "") || (kind === "Named" && !NAMED_ACTIONS.has(doc.name(action.get("N")) ?? ""))) return false
     const next = doc.get(action.get("Next"))
+    // One action or several.
     if ((Array.isArray(next) ? next : [next]).some((n) => !allowed(n as Value, depth + 1))) {
       action.delete("Next")
       changes.add(ACTION)
@@ -71,7 +73,8 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
   const ACTION = "Removed actions that PDF/A-3 forbids, such as JavaScript."
   const cleanActions = (from: PdfDict, keys: ReadonlyArray<string>) => {
     remove(from, "AA", ACTION)
-    for (const key of keys) if (from.has(key) && !allowed(from.get(key))) remove(from, key, ACTION)
+    // Instead of an action, the document can also name the place where it opens.
+    for (const key of keys) if (!(key === "OpenAction" && doc.array(from.get(key))) && !allowed(from.get(key))) remove(from, key, ACTION)
   }
 
   // --- Catalog -------------------------------------------------------------------------------
@@ -91,7 +94,11 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
   const outline = [doc.dict(doc.dict(root.get("Outlines"))?.get("First"))]
   while (outline.length) {
     const item = outline.pop()
-    if (!item || outlines.has(item)) continue
+    if (!item) continue
+    if (outlines.has(item)) {
+      problem("structure", "The bookmarks contain a part of themselves several times.")
+      continue
+    }
     outlines.add(item)
     cleanActions(item, ["A"])
     outline.push(doc.dict(item.get("First")), doc.dict(item.get("Next")))
@@ -100,15 +107,18 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
   // Layers
   const layers = doc.dict(root.get("OCProperties"))
   if (layers) {
+    const unread = [layers, layers.get("D"), ...(doc.array(layers.get("Configs")) ?? [])].some((v) => {
+      const settings = doc.dict(v)
+      return !settings || ["OCGs", "Configs", "Order"].some((key) => settings.has(key) && !doc.array(settings.get(key)))
+    })
     // Layers that are missing cannot be shown or hidden.
     const listed = (doc.array(layers.get("OCGs")) ?? []).filter((g) => doc.get(g) !== undefined)
     const groups = listed.filter((g): g is PdfRef => g instanceof PdfRef)
     layers.set("OCGs", listed)
-    if (listed.length > groups.length || groups.some((g) => !(doc.get(doc.dict(g)?.get("Name")) instanceof PdfString))) problem("structure", "The list of layers could not be read.")
+    if (unread || listed.length > groups.length || groups.some((g) => !(doc.get(doc.dict(g)?.get("Name")) instanceof PdfString))) problem("structure", "The list of layers could not be read.")
     // Each one once: with a second entry for the same one, two would have the same name.
     const main = doc.dict(layers.get("D"))
     const more = new Map((doc.array(layers.get("Configs")) ?? []).map((c) => [doc.dict(c), c]))
-    if (!main) problem("structure", "The list of layers has no settings.")
     more.delete(main)
     more.delete(undefined)
     if (layers.has("Configs")) layers.set("Configs", [...more.values()])
@@ -174,10 +184,21 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
     }
     const fields = new Set<PdfDict>()
     let filled = false
+    const unread = (v: Value | undefined, is: unknown) => {
+      if (!is && doc.get(v) !== undefined) problem("form", "The fields of the form could not be read.")
+    }
+    unread(form.get("Fields"), doc.array(form.get("Fields")))
     const queue = [...(doc.array(form.get("Fields")) ?? [])]
     while (queue.length) {
-      const field = doc.dict(queue.pop())
-      if (!field || fields.has(field)) continue
+      const v = queue.pop()
+      const field = doc.dict(v)
+      unread(v, field)
+      unread(field?.get("Kids"), doc.array(field?.get("Kids")))
+      if (!field) continue
+      if (fields.has(field)) {
+        problem("form", "The form contains a field several times.")
+        continue
+      }
       fields.add(field)
       checkParents(field)
       remove(field, "AA", ACTION)
@@ -198,12 +219,19 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
   const INHERITED = ["Resources", "MediaBox", "CropBox", "Rotate"]
   /** What each node had of its own. */
   const own = new Map<PdfDict, { readonly keys: ReadonlySet<string>; readonly given: string }>()
-  const open: Array<{ readonly v: Value | undefined; readonly inherited: PdfDict }> = [{ v: root.get("Pages"), inherited: new Map() }]
-  while (open.length) {
-    const { v, inherited } = open.pop()!
-    visitPages(v, inherited)
+  interface Place {
+    readonly v: Value | undefined
+    readonly inherited: PdfDict
+    /** The nodes above. */
+    readonly above: Above | undefined
   }
-  function visitPages(v: Value | undefined, inherited: PdfDict): Verdict {
+  interface Above {
+    readonly node: PdfDict
+    readonly above: Above | undefined
+  }
+  const open: Place[] = [{ v: root.get("Pages"), inherited: new Map(), above: undefined }]
+  while (open.length) visitPages(open.pop()!)
+  function visitPages({ v, inherited, above }: Place): Verdict {
     const node = doc.dict(v)
     if (!node) return problem("structure", "A part of the list of pages could not be read.")
     const known = own.get(node)
@@ -211,13 +239,24 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
     const given = writeValue(new Map([...inherited].filter(([key]) => !keys.has(key))), (r) => String(r.num))
     doc.work.object(given.length)
     const isPage = doc.name(node.get("Type")) === "Page" || (!keys.has("Kids") && doc.name(node.get("Type")) !== "Pages")
-    if (known) {
-      // The same page may stand in several places, unless it looks different there.
-      if (!isPage || known.given !== given) return problem("structure", "The list of pages contains a part of itself several times.")
-      kids.push(doc.refTo(v!))
+    for (let up = above; up; up = up.above) {
+      doc.work.visit(1)
+      if (up.node === node) return problem("structure", "The list of pages contains itself.")
+    }
+    if (known && isPage) {
+      // The same page may stand in several places. Where it looks different, it is a page of its own.
+      if (known.given === given) kids.push(doc.refTo(v!))
+      else {
+        const copy: PdfDict = new Map([...node].filter(([key]) => keys.has(key)))
+        doc.work.object(200 + 100 * copy.size)
+        for (const key of INHERITED) if (!copy.has(key) && inherited.has(key)) copy.set(key, inherited.get(key)!)
+        copy.set("Type", pdfName("Page"))
+        pages.push(copy)
+        kids.push(doc.add(copy))
+      }
       return "checked"
     }
-    own.set(node, { keys, given })
+    if (!known) own.set(node, { keys, given })
     const passed: PdfDict = new Map(inherited)
     for (const key of INHERITED) if (node.has(key)) passed.set(key, node.get(key)!)
     if (isPage) {
@@ -231,7 +270,7 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
     }
     const below = doc.array(node.get("Kids"))
     if (!below) return problem("structure", "A part of the list of pages could not be read.")
-    for (const kid of [...below].reverse()) open.push({ v: kid, inherited: passed })
+    for (const kid of [...below].reverse()) open.push({ v: kid, inherited: passed, above: { node, above } })
     return "checked"
   }
   // A new list, as the old one may be wrong about its parts and their number.
@@ -255,11 +294,12 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
     const parts = Array.isArray(contents) ? contents : page.has("Contents") ? [page.get("Contents")!] : []
     const streams = parts.filter((s) => doc.stream(s))
     if (parts.some((s) => !doc.stream(s) && doc.get(s) !== undefined)) problem("content", "Page content could not be read.", i + 1)
-    const group = doc.dict(page.get("Group"))
-    if (group?.has("CS")) await reader.space(group.get("CS"), resources)
+    await reader.group(page, resources)
     await reader.content(page, streams, resources, { font: undefined, mode: 0 })
 
+    // A small picture of the page, which programs draw themselves.
     if (doc.stream(page.get("Thumb"))) await reader.image(page.get("Thumb")!, resources)
+    else page.delete("Thumb")
 
     const annotations = doc.get(page.get("Annots"))
     if (annotations !== undefined && !Array.isArray(annotations)) problem("annotation", "The annotations of a page could not be read.", i + 1)
@@ -276,7 +316,8 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
     if (!ANNOTATIONS.has(subtype ?? "")) return problem("annotation", `An annotation has the type ${subtype ?? "undefined"}, which PDF/A-3 does not allow.`, page)
     if (subtype === "Widget") remove(a, "A", ACTION)
     cleanActions(a, ["A", "PA"])
-    const flags = doc.number(a.get("F")) ?? 0
+    const flags = a.has("F") ? doc.integer(a.get("F")) : 0
+    if (flags === undefined) return problem("annotation", "The settings of an annotation could not be read.", page)
     if (subtype !== "Popup" || a.has("F")) {
       if (flags & (1 | 2 | 32 | 256)) return problem("annotation", "An annotation is hidden.", page)
       if (!(flags & 4)) {
@@ -286,7 +327,7 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
     }
     const appearance = doc.dict(a.get("AP"))
     if (!appearance) {
-      a.delete("AP")
+      if (a.has("AP")) return problem("annotation", `An annotation (${subtype}) does not say what it looks like.`, page)
       const [x0, y0, x1, y1] = (doc.array(a.get("Rect")) ?? []).map((v) => doc.number(v))
       if (subtype !== "Popup" && subtype !== "Link" && !(x0 !== undefined && y0 !== undefined && x0 === x1 && y0 === y1)) problem("annotation", `An annotation (${subtype}) does not say what it looks like.`, page)
       return "checked"
@@ -296,10 +337,10 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
     const button = subtype === "Widget" && doc.name(inherited(a, "FT")) === "Btn"
     const states = !doc.stream(normal) && doc.dict(normal)
     // A push button has one look, but PDF/A wants a list of states for every button.
-    if (button && !(states && [...states.values()].some((look) => doc.stream(look)))) return problem("form", "A button of the form has no states.", page)
+    if (button && !(states && states.size && [...states.values()].every((look) => doc.stream(look)))) return problem("form", "A button of the form has no states.", page)
     if (!button && states) return problem("annotation", `An annotation (${subtype}) does not say what it looks like.`, page)
     if (!states && !doc.stream(normal)) return problem("annotation", `An annotation (${subtype}) does not say what it looks like.`, page)
-    for (const look of states ? states.values() : [normal!]) if (doc.stream(look)) await reader.form(look, new Map(), { font: undefined, mode: 0 })
+    for (const look of states ? states.values() : [normal!]) await reader.form(look, new Map(), { font: undefined, mode: 0 })
     return "checked"
   }
   reader.lendResources()
@@ -363,37 +404,69 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
   }
 
   const tree = doc.dict(root.get("StructTreeRoot"))
+  // Level B asks nothing else of the structure, but programs that follow it must come to an end.
+  if (tree && isEndless(doc, tree)) problem("structure", "The logical structure of the document contains itself.")
   const roles = doc.dict(tree?.get("RoleMap"))
   if (roles) tree!.set("RoleMap", new Map([...roles].map(([key, v]) => [utf8(key), nameOf(v) === undefined ? v : pdfName(utf8(nameOf(v)!))])))
 
   return { problems: [...problems.values()], changes: [...changes], text: reader.usage.text }
 }
 
+/** Whether an element of the structure is below itself. */
+const isEndless = (doc: PdfDocument, tree: PdfDict): boolean => {
+  /** True while the elements below are looked at. */
+  const seen = new Map<PdfDict, boolean>()
+  const open: Array<{ readonly element: PdfDict; readonly done: boolean }> = [{ element: tree, done: false }]
+  while (open.length) {
+    const { element, done } = open.pop()!
+    doc.work.visit(1)
+    if (done) seen.set(element, false)
+    else if (seen.get(element)) return true
+    else if (!seen.has(element)) {
+      seen.set(element, true)
+      open.push({ element, done: true })
+      const k = element.get("K")
+      for (const v of doc.array(k) ?? [k]) {
+        const child = doc.dict(v)
+        if (child) open.push({ element: child, done: false })
+      }
+    }
+  }
+  return false
+}
+
 /** The rules for every object. For the finished document, as they also hold for what was added and changed. */
 export const conformObjects = (doc: PdfDocument): Pick<Conformance, "problems" | "changes"> => {
   const { problems, changes, problem, remove } = journal()
   const root = doc.dict(doc.root)
-  const visit = (v: Value) => {
+  const visit = (v: Value, inside = true) => {
     const own = nameOf(v)
     if (own !== undefined) {
       if (!validName(own)) problem("structure", "The PDF has a name that is not UTF-8.")
-    } else if (Array.isArray(v)) v.forEach(visit)
+    } else if (Array.isArray(v)) v.forEach((x) => visit(x))
     else if (isDict(v)) {
       for (const [key, x] of v) {
         const name = nameOf(x)
         // Labels only; what refers to them compares them with each other.
         if (name !== undefined && (key === "BaseFont" || key === "FontName")) v.set(key, pdfName(name.replace(/[^!-~]/g, "_")))
         else if (name !== undefined && key === "S") v.set(key, pdfName(utf8(name)))
+        // The standard wants an object of its own here, and veraPDF stops without one.
+        else if (key === "NS" && isDict(x)) v.set(key, doc.add(x))
         if (!validName(key)) problem("structure", "The PDF has a name that is not UTF-8.")
         visit(v.get(key)!)
       }
       // Descriptions of single parts would have to follow the rules for the main one.
       if (v !== root && isMetadata(doc, v)) remove(v, "Metadata", "Removed the metadata of single images and fonts.")
-      if (nameOf(v.get("Type")) === "Filespec" && !filesOf(doc, v).length) problem("structure", "The PDF refers to a file that is not part of it.")
+      const hasFiles = filesOf(doc, v).length > 0
+      if (nameOf(v.get("Type")) === "Filespec" && !hasFiles) problem("structure", "The PDF refers to a file that is not part of it.")
+      // Written out in another object, it is a second one, even with the same contents.
+      if (hasFiles && (inside || !listed.has(v))) problem("structure", "The PDF still uses an attached file that was removed from its list, such as an invoice that was replaced.")
       // Optional lists of the glyphs in a font, which are often wrong.
       if (nameOf(v.get("Type")) === "FontDescriptor" || ["FontFile", "FontFile2", "FontFile3"].some((key) => doc.stream(v.get(key)) && !isDrawing(doc, v.get(key)))) for (const key of ["CIDSet", "CharSet"]) v.delete(key)
     }
   }
+  // Each file must be listed, which a file that was taken out of the list is not if something else still refers to it.
+  const listed = new Set((doc.array(root?.get("AF")) ?? []).map((v) => doc.dict(v)))
   const visited = new Set<number>()
   for (let before = -1; before !== visited.size; ) {
     before = visited.size
@@ -401,7 +474,7 @@ export const conformObjects = (doc: PdfDocument): Pick<Conformance, "problems" |
       if (visited.has(n)) continue
       visited.add(n)
       const { value, stream } = doc.objects.get(n)!
-      visit(value)
+      visit(value, false)
       if (stream && isDict(value) && ["F", "FFilter", "FDecodeParms"].some((k) => value.has(k))) problem("structure", "The PDF keeps a part of its data in another file.")
     }
   }
@@ -410,7 +483,6 @@ export const conformObjects = (doc: PdfDocument): Pick<Conformance, "problems" |
   for (const v of [doc.trailer(used.length + 1, text("")), ...used.map((n) => doc.objects.get(n)!.value)]) for (const fault of faultsOf(v)) problem("structure", `The PDF has ${fault}.`)
   for (const filter of new Set(filtersOf(doc, used))) if (!FILTERS.has(filter)) problem("structure", `The PDF uses the compression ${filter}, which PDF/A-3 does not allow.`)
   if (used.length > 8_388_607) problem("structure", "The PDF has too many objects.")
-  if (doc.unread) problem("structure", "The PDF has a chain of references that could not be followed.")
   return { problems: [...problems.values()], changes: [...changes] }
 }
 

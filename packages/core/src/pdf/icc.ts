@@ -53,10 +53,28 @@ export interface IccHeader {
   readonly components: number
 }
 
+/** Whether the list of tags and everything it points to is inside the profile, and whether it says how to convert colours. */
+const isWhole = (b: Uint8Array, space: IccHeader["space"]) => {
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength)
+  const size = view.getUint32(0)
+  const count = view.getUint32(128)
+  const start = 132 + count * 12
+  // Something may follow the profile, but it must not claim more than there is.
+  if (size > b.length || count < 1 || count > 200 || start > size) return false
+  const tags = new Set<string>()
+  for (let o = 132; o < start; o += 12) {
+    const [at, length] = [view.getUint32(o + 4), view.getUint32(o + 8)]
+    if (at < start || length < 8 || at + length > size) return false
+    tags.add(String.fromCharCode(...b.subarray(o, o + 4)))
+  }
+  const curves = { RGB: ["rXYZ", "gXYZ", "bXYZ", "rTRC", "gTRC", "bTRC"], Gray: ["kTRC"], CMYK: ["A2B0"], Lab: ["A2B0"] }[space]
+  return tags.has("A2B0") || curves.every((name) => tags.has(name))
+}
+
 /** Undefined unless PDF/A allows the profile. */
 export const readIcc = (b: Uint8Array): IccHeader | undefined => {
   const at = (o: number) => String.fromCharCode(...b.subarray(o, o + 4))
   const space = ({ "RGB ": ["RGB", 3], CMYK: ["CMYK", 4], GRAY: ["Gray", 1], "Lab ": ["Lab", 3] } as const)[at(16)]
-  if (b.length < 132 || at(36) !== "acsp" || !space || b[8]! >= 5 || !["prtr", "mntr", "scnr", "spac"].includes(at(12))) return undefined
+  if (b.length < 132 || at(36) !== "acsp" || !space || b[8]! >= 5 || !["prtr", "mntr", "scnr", "spac"].includes(at(12)) || !isWhole(b, space[0])) return undefined
   return { deviceClass: at(12), space: space[0], components: space[1] }
 }

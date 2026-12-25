@@ -8,10 +8,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
 import { createInvoice } from "../src/create.ts"
-import { createInvoicePdf, embedInvoice } from "../src/pdf.ts"
+import { createInvoicePdf, embedInvoice, PdfInputError } from "../src/pdf.ts"
 import { full, minimal, randomInvoice } from "./helpers/invoices.ts"
 import { makePdf } from "./helpers/pdf.ts"
 import { CASES } from "./helpers/pdf-cases.ts"
+import { changePdf, randomOf } from "./helpers/pdf-changes.ts"
 
 const command = process.env["VERAPDF"]
 
@@ -36,16 +37,31 @@ it.skipIf(!command)(
         for (let seed = 1; seed <= 15; seed++) save(`random-${seed}-${language}`, await createInvoicePdf((await xml(randomInvoice(seed))).replaceAll("数量", "Menge"), { language }))
       }
       // PDFs at the edge of the rules: whatever gets the label must have earned it.
+      const sources: Array<readonly [string, Uint8Array]> = []
       for (const [name, pdf] of Object.entries(CASES)) {
         const result = await embedInvoice(pdf, invoice, { allowNonConformant: true })
-        if (result.pdfa) save(`case-${name.replace(/\W+/g, "-")}`, result)
+        if (!result.pdfa) continue
+        save(`case-${name.replace(/\W+/g, "-")}`, result)
+        if (pdf.length < 100_000) sources.push([name, pdf])
       }
-      expect(names.length).toBeGreaterThan(80)
+      // The same PDFs and those of common programs, changed at random. Another seed tries others.
+      const random = randomOf(Number(process.env["SEED"] ?? 1))
+      for (const name of ["fpdf2", "react-pdf"]) for (let i = 0; i < 20; i++) sources.push([name, readFileSync(new URL(`fixtures/pdf/${name}.pdf`, import.meta.url))])
+      const notes: Record<string, string> = {}
+      for (let i = 0; i < 600; i++) {
+        const [name, source] = sources[random(sources.length)]!
+        const changed = await changePdf(source, random)
+        const result = changed && (await embedInvoice(changed.pdf, invoice, { allowNonConformant: true }).catch((e: unknown) => void expect(e, changed.what).toBeInstanceOf(PdfInputError)))
+        if (!result?.pdfa) continue
+        notes[`changed-${i}`] = `${name}: ${changed!.what}`
+        save(`changed-${i}`, result)
+      }
+      expect(names.length).toBeGreaterThan(400)
       const [program, ...args] = [...command!.split(" "), "-f", "3b", "--format", "text", "-r", "{}"].map((a) => a.replaceAll("{}", dir))
       // veraPDF ends with an error if a file fails; the report then says which.
       const { stdout } = spawnSync(program!, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
       const passed = stdout.split("\n").flatMap((l) => /^PASS .*\/(.+)\.pdf/.exec(l)?.[1] ?? [])
-      expect(passed.sort()).toEqual(names.sort())
+      expect(names.filter((name) => !passed.includes(name)).map((name) => notes[name] ?? name)).toEqual([])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

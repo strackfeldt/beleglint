@@ -10,6 +10,12 @@ import { LABELS, type Labels, type Language } from "./labels.ts"
 export type Pairs = ReadonlyArray<readonly [label: string, value: string]>
 /** Pairs that belong together, such as the details of one account. They stay on one page. */
 export type Groups = ReadonlyArray<Pairs>
+export interface Section {
+  readonly title: string
+  readonly groups: Groups
+  /** Who gets the money, and how many of the groups are about accounts. Repeated wherever these continue on another page. */
+  readonly payee?: { readonly pair: Pairs[number]; readonly groups: number }
+}
 export interface LineView {
   readonly position: string
   readonly name: string
@@ -38,7 +44,7 @@ export interface InvoiceView {
   /** Who owes whom. Empty if nothing is due, or if the type of the document does not say it. */
   readonly owed: string
   readonly vat: ReadonlyArray<{ readonly rate: string; readonly taxable: string; readonly tax: string; readonly reason: string }>
-  readonly sections: ReadonlyArray<{ readonly title: string; readonly groups: Groups }>
+  readonly sections: ReadonlyArray<Section>
   /** Every number that has a meaning here, as it is written, but without its sign. It must be legible and never break. */
   readonly amounts: ReadonlySet<string>
 }
@@ -405,12 +411,17 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
   const terms = r.all(settlement, "SpecifiedTradePaymentTerms")
   const due = terms.map((e) => date(e, "DueDateDateTime")).filter(Boolean).join(", ")
   const payee = other(t.payee, r.first(settlement, "PayeeTradeParty"))
+  /** Longer texts do not have to be on the same page as the account. */
+  const isShort = (s: string) => s.length <= 200 && !s.includes("\n")
   const means = r
     .all(settlement, "SpecifiedTradeSettlementPaymentMeans")
     .map((e) => {
       const code = r.text(e, "TypeCode")
-      return present([
-        [t.method, [t.methods[code] ?? (code && `UNTDID 4461: ${code}`), ...r.texts(e, "Information")].filter(Boolean).join(", ")],
+      const method = t.methods[code] ?? (code && `UNTDID 4461: ${code}`)
+      const information = r.texts(e, "Information").join(", ")
+      const together = [method, information].filter(Boolean).join(", ")
+      const pairs = present([
+        ...(isShort(together) ? [[t.method, together] as const] : [[t.method, method] as const, [t.methodDetails, information] as const]),
         [t.accountName, r.text(e, "PayeePartyCreditorFinancialAccount/AccountName")],
         ["IBAN", iban(r.text(e, "PayeePartyCreditorFinancialAccount/IBANID"))],
         [t.account, r.text(e, "PayeePartyCreditorFinancialAccount/ProprietaryID")],
@@ -419,13 +430,13 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
         [t.card, r.text(e, "ApplicableTradeSettlementFinancialCard/ID")],
         [t.cardHolder, r.text(e, "ApplicableTradeSettlementFinancialCard/CardholderName")],
       ])
+      return { account: pairs.filter(([, value]) => isShort(value)), texts: each(pairs.filter(([, value]) => !isShort(value))) }
     })
-    .filter((pairs) => pairs.length)
   // Who gets the money stands next to the account, as it is not the seller.
-  const first = present([[t.payee, payee.name], ...(means[0] ?? [])])
+  const first = present([[t.payee, payee.name], ...(means[0]?.account ?? [])])
+  const accounts: Groups = [first, ...(means[0]?.texts ?? []), ...means.slice(1).flatMap((m) => [m.account, ...m.texts])].filter((pairs) => pairs.length)
   const payment: Groups = [
-    ...(first.length ? [first] : []),
-    ...means.slice(1),
+    ...accounts,
     ...each([
       [t.reference, r.texts(settlement, "PaymentReference").join("\n")],
       [t.mandate, terms.map((e) => r.text(e, "DirectDebitMandateID")).filter(Boolean).join("\n")],
@@ -472,7 +483,7 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
   const credit = isCreditNote(typeCode)
 
   const sections = [
-    { title: t.payment, groups: payment },
+    { title: t.payment, groups: payment, ...(payee.name ? { payee: { pair: [t.payee, payee.name] as const, groups: accounts.length } } : {}) },
     // The name alone stands above.
     ...(payee.groups.flat().some(([label]) => label !== t.name) ? [payee] : []),
     other(t.shipTo, r.first(delivery, "ShipToTradeParty")),
@@ -509,7 +520,7 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     payable,
     owed,
     vat,
-    sections: [...sections, { title: t.other, groups: each(rest) }].filter((s) => s.groups.length).map(({ title, groups }) => ({ title, groups })),
+    sections: [...sections, { title: t.other, groups: each(rest) }].filter((s) => s.groups.length).map((s) => ({ title: s.title, groups: s.groups, ...("payee" in s && s.payee ? { payee: s.payee } : {}) })),
     amounts,
   }
 }

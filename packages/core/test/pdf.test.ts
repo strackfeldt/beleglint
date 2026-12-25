@@ -1,6 +1,6 @@
 // ZUGFeRD PDFs. test/pdf-verapdf.test.ts has veraPDF confirm what these files claim.
 import { readFileSync } from "node:fs"
-import { inflateSync } from "node:zlib"
+import { deflateSync, inflateSync } from "node:zlib"
 import { describe, expect, it } from "vitest"
 import { createInvoice } from "../src/create.ts"
 import { CREDIT_NOTE_CODES, INVOICE_CODES } from "../src/create/codes.ts"
@@ -8,6 +8,7 @@ import { validate } from "../src/index.ts"
 import { createInvoicePdf, embedInvoice, PdfConformanceError, PdfInputError } from "../src/pdf.ts"
 import { extractInvoiceFromPdf, listAttachments, PdfString } from "../src/pdf/extract.ts"
 import { checkTrueType, readTrueType } from "../src/pdf/font-programs.ts"
+import { sRgbProfile } from "../src/pdf/icc.ts"
 import { LABELS } from "../src/pdf/labels.ts"
 import { BOLD, REGULAR } from "../src/pdf/noto-sans.ts"
 import { viewOf } from "../src/pdf/view.ts"
@@ -15,7 +16,7 @@ import { openPdf, PdfDocument } from "../src/pdf/document.ts"
 import { type Element, parseXmlDocument } from "../src/xml.ts"
 import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomInvoice } from "./helpers/invoices.ts"
 import { makePdf, type ShownText, shownText } from "./helpers/pdf.ts"
-import { CASES, nestedPages, pdfOf } from "./helpers/pdf-cases.ts"
+import { CASES, iccOf, nestedPages, pdfOf } from "./helpers/pdf-cases.ts"
 
 const fixture = (name: string) => new Uint8Array(readFileSync(new URL(`fixtures/${name}`, import.meta.url)))
 const cii = async (input = minimal) => (await createInvoice(input, { syntax: "cii", validate: false })).xml
@@ -97,14 +98,48 @@ describe("embedInvoice()", () => {
     }
   })
 
-  it("keeps the last readable version of a page that an update has damaged", async () => {
+  it("rejects a page that an update has damaged, instead of showing its earlier version", async () => {
     const old = Buffer.from(await makePdf([])).toString("latin1")
     const start = /startxref\n(\d+)/.exec(old)![1]!
     const damaged = "3 0 obj\n<< /Type /Page /Parent 2 0 R /Bad 1 2 >>\nendobj\n"
     const update = `${old}${damaged}xref\n3 1\n${String(old.length).padStart(10, "0")} 00000 n \ntrailer\n<< /Size 9 /Root 1 0 R /Prev ${start} >>\nstartxref\n${old.length + damaged.length}\n%%EOF\n`
-    const { pdf } = await embedInvoice(Buffer.from(update, "latin1"), await cii())
-    expect(text(pdf)).toContain("<</Type /Page /Parent 2 0 R /MediaBox [0 0 595 842]")
-    expect(text(pdf)).not.toContain("/Bad")
+    expect(await fail(embedInvoice(Buffer.from(update, "latin1"), await cii(), { allowNonConformant: true }))).toMatchObject({ name: "PdfInputError", reason: "pdf", message: expect.stringContaining("object 3") })
+  })
+
+  it("never drops content that it cannot read", async () => {
+    const xml = await cii()
+    const swap = (pdf: Uint8Array, from: string, to: string) => {
+      const s = Buffer.from(pdf).toString("latin1")
+      expect(s).toContain(from)
+      return Buffer.from(s.replace(from, () => to), "latin1")
+    }
+    const page = "BT /F 12 Tf 10 10 Td (Total 99 EUR) Tj ET"
+    const pdf = pdfOf(page, "/Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>")
+    const objectStream = (offset: number, value: string, cut = 0) => {
+      const packed = deflateSync(`6 0 7 ${offset} ${value}`).toString("latin1")
+      return `<< /Type /ObjStm /N 2 /First ${`6 0 7 ${offset} `.length} /Filter /FlateDecode /Length ${packed.length - cut} >>\nstream\n${packed.slice(0, packed.length - cut)}\nendstream`
+    }
+    const inStream = (cut: number) => pdfOf(page, "/Font 6 0 R", [objectStream(3, "<<>> << /A (some text that is long enough) >>", cut)])
+    const damaged: Record<string, Uint8Array> = {
+      "a name that is too long": swap(pdf, "<<  /Length", `<< /Private /${"a".repeat(4001)} /Length`),
+      "lists that are nested too deeply": swap(pdf, "<<  /Length", `<< /Private ${"[".repeat(501)}${"]".repeat(501)} /Length`),
+      "a page whose dictionary is damaged": swap(pdf, "/Type /Page /Parent", "/Type /Page /Bad 1 2 /Parent"),
+      "a note that is damaged": pdfOf(page, "", ["<< /Type /Annot (a) >>"], "", "/Annots [5 0 R]"),
+      "an object stream that is cut off": inStream(12),
+      "references in a circle": pdfOf(page, "/Font 5 0 R", ["6 0 R", "5 0 R"]),
+    }
+    for (const [name, bytes] of Object.entries(damaged))
+      for (const options of [{}, { allowNonConformant: true }]) expect(await fail(embedInvoice(bytes, xml, options)), name).toMatchObject({ name: "PdfInputError", reason: "pdf", message: expect.stringMatching(/could not be read, and its content would be lost/) })
+    // What is not there at all, or is damaged but not in use, is no loss.
+    for (const fine of [inStream(0), pdfOf(page, "/Font 9 0 R"), pdfOf(page, "", ["<< /Bad 1 2 >>"])]) expect((await embedInvoice(fine, xml, { allowNonConformant: true })).pdf.length).toBeGreaterThan(0)
+  })
+
+  it("does not label a PDF that still uses the invoice that was replaced", async () => {
+    const old = new TextDecoder().decode(fixture("xrechnung.cii.xml"))
+    const spec = "<< /Type /Filespec /F (factur-x.xml) /UF (factur-x.xml) /EF << /F 6 0 R >> >>"
+    const pdf = pdfOf("", "", [spec, `<< /Type /EmbeddedFile /Length ${old.length} >>\nstream\n${old}\nendstream`], "/Names << /EmbeddedFiles << /Names [(a) 5 0 R] >> >> /PieceInfo << /A << /LastModified (D:2026) /Private 5 0 R >> >>")
+    const { pdfa, problems } = await embedInvoice(pdf, await cii(), { allowNonConformant: true })
+    expect([pdfa, problems.map((p) => p.message)]).toEqual([undefined, [expect.stringContaining("still uses an attached file")]])
   })
 
   it("makes icons on a page that open the replaced invoice open the new one", async () => {
@@ -308,11 +343,45 @@ describe("embedInvoice()", () => {
       expect(doc.get(doc.add(1))).toBe(1)
     })
 
+    it("sees through references to names and numbers", async () => {
+      const xml = await cii()
+      const outcome = async (pdf: Uint8Array) => {
+        const { pdfa, problems, changes } = await embedInvoice(pdf, xml, { allowNonConformant: true })
+        return [pdfa ?? problems.map((p) => `${p.code} ${p.message}`).sort(), changes]
+      }
+      let count = 0
+      for (const [name, pdf] of Object.entries(CASES)) {
+        // Every name and number of a dictionary outside of page content gets an object of its own, behind two references.
+        const source = Buffer.from(pdf).toString("latin1")
+        if (source.length > 100_000 || /ObjStm/.test(source)) continue
+        const more: string[] = []
+        const parts = source.slice(0, source.indexOf("trailer\n")).split(/(stream\n[^]*?\nendstream)/)
+        const hidden = parts.map((part, i) => (i % 2 ? part : part.replace(/(\/(?:Type|Subtype|S|Filter|N|F|FT|BM|OPM|RI|Intent|BitsPerComponent|ImageMask|Interpolate|AFRelationship|Encoding|BaseFont|ColorSpace|CS|NeedAppearances|NeedsRendering) )(\/[^\s/<>[\]()]+|-?\d+(?= *[/>])|true|false)/g, (_, key: string, value: string) => {
+          const n = 1000 + more.length
+          more.push(`${n} 0 obj\n${n + 1} 0 R\nendobj\n${n + 1} 0 obj\n${value}\nendobj\n`, "")
+          return `${key}${n} 0 R`
+        }))) // prettier-ignore
+        if (!more.length) continue
+        count++
+        expect(await outcome(Buffer.from(hidden.join("") + more.join("") + source.slice(source.indexOf("trailer\n")), "latin1")), name).toEqual(await outcome(pdf))
+      }
+      expect(count).toBeGreaterThan(100)
+    })
+
+    it("accepts only whole colour profiles", async () => {
+      const [xml, rgb, whole] = [await cii(), pdfOf("1 0 0 rg 0 0 10 10 re f"), sRgbProfile()]
+      const changed = (at: number, value: number) => {
+        const bytes = whole.slice()
+        new DataView(bytes.buffer).setUint32(at, value)
+        return bytes
+      }
+      expect((await embedInvoice(rgb, xml, { outputProfile: whole })).pdfa).toBe("PDF/A-3b")
+      const damaged = [whole.slice(0, 132), whole.slice(0, -1), changed(0, 10_000), changed(128, 0), changed(128, 1), changed(128, 4_000_000_000), changed(136, 5), changed(136, 4_000_000_000), changed(140, 4_000_000_000)]
+      for (const [i, outputProfile] of damaged.entries()) expect(await fail(embedInvoice(rgb, xml, { outputProfile })), String(i)).toBeInstanceOf(TypeError)
+    })
+
     it("accepts CMYK colours with their profile", async () => {
-      const profile = new Uint8Array(132)
-      profile.set([2], 8)
-      profile.set(new TextEncoder().encode("prtrCMYKLab "), 12)
-      profile.set(new TextEncoder().encode("acsp"), 36)
+      const profile = Uint8Array.from(iccOf("prtrCMYK", 2), (c) => c.charCodeAt(0))
       const cmyk = pdfOf("0 1 1 0 k 0 0 10 10 re f")
       expect((await embedInvoice(cmyk, await cii(), { outputProfile: profile })).pdfa).toBe("PDF/A-3b")
     })
@@ -628,6 +697,7 @@ describe("createInvoicePdf()", () => {
 
   it("keeps the payee and each account together on one page", async () => {
     const accounts = [{ iban: "DE75512108001245126199", accountName: "Acme Factoring AG", bic: "SOLADEST600" }, { iban: "DE02120300000000202051", accountName: "Acme Factoring AG", bic: "BYLADEM1001" }]
+    let apart = 0
     for (let count = 1; count <= 30; count++) {
       const xml = (await cii(minimal)).replace(/<ram:IncludedSupplyChainTradeLineItem>[^]*<\/ram:IncludedSupplyChainTradeLineItem>/, (line) => line.repeat(count))
       const means = (account: (typeof accounts)[number]) => `<ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>58</ram:TypeCode><ram:PayeePartyCreditorFinancialAccount><ram:IBANID>${account.iban}</ram:IBANID><ram:AccountName>${account.accountName}</ram:AccountName></ram:PayeePartyCreditorFinancialAccount><ram:PayeeSpecifiedCreditorFinancialInstitution><ram:BICID>${account.bic}</ram:BICID></ram:PayeeSpecifiedCreditorFinancialInstitution></ram:SpecifiedTradeSettlementPaymentMeans>`
@@ -641,9 +711,29 @@ describe("createInvoicePdf()", () => {
       const second = pages.find((p) => p.some((row) => has(row, "BIC", "BYLADEM1001")))!
       const end = second.findIndex((row) => has(row, "BIC", "BYLADEM1001"))
       expect(second.slice(end - 3, end + 1).map((row) => row[0]), `${count} lines`).toEqual(["Payment method", "Account holder", "IBAN", "BIC"])
-      // The name is there once, and never as an address.
-      expect(pages.flat().filter((row) => row[1] === "Acme Factoring AG").map((row) => row[0])).toEqual(["Payee", "Account holder", "Account holder"])
+      // On another page, the payee stands above the second account again. Its name is never an address.
+      if (second !== page) {
+        apart++
+        expect(second.slice(0, end - 3), `${count} lines`).toEqual([["Payee", "Acme Factoring AG"]])
+      }
+      expect(pages.flat().filter((row) => row[1] === "Acme Factoring AG").map((row) => row[0])).toEqual(["Payee", "Account holder", ...(second === page ? [] : ["Payee"]), "Account holder"])
+      // An explanation of any length goes on below the account.
+      for (const [information, name] of [["Wire ".repeat(950), "Acme Factoring AG"], ["Wire", "Acme ".repeat(950)]] as const) {
+        const long = (await drawn(both.replace("<ram:TypeCode>58</ram:TypeCode>", `$&<ram:Information>${information}</ram:Information>`).replace(/(<ram:AccountName>)[^<]*/, `$1${name}`))).map(rowsOf)
+        const first = long.find((p) => p.some((row) => has(row, "Payment")))!
+        const at = first.findIndex((row) => has(row, "Payment"))
+        expect(first.slice(at + 1, at + (name.length > 200 ? 5 : 6)).map((row) => row[0])).toEqual(["Payee", "Payment method", ...(name.length > 200 ? [] : ["Account holder"]), "IBAN", "BIC"])
+        expect(long.flat(2).join(" ").split(/\bWire\b/).length + long.flat(2).join(" ").split(/\bAcme\b/).length).toBeGreaterThan(950)
+        // Below the payee, what goes on says what it is.
+        for (const p of long) if (has(p[0]!, "Payee")) expect(p[1]![0], `${count} lines`).toMatch(/^(About the payment method|Account holder|Payment method)$/)
+        // Wherever an account stands, the payee is on the same page above it.
+        for (const p of long) {
+          const iban = p.findIndex((row) => has(row, "IBAN"))
+          if (iban >= 0) expect(p.slice(0, iban).some((row) => has(row, "Payee", "Acme Factoring AG"))).toBe(true)
+        }
+      }
     }
+    expect(apart).toBeGreaterThan(1)
   })
 
   it("lets a long number of a line continue below, and keeps the prices on the page", async () => {

@@ -13,15 +13,11 @@ export interface FontUse {
   readonly shown: Set<string>
   /** Shown invisibly. */
   readonly hidden: Set<string>
-  /** Used by an operator that shows text, even an empty one: PDF/A then wants the font to be embedded. */
-  drawn: boolean
 }
 
 type Report = (code: PdfProblemCode, message: string) => Verdict
 
-const STANDARD_14 = /^(Times-(Roman|Bold|Italic|BoldItalic)|(Helvetica|Courier)(-(Bold|Oblique|BoldOblique))?|Symbol|ZapfDingbats)$/
-
-export const checkFont = async (doc: PdfDocument, { font, shown, hidden, drawn }: FontUse, report: Report): Promise<Verdict> => {
+export const checkFont = async (doc: PdfDocument, { font, shown, hidden }: FontUse, report: Report): Promise<Verdict> => {
   font.set("Type", pdfName("Font")) // may be missing, and is always this
   const subtype = doc.name(font.get("Subtype"))
   const base = doc.name(font.get("BaseFont"))
@@ -29,22 +25,20 @@ export const checkFont = async (doc: PdfDocument, { font, shown, hidden, drawn }
   const label = base?.replace(/^[A-Z]{6}\+/, "") ?? "without a name"
   if (!base) return report("font", "A font has no name.")
 
-  if (subtype === "Type0") return checkComposite(doc, font, label, { shown, hidden, drawn }, report)
+  if (subtype === "Type0") return checkComposite(doc, font, label, { shown, hidden }, report)
   if (subtype !== "Type1" && subtype !== "MMType1" && subtype !== "TrueType") return report("font", `The font ${label} has an unknown type.`)
 
-  const first = doc.number(font.get("FirstChar"))
-  const last = doc.number(font.get("LastChar"))
+  const first = doc.integer(font.get("FirstChar"))
+  const last = doc.integer(font.get("LastChar"))
   const widths = doc.array(font.get("Widths"))
   const descriptor = doc.dict(font.get("FontDescriptor"))
   const file = fontFile(doc, descriptor)
-  // Only a font that is not part of the file may leave them out.
-  if ((file || !STANDARD_14.test(base)) && (first === undefined || last === undefined || widths?.length !== last - first + 1)) {
-    report("font", `The font ${label} has no complete list of widths.`)
-    if (file) return "reported"
-  }
-  if (!file) return drawn ? report("font-not-embedded", `The font ${label} is not embedded.`) : "checked"
+  // PDF/A lets invisible text do without the font, but its other rules still hold, and without it most cannot be checked.
+  if (!file) return report("font-not-embedded", `The font ${label} is not embedded.`)
+  if (first === undefined || last === undefined || widths?.length !== last - first + 1) return report("font", `The font ${label} has no complete list of widths.`)
 
   if (file.several) return report("font", `The font ${label} has several font files.`)
+  if (!isDifferences(doc, font.get("Encoding"))) return report("font", `The encoding of the font ${label} could not be read.`)
 
   const visit = (count: number) => doc.work.visit(count)
   let glyph: (code: number) => { readonly name?: string | undefined; readonly width: number | undefined }
@@ -67,15 +61,16 @@ export const checkFont = async (doc: PdfDocument, { font, shown, hidden, drawn }
     return report("font", `The font file of ${label} could not be read.`)
   }
 
-  const missing = doc.number(descriptor?.get("MissingWidth")) ?? 0
+  const missing = descriptor?.has("MissingWidth") ? (doc.number(descriptor.get("MissingWidth")) ?? NaN) : 0
   const codes = codesOf(shown)
   try {
-    for (const code of codesOf(hidden)) if (glyph(code).name === ".notdef") return report("font", `The font ${label} has no glyph for a character of the invisible text (code ${code}).`)
+    // Also where nobody sees it, the text must not stand for the glyph of missing characters.
+    for (const code of codesOf(hidden)) if (glyph(code).width === undefined || glyph(code).name === ".notdef") return report("font", `The font ${label} has no glyph for a character of the invisible text (code ${code}).`)
     for (const code of codes) {
       const { name, width } = glyph(code)
       if (width === undefined || name === ".notdef") return report("font", `The font ${label} has no glyph for a character that is shown (code ${code}).`)
-      const stated = code >= (first ?? 0) && code <= (last ?? -1) ? doc.number(widths?.[code - first!]) : missing
-      if (!(Math.abs((stated ?? 0) - width) <= 1)) return report("font", `The widths of the font ${label} differ from its font file.`)
+      const stated = code >= first && code <= last ? (doc.number(widths[code - first]) ?? NaN) : missing
+      if (!(Math.abs(stated - width) <= 1)) return report("font", `The widths of the font ${label} differ from its font file.`)
     }
     return "checked"
   } catch {
@@ -110,6 +105,7 @@ const fontFile = (doc: PdfDocument, descriptor: PdfDict | undefined) => {
 /** What the file is, if that is also what the document says it is. */
 const kindOf = (bytes: Uint8Array, key: string, subtype: string | undefined): "Type1" | "TrueType" | "CFF" | "OpenType" | undefined => {
   const head = latin1(bytes.subarray(0, 4))
+  if (subtype !== undefined && !["Type1C", "CIDFontType0C", "OpenType"].includes(subtype)) return undefined
   const trueType = head === "\0\x01\0\0" || head === "true" || head === "ttcf"
   if (key === "FontFile") return head.startsWith("%!") || head.startsWith("\x80") ? "Type1" : undefined
   if (key === "FontFile2") return trueType || head === "OTTO" ? "TrueType" : undefined
@@ -145,15 +141,23 @@ const encodingOf = (doc: PdfDocument, font: PdfDict, own: ReadonlyArray<string |
   for (const v of doc.array(encoding.get("Differences")) ?? []) {
     const x = doc.get(v)
     if (typeof x === "number") code = x
-    else if (nameOf(x) !== undefined) names[code++] = nameOf(x)
+    else names[code++] = nameOf(x)
   }
   return names
+}
+
+/** Whether a list of differences has only codes and names, so that every program reads the same from it. */
+export const isDifferences = (doc: PdfDocument, encoding: Value | undefined): boolean => {
+  const differences = doc.dict(encoding)?.get("Differences")
+  return differences === undefined || (doc.array(differences)?.every((v) => (doc.integer(v) ?? -1) >= 0 || doc.name(v) !== undefined) ?? false)
 }
 
 const trueTypeGlyphs = (doc: PdfDocument, font: PdfDict, descriptor: PdfDict | undefined, bytes: Uint8Array, label: string, report: Report) => {
   const file = readTrueType(bytes)
   checkTrueType(file)
-  const symbolic = ((doc.number(descriptor?.get("Flags")) ?? 0) & 4) !== 0
+  const flags = doc.integer(descriptor?.get("Flags"))
+  if (flags === undefined) return report("font", `The font ${label} does not say whether it is symbolic.`)
+  const symbolic = (flags & 4) !== 0
   const encoding = doc.get(font.get("Encoding"))
   const named = nameOf(encoding) ?? (encoding instanceof Map ? doc.name(encoding.get("BaseEncoding")) : undefined)
   const cmap = (platform: number, id: number) => file.cmaps.find((c) => c.platform === platform && c.encoding === id)
@@ -184,7 +188,7 @@ const trueTypeGlyphs = (doc: PdfDocument, font: PdfDict, descriptor: PdfDict | u
   }
 }
 
-const checkComposite = async (doc: PdfDocument, font: PdfDict, label: string, { shown, hidden, drawn }: Pick<FontUse, "shown" | "hidden" | "drawn">, report: Report): Promise<Verdict> => {
+const checkComposite = async (doc: PdfDocument, font: PdfDict, label: string, { shown, hidden }: Pick<FontUse, "shown" | "hidden">, report: Report): Promise<Verdict> => {
   const descendants = doc.array(font.get("DescendantFonts"))
   if (descendants?.length !== 1) return report("font", `The font ${label} is incomplete.`)
   const descendant = doc.dict(descendants[0])
@@ -193,7 +197,7 @@ const checkComposite = async (doc: PdfDocument, font: PdfDict, label: string, { 
   if (!descendant || (kind !== "CIDFontType0" && kind !== "CIDFontType2")) return report("font", `The font ${label} is incomplete.`)
   if (!doc.name(descendant.get("BaseFont"))) return report("font", `The font ${label} is incomplete.`)
   const file = fontFile(doc, doc.dict(descendant.get("FontDescriptor")))
-  if (!file) return drawn ? report("font-not-embedded", `The font ${label} is not embedded.`) : "checked"
+  if (!file) return report("font-not-embedded", `The font ${label} is not embedded.`)
 
   if (file.several) return report("font", `The font ${label} has several font files.`)
 
@@ -217,7 +221,7 @@ const checkComposite = async (doc: PdfDocument, font: PdfDict, label: string, { 
       const theirs = info(doc.dict(cmapStream.dict.get("CIDSystemInfo")))
       if (ours.registry === undefined || ours.registry !== theirs.registry || ours.ordering !== theirs.ordering || !((ours.supplement ?? NaN) <= (theirs.supplement ?? NaN)))
         return report("font", `The font ${label} and its character map belong to different character collections.`)
-      if (map.wmode !== (doc.number(cmapStream.dict.get("WMode")) ?? 0) || cmapStream.dict.has("UseCMap")) return report("font", `The character map of the font ${label} contradicts itself.`)
+      if (map.wmode !== (cmapStream.dict.has("WMode") ? doc.number(cmapStream.dict.get("WMode")) : 0) || cmapStream.dict.has("UseCMap")) return report("font", `The character map of the font ${label} contradicts itself.`)
     } else return report("font", `The font ${label} uses the character map ${encoding ?? "without a name"}, which beleglint cannot check.`)
   } catch {
     return report("font", `The character map of the font ${label} could not be read.`)
@@ -248,7 +252,8 @@ const checkComposite = async (doc: PdfDocument, font: PdfDict, label: string, { 
       }
     }
 
-    for (const s of hidden) if (map.cids(bytesOf(s)).includes(0)) return report("font", `The font ${label} has no glyph for a character of the invisible text (CID 0).`)
+    for (const s of hidden)
+      for (const cid of map.cids(bytesOf(s))) if (!cid || widthOf(cid) === undefined) return report("font", `The font ${label} has no glyph for a character of the invisible text (${cid === undefined ? "unknown code" : `CID ${cid}`}).`)
     const stated = cidWidths(doc, descendant)
     for (const s of shown)
       for (const cid of map.cids(bytesOf(s))) {
@@ -268,14 +273,14 @@ const cidWidths = (doc: PdfDocument, font: PdfDict) => {
   let steps = 0
   for (let i = 0; i < w.length; ) {
     const first = w[i]
-    if (typeof first !== "number" || !(first >= 0)) throw new Error("bad widths")
+    if (typeof first !== "number" || !Number.isInteger(first) || first < 0) throw new Error("bad widths")
     const next = w[i + 1] as Value
     if (Array.isArray(next)) {
-      next.forEach((v, k) => widths.set(first + k, doc.number(v) ?? 0))
+      next.forEach((v, k) => widths.set(first + k, doc.number(v) ?? NaN))
       i += 2
     } else {
       const width = w[i + 2]
-      if (typeof next !== "number" || typeof width !== "number") throw new Error("bad widths")
+      if (typeof next !== "number" || !Number.isInteger(next) || typeof width !== "number") throw new Error("bad widths")
       for (let c = first; c <= Math.min(next, 65535); c++) {
         if (++steps > 1_000_000) throw new Error("too many widths")
         widths.set(c, width)
@@ -283,6 +288,6 @@ const cidWidths = (doc: PdfDocument, font: PdfDict) => {
       i += 3
     }
   }
-  const fallback = doc.number(font.get("DW")) ?? 1000
+  const fallback = font.has("DW") ? (doc.number(font.get("DW")) ?? NaN) : 1000
   return (cid: number) => widths.get(cid) ?? fallback
 }

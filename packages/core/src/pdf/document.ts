@@ -82,8 +82,6 @@ export class PdfDocument {
   readonly info: PdfValue | undefined
   /** The part of the file's identity that stays the same when it changes. */
   readonly id: PdfString | undefined
-  /** Set when a chain of references was not followed to its end. What stands there was then not checked. */
-  unread = false
   /** The number of the next new object. They are negative, as a file may refer to any other number, also to an object it does not have. */
   private next = FIRST
   private readonly budget: Budget
@@ -106,13 +104,12 @@ export class PdfDocument {
     this.info = isDict(info) ? this.add(info) : this.dict(info) ? info : undefined
   }
 
-  /** What a value stands for, following references. */
+  /** What a value stands for. A reference leads to it directly, see `settle`. */
   get(v: Value | undefined): Value | undefined {
-    for (let i = 0; i < 32 && v instanceof PdfRef; i++) v = this.objects.get(v.num)?.value
+    if (v instanceof PdfRef) v = this.objects.get(v.num)?.value
     // Any number of objects may share one long list, and whoever asks for it goes through it.
     if (Array.isArray(v)) this.work.visit(v.length)
-    if (v instanceof PdfRef) this.unread = true
-    return v instanceof PdfRef || v === null ? undefined : v
+    return v === null ? undefined : v
   }
   dict(v: Value | undefined): PdfDict | undefined {
     const d = this.get(v)
@@ -125,21 +122,19 @@ export class PdfDocument {
   name(v: Value | undefined): string | undefined {
     return nameOf(this.get(v))
   }
+  integer(v: Value | undefined): number | undefined {
+    const n = this.number(v)
+    return Number.isInteger(n) ? n : undefined
+  }
   number(v: Value | undefined): number | undefined {
     const n = this.get(v)
     return typeof n === "number" ? n : undefined
   }
   stream(v: Value | undefined): Stream | undefined {
-    for (let i = 0; i < 32 && v instanceof PdfRef; i++) {
-      const o = this.objects.get(v.num)
-      if (o?.stream && isDict(o.value)) {
-        const s = o.stream
-        return { dict: o.value, get data() { return s.data }, set data(d) { s.data = d } } // prettier-ignore
-      }
-      v = o?.value
-    }
-    if (v instanceof PdfRef) this.unread = true
-    return undefined
+    const o = v instanceof PdfRef ? this.objects.get(v.num) : undefined
+    const s = o?.stream
+    if (!s || !isDict(o.value)) return undefined
+    return { dict: o.value, get data() { return s.data }, set data(d) { s.data = d } } // prettier-ignore
   }
   /** Rejects if the content is damaged or cut off, as its rest would then not be checked. */
   async decode(s: Stream): Promise<Uint8Array> {
@@ -160,11 +155,6 @@ export class PdfDocument {
 
   /** A reference to the object that holds this value. A value that is written where it is used becomes an object of its own. */
   refTo(v: Value): PdfRef {
-    for (let i = 0; i < 32 && v instanceof PdfRef; i++) {
-      const next = this.objects.get(v.num)?.value
-      if (!(next instanceof PdfRef)) return v
-      v = next
-    }
     return v instanceof PdfRef ? v : this.add(v)
   }
   add(value: Value, data?: Uint8Array): PdfRef {
@@ -247,23 +237,78 @@ const trailerOf = (file: PdfObjects, objects: ReadonlyMap<number, PdfObject>): P
   return undefined
 }
 
+/** Longer names have no meaning in PDF, and with many references to one, the file would grow. */
+const MAX_INLINE = 127
+
+/**
+ * Makes everything in use say directly what it stands for, once and for the whole document: a name, number or
+ * true/false stands where it is used, a reference leads to a list, dictionary, stream or text, and an entry without a
+ * value is gone. So no check after it can mistake a value behind a reference for something else.
+ *
+ * Returns the number of an object that is in use and in the file, but cannot be read. Its content would be lost.
+ */
+const settle = (objects: ReadonlyMap<number, PdfObject>, trailer: PdfDict, isUnreadable: (n: number) => boolean): { readonly trailer: PdfDict; readonly unreadable: number | undefined } => {
+  let unreadable: number | undefined
+  const ends = new Map<number, number | undefined>()
+  /** The last object of a chain of references. Undefined if there is none. */
+  const endOf = (from: number): number | undefined => {
+    const chain = new Set<number>()
+    let n = from
+    while (!ends.has(n)) {
+      if (chain.has(n)) unreadable ??= n // a circle
+      const next = chain.has(n) ? undefined : objects.get(n)?.value
+      if (!(next instanceof PdfRef)) {
+        const isThere = !chain.has(n) && objects.has(n)
+        if (!isThere && isUnreadable(n)) unreadable ??= n
+        ends.set(n, isThere ? n : undefined)
+        break
+      }
+      chain.add(n)
+      n = next.num
+    }
+    for (const x of chain) ends.set(x, ends.get(n))
+    return ends.get(n)
+  }
+  const used = new Set<number>()
+  const settled = (v: PdfValue): PdfValue => {
+    if (v instanceof PdfRef) {
+      const n = endOf(v.num)
+      const value = n === undefined ? null : objects.get(n)!.value
+      if (value === null || typeof value === "number" || typeof value === "boolean" || (value instanceof PdfName && value.name.length <= MAX_INLINE)) return value
+      used.add(n!)
+      return n === v.num ? v : new PdfRef(n!, 0)
+    }
+    if (Array.isArray(v)) v.forEach((x, i) => (v[i] = settled(x)))
+    else if (isDict(v))
+      for (const [key, x] of v) {
+        const value = settled(x)
+        if (value === null) v.delete(key)
+        else if (value !== x) v.set(key, value)
+      }
+    return v
+  }
+  const start = settled(new Map(["Root", "Info", "ID"].flatMap((key) => (trailer.has(key) ? [[key, trailer.get(key)!]] : [])))) as PdfDict
+  for (const n of used) settled(objects.get(n)!.value as PdfValue) // grows while it runs
+  return { trailer: start, unreadable }
+}
+
 /** Undefined if the bytes hold no readable catalog. Throws a PdfLimitError if they describe too much. The trailer says whether the file is encrypted. */
-export const openPdf = async (bytes: Uint8Array): Promise<{ readonly doc: PdfDocument; readonly encrypted: boolean } | undefined> => {
+export const openPdf = async (bytes: Uint8Array): Promise<{ readonly doc: PdfDocument; readonly encrypted: boolean; readonly unreadable?: number | undefined } | undefined> => {
   const budget = new Budget(bytes.length)
   const file = await PdfObjects.open(bytes, budget)
   const objects = new Map<number, PdfObject>()
-  const readAll = () => {
-    for (const { num } of file.all()) {
-      const object = objects.get(num) ?? file.get(num)
-      if (object) objects.set(num, object)
-    }
+  for (const { num } of file.all()) {
+    const object = file.get(num)
+    // Not an earlier version: the pages would show something else than the PDF does.
+    if (object && !file.isUnreadable(num)) objects.set(num, object)
   }
-  readAll()
-  if (await file.findEarlier()) readAll()
   const trailer = trailerOf(file, objects)
   if (budget.exceeded) throw budget.exceeded
   // In an encrypted file with object streams not even the catalog is readable.
   const encrypted = trailer ? trailer.get("Encrypt") !== undefined : /\/Encrypt\s/.test(latin1(bytes.subarray(Math.max(0, bytes.length - 4096))))
-  if (!trailer) return encrypted ? { doc: new PdfDocument(new Map(), new Map(), budget, bytes.length), encrypted } : undefined
-  return { doc: new PdfDocument(objects, trailer, budget, bytes.length), encrypted }
+  if (encrypted) return { doc: new PdfDocument(new Map(), new Map(), budget, bytes.length), encrypted }
+  if (!trailer) return undefined
+  const { trailer: start, unreadable } = settle(objects, trailer, (n) => file.isUnreadable(n))
+  if (budget.exceeded) throw budget.exceeded
+  return { doc: new PdfDocument(objects, start, budget, bytes.length), encrypted, unreadable }
 }

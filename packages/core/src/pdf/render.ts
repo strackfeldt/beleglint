@@ -7,7 +7,7 @@ import { decodeStream, type PdfValue } from "./extract.ts"
 import { Budget } from "./limits.ts"
 import { Typeface } from "./typeface.ts"
 import type { CreatePdfOptions, InvoicePdf } from "./types.ts"
-import { type Groups, type InvoiceView, type LineView, viewOf } from "./view.ts"
+import { type InvoiceView, type LineView, type Pairs, type Section, viewOf } from "./view.ts"
 
 export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): Promise<InvoicePdf> => {
   if (options?.language !== "de" && options?.language !== "en") throw new TypeError('createInvoicePdf needs the option language: "de" or "en".')
@@ -238,8 +238,8 @@ class Canvas {
     return Math.max(...this.columns(cells).map((c) => c.reduce((h, l) => h + l.leading, 0)))
   }
 
-  /** Cells side by side. A row that does not fit on a page continues on the next one. */
-  row(cells: Cells, keep = 3) {
+  /** Cells side by side. A row that does not fit on a page continues on the next one, `labelled` with its first cell again. */
+  row(cells: Cells, keep = 3, labelled = false) {
     const columns = this.columns(cells)
     const heights = (from: ReadonlyArray<number>) => columns.map((c, i) => c.slice(from[i]).reduce((h, l) => h + l.leading, 0))
     let next = columns.map(() => 0)
@@ -261,6 +261,7 @@ class Canvas {
       this.y = bottom
       if (next.every((k, i) => k >= columns[i]!.length)) return
       this.newPage()
+      if (labelled) next[0] = 0
     }
   }
 
@@ -319,7 +320,7 @@ const draw = (c: Canvas, v: InvoiceView) => {
   if (v.lines.length) drawLines(c, v)
   drawTotals(c, v)
   drawVat(c, v)
-  for (const section of v.sections) drawGroups(c, section.title, section.groups)
+  for (const section of v.sections) drawGroups(c, section)
 }
 
 /** How wide a column has to be: like its longest line up to `max`, or like its longest number. */
@@ -428,20 +429,28 @@ const drawVat = (c: Canvas, v: InvoiceView) => {
   c.y += 14
 }
 
-const drawGroups = (c: Canvas, heading: string, groups: Groups) => {
+const drawGroups = (c: Canvas, { title: heading, groups, payee }: Section) => {
+  const cells = ([label, value]: Pairs[number]): Cells => [{ text: label, x: LEFT, width: 145, grey: true }, { text: value, x: LEFT + 155, width: RIGHT - LEFT - 155 }]
   const several = groups.filter((g) => g.length > 1).length > 1
   groups.forEach((pairs, i) => {
-    const rows = pairs.map(([label, value]): Cells => [{ text: label, x: LEFT, width: 145, grey: true }, { text: value, x: LEFT + 155, width: RIGHT - LEFT - 155 }])
+    const rows = pairs.map(cells)
+    if (payee && i >= payee.groups) c.header = undefined
     // What belongs together stays on one page if it can. A single value, such as a long text, starts where there is space.
     const height = rows.length > 1 ? rows.reduce((h, cells) => h + c.height(cells), 0) : 0
     const keep = height <= BOTTOM - TOP - 20 ? height : 0
     if (i === 0) title(c, heading, keep)
     else {
-      if (several && groups[i - 1]!.length > 1) c.y += 5 // after each account
+      if (several && (pairs.length > 1 || groups[i - 1]!.length > 1)) c.y += 5 // around each account
       c.need(keep)
     }
-    for (const cells of rows) c.row(cells)
+    for (const row of rows) {
+      // Below the payee, the rest of a long text would look like a part of the name.
+      c.row(row, undefined, c.header !== undefined)
+      // The first row names the payee itself.
+      if (payee && i < payee.groups) c.header = () => c.row(cells(payee.pair))
+    }
   })
+  c.header = undefined
   c.y += 14
 }
 

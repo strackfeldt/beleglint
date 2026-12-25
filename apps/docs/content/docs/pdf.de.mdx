@@ -52,6 +52,18 @@ Manchen PDFs fehlt etwas, das sich nachträglich nicht ergänzen lässt. belegli
 
 Braucht der Empfänger kein PDF/A-3, übergib `allowNonConformant: true`. Dann bekommst du das PDF mit der Rechnung, aber ohne PDF/A-Kennzeichen: `pdfa` ist `undefined`, und `problems` sagt, warum. Eine korrekte ZUGFeRD-Datei ist es dann nicht, denn ZUGFeRD verlangt PDF/A-3.
 
+## Worauf das Kennzeichen beruht
+
+Bei deinem eigenen PDF beruht das Kennzeichen auf den Prüfungen von beleglint. Es liest Seiten, Schriften, Farben, Bilder, Anmerkungen, Formulare und Ebenen und setzt das Kennzeichen nur, wenn es nichts findet, was PDF/A-3b verbietet. Was es nicht lesen kann oder nicht kennt, gilt als Fehler. Ein zertifiziertes Prüfprogramm für PDF/A ist beleglint aber nicht, und PDFs können auf Arten aufgebaut sein, die niemand getestet hat.
+
+Musst du nachweisen, dass eine Datei PDF/A-3 ist, etwa für ein Archiv oder weil dein Kunde es verlangt, prüfe die fertige Datei auch mit [veraPDF](https://verapdf.org), dem kostenlosen Referenzprüfprogramm:
+
+```sh
+verapdf --flavour 3b zugferd.pdf
+```
+
+Erstellst du deine PDFs immer mit demselben Programm und derselben Vorlage, ist es ein guter Anfang, einige typische zu prüfen. Prüfe erneut, wenn du eines von beiden änderst.
+
 ## Was du bekommst
 
 | Feld | Inhalt |
@@ -83,7 +95,7 @@ Die Dateien folgen ZUGFeRD 2.6 / Factur-X 1.10, gültig ab 4. Januar 2027. Die V
 
 | `reason` | Bedeutung |
 | --- | --- |
-| `pdf` | Kein PDF oder beschädigt |
+| `pdf` | Kein PDF, oder ein Teil davon ist beschädigt und ginge verloren. Speichere es mit dem Programm, das es geschrieben hat, neu |
 | `encrypted` | Das PDF ist verschlüsselt, was PDF/A nicht erlaubt |
 | `signed` | Das PDF ist signiert, und eine Änderung würde die Signatur ungültig machen. Signiere erst nach dem Einbetten |
 | `size` | Das PDF braucht zu viel Speicher oder Rechenzeit: mehr als 100 MB für einen Teil, entpackt mehr als 200 MB, zu viele Objekte oder mehr als 1.000 angehängte Dateien. Oder ein Betrag der Rechnung hat zu viele Stellen, um auf einer Zeile lesbar zu sein |
@@ -96,4 +108,4 @@ Die Dateien folgen ZUGFeRD 2.6 / Factur-X 1.10, gültig ab 4. Januar 2027. Die V
 
 ## Wie es getestet ist
 
-[veraPDF](https://verapdf.org) hat die Ergebnisse für seine eigenen Testdateien, die Beispiele des Mustang-Projekts und PDFs aus Programmen wie LibreOffice und Chrome geprüft. Es bestätigte jede Datei, die beleglint als PDF/A-3b gekennzeichnet hat, mehr als 2.500. beleglint ist strenger: Es lehnte 30 Dateien ab, die veraPDF annehmen würde. Ein Beweis für jedes PDF ist das nicht: Kommt es auf das Kennzeichen an, etwa für ein Archiv, prüfe die Datei auch mit veraPDF.
+veraPDF hat die Ergebnisse für seine eigenen Testdateien, die Beispiele des Mustang-Projekts und PDFs aus Programmen wie LibreOffice und Chrome geprüft. Es bestätigte jede Datei, die beleglint als PDF/A-3b gekennzeichnet hat, mehr als 2.500. beleglint ist strenger: Es lehnte rund 30 Dateien ab, die veraPDF annehmen würde. Außerdem haben wir solche PDFs zufällig verändert und Tausende gekennzeichnete Ergebnisse verglichen; ein kleinerer Vergleich läuft bei jeder Änderung an beleglint.

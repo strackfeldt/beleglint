@@ -5,7 +5,7 @@ import { decodeXml, parseInput, toBytes } from "../input.ts"
 import { withMissing } from "../lazy.ts"
 import type { Input } from "../types.ts"
 import { conform, conformObjects, filesOf, replaceLzw } from "./conform.ts"
-import { dict, isDict, latin1, openPdf, pdfName, type PdfDict, type PdfDocument, PdfRef, PdfString, text, type Value } from "./document.ts"
+import { dict, isDict, latin1, openPdf, pdfName, type PdfDict, type PdfDocument, PdfRef, PdfString, type Stream, text, type Value } from "./document.ts"
 import { PdfConformanceError, PdfInputError } from "./errors.ts"
 import { decodeText, extractInvoice, INVOICE_NAMES, isInvoice, isPdf, type PdfValue } from "./extract.ts"
 import { MAX_FILES, PdfLimitError } from "./limits.ts"
@@ -46,6 +46,7 @@ export const embedInvoice = async (pdf: Uint8Array | ArrayBuffer, xml: Input, op
   const opened = await openPdf(bytes).catch((e: unknown) => tooLarge(e instanceof PdfLimitError ? e : undefined))
   if (opened?.encrypted) throw new PdfInputError("encrypted", "The PDF is encrypted. Remove the encryption first; PDF/A does not allow it.")
   if (!opened) throw new PdfInputError("pdf", "The PDF is damaged and could not be read.")
+  if (opened.unreadable !== undefined) throw new PdfInputError("pdf", `The PDF is damaged: a part of it (object ${opened.unreadable}) could not be read, and its content would be lost.`)
   try {
     return await finish(opened.doc, invoice, options)
   } catch (e) {
@@ -181,6 +182,14 @@ const existingFiles = async (doc: PdfDocument): Promise<{ readonly others: File[
     return (isDict(v) && placed.get(v)) || v
   }
   const placed = new Map<PdfDict, PdfRef>()
+  const copies = new Map<string, PdfRef>()
+  /** The same file with a type. A copy, as the PDF may also use the stream for something else, such as a font. */
+  const typed = (file: PdfValue, { dict: entries, data }: Stream, type: string): PdfRef => {
+    const key = `${(file as PdfRef).num} ${type}`
+    let copy = copies.get(key)
+    if (!copy) copies.set(key, (copy = doc.add(new Map([...entries, ["Subtype", pdfName(type)]]), data)))
+    return copy
+  }
   const collect = (v: Value) => {
     if (Array.isArray(v)) return v.forEach((x, i) => (v[i] = place(x)))
     if (!isDict(v) || seen.has(v)) return
@@ -191,9 +200,13 @@ const existingFiles = async (doc: PdfDocument): Promise<{ readonly others: File[
     const name = (uf ?? f ?? decodeText(keys.get(v)) ?? "attachment").trim() || "attachment"
     v.set("Type", pdfName("Filespec"))
     if (doc.name(v.get("AFRelationship")) === undefined) v.set("AFRelationship", pdfName("Unspecified"))
-    for (const { dict: entries } of files) {
-      if (!/^[-\w+.]+\/[-\w+.]+$/.test(doc.name(entries.get("Subtype")) ?? "")) entries.set("Subtype", pdfName(TYPES[/\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? ""] ?? "application/octet-stream"))
+    const type = TYPES[/\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? ""] ?? "application/octet-stream"
+    const list: PdfDict = new Map(doc.dict(v.get("EF")))
+    for (const [key, file] of list) {
+      const stream = doc.stream(file)
+      if (stream && !/^[-\w+.]+\/[-\w+.]+$/.test(doc.name(stream.dict.get("Subtype")) ?? "")) list.set(key, typed(file, stream, type))
     }
+    v.set("EF", list)
     const number = numbers.get(v)
     const spec = number === undefined ? doc.add(v) : new PdfRef(number, 0)
     if (number === undefined) placed.set(v, spec)

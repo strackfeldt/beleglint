@@ -52,6 +52,18 @@ Some PDFs lack something that cannot be added afterwards. beleglint reads all pa
 
 If the recipient does not need PDF/A-3, pass `allowNonConformant: true`. You then get the PDF with the invoice, but without the PDF/A label: `pdfa` is `undefined` and `problems` says why. It is then not a correct ZUGFeRD file, because ZUGFeRD requires PDF/A-3.
 
+## What the label rests on
+
+For your own PDF, the label is the result of beleglint's own checks. It reads the pages, fonts, colours, images, annotations, forms and layers, and sets the label only if it finds nothing that PDF/A-3b forbids. What it cannot read or does not know counts as a fault. beleglint is not a certified PDF/A validator, though, and PDFs can be built in ways that nobody has tested.
+
+If you have to prove that a file is PDF/A-3, for example for an archive or because your customer asks for it, also check the finished file with [veraPDF](https://verapdf.org), the free reference validator:
+
+```sh
+verapdf --flavour 3b zugferd.pdf
+```
+
+If you always create your PDFs with the same program and template, checking a few typical ones is a good start. Check again when you change either of them.
+
 ## What you get
 
 | Field | Content |
@@ -83,7 +95,7 @@ The files follow ZUGFeRD 2.6 / Factur-X 1.10, in force from 4 January 2027. The 
 
 | `reason` | Meaning |
 | --- | --- |
-| `pdf` | Not a PDF, or damaged |
+| `pdf` | Not a PDF, or a part of it is damaged and would be lost. Save it again with the program that wrote it |
 | `encrypted` | The PDF is encrypted, which PDF/A does not allow |
 | `signed` | The PDF is signed, and a change would break the signature. Sign after adding the invoice |
 | `size` | The PDF takes up too much memory or work: more than 100 MB for one part, 200 MB unpacked, too many objects or more than 1,000 attached files. Or an amount in the invoice has too many digits to be legible on one line |
@@ -96,4 +108,4 @@ The files follow ZUGFeRD 2.6 / Factur-X 1.10, in force from 4 January 2027. The 
 
 ## How it is tested
 
-[veraPDF](https://verapdf.org) checked the results for its own test files, the samples of the Mustang project and PDFs from programs such as LibreOffice and Chrome. It confirmed every file that beleglint labelled PDF/A-3b, more than 2,500. beleglint is the stricter one: it refused 30 files that veraPDF would accept. That is no proof for every PDF: if the label matters to you, for example for an archive, check the file with veraPDF, too.
+veraPDF checked the results for its own test files, the samples of the Mustang project and PDFs from programs such as LibreOffice and Chrome. It confirmed every file that beleglint labelled PDF/A-3b, more than 2,500. beleglint is the stricter one: it refused about 30 files that veraPDF would accept. We also changed such PDFs at random and compared thousands of labelled results; a smaller comparison runs with every change to beleglint.
