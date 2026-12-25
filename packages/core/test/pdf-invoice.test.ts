@@ -172,6 +172,10 @@ describe("the files of a PDF", () => {
     const twice = (f: number, uf: number, name = "factur-x.xml") => file("/AF [6 0 R]", "", `<< /F (${name}) /EF << /F ${f} 0 R /UF ${uf} 0 R >> >>`, `<< /Length ${Buffer.byteLength(cii)} >>\nstream\n${cii}\nendstream`)
     expect(await extractInvoiceFromPdf(twice(3, 4))).toEqual({ ok: false, error })
     expect(await extractInvoiceFromPdf(twice(3, 4, "a.xml"))).toMatchObject({ ok: false, error: expect.stringContaining("different files named a.xml") as string })
+    // Neither another root element nor a mention of encryption changes that.
+    const other = [`<< /F (a.xml) /EF << /F 7 0 R /UF 3 0 R >> >>`, "<< /Length 8 >>\nstream\n<order/>\nendstream"]
+    expect(await extractInvoiceFromPdf(file("/AF [6 0 R]", "", ...other))).toMatchObject({ ok: false, error: expect.stringContaining("different files named a.xml") as string })
+    expect(await extractInvoiceFromPdf(utf8(new TextDecoder().decode(two).replace("trailer", "% See /Encrypt for details\ntrailer")))).toEqual({ ok: false, error })
     // The same content is no question, and factur-x.xml comes before other names.
     expect(await extractInvoiceFromPdf(twice(3, 7))).toMatchObject({ ...CII, value: { ...CII.value, attachments: ["factur-x.xml"] } })
     expect(await extractInvoiceFromPdf(file("/AF [6 0 R 7 0 R]", "", spec(3), spec(3)))).toMatchObject(CII)

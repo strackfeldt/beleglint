@@ -1184,6 +1184,18 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
     return content
   }
 
+  // Many files may have the same two contents.
+  const compared = new Map<string, boolean>()
+  const isSameContent = (a: number, b: number, x: Content, y: Content) => {
+    const key = `${a} ${b}`
+    let same = compared.get(key)
+    if (same === undefined) {
+      budget.visit(x.bytes.length)
+      compared.set(key, (same = isSame(x, y)))
+    }
+    return same
+  }
+
   const out: Attachment[] = []
   const seen = new Set<string>()
   for (const fs of findFiles(objects, budget)) {
@@ -1194,7 +1206,7 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
     const rel = name(resolve(fs.get("AFRelationship")))
     // Programs differ in which of the two they open.
     const refs = [ef.get("UF"), ef.get("F")].filter((v) => v !== undefined)
-    const own: Content[] = []
+    let first: { readonly num: number; readonly content: Content } | undefined
     for (const ref of refs.length ? refs : [undefined]) {
       const streamNum = ref instanceof PdfRef ? ref.num : -1
       const fileName = uf ?? f ?? `attachment-${streamNum}`
@@ -1203,9 +1215,8 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
       seen.add(key)
       budget.file(seen.size)
       const content = await contentOf(ref)
-      if (own[0]) budget.visit(content.bytes.length)
-      if (own[0] && isSame(own[0], content)) continue
-      own.push(content)
+      if (first && isSameContent(first.num, streamNum, first.content, content)) continue
+      first ??= { num: streamNum, content }
       out.push({ name: fileName, ...(f !== undefined && f !== fileName ? { otherName: f } : {}), ...content, ...(rel ? { relationship: rel } : {}) })
     }
   }
@@ -1213,8 +1224,12 @@ export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> =>
   return out
 }
 
-const isSame = (a: Pick<Attachment, "bytes" | "incomplete">, b: Pick<Attachment, "bytes" | "incomplete">) =>
-  a.bytes === b.bytes || (a.incomplete === b.incomplete && a.bytes.length === b.bytes.length && a.bytes.every((c, i) => c === b.bytes[i]))
+const isSame = (a: Pick<Attachment, "bytes" | "incomplete">, b: Pick<Attachment, "bytes" | "incomplete">) => {
+  if (a.bytes === b.bytes) return true
+  if (a.incomplete !== b.incomplete || a.bytes.length !== b.bytes.length) return false
+  for (let i = 0; i < a.bytes.length; i++) if (a.bytes[i] !== b.bytes[i]) return false
+  return true
+}
 
 const INVOICE = [
   ["CrossIndustryInvoice", /^urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:\d[\w.]*$/],
@@ -1279,15 +1294,11 @@ const extractInvoice = async (pdf: Uint8Array): Promise<ExtractResult> => {
     return checked.get(bytes)
   }
   const isXml = (a: Attachment) => [a.name, a.otherName].some((n) => n?.trim().toLowerCase().endsWith(".xml"))
-  let candidates: Attachment[]
-  if (reserved) candidates = attachments.filter((a) => hasName(a, reserved))
-  else {
-    const invoices = attachments.filter((a) => isXml(a) && check(a))
-    candidates = invoices.filter((a) => a.name === invoices[0]!.name)
-  }
-  const chosen = candidates[0] ?? attachments.find((a) => isXml(a) && a.unsupported)
-  if (chosen && !encrypted) {
-    if (candidates.some((a) => !isSame(a, chosen)))
+  const chosen = reserved ? attachments.find((a) => hasName(a, reserved)) : (attachments.find((a) => isXml(a) && check(a)) ?? attachments.find((a) => isXml(a) && a.unsupported))
+  // Of an encrypted file, there is nothing to compare or unpack.
+  if (chosen && (!encrypted || check(chosen))) {
+    const name = reserved ?? chosen.name.trim().toLowerCase()
+    if (attachments.some((a) => hasName(a, name) && !isSame(a, chosen)))
       return { ok: false, error: `the PDF contains different files named ${short(reserved ?? chosen.name)}, so it is not clear which one is the invoice` }
     if (chosen.unsupported) return { ok: false, error: `${short(chosen.name)} in the PDF is compressed with ${short(chosen.unsupported)}, which is not supported` }
   }
