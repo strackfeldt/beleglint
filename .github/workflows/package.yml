@@ -19,6 +19,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 26, cache: pnpm }
+      - run: node --test scripts/release-lookups.test.mjs
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter beleglint build
       - run: pnpm --filter beleglint test:package

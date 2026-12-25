@@ -30,7 +30,10 @@ jobs:
           tag="desktop-v$version"
           release=false
           # 0.0.0: the first version is still waiting in the "Version packages" PR.
-          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$version" != 0.0.0 ] && ! gh release view "$tag" --json tagName; then release=true; fi
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$version" != 0.0.0 ]; then
+            exists=$(node scripts/release-exists.mjs "$tag") # ends the job if GitHub gives no clear answer
+            if [ "$exists" = false ]; then release=true; fi
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "release=$release" | tee -a "$GITHUB_OUTPUT"
         env: { GH_TOKEN: "${{ github.token }}" }
