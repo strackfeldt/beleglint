@@ -145,9 +145,9 @@ export interface RunOptions {
 }
 
 /** libxml2's errors, and those that it does not know. Each of its errors is for one place, of which several can have the same value. */
-const schemaErrors = (c: Extract<CompiledStep, { kind: "xsd" }>, tree: Tree, bytes: Uint8Array): ReadonlyArray<{ readonly message: string; readonly line?: number }> => {
+const schemaErrors = (c: Extract<CompiledStep, { kind: "xsd" }>, tree: Tree, bytes: Uint8Array, doc: Document): ReadonlyArray<{ readonly message: string; readonly line?: number }> => {
   if (tree.bytes === bytes && c.isValid?.(tree)) return []
-  const known = libxml2.get().schemaErrors(c.validator, bytes, c.errors !== undefined)
+  const known = libxml2.get().schemaErrors(c.validator, bytes, doc, c.errors !== undefined)
   const values = known.map((e) => valueOfError(e.message))
   const isNew = ({ same }: { readonly same: string }) => {
     const i = values.indexOf(same)
@@ -169,7 +169,7 @@ export const runRuleSet = (compiled: CompiledRuleSet, bytes: Uint8Array, doc: Do
     const t0 = performance.now()
     if (c.kind === "xsd") {
       const tree = treeOfDocument(doc)
-      const errors = schemaErrors(c, tree, bytes)
+      const errors = schemaErrors(c, tree, bytes, doc)
       for (const err of errors)
         findings.push({ ruleId: "XSD", severity: severityOf(ruleSet, "XSD", "error"), declared: "error", message: err.message, ...(err.line ? { line: err.line } : {}), step: c.step.name })
       xsdFailed ||= errors.length > 0

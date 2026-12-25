@@ -38,13 +38,14 @@ const WHOLE: ReadonlyArray<readonly [string, (v: string, i: number) => string]> 
  * @param turns how many values a place gets besides those that every place gets
  */
 export const unusualVariants = (base: ReadonlyArray<CorpusItem>, ruleSets: ReadonlyArray<RuleSet>, turns = 3): CorpusItem[] => {
-  const ids = new Map([...scenarioIds(ruleSets)].map(([syntax, set]) => [syntax, [...set].sort()] as const))
+  // Not all scenarios exist for credit notes. An invoice without one would not be checked at all.
+  const ids = new Map([...new Set(ruleSets.map((rs) => rs.syntax))].map((root) => [root, [...scenarioIds(ruleSets.filter((rs) => rs.syntax === root)).values()].flatMap((set) => [...set]).sort()] as const))
   const out: CorpusItem[] = []
   const seen = new Set<string>()
   let turn = 0
-  const add = (item: CorpusItem, syntax: string, what: string, bytes: Uint8Array) => {
+  const add = (item: CorpusItem, root: RuleSet["syntax"], what: string, bytes: Uint8Array) => {
     // Every rule set in turn; the specification identifier itself is one of the places.
-    const choices = ids.get(syntax)!
+    const choices = ids.get(root)!
     const id = choices[turn % choices.length]!
     const target = /(?:CustomizationID|GuidelineSpecifiedDocumentContextParameter\/ID)/.test(what) ? undefined : retarget(bytes, id)
     out.push({ name: `unusual/${item.name}#${target ? variantLabel(id) + ":" : ""}${what}`, origin: "unusual", bytes: target ?? bytes })
@@ -54,6 +55,7 @@ export const unusualVariants = (base: ReadonlyArray<CorpusItem>, ruleSets: Reado
     const syntax = syntaxOfText(text)
     if (!syntax || text.length > 60_000) continue
     const doc = parse(text)
+    const root = syntax === "cii" ? "cii" : doc.documentElement!.localName === "CreditNote" ? "ubl-creditnote" : "ubl-invoice"
     const all = leaves(doc.documentElement!)
     let isNew = false
     for (const e of all) {
@@ -67,7 +69,7 @@ export const unusualVariants = (base: ReadonlyArray<CorpusItem>, ruleSets: Reado
         const rest = changes.slice(always)
         for (const [label, change] of [...changes.slice(0, always), ...Array.from({ length: rest.length ? turns : 0 }, () => rest[turn++ % rest.length]!)]) {
           set(change(original))
-          add(item, syntax, `${key}=${label}`, write(doc))
+          add(item, root, `${key}=${label}`, write(doc))
           turn++
         }
       }
@@ -88,7 +90,7 @@ export const unusualVariants = (base: ReadonlyArray<CorpusItem>, ruleSets: Reado
         seen.add("schemeURI")
         URIS.forEach((uri, i) => {
           id.setAttribute("schemeURI", uri)
-          add(item, syntax, `schemeURI=${i}`, write(doc))
+          add(item, root, `schemeURI=${i}`, write(doc))
         })
         id.removeAttribute("schemeURI")
       }
@@ -99,7 +101,7 @@ export const unusualVariants = (base: ReadonlyArray<CorpusItem>, ruleSets: Reado
       const before = amounts.map((e) => e.textContent ?? "")
       for (const [label, change] of WHOLE) {
         amounts.forEach((e, i) => (e.textContent = change(before[i]!, i)))
-        add(item, syntax, label, write(doc))
+        add(item, root, label, write(doc))
         turn++
       }
       amounts.forEach((e, i) => (e.textContent = before[i]!))

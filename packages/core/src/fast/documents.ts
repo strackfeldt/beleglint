@@ -9,28 +9,13 @@ import { parseTree, treeOf, type Tree } from "./tree.ts"
 const trees = new WeakMap<Document, Tree>()
 const documents = new WeakMap<Tree, { readonly nodes: ReadonlyArray<Node>; rows?: Map<Node, number> }>()
 
-const versionOf = (xml: string) => /^<\?xml[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*["']([^"']*)/.exec(xml)?.[1] ?? "1.0"
-
-/** XML 1.1 has more line ends than 1.0. */
-export const withLineEnds = (xml: string): string => (versionOf(xml) === "1.1" ? xml.replace(/\r[\n\x85]|[\r\x85\u2028]/g, "\n") : xml)
-
 /** Parse XML that parseTree leaves out, without what the full parser accepts and Xerces does not. */
 const parseOther = (xml: string): Document => {
-  const version = versionOf(xml)
-  if (version !== "1.0" && version !== "1.1") throw new Error(`XML version ${version} does not exist`)
-  if (version === "1.1" && /[\x7f-\x84\x86-\x9f]/.test(xml)) throw new Error("control characters must be written as references in XML 1.1")
-  xml = withLineEnds(xml)
-  const parser = xmlParser.get()
-  let doc: Document
-  try {
-    doc = parser.parseXmlDocument(xml)
-  } catch (e) {
-    // Such as &#1;, which only version 1.1 allows.
-    if (version === "1.1" && [...xml.matchAll(/&#(?:x([0-9a-f]+)|(\d+));/gi)].some((m) => (m[1] ? parseInt(m[1], 16) : Number(m[2])) < 32)) throw new Error("references to control characters are not supported", { cause: e })
-    throw e
-  }
-  // Version 1.1 allows the names that the parser allows.
-  if (version === "1.0" && /[^\0-\x7f]/.test(xml)) {
+  const version = /^<\?xml[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*["']([^"']*)/.exec(xml)?.[1] ?? "1.0"
+  // Nobody uses 1.1, which has other line ends, names and control characters. There are no others.
+  if (version !== "1.0") throw new Error(`XML ${version} is not supported`)
+  const doc = xmlParser.get().parseXmlDocument(xml)
+  if (/[^\0-\x7f]/.test(xml)) {
     const check = (name: string) => {
       if (!isXmlName(name)) throw new Error(`the name ${name} has characters that XML 1.0 does not allow in names`)
     }
@@ -46,16 +31,14 @@ const parseOther = (xml: string): Document => {
 
 /**
  * Parse XML; what is not well-formed throws the full parser's error.
- * @param bytes what `xml` was decoded from
- * @param utf8 whether they are known to be UTF-8, because that is how they were decoded
+ * @param bytes the same in UTF-8, for libxml2
  */
-export const parseDocument = (xml: string, bytes?: Uint8Array, utf8 = false): Document => {
+export const parseDocument = (xml: string, bytes?: Uint8Array): Document => {
   const tree = parseTree(xml)
   if (!tree) return parseOther(xml)
   tree.bytes = bytes
-  // libxml2 reads UTF-16 by its byte order mark, and has limits of its own for very long input. It
-  // rejects a second mark, which is gone from the decoded text.
-  if (!bytes || !utf8 || bytes[0]! >= 0xfe || (bytes[0] === 0xef && bytes[3] === 0xef) || bytes.length > 9_000_000) tree.plain = false
+  // libxml2 has limits of its own for very long input.
+  if (!bytes || bytes.length > 9_000_000) tree.plain = false
   const doc = new Document()
   Object.defineProperty(doc, "childNodes", {
     configurable: true,

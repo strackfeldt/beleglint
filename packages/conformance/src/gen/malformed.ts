@@ -17,20 +17,20 @@ const NATIONAL: Readonly<Record<string, readonly [prefix: string, element: strin
 }
 
 /** Names of other languages in processing instructions, and in extensions, which only UBL has. */
-export const nationalVariants = (ubl: string, cii: string): CorpusItem[] =>
-  Object.entries(NATIONAL).flatMap(([language, [prefix, element, attribute]]) =>
-    (["1.0", "1.1"] as const).flatMap((version) => {
-      const instruction = (xml: string) => xml.replace(/<(?:\w+:)?(?:Invoice|CrossIndustryInvoice)\b/, (root) => `<?${element} ${attribute}="1"?>${root}`)
-      const extension = (uri: string) =>
-        ubl.replace(
-          /<(?:\w+:)?Invoice\b[^>]*>/,
-          (root) =>
-            `${root}<e:UBLExtensions xmlns:e="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2"><e:UBLExtension><e:ExtensionContent><${prefix}:${element} xmlns:${prefix}="${uri}" ${prefix}:${attribute}="1" ${attribute}="2"><${prefix}:${attribute}>3</${prefix}:${attribute}></${prefix}:${element}></e:ExtensionContent></e:UBLExtension></e:UBLExtensions>`,
-        )
-      const files = { "instruction-ubl": instruction(ubl), "instruction-cii": instruction(cii), extension: extension("urn:example:erp"), "extension-iri": extension(`http://example.com/${element}`) }
-      return Object.entries(files).map(([name, xml]) => ({ name: `malformed/${language}-${name}-${version}`, origin: "malformed" as const, bytes: enc(xml.replace('version="1.0"', `version="${version}"`)) }))
-    }),
-  )
+export const nationalVariants = (ubl: string, cii: string): CorpusItem[] => [
+  ...Object.entries({ ubl, cii }).map(([syntax, xml]) => ({ name: `names/as-it-is-${syntax}`, origin: "names" as const, bytes: enc(xml) })),
+  ...Object.entries(NATIONAL).flatMap(([language, [prefix, element, attribute]]) => {
+    const instruction = (xml: string) => xml.replace(/<(?:\w+:)?(?:Invoice|CrossIndustryInvoice)\b/, (root) => `<?${element} ${attribute}="1"?>${root}`)
+    const extension = (uri: string) =>
+      ubl.replace(
+        /<(?:\w+:)?Invoice\b[^>]*>/,
+        (root) =>
+          `${root}<e:UBLExtensions xmlns:e="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2"><e:UBLExtension><e:ExtensionContent><${prefix}:${element} xmlns:${prefix}="${uri}" ${prefix}:${attribute}="1" ${attribute}="2"><${prefix}:${attribute}>3</${prefix}:${attribute}></${prefix}:${element}></e:ExtensionContent></e:UBLExtension></e:UBLExtensions>`,
+      )
+    const files = { "instruction-ubl": instruction(ubl), "instruction-cii": instruction(cii), extension: extension("urn:example:erp"), "extension-iri": extension(`http://example.com/${element}`) }
+    return Object.entries(files).map(([name, xml]) => ({ name: `names/${language}-${name}`, origin: "names" as const, bytes: enc(xml) }))
+  }),
+]
 
 /** @param xml an accepted UBL invoice in UTF-8 that begins with an XML declaration */
 export const malformedVariants = (xml: string): CorpusItem[] => {
@@ -85,10 +85,6 @@ export const malformedVariants = (xml: string): CorpusItem[] => {
     standalone: xml.replace("?>", ' standalone="maybe"?>'),
     doctype: xml.replace("?>", "?><!DOCTYPE a>"),
     "doctype-with-entity": note("&e;").replace("?>", '?><!DOCTYPE a [<!ENTITY e "x">]>'),
-    "version-1.1": version("1.1"),
-    "version-1.1-next-line": version("1.1", note("a\u0085b")),
-    "version-1.1-control": version("1.1", note("a\u0090b")),
-    "version-1.1-delete": version("1.1", note("a\u007fb")),
     "version-1.2": version("1.2"),
     "version-1.00": version("1.00"),
     "version-2.0": version("2.0"),
@@ -101,12 +97,10 @@ export const malformedVariants = (xml: string): CorpusItem[] => {
     "prefix-newer-letter": extension('xmlns:\u0370="urn:a"'),
     "target-newer-letter": note("<?\u0370 a?>"),
     "name-romanian": extension('num\u0103r\u0219="1"'),
-    "name-1.1-newer-letter": version("1.1", extension('\u0370="1"')),
-    "name-1.1-beyond-16-bits": version("1.1", extension('\u{10000}="1"')),
     "target-with-colon": before("<?a:b c?>"),
     "two-byte-order-marks": "\ufeff\ufeff" + xml,
     ...Object.fromEntries(
-      (["1.0", "1.1", "1.2"] as const).flatMap((v) =>
+      (["1.0", "1.2"] as const).flatMap((v) =>
         [["", xml], ["-delete", note("a\u007fb")]].flatMap(([label, s]) => [
           [`mark-version-${v}${label}`, "\ufeff" + version(v, s)],
           [`utf-16le-version-${v}${label}`, utf16(version(v, s))],
@@ -115,12 +109,34 @@ export const malformedVariants = (xml: string): CorpusItem[] => {
         ]),
       ),
     ),
+    "ascii-wrong-byte": new Uint8Array(Buffer.from(encoding("US-ASCII", note("\xe4")), "latin1")),
+    "ascii-wrong-byte-crlf": new Uint8Array(Buffer.from(encoding("US-ASCII", note("\xe4")).replace("?>", "?>\r\n"), "latin1")),
+    ascii: new Uint8Array(Buffer.from(encoding("US-ASCII", note("a")).replace(/[^\0-\x7f]/g, "?"), "latin1")),
     ...Object.fromEntries(
-      Object.entries({ "line-separator": "\u2028", "next-line": "\u0085", return: "\r", "return-next-line": "\r\u0085", "reference-to-next-line": "&#x85;", "reference-to-line-separator": "&#x2028;" }).flatMap(([label, end]) => [
-        [`version-1.1-date-${label}`, version("1.1", inside("IssueDate", (v) => end + v))],
-        [`version-1.1-amount-${label}`, version("1.1", inside("PayableAmount", (v) => end + v))],
-        [`version-1.1-tag-${label}`, version("1.1", before(`<cbc:Note${end}>x</cbc:Note>`))],
-      ]),
+      ["ISO-8859-1", "ISO-8859-15", "windows-1252"].map((name) => [`control-in-${name}`, new Uint8Array(Buffer.from(encoding(name, inside("ID", () => "\x80\x85\xa4")).replace(/[^\0-\xff]/g, "?"), "latin1"))]),
+    ),
+    // What the first bytes say, and what the declaration says.
+    ...Object.fromEntries(
+      ["", "UTF-8", "UTF-16", "UTF-16LE", "UTF-16BE", "ISO-8859-1", "US-ASCII", "ISO-8859-10", "macintosh"].flatMap((name) => {
+        const s = xml.replace(/ encoding="[^"]*"/, name && ` encoding="${name}"`).replace(/[^\0-\x7f]/g, "?")
+        const le = (s: string) => Buffer.from(s, "utf16le")
+        return Object.entries({ "utf-8": enc(s), "utf-8-marked": enc("\ufeff" + s), "utf-16le": le(s), "utf-16le-marked": le("\ufeff" + s), "utf-16be": le(s).swap16(), "utf-16be-marked": le("\ufeff" + s).swap16() }).map(([label, bytes]) => [`${label}-says-${name || "nothing"}`, new Uint8Array(bytes)])
+      }),
+    ),
+    "no-declaration": xml.replace(/^<\?xml[^>]*\?>/, ""),
+    "long-declaration": new Uint8Array(Buffer.from(encoding("ISO-8859-1", note("\xe4")).replace(" encoding", `${" ".repeat(220)}encoding`).replace(/[^\0-\xff]/g, "?"), "latin1")),
+    "declaration-out-of-order": xml.replace('version="1.0" encoding="UTF-8"', 'encoding="UTF-8" version="1.0"'),
+    "declaration-without-version": xml.replace('version="1.0" ', ""),
+    ...Object.fromEntries(
+      Object.entries({ blank: "a b", "two-fragments": "http://foo#b#c", percent: "%zz", quote: "it&apos;s &quot;", markup: "&lt;&amp;", "with-line": "a\nb", iri: "http://müller.example/ř" }).flatMap(([label, uri]) => {
+        const declared = xml.replace(/<(?:\w+:)?Invoice\b/, (root) => `${root} xmlns:zz="${uri}"`)
+        // The same namespace as before, written with a reference.
+        return [
+          [`namespace-${label}`, declared],
+          [`namespace-${label}-reference`, declared.replace(/"urn:oasis:/g, '"urn&#58;oasis:')],
+          [`namespace-${label}-wrong-date`, inside("IssueDate", () => "x", declared)],
+        ]
+      }),
     ),
     "namespace-no-uri": extension('xmlns:a="u v"'),
     "namespace-bad-host": extension('xmlns:a="http://[x"'),

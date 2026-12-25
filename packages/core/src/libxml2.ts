@@ -1,7 +1,8 @@
 // XML Schema validation with libxml2: the reference for what is valid, and the only source of messages.
 import { ParseOption, XmlBufferInputProvider, XmlDocument, XmlParseError, XmlValidateError, XsdValidator, xmlRegisterInputProvider } from "libxml2-wasm"
 import { isAnyURI, trim } from "./fast/text.ts"
-import { declareUtf8, decodeXml, UnreadableError } from "./input.ts"
+import type { Document, Element, Node } from "./dom.ts"
+import { UnreadableError } from "./input.ts"
 import type { XsdStep } from "./types.ts"
 
 export type { XsdValidator }
@@ -61,49 +62,56 @@ const isMistaken = (message: string): boolean => {
   })
 }
 
-const NAMESPACE_ERROR = /is not a valid URI\s*$/
-/**
- * Any text can be the name of a namespace, but libxml2 wants a URI. Others are written as one here;
- * no schema that it reads can know them.
- */
-const withValidNamespaces = (bytes: Uint8Array): Uint8Array =>
-  new TextEncoder().encode(
-    declareUtf8(decodeXml(bytes))
-      .replace(/<!--[^]*?-->|<!\[CDATA\[[^]*?\]\]>|<\?[^]*?\?>|<(?:"[^"]*"|'[^']*'|[^>"'])*>/g, (tag) =>
-        /^<[!?]/.test(tag)
-          ? tag
-          : tag.replace(/(\s)([^\s=]+)(\s*=\s*)("[^"]*"|'[^']*')/g, (all, blank: string, name: string, equals: string, quoted: string) => {
-              const uri = quoted.slice(1, -1)
-              return !/^xmlns(?::|$)/.test(name) || uri === "" || /^[A-Za-z][A-Za-z0-9+.-]*:(?!\/\/[^/]*:[^/]*[^/\d])(?:[A-Za-z0-9._~:/?#@!$&()*+,;=-]|%[0-9A-Fa-f]{2})*$/.test(uri) ? all : `${blank}${name}${equals}"urn:x:${encodeURIComponent(uri).replace(/'/g, "%27")}"`
-            }),
-      ),
-  )
-
-const read = (bytes: Uint8Array): XmlDocument => {
+const parse = (xml: Uint8Array) =>
   // Whether an xml:id is a name and occurs only once is no question of being well-formed.
-  const parse = (b: Uint8Array) => XmlDocument.fromBuffer(b, { option: ParseOption.XML_PARSE_SKIP_IDS })
-  try {
-    try {
-      return parse(bytes)
-    } catch (e) {
-      if (!(e instanceof XmlParseError) || !e.details.every((d) => NAMESPACE_ERROR.test(d.message))) throw e
-      return parse(withValidNamespaces(bytes))
+  XmlDocument.fromBuffer(xml, { option: ParseOption.XML_PARSE_SKIP_IDS })
+const unreadable = (e: unknown) => (e instanceof XmlParseError ? new UnreadableError(e.message.trim().split("\n")[0], { cause: e }) : e)
+
+/**
+ * Any text can be the name of a namespace, but libxml2 wants a URI. For a document with others, what our
+ * own parser read is written anew, with the names that libxml2 rejects as URIs that no schema has.
+ */
+const rewritten = (doc: Document, e: unknown): Uint8Array => {
+  const rejected = new Set(e instanceof XmlParseError ? e.details.flatMap((d) => /^xmlns[^']*: '([^]*)' is not a valid URI\s*$/.exec(d.message)?.[1] ?? []) : [])
+  if (rejected.size === 0) throw unreadable(e)
+  const escaped = (s: string) => s.replace(/[&<>"\t\n\r]/g, (c) => `&#${c.charCodeAt(0)};`)
+  const out: string[] = []
+  // Without recursion, for deep documents.
+  const todo: Array<Node | string> = [doc.documentElement!]
+  for (let n = todo.pop(); n !== undefined; n = todo.pop()) {
+    if (typeof n === "string") out.push(n)
+    else if (n.nodeType === 3) out.push(escaped(n.nodeValue!))
+    else if (n.nodeType === 1) {
+      const attributes = (n as Element).attributes.map(({ name, value }) => ` ${name}="${escaped(/^xmlns(?::|$)/.test(name) && rejected.has(value) ? `urn:x:${encodeURIComponent(value)}` : value)}"`)
+      out.push(`<${n.nodeName}${attributes.join("")}>`)
+      todo.push(`</${n.nodeName}>`)
+      for (let c = n.lastChild; c; c = c.previousSibling) todo.push(c)
     }
-  } catch (e) {
-    if (!(e instanceof XmlParseError)) throw e
-    throw new UnreadableError(e.message.trim().split("\n")[0], { cause: e })
   }
+  return new TextEncoder().encode(out.join(""))
 }
 
 /** @param corrected whether to leave out errors that are mistaken; for shipped schemas */
-export const schemaErrors = (validator: XsdValidator, bytes: Uint8Array, corrected: boolean): Array<{ message: string; line?: number }> => {
-  const xdoc = read(bytes)
+export const schemaErrors = (validator: XsdValidator, bytes: Uint8Array, doc: Document, corrected: boolean): Array<{ message: string; line?: number }> => {
+  let xdoc: XmlDocument
+  let hasLines = true
+  try {
+    xdoc = parse(bytes)
+  } catch (e) {
+    const other = rewritten(doc, e)
+    hasLines = false
+    try {
+      xdoc = parse(other)
+    } catch (e) {
+      throw unreadable(e)
+    }
+  }
   try {
     validator.validate(xdoc)
     return []
   } catch (e) {
     if (!(e instanceof XmlValidateError)) throw e
-    return e.details.map((d) => ({ message: d.message.trim(), ...(d.line ? { line: d.line } : {}) })).filter((d) => !corrected || !isMistaken(d.message))
+    return e.details.map((d) => ({ message: d.message.trim(), ...(d.line && hasLines ? { line: d.line } : {}) })).filter((d) => !corrected || !isMistaken(d.message))
   } finally {
     xdoc.dispose()
   }

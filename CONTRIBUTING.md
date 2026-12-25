@@ -41,7 +41,9 @@ often, and accept/reject. It does not compare:
 - the texts and places of findings.
 - why a step was aborted, only that both aborted it.
 
-CI posts the numbers as a comment on every pull request.
+CI posts the numbers as a comment on every pull request. That both sides agree says little if neither got far, so the
+numbers include how many documents of each group reached the schema and the rules in KoSIT. The gate `coverage` fails if a
+group never reaches the rules, or if KoSIT does not accept the invoices that the files with odd XML are made from.
 
 - `src/cli.ts --unusual 25` puts every unusual value in every place instead of some by turns (about three minutes).
 - `src/characters.ts` compares for every Unicode character whether it is a digit, a letter and so on, and its upper and

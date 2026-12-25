@@ -151,7 +151,7 @@ describe("compiled XML Schemas", () => {
     const step = xsdOf(id)
     const check = (s: string) => {
       const bytes = new TextEncoder().encode(s)
-      return { fast: step.isValid!(treeOfDocument(parseDocument(s, bytes, true))), errors: schemaErrors(step.validator, bytes, true).length }
+      return { fast: step.isValid!(treeOfDocument(parseDocument(s, bytes))), errors: schemaErrors(step.validator, bytes, parseDocument(s), true).length }
     }
     expect(check(xml)).toEqual({ fast: true, errors: 0 })
 
@@ -184,17 +184,19 @@ describe("compiled XML Schemas", () => {
     for (const input of inputs) {
       const bytes = new TextEncoder().encode(input)
       let fast = false
+      let doc: ReturnType<typeof parseDocument>
       try {
         const parsed = parseInput(bytes)
         if (!parsed.ok) throw new Error(parsed.error)
-        fast = step.isValid!(treeOfDocument(parsed.value.doc))
+        doc = parsed.value.doc
+        fast = step.isValid!(treeOfDocument(doc))
       } catch {
         errors++
         continue
       }
       let readable = true
       try {
-        readable = schemaErrors(step.validator, bytes, true).length === 0
+        readable = schemaErrors(step.validator, bytes, doc, true).length === 0
       } catch {
         readable = false
       }
@@ -205,7 +207,7 @@ describe("compiled XML Schemas", () => {
     // The namespaces that invoices use do not need libxml2.
     for (const uri of ["urn:oasis:names:x:Invoice-2", "http://www.w3.org/2000/09/xmldsig#", "http://uri.etsi.org/01903/v1.3.2#"]) {
       const bytes = new TextEncoder().encode(declare(uri))
-      expect(step.isValid!(treeOfDocument(parseDocument(declare(uri), bytes, true)))).toBe(true)
+      expect(step.isValid!(treeOfDocument(parseDocument(declare(uri), bytes)))).toBe(true)
     }
   })
 })

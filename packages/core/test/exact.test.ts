@@ -6,6 +6,7 @@ import { parseDocument, treeOfDocument } from "../src/fast/documents.ts"
 import { BAIL, begin, compileXPath, finish, joined } from "../src/fast/xpath.ts"
 import { namesOf } from "../src/schematron/program.ts"
 import { createValidator, customRuleSet } from "../src/index.ts"
+import { decodeXml } from "../src/input.ts"
 import { isAnyURI, lowerCase, upperCase } from "../src/fast/text.ts"
 import { evaluateXPathToString } from "../src/xpath.ts"
 
@@ -253,10 +254,8 @@ it("leaves URIs in the user's own schema to libxml2", async () => {
 it("reads XML like KoSIT's validator also where that is unusual", async () => {
   const ubl = readFileSync(new URL("./fixtures/en16931.ubl.xml", import.meta.url), "utf8")
   const v = createValidator()
-  const version = (n: string, xml = ubl) => xml.replace('version="1.0"', `version="${n}"`)
-  expect((await v.validate(version("1.1"))).valid).toBe(true)
-  await expect(v.validate(version("1.2"))).rejects.toThrow(/XML version 1.2/)
-  await expect(v.validate(version("1.1", ubl.replace("<cbc:DocumentCurrencyCode", "<cbc:Note>\u0090</cbc:Note>$&")))).rejects.toThrow(/control characters/)
+  const version = (n: string) => ubl.replace('version="1.0"', `version="${n}"`)
+  for (const n of ["1.1", "1.2"]) await expect(v.validate(version(n))).rejects.toThrow(`XML ${n} is not supported`)
   await expect(v.validate(ubl.replace("<cbc:DocumentCurrencyCode", "<?\u0370 a?>$&"))).rejects.toThrow(/does not allow in names/)
 })
 
@@ -274,9 +273,7 @@ it.each(Object.keys(encodings))("looks at the XML version and control characters
   const v = createValidator()
   const check = (version: string, note: string) => v.validate(encodings[name]!(fixture("en16931.ubl.xml").replace('version="1.0"', `version="${version}"`).replace("<cbc:DocumentCurrencyCode", `<cbc:Note>${note}</cbc:Note>$&`)))
   expect((await check("1.0", "a\x7f")).valid).toBe(true)
-  expect((await check("1.1", "a&#x7f;")).valid).toBe(true)
-  await expect(check("1.2", "a")).rejects.toThrow(/XML version 1.2/)
-  await expect(check("1.1", "a\x7f")).rejects.toThrow(/control characters/)
+  for (const n of ["1.1", "1.2"]) await expect(check(n, "a")).rejects.toThrow(`XML ${n} is not supported`)
 })
 
 it("rejects a second byte order mark", async () => {
@@ -289,17 +286,6 @@ it.each(["UTF-16", "ISO-8859-1", "x-none"])("ignores that text says it is %s", a
   expect((await createValidator().validate(xml)).valid).toBe(true)
   const r = await createValidator().validate(xml.replace(/<cbc:IssueDate>[^<]*/, "<cbc:IssueDate>ä"))
   expect(r.findings.map((f) => f.message).join()).toContain("'ä'")
-})
-
-it.each(["\u2028", "\u0085", "\r", "\r\u0085"])("ends a line in XML 1.1 with %j", async (end) => {
-  const v = createValidator()
-  const at = (field: string, blank: string) => fixture("en16931.ubl.xml").replace('version="1.0"', 'version="1.1"').replace(new RegExp(`(<cbc:${field}[^>]*>)`), `$1${blank}`)
-  for (const field of ["IssueDate", "PayableAmount"]) {
-    expect((await v.validate(at(field, end))).valid).toBe(true)
-    expect((await v.validate(new TextEncoder().encode(at(field, end)))).valid).toBe(true)
-    // A reference stays what it is.
-    expect((await v.validate(at(field, "&#x2028;"))).valid).toBe(false)
-  }
 })
 
 it.each([
@@ -435,4 +421,44 @@ it("does not ask JavaScript about upper and lower case", () => {
     String.prototype.toUpperCase = upper
     String.prototype.toLowerCase = lower
   }
+})
+
+const declares = (declaration: string, xml = fixture("en16931.ubl.xml")) => xml.replace(/^<\?xml[^>]*\?>/, declaration)
+const latin1 = (xml: string) => new Uint8Array(Buffer.from(xml, "latin1"))
+it.each(["US-ASCII", "ASCII", "ANSI_X3.4-1968"])("finds bytes that %s does not have", async (encoding) => {
+  const xml = (note: string) => latin1(declares(`<?xml version="1.0" encoding="${encoding}"?>\r\n`).replace(/[^\0-\x7f]/g, "?").replace("<cbc:DocumentCurrencyCode", `<cbc:Note>${note}</cbc:Note>$&`))
+  expect((await createValidator().validate(xml("a"))).valid).toBe(true)
+  await expect(createValidator().validate(xml("\xe4"))).rejects.toThrow(/not valid for encoding/)
+})
+
+it("rejects a declaration that cannot be true, and names that only browsers know", async () => {
+  const v = createValidator()
+  const says = (encoding: string) => declares(`<?xml version="1.0" encoding="${encoding}"?>`).replace(/[^\0-\x7f]/g, "?")
+  const utf16 = (s: string) => new Uint8Array(Buffer.from(s, "utf16le"))
+  for (const bytes of [utf16("\ufeff" + says("UTF-16")), utf16(says("UTF-16")), utf16("\ufeff" + says("utf-16le")), latin1("\xef\xbb\xbf" + says("ISO-8859-1"))]) expect((await v.validate(bytes)).valid).toBe(true)
+  for (const bytes of [utf16("\ufeff" + says("UTF-8")), utf16("\ufeff" + says("UTF-16BE")), latin1(says("UTF-16")), latin1("\xef\xbb\xbf" + says("UTF-16"))]) await expect(v.validate(bytes)).rejects.toThrow(/declares/)
+  for (const name of ["macintosh", "x-user-defined", "x-none"]) await expect(v.validate(latin1(says(name)))).rejects.toThrow(/encoding/)
+})
+
+it("reads a long declaration", async () => {
+  const xml = (encoding: string) => declares(`<?xml version="1.0"${" ".repeat(220)}encoding="${encoding}"?>`).replace("<cbc:DocumentCurrencyCode", "<cbc:Note>\xe4</cbc:Note>$&")
+  expect((await createValidator().validate(xml("UTF-16"))).valid).toBe(true)
+  const bytes = latin1(xml("ISO-8859-1").replace(/[^\0-\xff]/g, "?"))
+  expect((await createValidator().validate(bytes)).valid).toBe(true)
+  expect(decodeXml(bytes)).toContain("<cbc:Note>ä</cbc:Note>")
+})
+
+it.each(["a b", "http://foo#b#c", "%zz", "it&apos;s &quot;&lt;&amp;"])("accepts the namespace %j that is no URI", async (uri) => {
+  const v = createValidator()
+  const xml = fixture("en16931.ubl.xml").replace(/<(?:\w+:)?Invoice\b/, `$& xmlns:p="${uri}"`)
+  for (const s of [xml, xml.replace(/"urn:oasis:/g, '"urn&#58;oasis:')]) {
+    expect((await v.validate(s)).valid).toBe(true)
+    expect((await v.validate(s.replace(/<cbc:IssueDate>[^<]*/, "<cbc:IssueDate>x"))).findings.map((f) => f.message).join()).toContain("'x' is not a valid value")
+  }
+})
+
+it.each(["UTF-16", "ISO-8859-1"])("says in which line of %s a mistake is", async (encoding) => {
+  const xml = declares(`<?xml\nversion="1.0"\r\nencoding="${encoding}"?>`).replace(/<cbc:IssueDate>[^<]*/, "<cbc:IssueDate>x")
+  const bytes = encoding === "UTF-16" ? new Uint8Array(Buffer.from("\ufeff" + xml, "utf16le")) : latin1(xml.replace(/[^\0-\xff]/g, "?"))
+  expect((await createValidator().validate(bytes)).findings.find((f) => f.ruleId === "XSD")?.line).toBe(xml.slice(0, xml.indexOf("<cbc:IssueDate>")).split("\n").length)
 })

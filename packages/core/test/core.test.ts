@@ -261,12 +261,12 @@ describe("custom rule sets", () => {
       return new Uint8Array(readFileSync(new URL(`data/${p}`, rules)))
     }
     const v = createValidator({ rules: { manifest: async () => JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")) as Manifest, file } })
-    // Only libxml2 needs that file, and only it reads other encodings.
-    const ascii = new TextDecoder().decode(en).replace(/^<\?xml.*?\?>/, '<?xml version="1.0" encoding="US-ASCII"?>').replace(/[^\0-\x7f]/g, "?")
+    // Only libxml2 needs that file, and only it reads files that are very long.
+    const long = new TextDecoder().decode(en) + " ".repeat(9_000_000)
     await v.validate(en)
-    await expect(v.validate(Buffer.from(ascii))).rejects.toThrow("down")
+    await expect(v.validate(long)).rejects.toThrow("down")
     down = false
-    expect((await v.validate(Buffer.from(ascii))).valid).toBe(true)
+    expect((await v.validate(long)).valid).toBe(true)
   })
 
   it("runs on request and renders messages", async () => {

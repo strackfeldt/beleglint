@@ -48,7 +48,6 @@ const saxon = async (): Promise<ReadonlyMap<string, ReadonlyArray<string>>> => {
 
 /** Characters that can begin a name, and those that can follow. */
 type Names = readonly [starts: ReadonlySet<number>, parts: ReadonlySet<number>]
-const VERSIONS = ["1.0", "1.1"] as const
 const BLOCK = 1024
 /** Of the characters beyond 16 bits, those that are asked for. */
 const beyond = (block: number): number[] =>
@@ -56,16 +55,16 @@ const beyond = (block: number): number[] =>
 const NAMES_ASKED = [...Array.from({ length: 0xd800 - 0x80 }, (_, i) => 0x80 + i), ...Array.from({ length: 0xfffe - 0xe000 }, (_, i) => 0xe000 + i), ...Array.from({ length: 1024 }, (_, i) => beyond(0x10000 + i * BLOCK)).flat()]
 
 /** Asks the parser of Java, with which KoSIT's validator reads documents, by way of Saxon. */
-const xerces = async (): Promise<ReadonlyMap<string, Names>> => {
+const xerces = async (): Promise<Names> => {
   const jar = await fetchAsset(KOSIT_VALIDATOR.repo, KOSIT_VALIDATOR.tag, /-standalone\.jar$/)
   const java = process.env.JAVA ?? (process.env.JAVA_HOME ? join(process.env.JAVA_HOME, "bin/java") : "java")
   // Many at once; if a parser rejects them, halves of them, until it is clear which ones it means.
   writeFileSync(
     join(DIR, "names.xsl"),
     `<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:f="urn:f"><xsl:output method="text"/>
-<xsl:param name="version"/><xsl:param name="before"/><xsl:param name="file"/>
+<xsl:param name="before"/><xsl:param name="file"/>
 <xsl:function name="f:allowed" as="xs:string*"><xsl:param name="names" as="xs:string*"/>
-<xsl:variable name="ok" as="xs:boolean"><xsl:try select="deep-equal(parse-xml('&lt;?xml version=&quot;' || $version || '&quot;?>&lt;a>' || string-join($names ! ('&lt;' || . || '/>')) || '&lt;/a>')/*/*/name(), $names)"><xsl:catch select="false()"/></xsl:try></xsl:variable>
+<xsl:variable name="ok" as="xs:boolean"><xsl:try select="deep-equal(parse-xml('&lt;a>' || string-join($names ! ('&lt;' || . || '/>')) || '&lt;/a>')/*/*/name(), $names)"><xsl:catch select="false()"/></xsl:try></xsl:variable>
 <xsl:variable name="half" select="count($names) idiv 2"/>
 <xsl:sequence select="if ($ok) then $names else if ($half = 0) then () else (f:allowed(subsequence($names, 1, $half)), f:allowed(subsequence($names, $half + 1)))"/></xsl:function>
 <xsl:template match="/"><xsl:for-each-group select="tokenize(unparsed-text($file), ' ') ! ($before || codepoints-to-string(xs:integer(.)))" group-adjacent="(position() - 1) idiv 256">
@@ -73,20 +72,18 @@ const xerces = async (): Promise<ReadonlyMap<string, Names>> => {
   )
   // Four at a time.
   const size = Math.ceil(NAMES_ASKED.length / 4)
-  const ask = async (version: string, before: string): Promise<ReadonlySet<number>> => {
+  const ask = async (before: string): Promise<ReadonlySet<number>> => {
     const parts = await Promise.all(
       [0, 1, 2, 3].map(async (i) => {
         const file = join(DIR, `names-${i}.txt`)
         writeFileSync(file, NAMES_ASKED.filter((_, n) => n % 4 === i && n < size * 4).join(" "))
-        const run = await promisify(execFile)(java, ["-cp", jar, "net.sf.saxon.Transform", `-s:${join(DIR, "a.xml")}`, `-xsl:${join(DIR, "names.xsl")}`, `version=${version}`, `before=${before}`, `file=file://${file}`], { maxBuffer: 1 << 28 })
+        const run = await promisify(execFile)(java, ["-cp", jar, "net.sf.saxon.Transform", `-s:${join(DIR, "a.xml")}`, `-xsl:${join(DIR, "names.xsl")}`, `before=${before}`, `file=file://${file}`], { maxBuffer: 1 << 28 })
         return run.stdout.trim().split(/\s+/).filter(Boolean).map(Number)
       }),
     )
     return new Set(parts.flat())
   }
-  const out = new Map<string, Names>()
-  for (const v of VERSIONS) out.set(v, [await ask(v, ""), await ask(v, "a")])
-  return out
+  return [await ask(""), await ask("a")]
 }
 
 const found = await saxon()
@@ -138,7 +135,7 @@ if (process.argv.includes("--write")) {
   const longer = (f: string) => [...mapped.get(f)!].filter(([, to]) => [...to].length > 1).map(([c, to]) => [c, ...[...to].map((x) => x.codePointAt(0)!)].map((n) => n.toString(36)).join(",")).join(" ")
   const digits = ranges(found.get("d")!.map(Number))
   const words = ranges(found.get("w")!.map(Number))
-  const [starts, parts] = names.get("1.0")!.map((s) => [...s].sort((a, b) => a - b)) as [number[], number[]]
+  const [starts, parts] = names.map((s) => [...s].sort((a, b) => a - b)) as [number[], number[]]
   if (parts.some((c) => c > 0xffff)) throw new Error("Xerces allows names beyond U+FFFF in XML 1.0")
   writeFileSync(
     TARGET,
@@ -154,7 +151,7 @@ export const TO_LOWER = "${changes("lower-case")}"
 export const TO_LOWER_LONGER = "${longer("lower-case")}"
 /** With what a name can begin in XML 1.0, apart from ASCII, and what else can follow. */
 export const NAME_STARTS = "${encode(ranges(starts))}"
-export const NAME_MORE = "${encode(ranges(parts.filter((c) => !names.get("1.0")![0].has(c))))}"
+export const NAME_MORE = "${encode(ranges(parts.filter((c) => !names[0].has(c))))}"
 `,
   )
   console.log(`${digits.length} ranges of digits, ${words.length} of word characters: ${TARGET}`)
@@ -186,17 +183,11 @@ for (const [name, f] of [["upper-case", upperCase], ["lower-case", lowerCase]] a
 // Names, the way that a document is read.
 const { parseInput } = await import("../../core/src/input.ts")
 await import("../../core/src/eager.ts")
-const isRead = (version: string, name: string) => {
-  const r = parseInput(`<?xml version="${version}"?><${name}/>`)
-  // A line end of XML 1.1 is no error, but ends the name.
-  return r.ok && r.value.doc.documentElement?.nodeName === name
-}
-for (const [version, sets] of names)
-  for (const [i, before] of ["", "a"].entries())
-    report(
-      `XML ${version}, ${i ? "inside" : "at the start of"} a name`,
-      NAMES_ASKED.filter((c) => isRead(version, before + String.fromCodePoint(c)) !== sets[i]!.has(c)),
-    )
-console.log(`names: ${NAMES_ASKED.length} code points compared with Xerces, in XML 1.0 and 1.1`)
+for (const [i, before] of ["", "a"].entries())
+  report(
+    `${i ? "inside" : "at the start of"} a name`,
+    NAMES_ASKED.filter((c) => parseInput(`<${before}${String.fromCodePoint(c)}/>`).ok !== names[i]!.has(c)),
+  )
+console.log(`names: ${NAMES_ASKED.length} code points compared with Xerces`)
 console.log(`characters: ${all.length} code points compared with Saxon, ${wrong} different`)
 process.exit(wrong ? 1 : 0)
