@@ -5,7 +5,7 @@ import { checksum } from "./checksum.ts"
 import { schemaLocations } from "./fast/xsd.ts"
 import { readImage, type Image } from "./image/image.ts"
 import { parseInputAsync, UnreadableError } from "./input.ts"
-import { shorten } from "./limited.ts"
+import { MAX_PROBLEMS, shorten } from "./limited.ts"
 import { fontoxpath, libxml2, Missing, withMissing, xmlParser } from "./lazy.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
 import { isShippedStep } from "./shipped.ts"
@@ -197,8 +197,10 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       if (!(e instanceof UnreadableError)) throw e
       throw new Failure("InputError", `the XML cannot be checked: ${e.message}`)
     })
-    const { counts, omittedFindings, omittedProblems } = run
-    const problems = [...unclear.map((u) => ({ step: "selection", ruleId: undefined, expr: u.expr, error: `it is not known whether ${u.ruleSet} is for this document: ${u.error}` })), ...run.problems]
+    const { counts, omittedFindings } = run
+    const allProblems = [...unclear.map((u) => ({ step: "selection", ruleId: undefined, expr: u.expr, error: `it is not known whether ${u.ruleSet} is for this document: ${u.error}` })), ...run.problems]
+    const problems = allProblems.slice(0, MAX_PROBLEMS)
+    const omittedProblems = run.omittedProblems + allProblems.length - problems.length
     const complete = problems.length === 0 && run.steps.every((s) => s.status !== "skipped")
     return {
       valid: counts.error === 0 && complete,

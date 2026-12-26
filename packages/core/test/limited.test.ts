@@ -80,6 +80,12 @@ describe("places", () => {
     for (const name of names) expect(name.length).toBeLessThan(320)
   })
 
+  it("stay different from names that look as if they were shortened", () => {
+    const start = `urn:${"x".repeat(295)}`
+    const { places } = placesOf(`<r>${[`${start}…`, `${start}😀bar`, `${start}😀baz`, `${start}…2`, "urn:…", "urn:……"].map((ns) => `<b xmlns="${ns}"/>`).join("")}</r>`)
+    expect(new Set([2, 3, 4, 5, 6, 7].map((row) => places.name(row))).size).toBe(6)
+  })
+
   it("leave out the outer elements if they are very deep", () => {
     const { places, last } = placesOf(`<r>${`<${"n".repeat(200)}>`.repeat(200)}<b/>${`</${"n".repeat(200)}>`.repeat(200)}</r>`)
     expect(places.location(last)).toMatch(/^\/…\/n{200}\[1\]\/.*\/b\[1\]$/)
@@ -120,6 +126,21 @@ describe("a report", () => {
     const report = await validator.validate(inside(`<a xmlns="urn:x">${"<w/>".repeat(10_005)}</a>`), { ruleSet: "own" })
     expect(report).toMatchObject({ valid: false, complete: false, omittedProblems: 5 })
     expect(report.problems.length).toBe(10_000)
+  })
+
+  it("counts problems of the selection among them", async () => {
+    const own = (id: string, match: string, test: string) =>
+      customRuleSet({
+        id,
+        syntax: "ubl-invoice",
+        match: { xpath: match },
+        schematron: { "own.sch": `<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2"><ns prefix="x" uri="urn:x"/><pattern><rule context="x:w"><assert id="W" test="${test}">w</assert></rule></pattern></schema>` },
+      })
+    const validator = createValidator({ customRuleSets: [own("unclear", "matches('a{', 'a{')", "true()"), own("chosen", "true()", "matches('a{', 'a{')")] })
+    const report = await validator.validate(inside(`<a xmlns="urn:x">${"<w/>".repeat(10_000)}</a>`).replace(/(<cbc:CustomizationID>)[^<]*/, "$1urn:own"))
+    expect(report).toMatchObject({ valid: false, complete: false, ruleSet: { id: "chosen" }, omittedProblems: 1 })
+    expect(report.problems.length).toBe(10_000)
+    expect(report.problems[0]).toMatchObject({ step: "selection" })
   })
 
   it("shortens long values, visibly", async () => {

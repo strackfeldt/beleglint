@@ -81,6 +81,8 @@ const MAX_TIGHT = 30
 const MAX_NAMES = 10_000_000
 /** Of a location. That of an element 20 levels deep has around 600. */
 const MAX_LOCATION = 4000
+/** How shortened names end, with a number if there are several. A namespace may end like this by itself. */
+const LOOKS_SHORT = /…\d*$/
 /** Of the only name that is left of a location. */
 const MAX_LAST = 50
 
@@ -117,11 +119,11 @@ export class Places {
   }
 
   private part(text: string, max: number): string {
-    if (text.length <= max) return text
+    if (text.length <= max && !LOOKS_SHORT.test(text)) return text
     const key = `${max} ${text}`
     let short = this.short.get(key)
     if (short === undefined) {
-      const start = shorten(text, max)
+      const start = text.length <= max ? `${text}…` : shorten(text, max)
       const same = (this.starts.get(start) ?? 0) + 1
       this.starts.set(start, same)
       short = same === 1 ? start : start + same

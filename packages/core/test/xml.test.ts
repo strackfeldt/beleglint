@@ -86,6 +86,46 @@ describe("XML input", () => {
     expect(parseInput(many.replace("<b/><b/>", "")).ok).toBe(true)
   })
 
+  it.each(["a", "é"])("counts references only where they are some: <%s>", (name) => {
+    const accepts = (inside: string, maxTags: number) => parseInput(`<${name}${inside}</${name}>`, { maxTags }).ok
+    for (const [inside, count] of [
+      ["><![CDATA[R&D <!-- & <? &]]>", 2],
+      ["><!-- R&D <![CDATA[ & <? -->", 2],
+      ["><?p R&D <!-- & <![CDATA[ & ?>", 2],
+      ["><!-- & --><![CDATA[&]]>&amp;<?p &?>&amp;", 6],
+      [' b="&amp;&lt;">&amp;', 5],
+    ] as const) {
+      expect(accepts(inside, count), inside).toBe(true)
+      expect(accepts(inside, count - 1), inside).toBe(false)
+    }
+  })
+
+  it.each(["a", "é"])("ends if a comment begins in an attribute, and still counts what is behind it: <%s>", (name) => {
+    for (const open of ["<!--", "<?", "<![CDATA["]) {
+      expect(parseInput(`<${name} x="${open}"/>`)).toMatchObject({ ok: false })
+      expect(parseInput(`<${name} x="${open}" y="${"&amp;".repeat(20)}"/>`, { maxTags: 10 })).toMatchObject({ ok: false, tooLarge: true })
+    }
+  })
+
+  it("ends for every order of markup, and both parsers count the same", () => {
+    const parts = ["<!--", "-->", "<?p ", "?>", "<![CDATA[", "]]>", "&amp;", "&", "<b>", "</b>", "<b/>", '<b x="', '"/>', "'", ">", "<", " ", "x"]
+    let seed = 1
+    const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+    let accepted = 0
+    for (let i = 0; i < 60_000; i++) {
+      const inside = Array.from({ length: 1 + random(7) }, () => parts[random(parts.length)]).join("")
+      const [a, e] = ["a", "é"].map((name) => (maxTags: number) => parseInput(`<${name}>${inside}</${name}>`, { maxTags }).ok) as [(max: number) => boolean, (max: number) => boolean]
+      expect(a(100), inside).toBe(e(100))
+      if (!a(100)) continue
+      accepted++
+      // Without what is literal, everything that counts begins with "<" or "&", or is an attribute.
+      const plain = inside.replace(/<!--[^]*?-->|<\?[^]*?\?>|<!\[CDATA\[[^]*?\]\]>/g, "<!>")
+      const count = 1 + (plain.match(/<(?!\/)|&|=/g) ?? []).length
+      if (count > 1) expect([a(count), e(count), a(count - 1), e(count - 1)], inside).toEqual([true, true, false, false])
+    }
+    expect(accepted).toBeGreaterThan(1000)
+  })
+
   it("stops at the limit, before it reads the rest", () => {
     const xml = `<é>${"<b/>".repeat(10)}${" ".repeat(1_000_000)}</é>`
     const slice = vi.spyOn(String.prototype, "slice")

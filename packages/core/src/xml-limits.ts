@@ -41,10 +41,35 @@ export const checkTags = (count: number, max: number) => {
   if (count > max) throw new TooManyTags(max)
 }
 
+/** What has no references inside: there, "&" is only a character. */
+const LITERAL = [["<!--", "-->"], ["<![CDATA[", "]]>"], ["<?", "?>"]] as const
+
 /** The CDATA sections and references of a document: the parsers begin to count from here. */
 export const countInText = (xml: string, max: number): number => {
   let count = 0
-  for (const start of ["&", "<![CDATA["]) for (let i = xml.indexOf(start); i >= 0 && count <= max; i = xml.indexOf(start, i + 1)) count++
+  const next = LITERAL.map(([open]) => xml.indexOf(open))
+  let amp = xml.indexOf("&")
+  let at = 0
+  while (count <= max) {
+    let first = -1
+    for (let k = 0; k < LITERAL.length; k++) if (next[k]! >= 0 && (first < 0 || next[k]! < next[first]!)) first = k
+    if (first >= 0) {
+      for (let lt = xml.indexOf("<", at); lt >= 0 && lt < next[first]!; lt = xml.indexOf("<", at)) at = tagEnd(xml, lt) || xml.length
+      // In an attribute, which is not well-formed, it must not hide the references behind it.
+      if (at > next[first]!) first = -1
+    }
+    const from = first < 0 ? xml.length : next[first]!
+    for (; amp >= 0 && amp < from && count <= max; amp = xml.indexOf("&", amp + 1)) count++
+    if (first < 0) break
+    const [open, close] = LITERAL[first]!
+    if (open === "<![CDATA[") count++
+    const end = xml.indexOf(close, from + open.length)
+    // Not well-formed.
+    if (end < 0) break
+    at = end + close.length
+    if (amp >= 0 && amp < at) amp = xml.indexOf("&", at)
+    for (let k = 0; k < LITERAL.length; k++) if (next[k]! >= 0 && next[k]! < at) next[k] = xml.indexOf(LITERAL[k]![0], at)
+  }
   checkTags(count, max)
   checkPieces(xml)
   return count
@@ -66,7 +91,7 @@ const checkPieces = (xml: string) => {
   while (comment >= 0 || instruction >= 0) {
     const isComment = comment >= 0 && (instruction < 0 || comment < instruction)
     const next = isComment ? comment : instruction
-    for (let lt = xml.indexOf("<", at); lt < next; lt = xml.indexOf("<", at)) {
+    for (let lt = xml.indexOf("<", at); lt >= 0 && lt < next; lt = xml.indexOf("<", at)) {
       if (xml.startsWith("<![CDATA[", lt)) at = xml.indexOf("]]>", lt) + 3
       else at = start = tagEnd(xml, lt)
       // Not well-formed.

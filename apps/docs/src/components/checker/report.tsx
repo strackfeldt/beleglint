@@ -64,17 +64,20 @@ export function FindingList({ report, locale, titles, active, onActive }: Findin
   const t = text[locale]
   const findings = report.findings.toSorted(bySeverity).slice(0, MAX_SHOWN)
   const more = report.findings.length + (report.omittedFindings ?? 0) - findings.length
+  const problems = report.problems.slice(0, MAX_SHOWN)
+  const moreProblems = report.problems.length + (report.omittedProblems ?? 0) - problems.length
   return (
     <>
-      {report.problems.length > 0 && (
+      {problems.length > 0 && (
         <ul className="problems">
-          {report.problems.slice(0, MAX_SHOWN).map((p, i) => (
+          {problems.map((p, i) => (
             <li key={i}>
               {p.ruleId && <code>{p.ruleId}</code>} {t.problem} {p.error}
             </li>
           ))}
         </ul>
       )}
+      {moreProblems > 0 && <p className="muted">{t.moreProblems(moreProblems)}</p>}
 
       {findings.length > 0 && (
         <ol className="findings">
