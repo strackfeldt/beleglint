@@ -15,8 +15,8 @@ Usage: beleglint [options] <file or directory>...
 
 Commands ("beleglint <command> --help" shows their options):
   read      Read an invoice into JSON
-  create    Create an invoice from JSON
-  convert   Convert an invoice to UBL or CII
+  create    Create an invoice from JSON, as XML or ZUGFeRD PDF
+  convert   Convert an invoice to UBL, CII or a ZUGFeRD PDF
 A file or directory with the name of a command is checked as ./read
 
 Takes XML and PDF files. Directories are searched for .xml and .pdf files,

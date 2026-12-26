@@ -135,6 +135,10 @@ console.log(again.pdfa, again.fileName)
   assert.equal(JSON.parse(readFileSync(join(dir, "invoice.json"), "utf8")).invoice.number, "INV/2026/99")
   assert.match(run("npx", ["--no", "--", "beleglint", "convert", "--to", "cii", "--allow-differences", "invoice.xml"]), /CrossIndustryInvoice/)
 
+  run("npx", ["--no", "--", "beleglint", "convert", "--to", "pdf", "--language", "en", "--allow-differences", "invoice.xml", "-o", "drawn.pdf"])
+  run("npx", ["--no", "--", "beleglint", "convert", "--to", "pdf", "--pages", "drawn.pdf", "cii.xml", "-o", "embedded.pdf"])
+  assert.match(run("npx", ["--no", "--", "beleglint", "embedded.pdf"]), /^embedded\.pdf: valid\n/)
+
   console.log(`package ok: ${mb.toFixed(1)} MB installed, without effect`)
 } finally {
   rmSync(dir, { recursive: true, force: true })
