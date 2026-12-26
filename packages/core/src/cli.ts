@@ -4,7 +4,7 @@
 import { readdir, readFile, stat } from "node:fs/promises"
 import { buffer } from "node:stream/consumers"
 import { parseArgs } from "node:util"
-import { child, clean, colorsFor, errorOf, usageError } from "./cli/output.ts"
+import { child, clean, colorsFor, errorOf, jsonOf, maxTagsError, print, usageError } from "./cli/output.ts"
 import type { BeleglintValidator } from "./index.ts"
 import type { Report, Severity, ValidateOptions } from "./types.ts"
 
@@ -26,6 +26,8 @@ Options:
   --json                      Print the full reports as JSON
   --rule-set <id[@version]>   Use this rule set instead of choosing by invoice
   --date <YYYY-MM-DD>         Use the rules in force on this day (default: issue date)
+  --max-tags <number>         Check invoices with more tags and attributes than
+                              usual (default: 1500000)
   -h, --help                  Show this help
   -v, --version               Show the version
 
@@ -98,24 +100,31 @@ const check = async (validator: BeleglintValidator, file: string, options: Valid
   }
 }
 
-const format = (result: Result): string => {
-  const lines = [`${bold(result.file === "-" ? "standard input" : clean(result.file))}: ${statusColor[result.status](labels[result.status])}`]
-  if (result.status === "error") return [...lines, `  ${clean(result.error.message)}`, ""].join("\n")
+function* format(result: Result): Generator<string> {
+  yield `${bold(result.file === "-" ? "standard input" : clean(result.file))}: ${statusColor[result.status](labels[result.status])}\n`
+  if (result.status === "error") return yield `  ${clean(result.error.message)}\n`
 
-  const { ruleSet, findings, steps, problems } = result.report
-  if (ruleSet) lines.push(dim(`  Rules: ${ruleSet.id}@${ruleSet.version}`))
+  const { ruleSet, findings, omittedFindings, steps, problems, omittedProblems } = result.report
+  if (ruleSet) yield `${dim(`  Rules: ${ruleSet.id}@${ruleSet.version}`)}\n`
   for (const f of findings) {
     const place = f.location ?? (f.line === undefined ? undefined : `line ${f.line}`)
-    lines.push("", `  ${severityColor[f.severity](f.severity)} ${bold(clean(f.ruleId))}${place ? ` at ${clean(place)}` : ""}`)
-    lines.push(`    ${clean(f.message.replace(/^\[[^\]]+\]\s*-?\s*/, ""))}`) // most messages repeat the rule ID
+    yield `\n  ${severityColor[f.severity](f.severity)} ${bold(clean(f.ruleId))}${place ? ` at ${clean(place)}` : ""}\n`
+    yield `    ${clean(f.message.replace(/^\[[^\]]+\]\s*-?\s*/, ""))}\n` // most messages repeat the rule ID
     // The rule reference has a page for every business rule beleglint ships, but none for schema errors.
-    if (steps.some((s) => s.name === f.step && s.kind === "schematron")) lines.push(dim(`    https://beleglint.vercel.app/rules/${f.ruleId}`))
+    if (steps.some((s) => s.name === f.step && s.kind === "schematron")) yield `${dim(`    https://beleglint.vercel.app/rules/${f.ruleId}`)}\n`
   }
   const skipped = steps.filter((s) => s.status === "skipped")
-  if (skipped.length + problems.length) lines.push("")
-  for (const s of skipped) lines.push(yellow(`  ${clean(s.name)} did not run${s.reason ? `: ${clean(s.reason)}` : ""}`))
-  for (const p of problems) lines.push(yellow(`  Could not evaluate ${clean(p.ruleId ?? p.expr)}: ${clean(p.error)}`))
-  return [...lines, ""].join("\n")
+  if (omittedFindings) yield `\n${yellow(`  ${omittedFindings} more findings are not listed`)}\n`
+  if (skipped.length + problems.length) yield "\n"
+  for (const s of skipped) yield `${yellow(`  ${clean(s.name)} did not run${s.reason ? `: ${clean(s.reason)}` : ""}`)}\n`
+  for (const p of problems) yield `${yellow(`  Could not evaluate ${clean(p.ruleId ?? p.expr)}: ${clean(p.error)}`)}\n`
+  if (omittedProblems) yield `${yellow(`  ${omittedProblems} more could not be evaluated`)}\n`
+}
+
+/** One of `files` in the JSON output, with what is before it. */
+function* entry(result: Result, isFirst: boolean): Generator<string> {
+  yield isFirst ? '{\n  "files": [\n    ' : ",\n    "
+  yield* jsonOf(result, undefined, "    ")
 }
 
 const isDate = (text: string) => /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().startsWith(text)
@@ -132,6 +141,7 @@ const main = async (): Promise<number> => {
         json: { type: "boolean" },
         "rule-set": { type: "string" },
         date: { type: "string" },
+        "max-tags": { type: "string" },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "v" },
       },
@@ -139,7 +149,7 @@ const main = async (): Promise<number> => {
   } catch (e) {
     return usageError((e as Error).message)
   }
-  const { json, "rule-set": ruleSet, date, help: showHelp, version } = args.values
+  const { json, "rule-set": ruleSet, date, "max-tags": maxTags, help: showHelp, version } = args.values
   if (showHelp) {
     process.stdout.write(help)
     return 0
@@ -150,6 +160,8 @@ const main = async (): Promise<number> => {
   }
   if (args.positionals.length === 0) return usageError("no files given")
   if (date !== undefined && !isDate(date)) return usageError(`"${date}" is not a date like 2026-12-31`)
+  const wrong = maxTagsError(maxTags)
+  if (wrong !== undefined) return usageError(wrong)
 
   const validator = (await import("./index.ts")).createValidator()
   if (ruleSet !== undefined) {
@@ -157,20 +169,20 @@ const main = async (): Promise<number> => {
     if (!all.some((r) => ruleSet === r.id || ruleSet === `${r.id}@${r.version}`))
       return usageError(`unknown rule set "${ruleSet}". Available: ${all.map((r) => `${r.id}@${r.version}`).join(", ")}`)
   }
-  const options = { ...(ruleSet === undefined ? {} : { ruleSet }), ...(date === undefined ? {} : { date }) }
+  const options = { ...(ruleSet === undefined ? {} : { ruleSet }), ...(date === undefined ? {} : { date }), ...(maxTags === undefined ? {} : { maxTags: Number(maxTags) }) }
 
-  const files: Result[] = []
   const summary: Record<Status, number> = { valid: 0, invalid: 0, incomplete: 0, error: 0 }
   let count = 0
   for (const path of args.positionals)
     for await (const file of expand(path)) {
       const result = typeof file === "string" ? await check(validator, file, options) : file
       summary[result.status]++
-      if (json) files.push(result)
-      else process.stdout.write(`${count ? "\n" : ""}${format(result)}`)
+      // Each file at once, so that the reports of very many do not add up.
+      if (!json && count) process.stdout.write("\n")
+      await print(process.stdout, json ? entry(result, count === 0) : format(result))
       count++
     }
-  if (json) process.stdout.write(`${JSON.stringify({ files, summary }, null, 2)}\n`)
+  if (json) await print(process.stdout, ['\n  ],\n  "summary": ', ...jsonOf(summary, undefined, "  "), "\n}\n"])
   else if (count > 1) {
     const parts = (Object.keys(labels) as Status[]).filter((s) => summary[s]).map((s) => statusColor[s](`${summary[s]} ${labels[s]}`))
     process.stdout.write(`\n${bold(`${count} checked`)}: ${parts.join(", ")}\n`)

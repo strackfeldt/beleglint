@@ -39,6 +39,7 @@ try {
   visit("index.d.ts")
   visit("create.d.ts")
   visit("read.d.ts")
+  visit("pdf.d.ts")
 
   // Calls of users in TypeScript, against the packed types.
   copyFileSync(join(core, "scripts/consumer.ts"), join(dir, "consumer.mts"))
@@ -60,8 +61,8 @@ try {
     const { metafile } = await build({ absWorkingDir: dist, entryPoints: [entry], bundle: true, splitting: true, format: "esm", write: false, metafile: true, outdir: "out", external: ["node:*", "#*", "*.wasm"], logLevel: "error" })
     const main = Object.values(metafile.outputs).find((o) => o.entryPoint === entry)
     const loaded = main.imports.filter((i) => i.kind === "import-statement" && !i.external).reduce((n, i) => n + metafile.outputs[i.path].bytes, main.bytes)
-    // The reader is about 138 kB. With the full XML parser, the smallest part it must not load, it would be over 175 kB.
-    assert.ok(loaded < 155_000, `${entry} loads ${loaded} bytes at once`)
+    // The reader is about 158 kB. With the full XML parser, the smallest part it must not load, it would be over 195 kB.
+    assert.ok(loaded < 175_000, `${entry} loads ${loaded} bytes at once`)
   }
 
   // The quick start of the README, on the valid fixture and with the change the README suggests.
@@ -100,6 +101,25 @@ const { validate } = createValidator({ rules: rulesFromMemory(manifest, Object.f
   for (const platform of ["browser", "node"]) {
     await build({ absWorkingDir: dir, entryPoints: ["bundled.mjs"], bundle: true, format: "esm", platform, external: ["node:*"], outfile: "single.mjs", allowOverwrite: true, logLevel: "error" })
     assert.equal(run("node", ["single.mjs", rare]), "XSD\nfalse\nbeleglint/InputError\n", `bundled for ${platform}`)
+  }
+
+  // A ZUGFeRD PDF: created, given another invoice, and checked, also from a single file.
+  copyFileSync(join(core, "test/fixtures/xrechnung.cii.xml"), join(dir, "cii.xml"))
+  writeFileSync(
+    join(dir, "pdf.mjs"),
+    `import { readFileSync, writeFileSync } from "node:fs"
+import { createInvoicePdf, embedInvoice } from "beleglint/pdf"
+const xml = readFileSync("cii.xml")
+const { pdf } = await createInvoicePdf(xml, { language: "de" })
+const again = await embedInvoice(pdf, xml)
+writeFileSync("cii.pdf", again.pdf)
+console.log(again.pdfa, again.fileName)
+`,
+  )
+  for (const bundle of [undefined, "browser"]) {
+    if (bundle) await build({ absWorkingDir: dir, entryPoints: ["pdf.mjs"], bundle: true, format: "esm", platform: bundle, external: ["node:*"], outfile: "single.mjs", allowOverwrite: true, logLevel: "error" })
+    assert.equal(run("node", [bundle ? "single.mjs" : "pdf.mjs"]), "PDF/A-3b xrechnung.xml\n")
+    assert.match(run("npx", ["--no", "--", "beleglint", "cii.pdf"]), /^cii\.pdf: valid\n/)
   }
 
   // The command, through the link npm made for it.

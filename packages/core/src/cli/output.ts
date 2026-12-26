@@ -1,9 +1,11 @@
 // What all commands share: untrusted text for the terminal, colours, errors, and files that are written
 // completely or not at all.
 import { randomUUID } from "node:crypto"
+import { once } from "node:events"
 import { rmSync } from "node:fs"
 import { access, chmod, constants, link, lstat, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, join, sep } from "node:path"
+import { isWhole } from "../fast/text.ts"
 
 /** Invoices and file names are untrusted: keep them on one line, without terminal control or bidi characters. */
 export const clean = (text: string) => text.replace(/[\t\n\r\u2028\u2029]\s*/g, " ").replace(/[\p{Cc}\p{Bidi_Control}]/gu, "")
@@ -11,6 +13,54 @@ export const clean = (text: string) => text.replace(/[\t\n\r\u2028\u2029]\s*/g, 
 /** The same characters written as references of the format, where the text must stay as it is. */
 export const escape = (text: string, reference: (hex: string) => string) =>
   text.replace(/[\x7f-\x9f\u2028\u2029\p{Bidi_Control}]/gu, (c) => reference(c.charCodeAt(0).toString(16).padStart(4, "0")))
+
+const LONG = 1_000_000
+/**
+ * What JSON.stringify(value, null, 2) gives, in pieces: one text of everything can be too long for JavaScript.
+ * @param leaf turns what is not an array or object of its own into something that JSON has
+ */
+export function* jsonOf(value: unknown, leaf = (v: unknown): unknown => v, indent = ""): Generator<string> {
+  const v = leaf(value)
+  if (typeof v === "string" && v.length > LONG) {
+    // JSON and `escape` can make it six times as long, which can be too long as well.
+    yield '"'
+    for (let at = 0, end = LONG; at < v.length; at = end, end += LONG) {
+      while (end < v.length && !isWhole(v, end)) end++
+      yield JSON.stringify(v.slice(at, end)).slice(1, -1)
+    }
+    return yield '"'
+  }
+  if (typeof v !== "object" || v === null) return yield JSON.stringify(v) ?? "null"
+  const inner = `${indent}  `
+  const isArray = Array.isArray(v)
+  let before = isArray ? "[\n" : "{\n"
+  for (const [key, item] of isArray ? v.entries() : Object.entries(v)) {
+    if (item === undefined && !isArray) continue
+    yield `${before}${inner}${isArray ? "" : `${JSON.stringify(key)}: `}`
+    yield* jsonOf(item, leaf, inner)
+    before = ",\n"
+  }
+  yield before === ",\n" ? `\n${indent}${isArray ? "]" : "}"}` : isArray ? "[]" : "{}"
+}
+
+/** Joined to pieces of a useful size. */
+export function* chunks(pieces: Iterable<string>): Generator<string> {
+  let text: string[] = []
+  let length = 0
+  for (const piece of pieces) {
+    text.push(piece)
+    length += piece.length
+    if (length < 1_000_000) continue
+    yield text.join("")
+    text = []
+    length = 0
+  }
+  if (length) yield text.join("")
+}
+
+export const print = async (stream: NodeJS.WriteStream, pieces: Iterable<string>): Promise<void> => {
+  for (const text of chunks(pieces)) if (!stream.write(text)) await once(stream, "drain")
+}
 
 // Node's own check covers NO_COLOR and TERM=dumb.
 export const colorsFor = (stream: NodeJS.WriteStream) => {
@@ -23,6 +73,8 @@ export const usageError = (message: string, command = "") => {
   process.stderr.write(`beleglint: ${clean(message)}\nRun "beleglint ${command && `${command} `}--help" for usage.\n`)
   return 2
 }
+
+export const maxTagsError = (value: unknown) => (value === undefined || /^[1-9]\d*$/.test(String(value)) ? undefined : `"${String(value)}" is not a number like 3000000`)
 
 /** @param fileError what to call an error of the file system */
 export const errorOf = (e: unknown, fileError = "ReadError"): { readonly name: string; readonly message: string } => {
@@ -57,10 +109,10 @@ export const checkTarget = async (path: string, force: boolean): Promise<"new" |
   return "file"
 }
 
-/** Writes the whole file or leaves everything as it was. */
-export const writeTarget = async (path: string, content: string, force: boolean): Promise<void> => {
+/** Writes the whole file or leaves everything as it was. @param content in pieces, not a single text */
+export const writeTarget = async (path: string, content: Iterable<string>, force: boolean): Promise<void> => {
   const kind = await checkTarget(path, force)
-  if (kind === "special") return writeFile(path, content)
+  if (kind === "special") return writeFile(path, chunks(content))
   // The file that a symbolic link leads to is replaced, not the link.
   const target = kind === "file" ? await realpath(path) : path
   const temporary = child(dirname(target), `.beleglint-${randomUUID()}.tmp`)
@@ -76,7 +128,7 @@ export const writeTarget = async (path: string, content: string, force: boolean)
   for (const s of signals) process.on(s, interrupted)
   try {
     // Nobody else may read it before it has the permissions of the result.
-    await writeFile(temporary, content, { flag: "wx", mode: 0o600, flush: true })
+    await writeFile(temporary, chunks(content), { flag: "wx", mode: 0o600, flush: true })
     if (kind === "file") {
       await chmod(temporary, (await stat(target)).mode)
       return await rename(temporary, target)

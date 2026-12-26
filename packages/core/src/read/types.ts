@@ -65,7 +65,7 @@ export type UnmappedReason = "no-field" | "repeated" | "unsupported-value" | "co
 
 /** Content of the document that is not in `invoice`, `totals` or `document`. */
 export interface UnmappedContent {
-  /** XPath of the element or attribute, written like the `location` of a finding. */
+  /** XPath of the element or attribute, written like the `location` of a finding. "…" stands for parts that are unusually long, or if there are very many. */
   readonly location: string
   /** The text as it is in the document. */
   readonly value: string
@@ -85,6 +85,11 @@ export interface ReadDocument {
   readonly otherFiles?: ReadonlyArray<string>
   /** BT-24, which says which rules the invoice claims to follow. */
   readonly specificationId?: string
+}
+
+export interface ReadOptions {
+  /** How many tags and attributes the invoice may have, default 1,500,000. More need more memory, around 1 GB for each million. */
+  readonly maxTags?: number
 }
 
 export interface ReadResult {

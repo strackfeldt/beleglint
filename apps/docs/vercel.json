@@ -3,6 +3,8 @@
   "framework": "nextjs",
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "OPERATOR_TEST_VALUES= pnpm --filter \"@beleglint/docs...\" build",
+  "ignoreCommand": "sh scripts/skip-preview.sh",
+  "git": { "deploymentEnabled": { "changeset-release/*": false } },
   "headers": [
     { "source": "/rules/(manifest.json|data/.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }] }
   ]

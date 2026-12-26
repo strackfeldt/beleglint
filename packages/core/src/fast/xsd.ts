@@ -5,7 +5,7 @@
 // missing here costs time, never correctness; what must not happen is accepting something invalid. Checks are therefore stricter than
 // the specification wherever that keeps them simple (no surrounding white space, no time zones, ...).
 import type { XsdStep } from "../types.ts"
-import { isAnyURI, normalizeSpace } from "./text.ts"
+import { isAboutValue, isAnyURI, normalizeSpace } from "./text.ts"
 import { CDATA, nameId, NOT_BLANK, parseTree, TEXTS, workOn, type Tree } from "./tree.ts"
 
 const XSD = "http://www.w3.org/2001/XMLSchema"
@@ -431,11 +431,12 @@ export interface FastSchema {
   /** Whether a document is certainly valid. */
   readonly isValid: (tree: Tree) => boolean
   /** Values that libxml2 accepts and XML Schema, as KoSIT's validator reads it, does not: of xs:base64Binary and xs:anyURI, and with a maximum length. */
-  readonly errors: (tree: Tree) => ReadonlyArray<{ readonly message: string; readonly line?: number; /** The place and value, as valueOfError gives them for libxml2's error. */ readonly same: string }>
+  readonly errors: (tree: Tree, report: (error: { readonly message: string; readonly line?: number; /** The place and value, as valueOfError gives them for libxml2's error. */ readonly same: string }) => void) => void
 }
 
 /** The element or attribute and the value that an error of libxml2 is about. Messages differ in the white space of values. */
 export const valueOfError = (message: string): string | undefined => {
+  if (!isAboutValue(message)) return undefined
   const m = /^(Element '[^']*'(?:, attribute '[^']*')?: )'([^]*)' is not a valid value of /.exec(message)
   return m ? m[1]! + normalizeSpace(m[2]!) : undefined
 }
@@ -498,8 +499,12 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
   const isKnownLocation = (t: Tree): boolean => {
     for (let a = 2; a < 2 + t.attrs[1]!; a++) {
       if (t.name[a] !== XSI_LOCATION) continue
-      const parts = t.value(a).split(/[ \t\n]+/).filter((p) => p !== "")
-      if (parts.length % 2 !== 0 || parts.some((p, i) => i % 2 === 0 && !source.knows(p))) return false
+      let isNamespace = true
+      for (const [part] of t.value(a).matchAll(/[^ \t\n]+/g)) {
+        if (isNamespace && !source.knows(part)) return false
+        isNamespace = !isNamespace
+      }
+      if (!isNamespace) return false
     }
     return true
   }
@@ -526,20 +531,27 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
     }
     return found
   }
-  const errors = (t: Tree) => {
-    const found: Array<{ message: string; line?: number; same: string }> = []
+  const errors: FastSchema["errors"] = (t, report) => {
+    // Elements come in the order of the document, so each line is only counted once.
+    let line = 1
+    let next = t.source.indexOf("\n")
+    const lineOf = (row: number) => {
+      for (; next >= 0 && next < t.from[row]!; next = t.source.indexOf("\n", next + 1)) line++
+      return line
+    }
     const check = (row: number, element: number, check: Check | undefined) => {
       const max = check && maxLengths.get(check)
       if (check !== isBase64 && check !== isAnyURI && max === undefined) return
       const value = t.value(row)
+      const length = max === undefined ? 0 : normalizeSpace(value).length
       const other = check === isBase64 ? /[^A-Za-z0-9+/= \t\n\r]/u.exec(value)?.[0] : undefined
-      // Xerces counts UTF-16 units, libxml2 characters.
-      if (max !== undefined ? normalizeSpace(value).length <= max || [...normalizeSpace(value)].length > max : check === isBase64 ? other === undefined : isAnyURI(value)) return
+      // Xerces counts UTF-16 units, libxml2 characters, of which each has at most two units.
+      if (max !== undefined ? length <= max || length > 2 * max || [...normalizeSpace(value)].length > max : check === isBase64 ? other === undefined : isAnyURI(value)) return
       const { namespace, local } = t.nameOf(t.name[element]!)
-      const line = t.nodes ? undefined : t.source.slice(0, t.from[element]).split("\n").length
+      const line = t.nodes ? undefined : lineOf(element)
       const where = `Element '${namespace ? `{${namespace}}` : ""}${local}'${row === element ? "" : `, attribute '${t.nameOf(t.name[row]!).local}'`}`
       const what = max !== undefined ? `'${value}' is longer than the ${max} characters that are allowed. Characters such as emoji count as two.` : other === undefined ? `'${value}' is not a valid value of the atomic type 'xs:anyURI'.` : `The value contains '${other}', which is not allowed in the atomic type 'xs:base64Binary'.`
-      found.push({ message: `${where}: ${what}`, same: `${where}: ${normalizeSpace(value)}`, ...(line ? { line } : {}) })
+      report({ message: `${where}: ${what}`, same: `${where}: ${normalizeSpace(value)}`, ...(line ? { line } : {}) })
     }
     const visit = (row: number, type: Type | undefined) => {
       if (!type) return
@@ -551,11 +563,10 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
     }
     workOn(t)
     try {
-      if (t.size < 2) return found
+      if (t.size < 2) return
       const { namespace, local } = t.nameOf(t.name[1]!)
       const root = source.root(namespace, local)
       if (root !== undefined) visit(1, typeOf(root))
-      return found
     } finally {
       workOn(undefined)
     }

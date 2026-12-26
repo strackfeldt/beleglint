@@ -10,7 +10,7 @@
 // - counts what it unpacks and stops at the limits of limits.ts.
 // PDF/A-3 conformance is NOT checked.
 import { decodePart, rootOf, type Root } from "../encoding.ts"
-import { Budget, MAX_MARKUP, PdfLimitError } from "./limits.ts"
+import { Budget, PdfLimitError } from "./limits.ts"
 
 export const isPdf = (b: Uint8Array) => {
   // "%PDF-" may be preceded by up to 1 KB of junk.
@@ -408,13 +408,39 @@ const inflate = async (data: Uint8Array, budget: Budget): Promise<Decoded> => {
     out.set(c, o)
     o += c.length
   }
-  return { bytes: out, complete: result.complete }
+  // Often something follows the data, such as a line end. The checksum tells whether all of it was read.
+  if (!result.complete) budget.visit(out.length)
+  return { bytes: out, complete: result.complete || hasChecksum(data, out) }
 }
+
+/** Whether the checksum of the content (Adler-32) is at the end of the compressed data, or shortly before it. */
+const hasChecksum = (data: Uint8Array, content: Uint8Array) => {
+  let [a, b] = [1, 0]
+  for (let i = 0; i < content.length; ) {
+    // As many as fit in 32 bits before the next division.
+    for (const end = Math.min(i + 3800, content.length); i < end; i++) b += a += content[i]!
+    a %= 65521
+    b %= 65521
+  }
+  const sum = [b >> 8, b & 255, a >> 8, a & 255]
+  for (let at = data.length - 4; at >= Math.max(2, data.length - 36); at--) if (sum.every((x, i) => data[at + i] === x)) return true
+  return false
+}
+
+/** Whether the data consists of nothing but the characters of its encoding, and line ends and the like, up to the end mark. */
+const isClean = (data: Uint8Array, isPart: (c: number) => boolean, mark: number) => {
+  for (const c of data) {
+    if (c === mark) return true
+    if (!isPart(c) && !WS.has(c)) return false
+  }
+  return true
+}
+const isHex = (c: number) => (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x46) || (c >= 0x61 && c <= 0x66)
 
 const asciiHex = (data: Uint8Array, budget: Budget) => {
   budget.visit(data.length)
   let digits = 0
-  for (const c of data) if ((c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x46) || (c >= 0x61 && c <= 0x66)) digits++
+  for (const c of data) if (isHex(c)) digits++
   const size = Math.ceil(digits / 2)
   budget.unpack(size, size)
   return hexBytes(data)
@@ -470,9 +496,9 @@ const ascii85 = (data: Uint8Array, budget: Budget): Uint8Array => {
   return out
 }
 
-const unpredict = (data: Uint8Array, parms: PdfDict | undefined, budget: Budget): Uint8Array => {
+const unpredict = (data: Uint8Array, parms: PdfDict | undefined, budget: Budget): Decoded => {
   const predictor = num(parms?.get("Predictor")) ?? 1
-  if (predictor < 2) return data
+  if (predictor < 2) return { bytes: data, complete: true }
   budget.visit(data.length)
   const colors = int(parms?.get("Colors")) ?? 1
   const bpc = int(parms?.get("BitsPerComponent")) ?? 8
@@ -483,11 +509,11 @@ const unpredict = (data: Uint8Array, parms: PdfDict | undefined, budget: Budget)
   if (predictor === 2) {
     const out = Uint8Array.from(data)
     for (let r = 0; r < out.length; r += rowLen) for (let i = r + bpp; i < Math.min(r + rowLen, out.length); i++) out[i] = (out[i]! + out[i - bpp]!) & 255
-    return out
+    return { bytes: out, complete: true }
   }
   // PNG predictors: each row prefixed by a filter-type byte.
   const rows = Math.floor(data.length / (rowLen + 1))
-  if (rows === 0) return new Uint8Array() // the length of a row is not to be trusted
+  if (rows === 0) return { bytes: new Uint8Array(), complete: data.length === 0 } // the length of a row is not to be trusted
   const out = new Uint8Array(rows * rowLen)
   let prev = new Uint8Array(rowLen)
   for (let r = 0; r < rows; r++) {
@@ -513,7 +539,7 @@ const unpredict = (data: Uint8Array, parms: PdfDict | undefined, budget: Budget)
     out.set(cur, r * rowLen)
     prev = cur
   }
-  return out
+  return { bytes: out, complete: rows * (rowLen + 1) === data.length }
 }
 const paeth = (a: number, b: number, c: number) => {
   const p = a + b - c
@@ -548,11 +574,16 @@ const decode = async (dict: PdfDict, data: Uint8Array, resolve: (v: PdfValue | u
     const parm = own instanceof Map ? own : undefined
     if (filter === "FlateDecode" || filter === "Fl") {
       const inflated = await inflate(out, budget)
-      out = unpredict(inflated.bytes, parm, budget)
-      complete &&= inflated.complete
-    } else if (filter === "ASCIIHexDecode" || filter === "AHx") out = asciiHex(out, budget)
-    else if (filter === "ASCII85Decode" || filter === "A85") out = ascii85(out, budget)
-    else throw new UnsupportedFilter(filter ?? "an unknown filter")
+      const rows = unpredict(inflated.bytes, parm, budget)
+      out = rows.bytes
+      complete &&= inflated.complete && rows.complete
+    } else if (filter === "ASCIIHexDecode" || filter === "AHx") {
+      complete &&= isClean(out, isHex, 0x3e)
+      out = asciiHex(out, budget)
+    } else if (filter === "ASCII85Decode" || filter === "A85") {
+      complete &&= isClean(out, (c) => (c >= 0x21 && c <= 0x75) || c === 0x7a, 0x7e)
+      out = ascii85(out, budget)
+    } else throw new UnsupportedFilter(filter ?? "an unknown filter")
   }
   return { bytes: out, complete }
 }
@@ -603,6 +634,8 @@ const measure = (b: Uint8Array, start: number, budget: Budget) => {
 type Place = { readonly at: number; readonly stream?: { readonly start: number; readonly length: number } } | { readonly container: Container; readonly offset: number }
 interface Container {
   readonly data: Uint8Array
+  /** False if the end of the data is missing or damaged. */
+  readonly complete: boolean
   /** Where its objects start, by their index. */
   readonly offsets: ReadonlyArray<number | undefined>
   /** Their numbers, if the file has to be read without its cross-reference table. */
@@ -627,6 +660,17 @@ class PdfObjects {
   private scanned: Map<number, Place> | undefined
   /** Whether an object could not be read at its place in the table. An earlier version may be readable. */
   private damaged = false
+  /**
+   * Objects that the file has, but not in a readable form. Reading an invoice goes on without them or with an earlier
+   * version. Whoever writes the file again would lose content that way, so that has to look here.
+   */
+  private readonly failed = new Set<number>()
+  /** The same for a scan of the file, which finds objects that the table does not need. */
+  private scanFailed: ReadonlySet<number> = new Set()
+  /** What kept `trailer` from using the newest one. The file then shows an earlier version of the document. */
+  skipped: string | undefined
+  /** Set if a scan found an object stream that could not be read, and with it the numbers of its objects. */
+  private lost = false
 
   private constructor(b: Uint8Array, budget: Budget) {
     this.b = b
@@ -653,6 +697,12 @@ class PdfObjects {
     return object
   }
 
+  /** Whether the file has this object, but its newest version cannot be read. Unlike an object that is not there, which counts as null. */
+  isUnreadable(n: number): boolean {
+    const object = this.get(n)
+    return this.failed.has(n) || (this.places === this.scanned && this.scanFailed.has(n)) || (object === undefined && (this.places.has(n) || (this.places === this.scanned && this.lost)))
+  }
+
   /** What a value stands for, following references. */
   resolve(v: PdfValue | PdfString | undefined): PdfValue | PdfString | undefined {
     for (let i = 0; i < 32 && v instanceof PdfRef; i++) v = this.get(v.num)?.value
@@ -677,28 +727,53 @@ class PdfObjects {
 
   /** The catalog that the newest trailer names. Undefined if the file is too damaged. */
   catalog(): PdfDict | undefined {
+    return this.resolve(this.trailer()?.get("Root")) as PdfDict | undefined
+  }
+
+  /** The newest trailer that names a catalog. */
+  trailer(): PdfDict | undefined {
     for (const trailer of this.trailers()) {
       const root = trailer instanceof Map ? (trailer as PdfDict).get("Root") : undefined
       const catalog = root instanceof PdfRef ? this.look(root) : undefined
       const usable = catalog instanceof Map && catalog.get("Pages") !== undefined
       this.budget.release()
-      if (usable) return this.resolve(root) as PdfDict
+      if (usable) return trailer as PdfDict
+      if (root instanceof PdfRef) this.skipped ??= `object ${root.num}`
     }
     return undefined
+  }
+
+  /** Where a word stands outside of comments, or -1. */
+  private keywordAfter(word: string, from: number): number {
+    const { text } = this
+    const lineEnd = /[\r\n]/g
+    let at = text.indexOf(word, from)
+    for (let comment = text.indexOf("%", from); at >= 0 && comment >= 0 && comment < at; comment = text.indexOf("%", lineEnd.lastIndex)) {
+      lineEnd.lastIndex = comment
+      if (!lineEnd.test(text)) return -1
+      if (at < lineEnd.lastIndex) at = text.indexOf(word, lineEnd.lastIndex)
+    }
+    return at
   }
 
   /** What may be the trailer, the most likely one first. */
   private *trailers(): Generator<unknown> {
     const { text, header, budget } = this
-    const valueAt = (offset: number): unknown => {
+    /** `named`: the file says that its newest trailer is here. The word alone can also stand in a text. */
+    const valueAt = (offset: number, named = false): unknown => {
       // Each attempt costs something, even if there is nothing to read. A file has few.
       budget.visit(1000)
+      const parser = new Parser(this.b, budget, offset)
+      let value: unknown
       try {
-        return new Parser(this.b, budget, offset).value()
+        parser.skipWs() // and comments
+        offset = parser.pos
+        value = parser.value()
       } catch (e) {
         passLimit(e)
-        return undefined
       }
+      if (!(value instanceof Map) && (named || text.startsWith("<<", offset))) this.skipped ??= "the trailer"
+      return value
     }
     // Anything may follow the end of the document.
     const number = /startxref\s+(\d+)/y
@@ -706,12 +781,12 @@ class PdfObjects {
     const start = Number(number.exec(text)?.[1] ?? 0)
     for (const offset of new Set([start, start + header])) {
       if (text.startsWith("xref", offset)) {
-        const trailer = text.indexOf("trailer", offset)
+        const trailer = this.keywordAfter("trailer", offset)
         budget.visit((trailer < 0 ? text.length : trailer) - offset)
-        if (trailer >= 0) yield valueAt(trailer + 7)
+        if (trailer >= 0) yield valueAt(trailer + 7, true)
       } else {
         const object = this.startAt(offset)
-        if (object) yield valueAt(object.end)
+        if (object) yield valueAt(object.end, true)
       }
     }
     for (let i = text.lastIndexOf("trailer"); i >= 0; i = i ? text.lastIndexOf("trailer", i - 1) : -1) yield valueAt(i + 7)
@@ -736,7 +811,9 @@ class PdfObjects {
   private read(n: number): PdfObject | undefined {
     const place = this.places.get(n)
     const object = place && this.readAt(place)
-    if (object || !place || this.places === this.scanned) return object
+    if (object || !place) return object
+    this.failed.add(n)
+    if (this.places === this.scanned) return undefined
     this.damaged = true
     if (!this.scanned) return undefined
     const other = this.scanned.get(n)
@@ -798,7 +875,7 @@ class PdfObjects {
     if (!object?.stream || !(object.value instanceof Map)) return undefined
     const dict = object.value
     try {
-      const data = await decodeStream(dict, object.stream.data, (v) => this.resolve(v) as PdfValue | undefined, this.budget)
+      const { bytes: data, complete } = await decode(dict, object.stream.data, (v) => this.resolve(v) as PdfValue | undefined, this.budget)
       const count = int(dict.get("N")) ?? 0
       const first = int(dict.get("First")) ?? 0
       const p = new Parser(data, this.budget)
@@ -810,7 +887,7 @@ class PdfObjects {
         offsets!.push(sum(int(p.value())))
         this.budget.release()
       }
-      const container = { data, offsets: offsets!, numbers: numbers! }
+      const container = { data, complete, offsets: offsets!, numbers: numbers! }
       this.containers.set(place.at, container)
       return container
     } catch (e) {
@@ -944,6 +1021,7 @@ class PdfObjects {
       for (const n of missing) {
         const place = this.scanned.get(n)
         if (place) this.places.set(n, place)
+        if (!place || this.scanFailed.has(n)) this.failed.add(n)
       }
     }
     for (const [n, place] of direct) this.places.set(n, place)
@@ -955,10 +1033,12 @@ class PdfObjects {
         this.scanned ??= await this.scan()
         const other = this.scanned.get(e.container)
         if (other) this.places.set(e.container, other)
+        this.failed.add(e.container)
       }
       const container = await this.openContainer(this.places.get(e.container))
       const offset = container?.offsets[e.index]
       if (container && offset !== undefined) this.places.set(n, { container, offset })
+      if (!container?.complete || offset === undefined || this.failed.has(e.container)) this.failed.add(n)
       this.budget.release()
     }
   }
@@ -973,6 +1053,7 @@ class PdfObjects {
     const last = new Map(starts.map((m) => [m.num, { at: m.end }]))
     const places = new Map<number, Place>()
     const streams = new Set<number>()
+    const failed = new Set<number>()
     let skipUntil = 0
     for (const { num: n, start, end: at } of starts) {
       if (start < skipUntil) continue
@@ -982,8 +1063,10 @@ class PdfObjects {
         o = this.parse(at)
       } catch (e) {
         passLimit(e)
+        failed.add(n)
         continue
       }
+      failed.delete(n)
       streams.delete(n)
       if (o.streamStart === undefined || !(o.value instanceof Map)) {
         places.set(n, { at })
@@ -1001,8 +1084,10 @@ class PdfObjects {
     this.places = places // for what the streams refer to
     for (const n of streams) {
       const container = await this.openContainer(places.get(n))
+      if (!container?.complete) this.lost = true
       container?.numbers.forEach((num, i) => {
         const offset = container.offsets[i]
+        if (num !== undefined && !container.complete) failed.add(num)
         if (num === undefined || offset === undefined || num > MAX_NUMBER || direct.has(num)) return
         budget.keep(() => budget.object(ENTRY))
         places.set(num, { container, offset })
@@ -1010,6 +1095,7 @@ class PdfObjects {
       budget.release()
     }
     this.places = usual
+    this.scanFailed = failed
     this.kept.clear() // an object may have another place in the table
     return places
   }
@@ -1026,13 +1112,18 @@ type TableEntry = { readonly offset: number } | { readonly container: number; re
 /** Without its middle, as the end of a file name says what the file is. The even numbers keep UTF-16 intact. */
 const shorten = (b: Uint8Array) => (b.length > MAX_FILE_NAME ? Uint8Array.from([...b.subarray(0, MAX_FILE_NAME / 2), ...b.subarray(b.length - MAX_FILE_NAME / 2 + (b.length % 2))]) : b)
 
+/** Where PDFDocEncoding, the encoding of texts without a mark, differs from Latin-1 (ISO 32000-1, D.2). */
+const LOW = "˘ˇˆ˙˝˛˚˜" // from 0x18
+const HIGH = "•†‡…—–ƒ⁄‹›−‰„“”‘’‚™ﬁﬂŁŒŠŸŽıłœšž" // from 0x80
+const documentText = (b: Uint8Array) => latin1(b).replace(/[\x18-\x1f\x80-\x9e\xa0]/g, (c) => (c === "\xa0" ? "€" : c < " " ? LOW[c.charCodeAt(0) - 0x18]! : HIGH[c.charCodeAt(0) - 0x80]!))
+
 const decodeText = (s: PdfValue | PdfString | undefined, short = false): string | undefined => {
   if (!(s instanceof PdfString)) return undefined
   const b = short ? shorten(s.bytes) : s.bytes
   if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder("utf-16be").decode(b.subarray(2))
   if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder("utf-16le").decode(b.subarray(2))
   if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return new TextDecoder().decode(b.subarray(3))
-  return latin1(b) // PDFDocEncoding ≈ Latin-1 for file names
+  return documentText(b)
 }
 
 const MAX_FILE_NAME = 2000
@@ -1256,7 +1347,7 @@ const INVOICE = [
 ] as const
 
 /** Of any version: whether there are rules for it is decided later. */
-const isInvoice = (root: Root | undefined) => root !== undefined && INVOICE.some(([local, namespace]) => root.local === local && namespace.test(root.namespace))
+export const isInvoice = (root: Root | undefined) => root !== undefined && INVOICE.some(([local, namespace]) => root.local === local && namespace.test(root.namespace))
 
 /** Whether the last tag closes the root element. Comments and the like may contain anything, so they are skipped. */
 const isWhole = (b: Uint8Array, root: Root) => {
@@ -1290,7 +1381,8 @@ const listed = (names: ReadonlyArray<string>) => {
   return `${shown.join(", ")}${names.length > shown.length ? ` and ${names.length - shown.length} more` : ""}`
 }
 
-const extractInvoice = async (pdf: Uint8Array): Promise<ExtractResult> => {
+/** Like extractInvoiceFromPdf, but rejects with a `PdfLimitError` if the PDF takes up too much memory. */
+export const extractInvoice = async (pdf: Uint8Array): Promise<ExtractResult> => {
   // Encrypted PDFs (even with an empty user password) encrypt embedded streams too.
   const encrypted = /\/Encrypt\s/.test(latin1(pdf.subarray(Math.max(0, pdf.length - 4096))))
   let attachments: Attachment[]
@@ -1340,9 +1432,9 @@ const extractInvoice = async (pdf: Uint8Array): Promise<ExtractResult> => {
     return { ok: false, error: `${short(chosen.name)} in the PDF is not a CII or UBL invoice: ${found}` }
   }
   if (chosen.incomplete && !isWhole(chosen.bytes, root)) return { ok: false, error: `the invoice in the PDF is cut off or damaged (${short(chosen.name)})` }
-  // Parsed, an element takes up many times the space of its tags.
-  let markup = 0
-  for (const c of chosen.bytes) if (c === 0x3c /* < */ || c === 0x3d /* = */) markup++
-  if (markup > MAX_MARKUP) return { ok: false, error: `the invoice in the PDF is too large: it has too many tags and attributes` }
   return { ok: true, value: { name: chosen.name, bytes: chosen.bytes, attachments: names } }
 }
+
+// For src/pdf/document.ts, which writes PDFs.
+export { PdfName, PdfObjects, PdfRef, PdfString, Parser, decode, decodeStream, hexBytes, latin1, decodeText }
+export type { PdfValue, PdfDict, PdfObject }

@@ -4,6 +4,7 @@ import { treeOfDocument } from "./fast/documents.ts"
 import { matchKey } from "./checksum.ts"
 import { BAIL, begin, compileXPath, finish, joined, type Expr } from "./fast/xpath.ts"
 import { fontoxpath, Missing } from "./lazy.ts"
+import { shorten } from "./limited.ts"
 import { trim } from "./fast/text.ts"
 import { isShippedMatch } from "./shipped.ts"
 import { namesOf } from "./schematron/program.ts"
@@ -107,7 +108,7 @@ export const whyNone = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, { synta
   if (specificationId === undefined) return ""
   const isKnown = ruleSets.some((rs) => rs.syntax === syntax && identifiersOf(rs).includes(specificationId))
   const written = str(IDENTIFIER[syntax], doc)
-  if (isKnown && written !== specificationId) return `The specification identifier ${JSON.stringify(written)} has white space around it, which is not allowed. Without it, it would be ${profile ?? "known"}.`
+  if (isKnown && written !== specificationId) return `The specification identifier ${JSON.stringify(shorten(written))} has white space around it, which is not allowed. Without it, it would be ${profile ?? "known"}.`
   if (isKnown) return `The specification identifier ${specificationId} is known, but the document does not have it in one piece: a comment or processing instruction divides it, or there is more than one.`
   return profile ? `Detected profile: ${profile}; no shipped rule set covers it.` : `Specification identifier: ${specificationId}.`
 }

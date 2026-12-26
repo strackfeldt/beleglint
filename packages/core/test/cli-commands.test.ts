@@ -83,6 +83,16 @@ describe("read", () => {
     expect(JSON.parse(stderr)).toMatchObject({ file: "text.txt", written: false, error: { name: "InputError" } })
     expect(readdirSync(dir)).toEqual(["text.txt"])
   })
+
+  it("--max-tags changes how large an invoice may be", async () => {
+    save("a.xml", ubl)
+    for (const command of [["read"], ["convert", "--to", "cii"]]) {
+      const small = await run([...command, "--max-tags", "10", "a.xml"])
+      expect(small).toMatchObject({ code: 2, stdout: "", stderr: expect.stringContaining("more than 10 tags and attributes") })
+      expect((await run([...command, "--max-tags", "2000000", "a.xml"])).code).toBe(0)
+      expect(await run([...command, "--max-tags", "1e6", "a.xml"])).toMatchObject({ code: 2, stderr: expect.stringContaining('"1e6" is not a number') })
+    }
+  })
 })
 
 describe("create", () => {

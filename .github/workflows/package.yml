@@ -26,6 +26,21 @@ jobs:
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter beleglint exec vitest run test/cli.test.ts test/cli-commands.test.ts
+  # Each version of Node has its own limits for texts and memory.
+  limits:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ matrix.node }}", cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter beleglint exec vitest run test/xml-odd.test.ts test/limited.test.ts test/large.test.ts test/cli.test.ts
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 15

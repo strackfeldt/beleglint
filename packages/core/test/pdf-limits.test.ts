@@ -3,10 +3,14 @@ import { execFile } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { deflateRawSync, deflateSync } from "node:zlib"
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import { extractInvoiceFromPdf, listAttachments } from "../src/pdf/extract.ts"
+import { readCMap, readType1 } from "../src/pdf/font-programs.ts"
+import { type1 } from "./helpers/fonts.ts"
+import { Budget, MAX_WORK, PdfLimitError } from "../src/pdf/limits.ts"
 import { makePdf } from "./helpers/pdf.ts"
 
 const MB = 1024 * 1024
@@ -42,12 +46,42 @@ const objectStream = (entries: string, data: Uint8Array) => pdf([["<< /Type /Cat
 const zeros = (mb: number) => deflateSync(Buffer.alloc(mb * MB))
 const invoice = (body: string) => Buffer.from(`<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100">${body}</rsm:CrossIndustryInvoice>`)
 
-const read = async (bytes: Uint8Array, name: string, timeout = 25_000) => {
+/** LZW data that stands for about 8 MB in each round. */
+const lzw = (rounds: number) => {
+  const out: number[] = []
+  let [bits, held] = [0, 0]
+  const put = (code: number, width: number) => {
+    bits = (bits << width) | code
+    for (held += width; held >= 8; held -= 8) out.push((bits >> (held - 8)) & 255)
+    bits &= (1 << held) - 1
+  }
+  for (let r = 0; r < rounds; r++) {
+    let width = 9
+    put(0, width)
+    for (let next = 258; next < 4094; next++) {
+      put(next, width)
+      if (next + 2 >= 1 << width && width < 12) width++
+    }
+    put(256, width)
+  }
+  return Uint8Array.from(out)
+}
+const page = (content: Uint8Array | string, resources = "", more: ReadonlyArray<ReadonlyArray<Part>> = [], catalog = "", contents = "4 0 R") =>
+  pdf([[`<< /Type /Catalog /Pages 2 0 R ${catalog} >>`], ["<< /Type /Pages /Kids [3 0 R] /Count 1 >>"], [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${contents} /Resources << ${resources} >> >>`], stream("/Filter /FlateDecode", deflateSync(content)), ...more])
+/** Objects from number 5 on; each of them names the next one `times` times. */
+const tower = (height: number, object: (next: string) => string, end: string) => Array.from({ length: height }, (_, i) => [i === height - 1 ? end : object(`${i + 6} 0 R `)])
+
+const read = async (bytes: Uint8Array, name: string, embed = false, timeout = 25_000) => {
   const file = join(dir, `${name.replace(/\W/g, "-")}.pdf`)
   writeFileSync(file, bytes)
   const code = `import { readFileSync } from "node:fs"
-import { validate } from ${JSON.stringify(new URL("../src/index.ts", import.meta.url).href)}
-const error = await validate(readFileSync(process.argv[1])).then(() => "none", (e) => e.name + ": " + e.message)
+const file = readFileSync(process.argv[1])
+${embed
+  ? `import { embedInvoice } from ${JSON.stringify(new URL("../src/pdf.ts", import.meta.url).href)}
+const xml = readFileSync(${JSON.stringify(fileURLToPath(new URL("fixtures/xrechnung.cii.xml", import.meta.url)))})
+const error = await embedInvoice(file, xml, { allowNonConformant: true }).then((r) => "written: " + r.problems.map((p) => p.message).join(" "), (e) => e.name + " " + e.reason + ": " + e.message)`
+  : `import { validate } from ${JSON.stringify(new URL("../src/index.ts", import.meta.url).href)}
+const error = await validate(file).then(() => "none", (e) => e.name + ": " + e.message)`}
 console.log(JSON.stringify({ error, mb: process.resourceUsage().maxRSS / 1024 }))`
   const { stdout } = await promisify(execFile)(process.execPath, ["--conditions=source", "--max-old-space-size=600", "--input-type=module", "-e", code, file], { timeout })
   return JSON.parse(stdout) as { error: string; mb: number }
@@ -79,11 +113,11 @@ describe("a small PDF cannot use up the memory", () => {
     ["a cross-reference table", () => pdf([["<< /Type /Catalog >>"]], (o) => `xref\n0 900000000000\ntrailer\n<< /Root 1 0 R >>\nstartxref\n${o[1]}\n%%EOF\n`), OBJECTS],
     ["a predictor with long rows", () => attached("/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4000000000 >>", zeros(1)), "none"],
     ["a predictor without columns", () => attached("/Filter /FlateDecode /DecodeParms << /Predictor 2 /Columns 0 >>", zeros(1)), "none"],
-    ["an invoice of many elements", () => attached("/Filter /FlateDecode", deflateSync(invoice("<a>1</a>".repeat(10_000_000)))), "it has too many tags and attributes"],
-  ])("%s", async (name, make, expected) => {
+    ["an invoice of many elements", () => attached("/Filter /FlateDecode", deflateSync(invoice("<a>1</a>".repeat(10_000_000)))), "it has more than 1,500,000 tags and attributes"],
+  ])("%s", { timeout: 90_000 }, async (name, make, expected) => {
     const { error, mb } = await read(make(), name)
     if (expected === "none") expect(error).toMatch(/^beleglint\/InputError: .*(no embedded files|no invoice XML)/)
-    else expect(error).toMatch(/^beleglint\/InputError: .*too large: /)
+    else expect(error).toMatch(/^beleglint\/InputError: .*too large/)
     if (expected !== "none") expect(error).toContain(expected)
     expect(mb).toBeLessThan(600)
   })
@@ -164,6 +198,80 @@ describe("a cut-off invoice", () => {
       expect((await listAttachments(cut(bytes)))[0]!.incomplete).toBe(true)
       expect(await extractInvoiceFromPdf(cut(bytes))).toEqual({ ok: false, error: "the invoice in the PDF is cut off or damaged (0.xml)" })
     }
+  })
+})
+
+describe("adding an invoice to a small PDF cannot use up the memory", () => {
+  const SIZE = "PdfInputError size: The PDF is too large: "
+  const loop = "/A /B /B /A /DefaultRGB /DeviceRGB /DefaultGray /C /C [/Indexed /C 1 <00>]"
+  const HELVETICA = "/Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
+  const texts = (count: number) => `BT /F 1 Tf ${Array.from({ length: count }, (_, i) => `(${i})Tj`).join("")}`
+  it.concurrent.each<readonly [string, () => Uint8Array, string]>([
+    ["a large page", () => page(Buffer.alloc(300 * MB)), SIZE],
+    ["a page that repeats its content", () => page(Buffer.alloc(30 * MB, "q Q "), "", [], "", `[${"4 0 R ".repeat(1000)}]`), SIZE],
+    ["a page of numbers", () => page(Buffer.alloc(90 * MB, "0 ")), SIZE],
+    ["a page of different texts", () => page(texts(1_000_000), HELVETICA), "written: The font Helvetica is not embedded."],
+    ["a page of too many different texts", () => page(texts(2_000_000), HELVETICA), SIZE],
+    ["LZW", () => page("", "", [stream("/Filter /LZWDecode", lzw(40))]), SIZE],
+    ["colours that repeat each other", () => page("/S cs", "/ColorSpace << /S [/Separation /Spot /DeviceGray 5 0 R] >>", tower(10, (next) => `[${next.repeat(30)}]`, "[0]")), "written: "],
+    ["colours that are defined by themselves", () => page("/A cs 1 0 0 rg 0 g /C cs 1 0 0 rg", `/ColorSpace << ${loop} >>`), "written: A colour space is defined by itself."],
+    ["actions that repeat each other", () => page("", "", tower(48, (next) => `<< /S /URI /URI (x) /Next [${next.repeat(3)}] >>`, "<< /S /JavaScript >>"), "/OpenAction 5 0 R"), "written: "],
+    ["lists of files that repeat each other", () => page("", "", tower(28, (next) => `<< /Kids [${next.repeat(3)}] >>`, "<< /Names [] >>"), "/Names << /EmbeddedFiles 5 0 R >>"), "written: "],
+    ["metadata of many elements", () => page("", "", [stream("/Type /Metadata /Subtype /XML /Filter /FlateDecode", deflateSync(invoice("<a>1</a>".repeat(10_000_000))))], "/Metadata 5 0 R"), "written: "],
+  ])("%s", { timeout: 90_000 }, async (name, make, expected) => {
+    const { error, mb } = await read(make(), `embed ${name}`, true)
+    expect(error).toContain(expected)
+    expect(mb).toBeLessThan(700)
+  })
+
+  it("counts objects and unpacked parts together, whichever comes first", () => {
+    const objects = (budget: Budget) => Array.from({ length: 4 }, () => budget.keep(() => budget.object(50 * MB)))
+    const parts = (budget: Budget) => [1, 2].forEach(() => budget.unpack(90 * MB, 90 * MB))
+    for (const steps of [[objects, parts], [parts, objects]]) {
+      const budget = new Budget(100 * MB)
+      expect(() => steps.forEach((step) => step(budget))).toThrow("too many objects")
+    }
+    // Reading again keeps no objects.
+    const work = new Budget(0, MAX_WORK, 0)
+    for (let i = 0; i < 10; i++) work.unpack(90 * MB, 90 * MB)
+  })
+
+  it("stops at fonts that never end", () => {
+    // Type 1 as in a PFB file, with a part of negative length.
+    const work = new Budget(0, MAX_WORK, 0)
+    const visit = (count: number) => work.visit(count)
+    expect(() => readType1(Uint8Array.of(0x80, 1, 0xfa, 0xff, 0xff, 0xff), visit)).toThrow("bad font segment")
+    // Subroutines that call the next one twenty times: ten levels are 20^10 steps.
+    const call = (n: number) => String.fromCharCode(139 + n, 10)
+    const subrs = Array.from({ length: 10 }, (_, i) => `dup ${i} 40 RD ${call(i + 1).repeat(20)} NP\n`).join("")
+    const file = (more = "") => {
+      const replace = (s: string) => `${s.slice(0, s.indexOf("/Subrs"))}/lenIV -1 def /Subrs 11 array\n${subrs}dup 10 1 RD \x0b NP\nND 2 index /CharStrings 1 dict dup begin\n/a 2 RD ${call(0)} ND ${more}${s.slice(s.indexOf("end\nend"))}`
+      return Buffer.from(type1({ inner: replace }), "latin1")
+    }
+    const font = readType1(file(), visit)
+    expect(() => readType1(file("/".repeat(2_000_000)), visit)).toThrow("too long")
+    expect(() => readType1(file("0 1 65535 { 65535 array pop } for "), visit)).toThrow("too long")
+    expect(() => readType1(file("/a { a } def a "), visit)).toThrow("too deep")
+    expect(() => readType1(file("{".repeat(1_000_000)), visit)).toThrow("too deep")
+    expect(() => font.widthOf("a")).toThrow("bad charstring")
+    // Many fonts may share this one.
+    expect(() => {
+      for (let i = 0; i < 100_000; i++)
+        try {
+          font.widthOf("a")
+        } catch (e) {
+          if (e instanceof PdfLimitError) throw e
+        }
+    }).toThrow("too much work")
+  })
+
+  it("stops at character maps that are searched very often", () => {
+    const work = new Budget(0, MAX_WORK, 0)
+    const hex = (n: number) => `<${n.toString(16).padStart(8, "0")}>`
+    const map = readCMap(Buffer.from(`1 begincodespacerange <00000000> <ffffffff> endcodespacerange begincidrange ${Array.from({ length: 65_000 }, (_, i) => `${hex(i)} ${hex(i)} 1 `).join("")} endcidrange`), (count) => work.visit(count))
+    const codes = new Uint8Array(new Uint32Array(1_000_000).map((_, i) => 0xff + (i << 8)).buffer)
+    expect(map.cids(Uint8Array.of(0, 0, 0, 5, 0, 1, 0, 0))).toEqual([1, undefined])
+    expect(() => map.cids(codes)).toThrow("too much work")
   })
 })
 
@@ -268,7 +376,7 @@ describe("large but real", { timeout: 120_000 }, () => {
     const line = /<ram:IncludedSupplyChainTradeLineItem>.*?<\/ram:IncludedSupplyChainTradeLineItem>/s.exec(source)![0].replace("</ram:SpecifiedTradeProduct>", `${details}$&`)
     expect(line.split(/[<=]/).length).toBeGreaterThan(250)
     const xml = source.replace("<ram:IncludedSupplyChainTradeLineItem>", () => line.repeat(9_999) + "<ram:IncludedSupplyChainTradeLineItem>")
-    const { error, mb } = await read(await makePdf([{ name: "xrechnung.xml", bytes: Buffer.from(xml) }], { compress: true }), "many lines", 100_000) // other tests may need the processors
+    const { error, mb } = await read(await makePdf([{ name: "xrechnung.xml", bytes: Buffer.from(xml) }], { compress: true }), "many lines", false, 100_000) // other tests may need the processors
     expect(error).toBe("none")
     expect(mb).toBeLessThan(1200)
   })

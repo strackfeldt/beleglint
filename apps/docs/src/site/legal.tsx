@@ -2,7 +2,9 @@
 //
 // The privacy policy says what the site really does. Change it together with the code when the site stores
 // something else in the browser, sends other requests, moves to another host or uses another service:
-// - hosting: vercel.json
+// - hosting: vercel.json. The one day for the logs and the twelve months for the statistics are those of Vercel's Pro
+//   plan without Observability Plus and Web Analytics Plus: https://vercel.com/docs/logs/runtime,
+//   https://vercel.com/docs/analytics/limits-and-pricing
 // - statistics: site/statistics.tsx and lib/page-address.ts, which leave out the parameters of addresses; the
 //   Referrer-Policy in next.config.mjs
 // - search: app/api/search
@@ -166,7 +168,7 @@ function PrivacyEn() {
         If you use the search, what you type is sent to our server at Vercel to find matching pages. It is part of the address of this request and can therefore appear in Vercel’s technical logs.
       </p>
       <p>
-        How long the logs are available to us depends on our plan with Vercel, between one hour and 30 days. For the data that Vercel processes for its own purposes, it states no fixed period, only that it keeps data no longer than necessary.
+        We can look at the logs for one day. Vercel does not say when it deletes them after that. For the data that Vercel processes for its own purposes, it states no fixed period, only that it keeps data no longer than necessary.
       </p>
       <p>
         The legal basis is Art. 6(1)(f) GDPR. Our legitimate interest is a website that works and is secure. More in{" "}
@@ -185,7 +187,7 @@ function PrivacyEn() {
         An address can have parameters, the part after a question mark. Your browser removes them, from the address of the page and of the page you came from, before it sends anything to the statistics, because we do not need them.
       </p>
       <p>
-        According to Vercel, a visitor’s session is discarded after 24 hours, so visits on different days are not linked. The recorded page views are kept longer: Vercel stores them for at least the period that our plan lets us look back, between one month and two years, and says that
+        According to Vercel, a visitor’s session is discarded after 24 hours, so visits on different days are not linked. The recorded page views are kept longer: we can look back twelve months, and Vercel says that
         it may store them for longer.
       </p>
       <p>
@@ -311,7 +313,7 @@ function PrivacyDe() {
         Wenn du die Suche benutzt, wird deine Eingabe an unseren Server bei Vercel gesendet, um passende Seiten zu finden. Sie ist Teil der Adresse dieser Anfrage und kann deshalb in den technischen Protokollen von Vercel stehen.
       </p>
       <p>
-        Wie lange wir die Protokolle einsehen können, hängt von unserem Tarif bei Vercel ab: zwischen einer Stunde und 30 Tagen. Für Daten, die Vercel für eigene Zwecke verarbeitet, nennt Vercel keine feste Frist, sondern nur, dass sie nicht länger als nötig aufbewahrt werden.
+        Wir können die Protokolle einen Tag lang einsehen. Wann Vercel sie danach löscht, gibt Vercel nicht an. Für Daten, die Vercel für eigene Zwecke verarbeitet, nennt Vercel keine feste Frist, sondern nur, dass sie nicht länger als nötig aufbewahrt werden.
       </p>
       <p>
         Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist eine Website, die funktioniert und sicher ist. Mehr dazu in den{" "}
@@ -330,8 +332,8 @@ function PrivacyDe() {
         Eine Adresse kann Parameter haben, das ist der Teil nach einem Fragezeichen. Dein Browser entfernt sie bei beiden Adressen, bevor er etwas an die Statistik sendet, denn wir brauchen sie nicht.
       </p>
       <p>
-        Nach Angaben von Vercel wird die Sitzung eines Besuchers nach 24 Stunden verworfen, Besuche an verschiedenen Tagen werden also nicht verknüpft. Die erfassten Seitenaufrufe bleiben länger gespeichert: Vercel bewahrt sie mindestens so lange auf, wie wir nach unserem Tarif zurückblicken
-        können, also zwischen einem Monat und zwei Jahren, und behält sich eine längere Speicherung vor.
+        Nach Angaben von Vercel wird die Sitzung eines Besuchers nach 24 Stunden verworfen, Besuche an verschiedenen Tagen werden also nicht verknüpft. Die erfassten Seitenaufrufe bleiben länger gespeichert: Wir können zwölf Monate zurückblicken, und Vercel behält sich
+        eine längere Speicherung vor.
       </p>
       <p>
         Dateien, Dateinamen, Inhalte oder Ergebnisse der geprüften Rechnungen stehen nicht in der Statistik. Öffnest du aus einem Ergebnis die Seite einer Regel, wird sie wie jede andere Seite erfasst. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist zu erfahren, welche Seiten nützlich sind. Du kannst dem widersprechen, siehe „Deine Rechte“. Mehr dazu in der{" "}

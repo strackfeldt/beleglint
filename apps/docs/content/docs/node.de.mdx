@@ -63,6 +63,6 @@ node server.mjs
 curl --data-binary @broken.xml http://127.0.0.1:3000
 ```
 
-Der Server liest jeden Upload in den Speicher. Begrenze die Größe der Uploads, bevor du `"127.0.0.1"` entfernst und andere Computer darauf zugreifen lässt.
+Der Server liest jeden Upload in den Speicher. Begrenze die Größe der Uploads, bevor du `"127.0.0.1"` entfernst und andere Computer darauf zugreifen lässt, und prüfe Dateien von Fremden [in einem eigenen Prozess](/de/docs/errors#dateien-von-fremden).
 
 In einem Framework ändert sich nur, wie du die Datei liest: Übergib die Bytes des Uploads an `validator.validate`.

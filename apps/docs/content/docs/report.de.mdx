@@ -32,15 +32,21 @@ Nur `error` macht eine Rechnung ungültig. Der Schweregrad ist der endgültige: 
 
 `location` ist das Element, das die Regel betrachtet. Das ist nicht immer das Element, das du ändern musst. Ein fehlendes Element hat keine Position, deshalb zeigt [BR-DE-15](/de/rules/BR-DE-15) (keine Käuferreferenz) auf die Rechnung selbst. Schlag die Regel-ID in der [Regelübersicht](/de/rules) nach.
 
+### Sehr viele Befunde
+
+Ein Prüfbericht hat höchstens 100.000 Befunde mit zusammen 50 Millionen Zeichen. Das reicht für zehn Befunde an jeder von 10.000 Positionen. Gibt es mehr, steht in `omittedFindings`, wie viele fehlen; sonst gibt es das Feld nicht. Fehler haben Vorrang vor Warnungen. `valid`, `complete` und `counts` richten sich immer nach allen Befunden.
+
+Ungewöhnlich lange Werte, Namen und Pfade sind in `message` und `location` gekürzt, mit „…“ an ihrer Stelle.
+
 ## Alles Weitere
 
 | Feld | Inhalt |
 | --- | --- |
-| `counts` | Anzahl der Befunde je Schweregrad |
+| `counts` | Anzahl aller Befunde je Schweregrad |
 | `ruleSet` | ID, Version und Titel der verwendeten Regeln und in `reason`, warum sie [gewählt](/de/docs/rule-sets) wurden |
 | `document` | Syntax, Spezifikationskennung, Rechnungsdatum, ZUGFeRD-Profil, Name des XML in einem PDF |
 | `steps` | Jeder Schritt mit `passed`, `failed` oder `skipped` und dem Grund |
-| `problems` | Regeln, die sich nicht auswerten ließen. Bitte [melde sie](https://github.com/strackfeldt/beleglint/issues). |
+| `problems` | Regeln, die sich nicht auswerten ließen. Bitte [melde sie](https://github.com/strackfeldt/beleglint/issues). Nach 10.000 steht in `omittedProblems`, wie viele es noch sind. |
 | `durationMs` | Dauer |
 
 Der Prüfbericht besteht aus einfachen Daten: Du kannst ihn speichern oder als JSON verschicken.
