@@ -105,6 +105,11 @@ const handlers = {
   applyUpdate: updates.apply,
 }
 
+// Otherwise Electron downloads a spelling dictionary from Google on Windows and Linux; turning the spell checker off
+// does not stop that. For every session, because the updater has its own. macOS has a spell checker of its own and
+// ignores this. scripts/check-requests.mjs watches over it.
+app.on("session-created", (created) => created.setSpellCheckerLanguages([]))
+
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on("second-instance", () => {
