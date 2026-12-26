@@ -179,24 +179,26 @@ function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: Read
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8">
-          <div className="flex items-start gap-3" aria-live="polite">
-            <StatusIcon result={result} className="mt-1 size-5" />
-            <div className="min-w-0 flex-1">
-              <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
-              <p className="text-muted-foreground">{summary}</p>
+          <div className="flex flex-col gap-6" aria-live="polite">
+            <div className="flex items-start gap-3">
+              <StatusIcon result={result} className="mt-1 size-5" />
+              <div className="min-w-0 flex-1">
+                <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
+                <p className="text-muted-foreground">{summary}</p>
+              </div>
             </div>
+            {profile && (
+              <p className="flex gap-3 rounded-md bg-muted px-3 py-2.5 select-text">
+                <InfoIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <span>
+                  {accountingText[locale].one(profile)}{" "}
+                  <a href={`https://beleglint.vercel.app${accountingText[locale].path}`} target="_blank" rel="noreferrer" className="whitespace-nowrap text-primary underline-offset-4 hover:underline">
+                    {accountingText[locale].link}
+                  </a>
+                </span>
+              </p>
+            )}
           </div>
-          {profile && (
-            <p className="flex gap-3 rounded-md bg-muted px-3 py-2.5 select-text">
-              <InfoIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-              <span>
-                {accountingText[locale].one(profile)}{" "}
-                <a href={`https://beleglint.vercel.app${accountingText[locale].path}`} target="_blank" rel="noreferrer" className="whitespace-nowrap text-primary underline-offset-4 hover:underline">
-                  {accountingText[locale].link}
-                </a>
-              </span>
-            </p>
-          )}
           {result?.ok && <Findings report={result.report} />}
           {result && (
             <details className="group" open={!result.ok || undefined}>

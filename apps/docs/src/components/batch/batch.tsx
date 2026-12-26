@@ -149,8 +149,9 @@ export function BatchChecker({ locale }: { locale: Locale }) {
                 )}
                 {problem && <p className="error">{reasonOf(problem, locale)}</p>}
                 {skipped > 0 && !busy && <p className="muted">{t.skipped(skipped)}</p>}
-                {/* Once for all of them; in the list, a few words mark each file. */}
-                {accounting > 0 && !busy && <ProfileNoteText text={accountingText[locale].many(accounting)} locale={locale} />}
+                {/* Once for all of them; in the list, a few words mark each file. The element is always there, so that
+                    screen readers announce the note when it appears. */}
+                <div role="status">{accounting > 0 && !busy && <ProfileNoteText text={accountingText[locale].many(accounting)} locale={locale} />}</div>
               </div>
               <div className="actions">
                 {busy ? (

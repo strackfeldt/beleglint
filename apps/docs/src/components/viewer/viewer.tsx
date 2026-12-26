@@ -148,7 +148,8 @@ export function Viewer({ locale }: { locale: Locale }) {
             <div className="about">
               <bdi className="name">{state.file.name}</bdi>
               <Validity check={check} file={state.file} locale={locale} />
-              {check && "report" in check && <ProfileNote report={check.report} locale={locale} />}
+              {/* Always there, so that screen readers announce the note when it appears. */}
+              <div role="status">{check && "report" in check && <ProfileNote report={check.report} locale={locale} />}</div>
             </div>
             {choose(t.another, "outline")}
             <button type="button" className="button primary" onClick={() => window.print()}>
