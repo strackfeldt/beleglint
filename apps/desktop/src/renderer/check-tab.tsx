@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { CircleAlertIcon, CircleCheckIcon, CircleXIcon, FileInputIcon, InfoIcon, PlusIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
+import { accountingProfileOf, accountingText } from "@beleglint/docs/src/lib/accounting-profiles.ts"
 import type { CheckResult, Report, RuleSet } from "../shared/types"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -148,9 +149,10 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
 }
 
 function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: ReadonlyArray<RuleSet>; onCheck: (options: Options) => void; onAdd: () => void }) {
-  const { t } = useText()
+  const { t, locale } = useText()
   const { path, options, result } = item
   const c = t.check
+  const profile = result?.ok ? accountingProfileOf(result.report) : undefined
 
   let title = c.busy
   let summary = ""
@@ -184,6 +186,17 @@ function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: Read
               <p className="text-muted-foreground">{summary}</p>
             </div>
           </div>
+          {profile && (
+            <p className="flex gap-3 rounded-md bg-muted px-3 py-2.5 select-text">
+              <InfoIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+              <span>
+                {accountingText[locale].one(profile)}{" "}
+                <a href={`https://beleglint.vercel.app${accountingText[locale].path}`} target="_blank" rel="noreferrer" className="whitespace-nowrap text-primary underline-offset-4 hover:underline">
+                  {accountingText[locale].link}
+                </a>
+              </span>
+            </p>
+          )}
           {result?.ok && <Findings report={result.report} />}
           {result && (
             <details className="group" open={!result.ok || undefined}>

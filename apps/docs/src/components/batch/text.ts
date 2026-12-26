@@ -33,7 +33,7 @@ const en = {
   more: (n: number) => `Show ${n} more`,
   hidden: (n: number) => `${count(n, "more finding is", "more findings are")} not listed here. Check the file on the home page to see all of them.`,
   hiddenShort: (n: number) => `${n} more`,
-  columns: ["File", "Result", "Errors", "Warnings", "Notes", "Findings", "Rule set", "Specification"],
+  columns: ["File", "Result", "Errors", "Warnings", "Notes", "Findings", "Rule set", "Specification", "Remark"],
   separator: "," as "," | ";",
   file: "invoice-check",
   error: {
@@ -75,7 +75,7 @@ export const text: Localized<BatchText> = {
     more: (n) => `${n} weitere anzeigen`,
     hidden: (n) => `${count(n, "weitere Meldung ist", "weitere Meldungen sind")} hier nicht aufgeführt. Prüf die Datei auf der Startseite, um alle zu sehen.`,
     hiddenShort: (n) => `${n} weitere`,
-    columns: ["Datei", "Ergebnis", "Fehler", "Warnungen", "Hinweise", "Meldungen", "Regelsatz", "Spezifikation"],
+    columns: ["Datei", "Ergebnis", "Fehler", "Warnungen", "Hinweise", "Meldungen", "Regelsatz", "Spezifikation", "Bemerkung"],
     separator: ";",
     file: "rechnungspruefung",
     error: {
