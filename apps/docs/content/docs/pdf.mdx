@@ -82,7 +82,7 @@ Set `date` to get the same bytes for the same input, for example in tests.
 
 ## Profiles
 
-The specification identifier of the invoice decides the profile. MINIMUM, BASIC WL, BASIC, EN 16931, EXTENDED and XRECHNUNG work. `validate` has rules only for EN 16931 and XRECHNUNG so far. MINIMUM and BASIC WL are not full invoices in Germany.
+The specification identifier of the invoice decides the profile. MINIMUM, BASIC WL, BASIC, EN 16931, EXTENDED and XRECHNUNG work. [`validate`](/docs/rule-sets) checks each of them with its own rules. MINIMUM and BASIC WL are not full invoices in Germany.
 
 The files follow ZUGFeRD 2.6 / Factur-X 1.10, in force from 4 January 2027. The previous version differs in one entry: it recommends the version `1.0` in the metadata of XRechnung files, now it is that of XRechnung, `3.0`.
 
