@@ -38,13 +38,16 @@ const app = spawn(
   { stdio: ["ignore", "inherit", "inherit"] },
 )
 app.on("error", (e) => (console.error(e.message), first(false)))
-app.on("exit", () => first(false))
-const running = await Promise.race([started, new Promise((resolve) => setTimeout(resolve, START_LIMIT_MS, false))])
-if (running) await new Promise((resolve) => setTimeout(resolve, WATCH_MS))
+const ended = new Promise((resolve) => app.on("exit", (code, signal) => (first(false), resolve(code ?? signal))))
+const after = (ms, value) => new Promise((resolve) => setTimeout(resolve, ms, value))
+const running = await Promise.race([started, after(START_LIMIT_MS, false)])
+/** Why the app ended by itself, if it did: then nobody knows what it would have asked for. */
+const end = running ? await Promise.race([ended, after(WATCH_MS)]) : undefined
 app.kill()
 
 const unexpected = [...asked].filter((address) => !ALLOWED.includes(address))
 console.log(`The app asked for: ${[...asked].join(", ") || "nothing"}`)
 if (!running) console.error("It never looked for updates, so this check shows nothing.")
+if (end !== undefined) console.error(`It ended too early (${end}), so this check is not complete.`)
 if (unexpected.length) console.error(`Unexpected: ${unexpected.join(", ")}`)
-process.exit(running && !unexpected.length ? 0 : 1)
+process.exit(running && end === undefined && !unexpected.length ? 0 : 1)
