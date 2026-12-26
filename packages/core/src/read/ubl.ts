@@ -168,7 +168,8 @@ export const fromUbl = (root: At, credit: boolean): Body => {
   const delivery = root.one("cac:Delivery")
   const location = delivery.one("cac:DeliveryLocation")
   const order = root.one("cac:OrderReference")
-  const isWithoutOrder = isPeppol && order.look("cbc:SalesOrderID").peek !== undefined && order.look("cbc:ID").peek === NO_ORDER
+  // Peppol requires a reference of the buyer, so without another one it is a number, not a missing one.
+  const isWithoutOrder = isPeppol && root.look("cbc:BuyerReference").isClear && order.look("cbc:SalesOrderID").peek !== undefined && order.look("cbc:ID").peek === NO_ORDER
   if (isWithoutOrder) order.one("cbc:ID").expect(equals(NO_ORDER))
   const references = root.all("cac:AdditionalDocumentReference")
   const typeOf = (reference: At) => reference.look("cbc:DocumentTypeCode").peek ?? "916"

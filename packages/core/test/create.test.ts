@@ -617,6 +617,21 @@ describe("profile peppol", async () => {
     }
   })
 
+  it("keeps the order number NA if it is the buyer's only reference", async () => {
+    const { buyerReference: _, dueDate: _d, ...rest } = peppol
+    for (const typeCode of ["380", "381"] as const) {
+      const input = { ...rest, typeCode, orderReference: "NA", salesOrderReference: "SO-1" }
+      const { xml } = await createInvoice(input, { ...options, validator })
+      const { invoice, unmapped } = await readInvoice(xml)
+      expect(unmapped).toEqual([])
+      expect(invoice).toMatchObject({ orderReference: "NA", salesOrderReference: "SO-1" })
+      expect(inputIssues({ ...input, orderReference: invoice.orderReference! }, "peppol")).toEqual([])
+      // An empty buyer reference is none.
+      const empty = xml.replace("<cac:OrderReference>", "<cbc:BuyerReference> </cbc:BuyerReference><cac:OrderReference>")
+      expect((await readInvoice(empty)).invoice.orderReference).toBe("NA")
+    }
+  })
+
   it("does not take a rule set with a similar name for Peppol's", async () => {
     const [invoice] = await peppolRules(rules("3.0.22"))
     const similar = createValidator({ customRuleSets: [{ ...invoice!, ruleSet: { ...invoice!.ruleSet, id: "peppol-bis-billing-local" } }] })
