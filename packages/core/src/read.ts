@@ -1,13 +1,13 @@
 // beleglint/read: turn received e-invoices into plain objects. Does not load the rules or the engine.
-import type { Failure } from "./core.ts"
 import { xmlParser } from "./lazy.ts"
-import { toPublicError } from "./public-errors.ts"
+import { publicError } from "./public-errors.ts"
 import { read } from "./read/read.ts"
 import type { ReadOptions, ReadResult } from "./read/types.ts"
 import type { Input } from "./types.ts"
 
 export { compareInvoices, type Difference } from "./read/compare.ts"
 export type * from "./read/types.ts"
+export type { Advice } from "./advice.ts"
 export type { Input, Syntax } from "./types.ts"
 export { InputError } from "./public-errors.ts"
 
@@ -22,6 +22,6 @@ xmlParser.loadWith(() => import("./xml.ts"))
  */
 export const readInvoice = async (input: Input, options: ReadOptions = {}): Promise<ReadResult> => {
   const result = await read(input, options)
-  if (!result.ok) throw toPublicError({ error: "InputError", message: result.error, fields: {} } as Failure)
+  if (!result.ok) throw publicError("InputError", result.error, result.advice ? { advice: result.advice } : {})
   return result.value
 }

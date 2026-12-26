@@ -34,8 +34,8 @@ const shared = (name: string) => ({
   // The builds may split off chunks of the same name, so each uses its own prefix.
   outputOptions: { comments: { legal: true, annotation: true, jsdoc: false }, chunkFileNames: `${name}-[name].js`,
     // What the entries share goes into one file: each more costs the first validation about half a millisecond.
-    // Not so the types, whose chunks tsdown names itself, nor what only some validations load.
-    codeSplitting: { groups: [{ name: "shared", test: /[\\/]core[\\/]src[\\/](?!create|read[\\/.]|cli|pdf[\\/](?!is-pdf)|.*\.d\.ts)/, minShareCount: 2 }] } },
+    // Not so the types, whose chunks tsdown names itself, what only some validations load, nor what needs Node.
+    codeSplitting: { groups: [{ name: "shared", test: /[\\/]core[\\/]src[\\/](?!create|paths|peppol-directory|read[\\/.]|cli|pdf[\\/](?!is-pdf)|.*\.d\.ts)/, minShareCount: 2 }] } },
 }) satisfies UserConfig
 
 /** Resolved through package.json "imports" at run time, not at build time. */
@@ -46,7 +46,7 @@ const libxml2 = /^libxml2-wasm(\/|$)/
 export default defineConfig([
   {
     ...shared("promise"),
-    entry: ["src/index.ts", "src/create.ts", "src/pdf.ts", "src/read.ts", "src/peppol.ts", "src/cli.ts", "src/default-rules-node.ts", "src/default-rules-browser.ts"],
+    entry: ["src/index.ts", "src/create.ts", "src/pdf.ts", "src/read.ts", "src/peppol.ts", "src/cli.ts", "src/default-rules-node.ts", "src/default-rules-browser.ts", "src/peppol-files-node.ts", "src/peppol-files-browser.ts"],
     deps: { neverBundle: [internal, /^node:/], alwaysBundle: [/^effect(\/|$)/, libxml2], onlyBundle: ["effect", "libxml2-wasm"], onlyImport: [internal, /^node:/, libxml2] },
     dts: true,
     plugins: [inlineShipped(), libxml2Bundled()],

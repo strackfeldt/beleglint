@@ -2,7 +2,7 @@
 // the types of beleglint keep the schemas complete (`object` below), and the tests compare both with
 // real answers.
 import type { Report } from "beleglint"
-import { TRANSFER_CODES } from "beleglint/create"
+import { CREDIT_NOTE_CODES, INVOICE_CODES, TRANSFER_CODES } from "beleglint/create"
 import type {
   Address, Adjustment, Attachment, AttachmentReference, Buyer, Classification, Contact, CoreAddress, CoreBuyer, CoreDelivery, CoreInvoiceInput, CorePayment, CoreSeller, CreatedInvoice, Delivery,
   IbanAccount, IbanTransfer, Identifier, InvoiceInput, InvoiceIssue, InvoiceNote, InvoiceTotals, Line, OtherAccount, OtherTransfer, Payee, Payment, Period, Seller, TaxCurrency, TaxRepresentative, Vat,
@@ -310,19 +310,12 @@ const line = input<Line>({
 
 const document = { id: must(text()), description: may(text()), url: may(text("Where the document is (BT-124).")) }
 const ofDelivery = { date: may(date("BT-72")), name: may(text("BT-70")), locationId: may(about(ref("Identifier"), "Where the delivery went, for example a GLN (BT-71).")) }
-/** All that EN 16931 knows. An object, so that one that is missing does not compile. */
-const typeCodes: Record<NonNullable<CoreInvoiceInput["typeCode"]>, true> = {
-  71: true, 80: true, 81: true, 82: true, 83: true, 84: true, 102: true, 130: true, 202: true, 203: true, 204: true, 211: true, 218: true, 219: true, 261: true, 262: true,
-  295: true, 296: true, 308: true, 325: true, 326: true, 331: true, 380: true, 381: true, 382: true, 383: true, 384: true, 385: true, 386: true, 387: true, 388: true, 389: true,
-  390: true, 393: true, 394: true, 395: true, 396: true, 420: true, 456: true, 457: true, 458: true, 471: true, 472: true, 473: true, 500: true, 501: true, 502: true, 503: true,
-  527: true, 532: true, 553: true, 575: true, 623: true, 633: true, 751: true, 780: true, 817: true, 870: true, 875: true, 876: true, 877: true, 935: true,
-}
 const typeCode = (codes: ReadonlyArray<string>) => may(oneOf(codes, "380 invoice (default), 381 credit note, 384 corrected invoice (BT-3)."))
 const buyerReference = text("For German authorities the Leitweg-ID (BT-10).")
 const coreInvoice = {
   number: must(text("BT-1")),
   issueDate: must(date("BT-2")),
-  typeCode: typeCode(Object.keys(typeCodes)),
+  typeCode: typeCode([...INVOICE_CODES, ...CREDIT_NOTE_CODES].sort((a, b) => Number(a) - Number(b))),
   businessProcess: may(text("The process the invoice belongs to (BT-23). XRechnung has a default.")),
   currency: may(about(currency, 'ISO 4217, default "EUR".')),
   taxCurrency: may(
@@ -599,7 +592,7 @@ export const describe = (limits: Limits) => {
         post: {
           operationId: "validate",
           summary: "Check an invoice",
-          description: "An invalid invoice is a normal answer with status 200 and `valid: false`.",
+          description: "An invalid invoice is a normal answer with status 200 and `valid: false`. Peppol BIS Billing 3 invoices in UBL can be checked if the server was given the rules of OpenPeppol; otherwise the answer is `no-matching-rules`.",
           parameters: [
             { name: "ruleSet", in: "query", description: "Use this rule set, `id` or `id@version`, instead of choosing by invoice.", schema: { type: "string", minLength: 1 } },
             { name: "date", in: "query", description: "Use the rules in force on this day. Default: the issue date of the invoice.", schema: date() },

@@ -1,6 +1,7 @@
 // The HTTP side: routes, limits and logging. Runs in the main thread and never looks into an invoice.
 import { createServer, STATUS_CODES, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { Server as NetServer, type Socket } from "node:net"
+import type { CustomRuleSet } from "beleglint"
 import type { Config } from "./config.ts"
 import { ApiError } from "./errors.ts"
 import { describe, maxConnections } from "./openapi.ts"
@@ -54,9 +55,9 @@ const rawAnswer = (error: ApiError): string => {
   return `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\n${headers.join("")}\r\n${new TextDecoder().decode(body)}`
 }
 
-export const startServer = async (config: Config, { onRequest, onFault }: Hooks): Promise<{ readonly server: Server; readonly close: () => Promise<void> }> => {
+export const startServer = async (config: Config, customRuleSets: ReadonlyArray<CustomRuleSet>, { onRequest, onFault }: Hooks): Promise<{ readonly server: Server; readonly close: () => Promise<void> }> => {
   const { maxBody, transferMs, headersMs, workers } = config
-  const pool = createPool({ ...config, maxWaiting: 250, onFault })
+  const pool = createPool({ ...config, customRuleSets, maxWaiting: 250, onFault })
   const openapi = describe(config)
   const paths: Readonly<Record<string, object>> = openapi.paths
   /** `POST` operations run in a worker, the others are answered here. */

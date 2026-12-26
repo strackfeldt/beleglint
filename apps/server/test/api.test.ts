@@ -312,12 +312,15 @@ describe("/v1/read", () => {
   it("describes everything that readInvoice returns", async () => {
     const matches = (value: unknown) => check("/components/schemas/ReadResult", JSON.parse(JSON.stringify(value)))
     const validator = { validate: async () => ({ valid: true, complete: true, findings: [], problems: [] }) } as never
-    for (let seed = 0; seed < 300; seed++)
+    for (let seed = 0; seed < 300; seed++) {
+      // Lets the client notice that the server closes an idle connection. The next test would send its request there.
+      await new Promise((r) => setImmediate(r))
       for (const syntax of ["ubl", "cii"] as const) {
         const { xml } = await createInvoice({ ...randomCoreInvoice(seed, syntax), attachments: undefined } as never, { syntax, profile: "en16931", validator })
         // Codes, dates and numbers that createInvoice would not write
         for (const text of [xml, xml.replace(/>(\d+)</g, ">$1x<"), xml.replace(/>[A-Z]{1,3}</g, ">?<")]) expect(matches(await readInvoice(text)), `seed ${seed}`).toEqual([])
       }
+    }
   })
 
   it("refuses what is not an invoice, and options it does not have", async () => {

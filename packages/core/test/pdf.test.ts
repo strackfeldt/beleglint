@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import { createInvoice } from "../src/create.ts"
 import { CREDIT_NOTE_CODES, INVOICE_CODES } from "../src/create/codes.ts"
 import { validate } from "../src/index.ts"
-import { createInvoicePdf, embedInvoice, PdfConformanceError, PdfInputError } from "../src/pdf.ts"
+import { createInvoicePdf, embedInvoice, OutputProfileError, PdfConformanceError, PdfInputError } from "../src/pdf.ts"
 import { extractInvoiceFromPdf, listAttachments, PdfString } from "../src/pdf/extract.ts"
 import { checkTrueType, readTrueType } from "../src/pdf/font-programs.ts"
 import { sRgbProfile } from "../src/pdf/icc.ts"
@@ -427,7 +427,7 @@ describe("embedInvoice()", () => {
       }
       expect((await embedInvoice(rgb, xml, { outputProfile: whole })).pdfa).toBe("PDF/A-3b")
       const damaged = [whole.slice(0, 132), whole.slice(0, -1), changed(0, 10_000), changed(128, 0), changed(128, 1), changed(128, 4_000_000_000), changed(136, 5), changed(136, 4_000_000_000), changed(140, 4_000_000_000)]
-      for (const [i, outputProfile] of damaged.entries()) expect(await fail(embedInvoice(rgb, xml, { outputProfile })), String(i)).toBeInstanceOf(TypeError)
+      for (const [i, outputProfile] of damaged.entries()) expect(await fail(embedInvoice(rgb, xml, { outputProfile })), String(i)).toSatisfy((e) => e instanceof TypeError && e instanceof OutputProfileError)
     })
 
     it("accepts CMYK colours with their profile", async () => {

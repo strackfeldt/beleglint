@@ -23,7 +23,7 @@ beforeEach(() => {
 afterEach(() => void vi.useRealTimers())
 
 it("stops work, and turns away what waits, exactly when the time is up", async () => {
-  const pool = createPool({ workers: 1, workerMemoryMb: 256, timeoutMs: 2000, maxAnswer: 1000, maxWaiting: 250, onFault: expect.unreachable })
+  const pool = createPool({ workers: 1, workerMemoryMb: 256, timeoutMs: 2000, maxAnswer: 1000, customRuleSets: [], maxWaiting: 250, onFault: expect.unreachable })
   await vi.advanceTimersByTimeAsync(0)
   expect(pool.healthy()).toBe(true)
   const ends: string[] = []
@@ -48,14 +48,19 @@ it("stops work, and turns away what waits, exactly when the time is up", async (
   await pool.close()
 })
 
-const options = { workers: 1, workerMemoryMb: 256, timeoutMs: 2000, maxAnswer: 1000, maxWaiting: 250 }
+const options = { workers: 1, workerMemoryMb: 256, timeoutMs: 2000, maxAnswer: 1000, customRuleSets: [], maxWaiting: 250 }
 
 it("tries again later when the system cannot start a process", async () => {
   const faults: string[] = []
   const noMemory = () => {
     throw Object.assign(new Error("spawn ENOMEM"), { code: "ENOMEM" })
   }
-  failures.push(noMemory, (child) => queueMicrotask(() => child.emit("error", Object.assign(new Error("spawn EAGAIN"), { code: "EAGAIN" }))), noMemory)
+  // What Node returns then
+  const withoutSend = (child: EventEmitter) => {
+    Object.assign(child, { send: undefined })
+    queueMicrotask(() => child.emit("error", Object.assign(new Error("spawn EAGAIN"), { code: "EAGAIN" })))
+  }
+  failures.push(noMemory, withoutSend, noMemory)
   const pool = createPool({ ...options, onFault: (trace) => faults.push(trace) })
   await vi.advanceTimersByTimeAsync(2999)
   expect([forks, pool.healthy()]).toEqual([3, false])

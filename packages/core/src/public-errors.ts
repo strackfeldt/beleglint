@@ -1,5 +1,6 @@
 // The error classes as the Promise API exposes them: usable with `instanceof` and `_tag`, without
 // Effect. Users catch these errors; they do not construct them.
+import type { Advice } from "./advice.ts"
 import type { Failure, FailureKind } from "./core.ts"
 
 interface Tagged<Tag extends string> extends Error {
@@ -26,13 +27,18 @@ const errorClass = <E extends Tagged<FailureKind>>(kind: FailureKind) => {
 }
 
 /** The input is neither well-formed XML nor a PDF with an embedded invoice, or the PDF takes up too much memory. */
-export interface InputError extends Tagged<"InputError"> {}
+export interface InputError extends Tagged<"InputError"> {
+  /** If the message says what to do with this package. */
+  readonly advice?: Advice
+}
 export const InputError = errorClass<InputError>("InputError")
 
 /** No rule set matches the document (unknown specification identifier / syntax). */
 export interface NoMatchingRuleSet extends Tagged<"NoMatchingRuleSet"> {
   readonly specificationId?: string
   readonly profile?: string
+  /** If the message says what to do with this package. */
+  readonly advice?: Advice
 }
 export const NoMatchingRuleSet = errorClass<NoMatchingRuleSet>("NoMatchingRuleSet")
 

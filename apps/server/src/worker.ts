@@ -2,6 +2,7 @@
 // and an invoice made to use up time or memory must not take the server down. pool.ts ends the worker
 // when it exceeds a limit.
 import { parentPort, workerData } from "node:worker_threads"
+import type { CustomRuleSet } from "beleglint"
 import { ApiError } from "./errors.ts"
 import { operations, warmUp } from "./operations.ts"
 
@@ -14,6 +15,8 @@ export interface WorkerData {
   readonly memoryMb: number
   /** In bytes. */
   readonly maxAnswer: number
+  /** Used by operations.ts. */
+  readonly customRuleSets: ReadonlyArray<CustomRuleSet>
 }
 /** `trace`: an error nobody expected; the thread may be in a bad state. `exhausted`: out of memory or stack. */
 export type Message = { readonly ready: true } | { readonly exhausted: true } | { readonly trace: string } | { readonly status: number; readonly body: Uint8Array<ArrayBuffer> }

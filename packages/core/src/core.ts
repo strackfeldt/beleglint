@@ -12,13 +12,16 @@ import { missingOfficial, ownSteps, withOfficialSteps } from "./official-steps.t
 import { isShippedStep } from "./shipped.ts"
 import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet, whyNone, type UnclearMatch } from "./select.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, ValidateOptions } from "./types.ts"
+import { type Advice, type Explained, within } from "./advice.ts"
 import { noteFor } from "./unsupported.ts"
+
+type FailureFields = Readonly<Record<string, string | Advice>>
 
 /** An expected failure, to be thrown as the error class of that name. */
 export class Failure extends Error {
   readonly error: FailureKind
-  readonly fields: Readonly<Record<string, string>>
-  constructor(error: FailureKind, message: string, fields: Readonly<Record<string, string>> = {}) {
+  readonly fields: FailureFields
+  constructor(error: FailureKind, message: string, fields: FailureFields = {}) {
     super(message)
     this.error = error
     this.fields = fields
@@ -185,7 +188,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
   const validate = async (input: Input, opts: ValidateOptions = {}, now: () => number = Date.now): Promise<Report> => {
     const started = now()
     const parsed = await withMissing(() => parseInputAsync(input, opts))
-    if (!parsed.ok) throw new Failure("InputError", parsed.error)
+    if (!parsed.ok) throw new Failure("InputError", parsed.error, parsed.advice ? { advice: parsed.advice } : {})
     const { doc, bytes, source, attachment } = parsed.value
     const found = await withMissing(() => inspect(doc))
     const info = found.specificationId ? { ...found, specificationId: shorten(found.specificationId) } : found
@@ -205,9 +208,12 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       unclear = sel.unclear ?? []
       if (sel.kind === "none") {
         const why = await withMissing(() => whyNone(all, doc, info))
-        throw new Failure("NoMatchingRuleSet", sel.reason + "." + (why && " " + why) + unclear.map((u) => ` It is not known whether ${u.ruleSet} is for this document: its match ${u.expr} cannot be evaluated: ${u.error}`).join(""), {
+        const unknown = unclear.map((u) => ` It is not known whether ${u.ruleSet} is for this document: its match ${u.expr} cannot be evaluated: ${u.error}`).join("")
+        const { message, advice }: Explained = why ? within(`${sel.reason}. `, why, unknown) : { message: `${sel.reason}.${unknown}` }
+        throw new Failure("NoMatchingRuleSet", message, {
           ...(info.specificationId ? { specificationId: info.specificationId } : {}),
           ...(info.profile ? { profile: info.profile } : {}),
+          ...(advice ? { advice } : {}),
         })
       }
       chosen = { ruleSet: sel.ruleSet, reason: sel.reason, selection: "auto" }

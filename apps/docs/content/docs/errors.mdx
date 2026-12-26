@@ -29,6 +29,26 @@ try {
 
 If `instanceof` does not work, for example across a worker boundary, compare `error._tag`: `"beleglint/InputError"` and so on.
 
+### Messages in your own words
+
+Some messages end with an option or function of this package, which means nothing to the users of your program. Then the error also has `advice`: `advice.problem` is the message without that part, and `advice.code` says what would help, so that you can put it in your own words.
+
+```ts
+const messageFor = (error) => {
+  if (error.advice?.code === "peppol-rules") return "We cannot check Peppol invoices yet."
+  return error.advice?.problem ?? error.message
+}
+```
+
+| `advice.code` | What the message advises | Errors |
+| --- | --- | --- |
+| `raise-max-tags` | Raise the limit with [`maxTags`](#large-invoices) | `InputError`, `PdfInputError` |
+| `peppol-rules` | Add the [rules of OpenPeppol](/docs/peppol) | `NoMatchingRuleSet` |
+| `own-pdf` | Use [`embedInvoice`](/docs/pdf) with a PDF of your own | `PdfInputError` |
+| `other-fonts` | Pass other `fonts`, or use `embedInvoice` | `PdfInputError` |
+
+Later versions may have more codes, so keep a default as above.
+
 ## Which file in a PDF is checked
 
 In ZUGFeRD and Factur-X, the invoice has a fixed name. beleglint takes the first of these that is in the PDF: `factur-x.xml`, `ZUGFeRD-invoice.xml`, `xrechnung.xml`, `ZUGFeRD_invoice.xml`. If that file is not an invoice, you get an `InputError`, even if another attachment is one: programs that receive the PDF would not look there. Without such a file, beleglint checks the first XML attachment that is an invoice. `report.document.attachment` has its name.

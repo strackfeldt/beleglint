@@ -208,6 +208,31 @@ Kann dein PDF nicht PDF/A-3 werden, was ZUGFeRD verlangt, ist die Antwort der Fe
 
 Die Seiten werden mit der eingebauten Schrift gezeichnet. Sie enthält die lateinischen, griechischen und kyrillischen Buchstaben der europäischen Sprachen. Ein fehlendes Zeichen ist ein Fehler (`unusable-input`) und nie ein leeres Kästchen. Für andere Schriften nimm dein eigenes PDF.
 
+## Peppol
+
+Der Server kann auch Rechnungen nach Peppol BIS Billing 3 in UBL prüfen. Die Regeln gehören OpenPeppol und sind [nicht Teil von beleglint](/de/docs/peppol). Lade sie einmal herunter:
+
+```sh
+npx beleglint --peppol peppol-rules --download
+```
+
+Ohne Node nimmst du dafür das Image:
+
+```sh
+mkdir -p peppol-rules
+docker run --rm --user "$(id -u)" -v ./peppol-rules:/rules beleglint-server node_modules/beleglint/dist/cli.js --peppol /rules --download
+```
+
+Starte den Server dann mit den Regeln. Entferne vorher den Container aus Schritt 1 (`docker rm -f beleglint`):
+
+```sh
+docker run -d --name beleglint --restart unless-stopped --read-only --cap-drop ALL --memory 4g -p 127.0.0.1:8080:8080 -v ./peppol-rules:/rules:ro -e BELEGLINT_PEPPOL_RULES=/rules beleglint-server
+```
+
+Sende Peppol-Rechnungen wie alle anderen an `/v1/validate`. `ruleSet.version` im Prüfbericht ist die [Version der Regeln](/de/docs/peppol#versionen). Sie endet auf `-modified` oder `-unverified`, wenn die Datei keine ist, die OpenPeppol veröffentlicht hat und beleglint kennt.
+
+Der Server liest die Regeln nur beim Start und lädt nie welche herunter. Starte ihn neu, wenn du sie geändert hast. Ist das Verzeichnis leer oder eine Datei unbrauchbar, startet der Server nicht, und `docker logs beleglint` nennt den Grund. Ohne die Einstellung ist die Antwort auf eine Peppol-Rechnung `no-matching-rules`.
+
 ## Die API
 
 Der Server beschreibt sich selbst unter `/openapi.json` (OpenAPI 3.1), mit allen Feldern, Grenzen und Beispielen. Daraus kannst du einen Client erzeugen, zum Beispiel für Java oder C#.
@@ -248,9 +273,10 @@ Umgebungsvariablen, zum Beispiel `docker run -e BELEGLINT_WORKERS=2 …`:
 | `BELEGLINT_TIMEOUT_SECONDS` | 30 | Längste Wartezeit und längste Verarbeitungszeit |
 | `BELEGLINT_TRANSFER_SECONDS` | 60 | Längste Zeit, um eine Anfrage zu senden und die Antwort zu empfangen. Adresse und Header müssen innerhalb von 10 Sekunden ankommen. |
 | `BELEGLINT_WORKER_MEMORY_MB` | 512 | Speicher, ab dem ein Worker beendet wird. Erhöhe ihn zusammen mit der größten Anfrage. |
+| `BELEGLINT_PEPPOL_RULES` | keine | Verzeichnis mit den Regeln für [Peppol](#peppol) |
 | `BELEGLINT_HOST`, `BELEGLINT_PORT` | `127.0.0.1`, 8080 | Adresse außerhalb des Containers. Im Container lässt du beide unverändert. |
 
-Mit vier Workern und kleinen Rechnungen braucht der Server bis zu 500 MB. Gib ihm mindestens 700 MB: Mit zu wenig gehen unter Last Anfragen verloren. Plane für sehr große Rechnungen, PDFs und bösartige Dateien etwa 900 MB je Worker ein. `BELEGLINT_WORKER_MEMORY_MB` ist keine Garantie: Eine Datei kann mehr belegen, bevor der Worker beendet wird. Sicher ist nur die Grenze des Containers (`--memory`).
+Mit vier Workern und kleinen Rechnungen braucht der Server bis zu 500 MB. Gib ihm mindestens 700 MB: Mit zu wenig gehen unter Last Anfragen verloren. Mit den Peppol-Regeln braucht er etwa 120 MB mehr. Plane für sehr große Rechnungen, PDFs und bösartige Dateien etwa 900 MB je Worker ein. `BELEGLINT_WORKER_MEMORY_MB` ist keine Garantie: Eine Datei kann mehr belegen, bevor der Worker beendet wird. Sicher ist nur die Grenze des Containers (`--memory`).
 
 Jeder Worker ist ein eigener Prozess. Geht ihm der Speicher aus oder erreicht der Container seine Grenze, wird in der Regel nur dieser Worker beendet und ersetzt, und seine Anfrage bekommt `limit-exceeded`. Anfragen in anderen Workern laufen weiter. Es ist nicht auszuschließen, dass das System an der Grenze des Containers den Server selbst beendet, und Kubernetes kann dann alle Prozesse eines Containers beenden. In diesem Fall gehen laufende Anfragen verloren. Betreibe ihn deshalb immer so, dass er automatisch neu startet.
 

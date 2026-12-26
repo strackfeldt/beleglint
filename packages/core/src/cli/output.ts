@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto"
 import { once } from "node:events"
 import { fstatSync, rmSync } from "node:fs"
 import { access, chmod, constants, link, lstat, open, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
-import { dirname, join, sep } from "node:path"
+import { dirname } from "node:path"
+import { child } from "../paths.ts"
 import { isatty } from "node:tty"
 import { isWhole } from "../fast/text.ts"
 
@@ -104,12 +105,6 @@ export const errorOf = (e: unknown, fileError = "ReadError"): { readonly name: s
 
 const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code
 const exists = () => Object.assign(new Error("the file already exists; use --force to replace it"), { code: "EEXIST" })
-
-/** join() shortens link/../name to name, which is another file if "link" is a symbolic link. */
-export const child = (dir: string, name: string) => {
-  const parts = dir.split(sep === "/" ? "/" : /[\\/]/) // on Linux and macOS a name may contain "\\"
-  return parts.includes("..") ? `${dir}${parts.at(-1) === "" ? "" : sep}${name}` : join(dir, name)
-}
 
 /** Fails if `path` cannot be written, so that nobody waits for a result that has no place. */
 export const checkTarget = async (path: string, force: boolean): Promise<"new" | "file" | "special"> => {

@@ -22,7 +22,7 @@ vi.mock("../src/pool.ts", () => ({
 
 // Node keeps the last request of a connection until the next one, so its bytes must be given back.
 it("holds no invoice once it is processed, while the connection stays open", async () => {
-  const running = await startServer({ ...readConfig({}), port: 0 }, { onRequest: () => {}, onFault: (trace) => expect.unreachable(trace) })
+  const running = await startServer({ ...readConfig({}), port: 0 }, [], { onRequest: () => {}, onFault: (trace) => expect.unreachable(trace) })
   const agent = new Agent({ keepAlive: true, maxSockets: 1 })
   onTestFinished(async () => {
     agent.destroy()

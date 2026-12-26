@@ -9,6 +9,7 @@ import { shorten } from "./limited.ts"
 import { trim } from "./fast/text.ts"
 import { isShippedForSyntax, isShippedMatch } from "./shipped.ts"
 import { namesOf } from "./schematron/program.ts"
+import type { Explained } from "./advice.ts"
 import { hintFor } from "./unsupported.ts"
 import type { DocumentInfo, RuleSet, Syntax } from "./types.ts"
 
@@ -106,15 +107,15 @@ export const inspect = (doc: Document): Omit<DocumentInfo, "source" | "attachmen
 }
 
 /** Why no rule set is for a document, as far as its identifier says. */
-export const whyNone = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, { syntax, specificationId, profile }: Omit<DocumentInfo, "source" | "attachment">): string => {
-  if (!syntax) return "The root element is not a UBL Invoice/CreditNote or a CII CrossIndustryInvoice."
-  if (specificationId === undefined) return ""
+export const whyNone = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, { syntax, specificationId, profile }: Omit<DocumentInfo, "source" | "attachment">): Explained | undefined => {
+  if (!syntax) return { message: "The root element is not a UBL Invoice/CreditNote or a CII CrossIndustryInvoice." }
+  if (specificationId === undefined) return undefined
   // Peppol's may go on after `#` or `::`.
   const isKnown = ruleSets.some((rs) => rs.syntax === syntax && identifiersOf(rs).some((id) => id === specificationId || (/(?:#|::)$/.test(id) && specificationId.startsWith(id))))
   const written = str(IDENTIFIER[syntax], doc)
-  if (isKnown && written !== specificationId) return `The specification identifier ${JSON.stringify(shorten(written))} has white space around it, which is not allowed. Without it, it would be ${profile ?? "known"}.`
-  if (isKnown) return `The specification identifier ${specificationId} is known, but the document does not have it in one piece: a comment or processing instruction divides it, or there is more than one.`
-  return profile ? `Detected profile: ${profile}; no shipped rule set covers it.` : (hintFor(specificationId, syntax) ?? `Specification identifier: ${specificationId}.`)
+  if (isKnown && written !== specificationId) return { message: `The specification identifier ${JSON.stringify(shorten(written))} has white space around it, which is not allowed. Without it, it would be ${profile ?? "known"}.` }
+  if (isKnown) return { message: `The specification identifier ${specificationId} is known, but the document does not have it in one piece: a comment or processing instruction divides it, or there is more than one.` }
+  return profile ? { message: `Detected profile: ${profile}; no shipped rule set covers it.` } : (hintFor(specificationId, syntax) ?? { message: `Specification identifier: ${specificationId}.` })
 }
 
 export const ruleSetKey = (rs: Pick<RuleSet, "id" | "version">) => `${rs.id}@${rs.version}`

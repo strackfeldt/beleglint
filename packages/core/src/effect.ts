@@ -3,6 +3,7 @@ import "./eager.ts"
 export { Validator } from "./validator.ts"
 export { RuleFiles } from "./rule-files.ts"
 export * from "./errors.ts"
+export type { Advice } from "./advice.ts"
 export * as Model from "./model.ts"
 export type { Input } from "./input.ts"
 // Low-level functions for parsing documents and compiling or running rules directly.

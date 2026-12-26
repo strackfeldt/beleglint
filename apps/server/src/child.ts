@@ -11,23 +11,25 @@ try {
   writeFileSync("/proc/self/oom_score_adj", "1000")
 } catch {} // another system
 
-const data = JSON.parse(process.argv[2]!) as WorkerData
 const send = (message: Message) => void process.send!(message)
 
-const thread = new Worker(new URL("./worker.ts", import.meta.url), {
-  workerData: data,
-  // At the limit, Node gives a thread 16 MB more to end in. Moving new objects to the old ones is one step,
-  // so there must be less than that of them, or V8 ends the process.
-  resourceLimits: { maxOldGenerationSizeMb: data.memoryMb, maxYoungGenerationSizeMb: 8 },
-})
-thread.on("message", send)
-// The message of an error may quote the invoice, so only its code is passed on.
-thread.on("error", (e: NodeJS.ErrnoException) => send(e.code === "ERR_WORKER_OUT_OF_MEMORY" ? { exhausted: true } : { trace: `worker: ${e.code ?? e.constructor.name}` }))
-thread.on("exit", (code) => send({ trace: `worker: exit code ${code}` }))
+// The first message has the settings, all others are jobs.
+process.once("message", (data: WorkerData) => {
+  const thread = new Worker(new URL("./worker.ts", import.meta.url), {
+    workerData: data,
+    // At the limit, Node gives a thread 16 MB more to end in. Moving new objects to the old ones is one step,
+    // so there must be less than that of them, or V8 ends the process.
+    resourceLimits: { maxOldGenerationSizeMb: data.memoryMb, maxYoungGenerationSizeMb: 8 },
+  })
+  thread.on("message", send)
+  // The message of an error may quote the invoice, so only its code is passed on.
+  thread.on("error", (e: NodeJS.ErrnoException) => send(e.code === "ERR_WORKER_OUT_OF_MEMORY" ? { exhausted: true } : { trace: `worker: ${e.code ?? e.constructor.name}` }))
+  thread.on("exit", (code) => send({ trace: `worker: exit code ${code}` }))
 
-process.on("message", (job: Job) => {
-  const body = Uint8Array.from(job.body) // of its own, so that it can be moved
-  thread.postMessage({ ...job, body } satisfies Job, [body.buffer])
+  process.on("message", (job: Job) => {
+    const body = Uint8Array.from(job.body) // of its own, so that it can be moved
+    thread.postMessage({ ...job, body } satisfies Job, [body.buffer])
+  })
 })
 // The server is gone.
 process.on("disconnect", () => process.exit())

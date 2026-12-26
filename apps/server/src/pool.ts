@@ -4,6 +4,7 @@
 import { type ChildProcess, fork } from "node:child_process"
 import { once } from "node:events"
 import { fileURLToPath } from "node:url"
+import type { CustomRuleSet } from "beleglint"
 import { ApiError } from "./errors.ts"
 import type { Job, Message, WorkerData } from "./worker.ts"
 
@@ -18,6 +19,8 @@ export interface PoolOptions {
   readonly timeoutMs: number
   /** In bytes. */
   readonly maxAnswer: number
+  /** Rules besides those that come with beleglint. */
+  readonly customRuleSets: ReadonlyArray<CustomRuleSet>
   /** Further jobs are turned away. */
   readonly maxWaiting: number
   /** Something is wrong with the server, not with an invoice. */
@@ -35,7 +38,7 @@ interface Task {
 
 const RESTART_MS = 1000
 
-export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer, maxWaiting, onFault }: PoolOptions) => {
+export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer, customRuleSets, maxWaiting, onFault }: PoolOptions) => {
   const waiting: Task[] = []
   /** Workers that can take a job, with the function that gives them one. */
   const idle: Array<(task: Task) => void> = []
@@ -59,7 +62,7 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
     const started = performance.now()
     let worker: ChildProcess
     try {
-      worker = fork(fileURLToPath(new URL("./child.ts", import.meta.url)), [JSON.stringify({ memoryMb: workerMemoryMb, maxAnswer } satisfies WorkerData)], {
+      worker = fork(fileURLToPath(new URL("./child.ts", import.meta.url)), {
         execArgv: [...process.execArgv, "--expose-gc"], // for worker.ts
         serialization: "advanced",
         // Nothing a library prints may reach the logs: it could quote an invoice.
@@ -72,6 +75,8 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
       return
     }
     processes.add(worker)
+    // Not before it has started: one that cannot has no send(), only an "error" that is still to come.
+    worker.once("spawn", () => worker.send({ memoryMb: workerMemoryMb, maxAnswer, customRuleSets } satisfies WorkerData))
     let ready = false
     let readyAt = 0
     /** How long this worker took to start: what it costs to replace it. */

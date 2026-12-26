@@ -129,6 +129,16 @@
       "workerd": "./dist/default-rules-browser.js",
       "node": "./dist/default-rules-node.js",
       "default": "./dist/default-rules-browser.js"
+    },
+    "#peppol-files": {
+      "source": {
+        "node": "./src/peppol-files-node.ts",
+        "default": "./src/peppol-files-browser.ts"
+      },
+      "types": "./dist/peppol-files-node.d.ts",
+      "workerd": "./dist/peppol-files-browser.js",
+      "node": "./dist/peppol-files-node.js",
+      "default": "./dist/peppol-files-browser.js"
     }
   }
 }

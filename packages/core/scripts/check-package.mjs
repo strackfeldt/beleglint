@@ -144,6 +144,17 @@ console.log(again.pdfa, again.fileName)
     assert.match(run("npx", ["--no", "--", "beleglint", "cii.pdf"]), /^cii\.pdf: valid\n/)
   }
 
+  // Reading a directory with the Peppol rules: only in Node, and nothing of Node is in the other builds.
+  writeFileSync(join(dir, "peppol.mjs"), `import { readPeppolRules } from "beleglint/peppol"
+console.log(await readPeppolRules("no-rules").catch((e) => e._tag + ": " + e.message))
+`)
+  assert.equal(run("node", ["peppol.mjs"]), 'beleglint/RuleFileError: "no-rules" does not exist\n')
+  for (const conditions of [[], ["workerd"]]) {
+    // Without external modules: any of Node would fail the build.
+    await build({ absWorkingDir: dir, entryPoints: ["peppol.mjs"], bundle: true, format: "esm", platform: "browser", conditions, outfile: "single.mjs", allowOverwrite: true, logLevel: "error" })
+    assert.match(run("node", ["single.mjs"]), /^beleglint\/RuleFileError: readPeppolRules needs Node\.js/)
+  }
+
   // The command, through the link npm made for it.
   const { version } = JSON.parse(readFileSync(join(core, "package.json"), "utf8"))
   assert.equal(run("npx", ["--no", "--", "beleglint", "--version"]), `${version}\n`)

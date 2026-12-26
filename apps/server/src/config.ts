@@ -17,6 +17,8 @@ export interface Config {
   readonly workers: number
   /** JavaScript heap, and memory outside of it, of one worker. */
   readonly workerMemoryMb: number
+  /** Directory with the rules of OpenPeppol. Without it, Peppol invoices cannot be checked. */
+  readonly peppolRules: string | undefined
 }
 
 export class ConfigError extends Error {}
@@ -41,5 +43,6 @@ export const readConfig = (env: Readonly<Record<string, string | undefined>>): C
     headersMs: Math.min(10_000, transferMs),
     workers: number("BELEGLINT_WORKERS", Math.min(4, availableParallelism()), 1, 256),
     workerMemoryMb: number("BELEGLINT_WORKER_MEMORY_MB", 512, 128, 8192),
+    peppolRules: env.BELEGLINT_PEPPOL_RULES || undefined,
   }
 }

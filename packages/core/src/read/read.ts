@@ -1,4 +1,5 @@
 // The document as an object, without the errors of a particular API: bytes → document → reader.
+import type { Advice } from "../advice.ts"
 import { isPdfInput, parseXml, toBytes, type ParseOptions, type ParseResult } from "../input.ts"
 import { withMissing } from "../lazy.ts"
 import { extractInvoiceFromPdf } from "../pdf/extract.ts"
@@ -19,7 +20,7 @@ export interface Body {
 
 const SYNTAXES: Readonly<Record<string, Syntax>> = { "ubl:Invoice": "ubl-invoice", "cn:CreditNote": "ubl-creditnote", "rsm:CrossIndustryInvoice": "cii" }
 
-export type ReadOutcome = { readonly ok: true; readonly value: ReadResult } | { readonly ok: false; readonly error: string }
+export type ReadOutcome = { readonly ok: true; readonly value: ReadResult } | { readonly ok: false; readonly error: string; readonly advice?: Advice }
 
 /** Like parseInputAsync, but with the names of the other files in a PDF. */
 const parse = async (input: Input, options: ParseOptions): Promise<{ readonly parsed: ParseResult; readonly pdf?: Pick<ReadDocument, "attachment" | "otherFiles"> }> => {
