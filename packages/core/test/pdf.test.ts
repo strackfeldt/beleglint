@@ -367,6 +367,17 @@ describe("embedInvoice()", () => {
       expect(count).toBeGreaterThan(80)
     })
 
+    it("leaves drawings as they are that mean something else on each page", async () => {
+      const xml = await cii()
+      const problems = [{ code: "content", message: "A part of the page content that is used several times does not say which resources it needs." }]
+      for (const name of ["drawing in a drawing, different on two pages", "drawing in a drawing, missing on the second page"]) {
+        const first = await embedInvoice(CASES[name]!, xml, { allowNonConformant: true })
+        expect(first.problems, name).toEqual(problems)
+        // If one of the drawings had been written down for both pages, nothing would be unclear any more.
+        expect((await embedInvoice(first.pdf, xml, { allowNonConformant: true })).problems, name).toEqual(problems)
+      }
+    })
+
     it("keeps drawings whose names mean something elsewhere", async () => {
       const xml = await cii()
       for (const name of ["form named Metadata", "form named Metadata, without a type", "drawings named like parts of a font"]) {

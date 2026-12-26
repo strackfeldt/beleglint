@@ -307,6 +307,9 @@ export class ContentReader {
 
   /** Write the lent resources down, but only what is needed: a font must not end up in its own resources. */
   lendResources() {
+    // What is found here is about several pages.
+    this.page = undefined
+    let unclear = false
     const lent: Array<readonly [owner: PdfDict, resources: PdfDict, needed: PdfDict]> = []
     const known = new Map<string, string>()
     const usersOf = new Map([...this.lent.values()].map(({ resources, users }) => [resources, users]))
@@ -327,7 +330,7 @@ export class ContentReader {
         const missing = values.includes(undefined) && values.some((v) => v !== undefined)
         // Mostly the same object, and following it everywhere takes long if drawings use each other.
         const different = new Map(values.map((v) => [v === undefined ? "" : this.written(v), v ?? null]))
-        if (missing || (different.size > 1 && new Set([...different.values()].map((v) => this.definition(v, known))).size > 1)) this.problem("content", "A part of the page content that is used several times does not say which resources it needs.")
+        if (missing || (different.size > 1 && new Set([...different.values()].map((v) => this.definition(v, known))).size > 1)) unclear = true
         // The one that was read, and not another one that is the same, but whose own drawings were not lent anything.
         const value = this.doc.dict(resources.get(category))?.get(name)
         if (value === undefined) continue
@@ -337,6 +340,8 @@ export class ContentReader {
       }
       lent.push([owner, resources, needed])
     }
+    // Then every page keeps showing what it did, without the label.
+    if (unclear) return void this.problem("content", "A part of the page content that is used several times does not say which resources it needs.")
     // Only now, as the definitions that are compared can contain each other.
     for (const [owner, resources, needed] of lent) {
       resources.clear()
