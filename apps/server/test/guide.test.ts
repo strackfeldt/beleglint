@@ -50,16 +50,22 @@ describe.each([
 
   it("curl", async () => {
     save("invoice.json")
-    const commands = [...guide.matchAll(/^curl .*$/gm)].map(([line]) => here(line!).replace("curl", "curl -sS"))
-    const pipeline = commands.pop()!
+    const commands = [...guide.matchAll(/^curl (.*&&\n)*.*$/gm)].map(([command]) => here(command!).replace("curl", "curl -sS"))
+    const createPdf = commands.pop()!
     const [report, read, created] = commands.map((command) => JSON.parse(run("bash", "-c", command)))
     expect(report).toMatchObject({ valid: false, complete: true })
     expect(read).toMatchObject({ document: { source: "xml" }, unmapped: [] })
     if (!has("jq")) return void console.warn("jq is not installed: the PDF was not created")
-    expect(start("bash", "-c", pipeline)).toMatchObject({ status: 0, stderr: "" })
+    expect(start("sh", "-c", createPdf)).toMatchObject({ status: 0, stderr: "" })
     expect((await readInvoice(readFileSync(join(dir, "zugferd.pdf")))).invoice).toEqual((await readInvoice(cii)).invoice)
-    const failing = pipeline.replace("invoice.xml", "text.txt")
-    expect(start("bash", "-c", failing).stderr).toContain("not well-formed XML")
+    // An error is reported as one, and leaves an existing PDF alone.
+    writeFileSync(join(dir, "zugferd.pdf"), "before")
+    for (const [failing, message] of [[createPdf.replace("invoice.xml", "text.txt"), "not well-formed XML"], [createPdf.replace(server.url, "http://127.0.0.1:1"), "curl"]] as const) {
+      const { status, stderr } = start("sh", "-c", failing)
+      expect(status).toBeGreaterThan(0)
+      expect(stderr).toContain(message)
+      expect(readFileSync(join(dir, "zugferd.pdf"), "utf8")).toBe("before")
+    }
     expect(created).toMatchObject({ totals: { due: "1356.60" }, report: { valid: true } })
   })
 

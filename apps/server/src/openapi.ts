@@ -565,8 +565,10 @@ const file = { schema: {} }
 const raw = { "application/xml": { schema: {}, ...withExamples(["cii"]) }, "application/pdf": file, "application/octet-stream": file }
 
 /** Those of beleglint, which the settings do not change. */
+const drawingLimits =
+  "An invoice that would fill more than 10,000 pages or has a text of more than 5 million characters is refused as `unusable-input` with the reason `size`, if the time or memory limit is not reached first."
 const pdfLimits =
-  "More than 10,000 pages, 1,000 files or 100 MB in one part of a PDF, 200 MB in all parts together, or 5 million characters in one text of the invoice are refused as `unusable-input` with the reason `size`, if the time or memory limit is not reached first."
+  "A PDF with more than 1,000 files, 100 MB in one part or 200 MB in all parts together, once unpacked, is refused as `unusable-input` with the reason `size`, if the time or memory limit is not reached first."
 
 /** More connections are closed at once. */
 export const maxConnections = 1000
@@ -630,7 +632,7 @@ export const describe = (limits: Limits) => {
         post: {
           operationId: "create",
           summary: "Create an invoice, if you like with a ZUGFeRD PDF",
-          description: "Calculates the totals and checks the invoice with the official rules before returning it. With `zugferd`, the answer also has a PDF/A-3 that shows the invoice and contains it.",
+          description: `Calculates the totals and checks the invoice with the official rules before returning it. With \`zugferd\`, the answer also has a PDF/A-3 that shows the invoice and contains it. ${drawingLimits}`,
           requestBody: { required: true, content: content(ref("CreateRequest"), "xrechnung", "zugferd") },
           responses: {
             "200": { description: "The invoice was created and is valid.", content: content(ref("CreatedInvoice"), "created") },
@@ -642,7 +644,7 @@ export const describe = (limits: Limits) => {
         post: {
           operationId: "createPdf",
           summary: "Create a ZUGFeRD PDF from a CII invoice",
-          description: `Draws the invoice and returns it as PDF/A-3 with the file that was sent in it, unchanged. The invoice is not checked: use \`/v1/validate\` for that. ${pdfLimits}`,
+          description: `Draws the invoice and returns it as PDF/A-3 with the file that was sent in it, unchanged. The invoice is not checked: use \`/v1/validate\` for that. ${drawingLimits}`,
           parameters: [{ name: "language", in: "query", required: true, description: "Language of the PDF.", schema: { type: "string", enum: ["de", "en"] } }],
           requestBody: { required: true, description: "The CII invoice itself, as XML. UBL cannot be part of a ZUGFeRD PDF.", content: { "application/xml": raw["application/xml"], "application/octet-stream": file } },
           responses: {

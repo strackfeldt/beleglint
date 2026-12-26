@@ -3,7 +3,7 @@ import { promisify } from "node:util"
 import { deflate } from "node:zlib"
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { nestedPages, pdfOf as pageOf } from "../../../packages/core/test/helpers/pdf-cases.ts"
-import { cii, ciiWith, code, embedRequest, head, invoice, MB, note, sendForever, smallSizes, start, ubl, until, type Running } from "./helpers/server.ts"
+import { cii, ciiWith, code, embedRequest, enoughTime, head, invoice, MB, note, sendForever, smallSizes, start, ubl, until, type Running } from "./helpers/server.ts"
 
 let server: Running
 beforeAll(async () => {
@@ -122,6 +122,14 @@ describe("extreme invoices and PDFs", () => {
   it("survives a page that unpacks to a gigabyte, or draws without an end", async () => {
     expect(await post("/v1/embed", await page(Buffer.alloc(1000 * MB, 32)))).toMatchObject({ status: 422, code: "unusable-input", reason: "size" })
     expect(await post("/v1/embed", await page(Buffer.alloc(90 * MB, "q Q ")))).toMatchObject({ status: 422, code: expect.stringMatching(/^(limit-exceeded|unusable-input)$/) })
+  })
+
+  it("embeds an invoice that it would not draw", async () => {
+    const other = await start(enoughTime) // takes a larger request
+    const xml = ciiWith(note("a".repeat(5_000_001)))
+    expect(await (await other.post("/v1/create-pdf?language=de", xml)).json()).toMatchObject({ error: { code: "unusable-input", reason: "size" } })
+    expect((await other.post("/v1/embed", embedRequest(pageOf("0 0 1 1 re f"), xml))).status).toBe(200)
+    await other.stop()
   })
 
   it("survives a PDF that is deep or has very many objects", async () => {
