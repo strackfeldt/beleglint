@@ -667,6 +667,8 @@ class PdfObjects {
   private readonly failed = new Set<number>()
   /** The same for a scan of the file, which finds objects that the table does not need. */
   private scanFailed: ReadonlySet<number> = new Set()
+  /** What kept `trailer` from using the newest one. The file then shows an earlier version of the document. */
+  skipped: string | undefined
   /** Set if a scan found an object stream that could not be read, and with it the numbers of its objects. */
   private lost = false
 
@@ -736,6 +738,7 @@ class PdfObjects {
       const usable = catalog instanceof Map && catalog.get("Pages") !== undefined
       this.budget.release()
       if (usable) return trailer as PdfDict
+      if (root instanceof PdfRef) this.skipped ??= `object ${root.num}`
     }
     return undefined
   }
@@ -750,6 +753,7 @@ class PdfObjects {
         return new Parser(this.b, budget, offset).value()
       } catch (e) {
         passLimit(e)
+        if (/\s*<</y.test(text.slice(offset, offset + 100))) this.skipped ??= "the trailer"
         return undefined
       }
     }

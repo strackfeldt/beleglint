@@ -293,7 +293,7 @@ const settle = (objects: ReadonlyMap<number, PdfObject>, trailer: PdfDict, isUnr
 }
 
 /** Undefined if the bytes hold no readable catalog. Throws a PdfLimitError if they describe too much. The trailer says whether the file is encrypted. */
-export const openPdf = async (bytes: Uint8Array): Promise<{ readonly doc: PdfDocument; readonly encrypted: boolean; readonly unreadable?: number | undefined } | undefined> => {
+export const openPdf = async (bytes: Uint8Array): Promise<{ readonly doc: PdfDocument; readonly encrypted: boolean; readonly unreadable?: string | undefined } | undefined> => {
   const budget = new Budget(bytes.length)
   const file = await PdfObjects.open(bytes, budget)
   const objects = new Map<number, PdfObject>()
@@ -310,5 +310,5 @@ export const openPdf = async (bytes: Uint8Array): Promise<{ readonly doc: PdfDoc
   if (!trailer) return undefined
   const { trailer: start, unreadable } = settle(objects, trailer, (n) => file.isUnreadable(n))
   if (budget.exceeded) throw budget.exceeded
-  return { doc: new PdfDocument(objects, start, budget, bytes.length), encrypted, unreadable }
+  return { doc: new PdfDocument(objects, start, budget, bytes.length), encrypted, unreadable: file.skipped ?? (unreadable === undefined ? undefined : `object ${unreadable}`) }
 }

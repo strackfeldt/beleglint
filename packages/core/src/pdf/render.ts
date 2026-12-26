@@ -432,6 +432,12 @@ const drawVat = (c: Canvas, v: InvoiceView) => {
 const drawGroups = (c: Canvas, { title: heading, groups, payee }: Section) => {
   const cells = ([label, value]: Pairs[number]): Cells => [{ text: label, x: LEFT, width: 145, grey: true }, { text: value, x: LEFT + 155, width: RIGHT - LEFT - 155 }]
   const several = groups.filter((g) => g.length > 1).length > 1
+  /** On further pages, the beginning of a very long name is enough. All of it would leave no space for what follows. */
+  const again = (): Cells => {
+    const [label, value] = payee!.pair
+    const lines = c.wrap(value, RIGHT - LEFT - 155)
+    return cells([label, lines.length > 4 ? `${lines.slice(0, 3).join("\n")}\n…` : value])
+  }
   groups.forEach((pairs, i) => {
     const rows = pairs.map(cells)
     if (payee && i >= payee.groups) c.header = undefined
@@ -447,7 +453,7 @@ const drawGroups = (c: Canvas, { title: heading, groups, payee }: Section) => {
       // Below the payee, the rest of a long text would look like a part of the name.
       c.row(row, undefined, c.header !== undefined)
       // The first row names the payee itself.
-      if (payee && i < payee.groups) c.header = () => c.row(cells(payee.pair))
+      if (payee && i < payee.groups) c.header = () => c.row(again())
     }
   })
   c.header = undefined

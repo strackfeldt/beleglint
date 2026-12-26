@@ -106,6 +106,21 @@ describe("embedInvoice()", () => {
     expect(await fail(embedInvoice(Buffer.from(update, "latin1"), await cii(), { allowNonConformant: true }))).toMatchObject({ name: "PdfInputError", reason: "pdf", message: expect.stringContaining("object 3") })
   })
 
+  it("rejects an update whose catalog or trailer is damaged, instead of going back to the version before it", async () => {
+    const old = Buffer.from(await makePdf([])).toString("latin1")
+    const start = /startxref\n(\d+)/.exec(old)![1]!
+    const update = (catalog: string, trailer: string, root = "4 0 R") => {
+      const objects = [`4 0 obj\n<< /Type /Catalog /Pages 5 0 R ${catalog} >>\nendobj\n`, "5 0 obj\n<< /Type /Pages /Kids [6 0 R] /Count 1 >>\nendobj\n", "6 0 obj\n<< /Type /Page /Parent 5 0 R /MediaBox [0 0 400 600] >>\nendobj\n"]
+      let at = old.length
+      const table = objects.map((o) => `${String((at += o.length) - o.length).padStart(10, "0")} 00000 n \n`).join("")
+      return Buffer.from(`${old}${objects.join("")}xref\n4 3\n${table}trailer\n<< /Size 9 /Root ${root} /Prev ${start} ${trailer} >>\nstartxref\n${at}\n%%EOF\n`, "latin1")
+    }
+    const xml = await cii()
+    expect(Buffer.from((await embedInvoice(update("", ""), xml)).pdf).toString("latin1")).toContain("[0 0 400 600]")
+    for (const [pdf, part] of [[update("/Bad 1 2", ""), "object 4"], [update("", "/Bad 1 2"), "the trailer"], [update("", "", "99 0 R"), "object 99"]] as const)
+      for (const allowNonConformant of [true, false]) expect(await fail(embedInvoice(pdf, xml, { allowNonConformant })), part).toMatchObject({ name: "PdfInputError", reason: "pdf", message: expect.stringContaining(part) })
+  })
+
   it("never drops content that it cannot read", async () => {
     const xml = await cii()
     const swap = (pdf: Uint8Array, from: string, to: string) => {
@@ -672,6 +687,15 @@ describe("createInvoicePdf()", () => {
     expect(owed(factored, "de")).toBe("Der Käufer schuldet diesen Betrag, zu zahlen an den unten genannten Zahlungsempfänger.")
     expect(owed(negative(factored), "en")).toBe("The amount due is negative: the seller owes the buyer 100.00 EUR.")
     expect(owed(negative(xml.replace(">380<", ">381<")), "en")).toBe("The amount due is negative: the buyer owes 100.00 EUR, to be paid to the payee named below.")
+  })
+
+  it("draws a payee whose name is longer than a page", async () => {
+    for (const count of [5, 83, 400]) {
+      const name = Array.from({ length: count }, (_, i) => `Unit${i}`)
+      const texts = (await drawn((await cii(minimal)).replace("<ram:SpecifiedTradeSettlementPaymentMeans>", `<ram:PayeeTradeParty><ram:Name>${name.join("\n")}</ram:Name></ram:PayeeTradeParty>$&`))).flat().map((p) => p.text)
+      for (const unit of name) expect(texts, `${count} ${unit}`).toContain(unit)
+      expect(texts).toContain("IBAN")
+    }
   })
 
   it("shows the payee as missing if only details such as an address are known", async () => {

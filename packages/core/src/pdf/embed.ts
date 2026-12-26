@@ -46,7 +46,7 @@ export const embedInvoice = async (pdf: Uint8Array | ArrayBuffer, xml: Input, op
   const opened = await openPdf(bytes).catch((e: unknown) => tooLarge(e instanceof PdfLimitError ? e : undefined))
   if (opened?.encrypted) throw new PdfInputError("encrypted", "The PDF is encrypted. Remove the encryption first; PDF/A does not allow it.")
   if (!opened) throw new PdfInputError("pdf", "The PDF is damaged and could not be read.")
-  if (opened.unreadable !== undefined) throw new PdfInputError("pdf", `The PDF is damaged: a part of it (object ${opened.unreadable}) could not be read, and its content would be lost.`)
+  if (opened.unreadable !== undefined) throw new PdfInputError("pdf", `The PDF is damaged: a part of it (${opened.unreadable}) could not be read, and its content would be lost.`)
   try {
     return await finish(opened.doc, invoice, options)
   } catch (e) {
