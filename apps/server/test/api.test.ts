@@ -98,8 +98,14 @@ describe("/v1/validate", () => {
     expect(ruleSet).toMatchObject({ id: "en16931-ubl-invoice", version: "1.3.17", selection: "manual" })
   })
 
+  it("says if there are no rules for the date", async () => {
+    const old = await body(await server.validate(ubl, "?date=1999-01-01"))
+    expect(old).toMatchObject({ valid: true, ruleSet: { notInForce: { date: "1999-01-01", validFrom: expect.any(String) } } })
+    expect((await body(await server.validate(ubl, "?date=2026-12-31"))).ruleSet).not.toHaveProperty("notInForce")
+  })
+
   it("does not ignore a wrong option", async () => {
-    for (const query of ["?ruleset=en16931-ubl-invoice", "?date=31.12.2026", "?date=2026-02-30", "?date=2026-01-01&date=2026-01-02", "?ruleSet="])
+    for (const query of ["?ruleset=en16931-ubl-invoice", "?date=31.12.2026", "?date=2026-02-30", "?date=0000-01-01", "?date=2026-01-01&date=2026-01-02", "?ruleSet="])
       expect(await failed(await server.validate(ubl, query)), query).toMatchObject({ code: "bad-request" })
     expect(await failed(await server.validate(ubl, "?ruleSet=nonsense"))).toMatchObject({ code: "unknown-rule-set", message: expect.stringContaining("xrechnung-cii@") })
   })

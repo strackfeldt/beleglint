@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { CircleAlertIcon, CircleCheckIcon, CircleXIcon, FileInputIcon, FileOutputIcon, InfoIcon, PlusIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 import { accountingProfileOf, accountingText } from "@beleglint/docs/src/lib/accounting-profiles.ts"
+import { notInForceText } from "@beleglint/docs/src/lib/rules-in-force.ts"
 import type { CheckResult, PreparedPdf, Report, RuleSet } from "../shared/types"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -154,6 +155,7 @@ function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: Read
   const { path, options, result } = item
   const c = t.check
   const profile = result?.ok ? accountingProfileOf(result.report) : undefined
+  const notInForce = result?.ok ? notInForceText(result.report, locale) : undefined
   // Belongs to one check and one language. After another one, or for another file, a late answer is out of date.
   const [pdf, setPdf] = useState<{ readonly of: CheckResult; readonly language: string; readonly prepared?: PreparedPdf }>()
   const shown = pdf?.of === result && pdf?.language === locale ? pdf : undefined
@@ -217,6 +219,7 @@ function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: Read
                 </span>
               </p>
             )}
+            {notInForce && <p className="text-muted-foreground select-text">{notInForce}</p>}
           </div>
           {/* Always there, because screen readers only announce changes inside a region they know. */}
           <p role="status" className="sr-only">
@@ -367,7 +370,7 @@ function RuleChoice({ ruleSets, options, onChange }: { ruleSets: ReadonlyArray<R
       </Field>
       <Field>
         <FieldLabel htmlFor="rule-date">{c.date}</FieldLabel>
-        <Input id="rule-date" type="date" value={options.date} onChange={(e) => onChange({ ...options, date: e.target.value })} />
+        <Input id="rule-date" type="date" max="9999-12-31" value={options.date} onChange={(e) => onChange({ ...options, date: e.target.value })} />
       </Field>
     </div>
   )

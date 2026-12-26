@@ -47,7 +47,7 @@ export const createMcpServer = ({ version, engine, openDraft, onCall }: McpHost)
     "check_invoice",
     {
       title: "Check an invoice",
-      description: "Check an e-invoice with the official rules. Give the path of an XML or ZUGFeRD/Factur-X PDF file, or the XML itself. The invoice is only a pass if valid is true.",
+      description: "Check an e-invoice with the official rules. Give the path of an XML or ZUGFeRD/Factur-X PDF file, or the XML itself. The invoice is only a pass if valid is true. If there is rulesNotInForce, beleglint has no rules for that date and used the nearest ones: tell the user.",
       inputSchema: {
         path: z.string().optional().describe("Absolute path of a .xml or .pdf file"),
         xml: z.string().optional().describe("The invoice XML, instead of path"),
@@ -63,7 +63,7 @@ export const createMcpServer = ({ version, engine, openDraft, onCall }: McpHost)
         const result = await engine.validate(input, { ...(ruleSet ? { ruleSet } : {}), ...(date ? { date } : {}) })
         if (!result.ok) return answer({ error: result.error }, true)
         const { valid, complete, counts, findings, omittedFindings, problems, omittedProblems, document, ruleSet: used } = result.report
-        return answer({ valid, complete, ruleSet: used && `${used.id}@${used.version}`, document, counts, findings, omittedFindings, problems, omittedProblems })
+        return answer({ valid, complete, ruleSet: used && `${used.id}@${used.version}`, rulesNotInForce: used?.notInForce, document, counts, findings, omittedFindings, problems, omittedProblems })
       })(),
   )
 

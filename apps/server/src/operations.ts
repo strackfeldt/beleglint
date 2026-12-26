@@ -41,7 +41,7 @@ const only = (given: Iterable<string>, known: ReadonlyArray<string>, what: strin
   }
 }
 
-const isDate = (text: string) => /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().startsWith(text)
+const isDate = (text: string) => /^(?!0000)\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().startsWith(text)
 
 const validate: Operation = async (body, query) => {
   only(query.keys(), ["ruleSet", "date"], "query parameter")

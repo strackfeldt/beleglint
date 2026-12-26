@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react"
 import type { Finding, Report } from "beleglint"
 import { localize, type Locale } from "@/lib/i18n"
-import { ProfileNote } from "./profile-note"
+import { NotInForceNote, ProfileNote } from "./profile-note"
 import { bySeverity } from "./severity"
 import { text, type CheckerText } from "./text"
 
@@ -54,6 +54,7 @@ export function Findings(props: FindingsProps) {
     <>
       <Verdict kind={verdict} title={t.verdicts[verdict]} text={`${countsOf(props.report, t) || t.noFindings}${verdict === "incomplete" ? `. ${t.incomplete}` : ""}`} />
       <ProfileNote report={props.report} locale={props.locale} />
+      <NotInForceNote report={props.report} locale={props.locale} />
       <FindingList {...props} />
     </>
   )

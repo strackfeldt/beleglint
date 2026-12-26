@@ -29,6 +29,8 @@ const check = (bytes: Uint8Array) =>
 
 Provide the layer once, at the edge of your program, so compiled rules are kept. `RuleFiles` has one function per source: `fromPackage()` for Node, `fromUrl(url)`, `fromMemory(manifest, files)` and `fromSource(source)`.
 
+A wrong option, such as a `date` that does not exist, is a defect and not a typed error.
+
 `createInvoice` from this entry returns an Effect, too. It needs the `Validator` service and fails with an `InvoiceInputError` or `InvoiceRejectedError`:
 
 ```ts
