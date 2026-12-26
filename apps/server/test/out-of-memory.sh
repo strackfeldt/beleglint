@@ -31,7 +31,10 @@ valid() {
   done
 }
 test "$(valid)" = true
-test "$(curl -s --max-time 60 --data-binary @"$work/large.pdf" "http://$(docker port "$name" 8080)/v1/validate" | jq -r .error.code)" = limit-exceeded
+answer=$(curl -sS --max-time 60 --data-binary @"$work/large.pdf" "http://$(docker port "$name" 8080)/v1/validate" 2>&1 || true)
+echo "${answer:0:500}"
+docker logs "$name"
+test "$(jq -r .error.code <<<"$answer")" = limit-exceeded
 test "$(valid)" = true
 restarts=$(docker inspect -f '{{.RestartCount}}' "$name")
 echo "restarts: $restarts"
