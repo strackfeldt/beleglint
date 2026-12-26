@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "installCommand": "pnpm install --frozen-lockfile",
-  "buildCommand": "pnpm --filter \"@beleglint/docs...\" build",
+  "buildCommand": "OPERATOR_TEST_VALUES= pnpm --filter \"@beleglint/docs...\" build",
   "ignoreCommand": "sh scripts/skip-preview.sh",
   "git": { "deploymentEnabled": { "changeset-release/*": false } },
   "headers": [

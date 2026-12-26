@@ -8,7 +8,7 @@ import { source } from "@/lib/source"
 export default function sitemap(): MetadataRoute.Sitemap {
   const url = (path: string) => new URL(path, siteUrl).href
   return i18n.languages.flatMap((locale) => [
-    ...[...["/", "/batch", "/viewer"].map((path) => localize(locale, path)), ...source.getPages(locale).map((page) => page.url)].map((path) => ({ url: url(path) })),
+    ...[...["/", "/batch", "/viewer", "/legal-notice", "/privacy"].map((path) => localize(locale, path)), ...source.getPages(locale).map((page) => page.url)].map((path) => ({ url: url(path) })),
     ...["/rules", ...rules.map((rule) => `/rules/${rule.id}`)].map((path) => ({ url: url(localize(locale, path)), lastModified: syncedAt })),
   ])
 }

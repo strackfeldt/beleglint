@@ -59,3 +59,7 @@ jobs:
       - run: pnpm --filter @beleglint/desktop build
       - run: pnpm --filter @beleglint/docs test
       - run: pnpm --filter @beleglint/docs build
+        env:
+          # The real details of the legal notice are only needed for deployment, and Vercel refuses this. The build
+          # also checks that every page links to the legal notice and is marked as a test build.
+          OPERATOR_TEST_VALUES: "1"
