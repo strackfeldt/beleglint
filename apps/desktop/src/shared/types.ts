@@ -1,8 +1,13 @@
 // What the window and the main process say to each other.
 import type { Report, RuleSet, ValidateOptions } from "beleglint"
 import type { InvoiceIssue, InvoiceTotals } from "beleglint/create"
+import type { PdfInputError, PdfProblem } from "beleglint/pdf"
+import type { Difference } from "beleglint/read"
+import type { Topic } from "@beleglint/docs/src/components/viewer/payment.ts"
+import type { Refusal } from "@beleglint/docs/src/components/viewer/pdf.ts"
+import type { Locale } from "./decimal.ts"
 
-export type { InvoiceIssue, InvoiceTotals, Report, RuleSet, ValidateOptions }
+export type { Difference, InvoiceIssue, InvoiceTotals, PdfProblem, Refusal, Report, RuleSet, ValidateOptions }
 
 export type Syntax = "ubl" | "cii"
 
@@ -19,14 +24,79 @@ export type CheckResult = { readonly ok: true; readonly report: Report } | { rea
 
 export type CreateResult =
   | { readonly status: "created"; readonly xml: string; readonly totals: InvoiceTotals; readonly issues: ReadonlyArray<InvoiceIssue> }
-  /** The input is wrong, or an official rule rejects the invoice. */
-  | { readonly status: "rejected"; readonly message: string; readonly issues: ReadonlyArray<InvoiceIssue> }
-  | { readonly status: "failed"; readonly message: string }
+  | Rejected
+  | Failed
+
+/** The input is wrong, or an official rule rejects the invoice. */
+export interface Rejected {
+  readonly status: "rejected"
+  readonly message: string
+  readonly issues: ReadonlyArray<InvoiceIssue>
+}
+export interface Failed {
+  readonly status: "failed"
+  readonly message: string
+}
+
+/** How a new invoice is saved. `pages` is the path of a PDF of the user. */
+export type Format = { readonly syntax: Syntax } | { readonly language: Locale } | { readonly pages: string }
+
+export interface WrittenPdf {
+  readonly status: "written"
+  readonly pdf: Uint8Array
+  /** What had to be changed in the user's PDF, in English. */
+  readonly changes: ReadonlyArray<string>
+  /** What ZUGFeRD does not allow in it, in English. */
+  readonly warnings: ReadonlyArray<string>
+}
+export interface UnsuitablePdf {
+  readonly status: "unsuitable"
+  /** `read`: the file could not be opened. `conformance`: it cannot become PDF/A-3, and `problems` says why. */
+  readonly reason: PdfInputError["reason"] | "read" | "conformance"
+  readonly message: string
+  readonly problems: ReadonlyArray<PdfProblem>
+}
+/** Why there is no PDF: the invoice cannot be in one, or not in this one. */
+export type NoPdf = { readonly status: "refused"; readonly refusal: Refusal } | UnsuitablePdf
+
+export interface OpenQuestion {
+  readonly topic: Topic
+  readonly kind: "conflict" | "invalid" | "unknown"
+}
+/** What a UBL invoice loses or changes as CII. */
+export interface Converted {
+  readonly differences: ReadonlyArray<Difference>
+  /** What the original leaves open about the payment; the new file cannot say that. */
+  readonly questions: ReadonlyArray<OpenQuestion>
+  /** What the new file says differently about the payment. */
+  readonly changed: ReadonlyArray<Topic>
+  readonly specification?: { readonly before?: string; readonly after?: string }
+  /** About the converted invoice. */
+  readonly report: Report
+}
+export interface ReadyPdf extends Omit<WrittenPdf, "status"> {
+  readonly status: "ready"
+  /** Whether files are attached, which the drawn pages only name. */
+  readonly hasFiles: boolean
+  /** Missing if the invoice goes into the PDF as it is. */
+  readonly converted?: Converted
+}
+export type PreparedPdf =
+  | ReadyPdf
+  | { readonly status: "unchecked"; readonly error: CheckError }
+  | { readonly status: "invalid"; readonly report: Report; readonly isConverted: boolean }
+  /** The invoice cannot be written as CII. */
+  | { readonly status: "impossible"; readonly issues: ReadonlyArray<Pick<InvoiceIssue, "path" | "message">>; readonly differences: ReadonlyArray<Difference> }
+  | NoPdf
+  | Failed
+
+export type FileResult = { readonly status: "saved"; readonly path: string } | { readonly status: "cancelled" } | Failed
 
 export type SaveResult =
-  | { readonly status: "saved"; readonly path: string; readonly issues: ReadonlyArray<InvoiceIssue> }
-  | { readonly status: "cancelled" }
-  | Exclude<CreateResult, { status: "created" }>
+  | (Extract<FileResult, { status: "saved" }> & { readonly issues: ReadonlyArray<InvoiceIssue> } & Pick<WrittenPdf, "changes" | "warnings">)
+  | Exclude<FileResult, { status: "saved" }>
+  | Rejected
+  | NoPdf
 
 /** Totals of the lines that are complete so far. */
 export interface Preview {
@@ -66,7 +136,14 @@ export interface Api {
   readonly check: (path: string, options: ValidateOptions) => Promise<CheckResult>
   readonly ruleSets: () => Promise<ReadonlyArray<RuleSet>>
   readonly preview: (draft: Draft) => Promise<Preview>
-  readonly save: (draft: Draft, syntax: Syntax) => Promise<SaveResult>
+  /** Checks the draft and asks where to save it. */
+  readonly save: (draft: Draft, format: Format, locale: Locale) => Promise<SaveResult>
+  /** Asks for the PDF whose pages an invoice gets. */
+  readonly pickPages: () => Promise<string | undefined>
+  /** Makes a ZUGFeRD PDF from an XML invoice, without saving it. */
+  readonly preparePdf: (path: string, language: Locale) => Promise<PreparedPdf>
+  /** Asks where to save the PDF made from the invoice at `path`. */
+  readonly savePdf: (path: string, pdf: Uint8Array, locale: Locale) => Promise<FileResult>
   readonly showInFolder: (path: string) => Promise<void>
   readonly mcp: () => Promise<McpState>
   readonly setMcpEnabled: (enabled: boolean) => Promise<McpState>
