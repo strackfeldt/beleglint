@@ -448,6 +448,8 @@ describe("embedInvoice()", () => {
     }
     expect(await reason(new TextEncoder().encode("hello"), xml)).toEqual(["pdf", "The file is not a PDF."])
     expect(await reason(pdf, ubl)).toEqual(["xml", expect.stringContaining("UBL")])
+    expect(await reason(pdf, "%PDF-1.7")).toEqual(["xml", "The invoice must be given as XML, but this file is a PDF."])
+    expect(await fail(createInvoicePdf(pdf, { language: "de" }))).toMatchObject({ reason: "xml", message: "The invoice must be given as XML, but this file is a PDF." })
     expect(await reason(pdf, "<a/>")).toEqual(["xml", expect.stringContaining("not a CII invoice")])
     expect(await reason(pdf, "<a>")).toEqual(["xml", expect.stringContaining("could not be read")])
     expect(await reason(pdf, xml.replace(XRECHNUNG, "urn:other"))).toEqual(["xml", expect.stringContaining("urn:other")])

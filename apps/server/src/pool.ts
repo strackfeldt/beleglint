@@ -1,6 +1,9 @@
-// Worker threads that take one job each. A thread that takes too long, needs too much memory or
-// fails in an unexpected way is replaced; only its own job is lost.
-import { Worker } from "node:worker_threads"
+// Workers that take one job each. One that takes too long, needs too much memory or fails in an
+// unexpected way is replaced; only its own job is lost. Each is a process of its own (child.ts): when
+// memory runs out, V8 may end the whole process, whatever limits a thread has.
+import { type ChildProcess, fork } from "node:child_process"
+import { once } from "node:events"
+import { fileURLToPath } from "node:url"
 import type { CustomRuleSet } from "beleglint"
 import { ApiError } from "./errors.ts"
 import type { Job, Message, WorkerData } from "./worker.ts"
@@ -29,7 +32,7 @@ interface Task {
   readonly resolve: (answer: Answer) => void
   readonly reject: (error: ApiError) => void
   timer?: NodeJS.Timeout
-  /** Set once a thread has it: nobody waits for the answer any more. */
+  /** Set once a worker has it: nobody waits for the answer any more. */
   abandon?: () => void
 }
 
@@ -37,11 +40,11 @@ const RESTART_MS = 1000
 
 export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer, customRuleSets, maxWaiting, onFault }: PoolOptions) => {
   const waiting: Task[] = []
-  /** Threads that can take a job, with the function that gives them one. */
+  /** Workers that can take a job, with the function that gives them one. */
   const idle: Array<(task: Task) => void> = []
-  const threads = new Set<Worker>()
+  const processes = new Set<ChildProcess>()
   let closed = false
-  /** Threads that have started and can work, or are working. */
+  /** Workers that have started and can work, or are working. */
   let alive = 0
 
   const busy = () => new ApiError("busy", "The server is busy. Try again in a moment.")
@@ -57,34 +60,28 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
   const start = () => {
     if (closed) return
     const started = performance.now()
-    const worker = new Worker(new URL("./worker.ts", import.meta.url), {
-      workerData: { memoryMb: workerMemoryMb, maxAnswer, customRuleSets } satisfies WorkerData,
-      // At the limit, Node gives a thread 16 MB more to end in. If one step needs more, V8 ends the whole
-      // process. Moving new objects to the old ones is such a step, so there must be less than that of them.
-      // Before Node 26, a single huge array can still do it; the guide says so.
-      resourceLimits: { maxOldGenerationSizeMb: workerMemoryMb, maxYoungGenerationSizeMb: 8 },
+    const worker = fork(fileURLToPath(new URL("./child.ts", import.meta.url)), {
+      serialization: "advanced",
       // Nothing a library prints may reach the logs: it could quote an invoice.
-      stdout: true,
-      stderr: true,
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
     })
-    worker.stdout.resume()
-    worker.stderr.resume()
-    threads.add(worker)
+    processes.add(worker)
+    worker.send({ memoryMb: workerMemoryMb, maxAnswer, customRuleSets } satisfies WorkerData)
     let ready = false
-    /** How long this thread took to start: what it costs to replace it. */
+    /** How long this worker took to start: what it costs to replace it. */
     let startMs = 0
     let current: Task | undefined
     let ended = false
 
-    /** The thread is gone or must go: answer its job and start another one. */
+    /** The worker is gone or must go: answer its job and start another one. */
     const replace = (reason: ApiError) => {
       ended = true
-      threads.delete(worker)
+      processes.delete(worker)
       const at = idle.indexOf(take)
       if (at >= 0) idle.splice(at, 1)
       clearTimeout(current?.timer)
       current?.reject(reason)
-      void worker.terminate()
+      worker.kill("SIGKILL")
       if (ready) {
         alive--
         start()
@@ -101,19 +98,19 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
       const taken = performance.now()
       current = task
       task.timer = setTimeout(() => replace(new ApiError("limit-exceeded", `Processing the request takes longer than the allowed ${timeoutMs / 1000} seconds.`)), timeoutMs)
-      // Most work is done sooner than a new thread is ready, so it may run for as long as that would
+      // Most work is done sooner than a new worker is ready, so it may run for as long as that would
       // take. Clients that keep leaving therefore cost at most twice the time of a start each.
       task.abandon = () => {
         if (current !== task || ended) return
         clearTimeout(task.timer)
         task.timer = setTimeout(() => replace(busy()), Math.max(0, Math.min(startMs, timeoutMs) - (performance.now() - taken)))
       }
-      worker.postMessage(task.job, [task.job.body.buffer])
+      worker.send(task.job)
     }
 
     worker.on("message", (message: Message) => {
       if (ended) return
-      if ("exhausted" in message) return exhausted()
+      if ("exhausted" in message) return ready ? exhausted() : internal("worker: not enough memory to start")
       if ("trace" in message) return internal(message.trace)
       if ("ready" in message) {
         ready = true
@@ -127,14 +124,14 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
       idle.push(take)
       next()
     })
-    // The message of an error may quote the invoice, so only its code is passed on.
-    worker.on("error", (e: NodeJS.ErrnoException) => (e.code === "ERR_WORKER_OUT_OF_MEMORY" && ready ? exhausted() : internal(`worker: ${e.code ?? e.constructor.name}`)))
-    worker.on("exit", (code) => internal(`worker: exit code ${code}`))
+    // Out of memory: V8 aborts, and the system kills. We do so only after `ended`.
+    worker.on("exit", (code, signal) => (ready && (signal === "SIGABRT" || signal === "SIGKILL" || code === 134) ? exhausted() : internal(`worker: ${signal ?? `exit code ${code}`}`)))
+    worker.on("error", (e: NodeJS.ErrnoException) => internal(`worker: ${e.code ?? e.constructor.name}`))
   }
   for (let i = 0; i < size; i++) start()
 
   return {
-    /** Takes the body: its buffer is moved to the thread. Rejects with an ApiError. */
+    /** Rejects with an ApiError. */
     run: (job: Job, signal: AbortSignal): Promise<Answer> =>
       new Promise((resolve, reject) => {
         if (waiting.length >= maxWaiting || signal.aborted) return reject(busy())
@@ -151,11 +148,11 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
         waiting.push(task)
         next()
       }),
-    /** Whether any thread is ready. It is not while the only one is being replaced, or if threads cannot start, for example because rule files are missing. */
+    /** Whether any worker is ready. It is not while the only one is being replaced, or if they cannot start, for example because rule files are missing. */
     healthy: () => alive > 0,
     close: async () => {
       closed = true
-      await Promise.all([...threads].map((t) => t.terminate()))
+      await Promise.all([...processes].map((p) => (p.kill("SIGKILL") ? once(p, "exit") : undefined)))
     },
   }
 }

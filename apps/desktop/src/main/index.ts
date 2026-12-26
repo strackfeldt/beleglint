@@ -1,11 +1,13 @@
-import { writeFile } from "node:fs/promises"
-import { basename, join } from "node:path"
+import { basename, dirname, extname, join } from "node:path"
 import { app, BrowserWindow, dialog, ipcMain, session, shell } from "electron"
-import type { CheckResult, Draft, SaveResult, Syntax, ValidateOptions } from "../shared/types.ts"
+import type { Locale } from "../shared/decimal.ts"
+import type { CheckResult, Draft, FileResult, Format, PreparedPdf, SaveResult, ValidateOptions } from "../shared/types.ts"
 import { engine } from "./engine-client.ts"
-import { expand, readInvoice } from "./files.ts"
+import { expand, readInvoice, readPdf } from "./files.ts"
 import { createMcp } from "./mcp.ts"
+import type { PageSource } from "./pdf.ts"
 import { preview } from "./preview.ts"
+import { saveAs } from "./save.ts"
 import { createUpdates } from "./updates.ts"
 
 const WEBSITE = "https://beleglint.tstr.app/"
@@ -64,21 +66,40 @@ const check = async (path: string, options: ValidateOptions): Promise<CheckResul
   return engine.validate(bytes, options).catch((e: Error) => ({ ok: false, error: { kind: "other", message: e.message } }))
 }
 
-const save = async (draft: Draft, syntax: Syntax): Promise<SaveResult> => {
-  const result = await engine.create(draft, syntax).catch((e: Error) => ({ status: "failed" as const, message: e.message }))
-  if (result.status !== "created" || !window) return result.status === "created" ? { status: "cancelled" } : result
+const failed = (e: Error) => ({ status: "failed" as const, message: e.message })
+
+const save = async (draft: Draft, format: Format, locale: Locale): Promise<SaveResult> => {
   const name = String(draft.number).replace(/[^\p{L}\p{N}._-]+/gu, "-")
-  const { canceled, filePath } = await dialog.showSaveDialog(window, {
-    defaultPath: join(app.getPath("documents"), `${name}.xml`),
-    filters: [{ name: "XML", extensions: ["xml"] }],
-  })
-  if (canceled || !filePath) return { status: "cancelled" }
-  try {
-    await writeFile(filePath, result.xml)
-  } catch (e) {
-    return { status: "failed", message: `${basename(filePath)}: ${(e as Error).message}` }
+  const ask = (extension: string, content: string | Uint8Array, sources?: ReadonlyArray<string>): Promise<FileResult> =>
+    window ? saveAs(window, join(app.getPath("documents"), `${name}.${extension}`), content, locale, sources) : Promise.resolve({ status: "cancelled" })
+
+  if ("syntax" in format) {
+    const result = await engine.create(draft, format.syntax).catch(failed)
+    if (result.status !== "created") return result
+    const file = await ask("xml", result.xml)
+    return file.status === "saved" ? { ...file, issues: result.issues, changes: [], warnings: [] } : file
   }
-  return { status: "saved", path: filePath, issues: result.issues }
+  let pages: PageSource
+  try {
+    pages = "pages" in format ? { pdf: await readPdf(format.pages) } : format
+  } catch (e) {
+    return { status: "unsuitable", reason: "read", message: (e as Error).message, problems: [] }
+  }
+  const result = await engine.createPdf(draft, pages).catch(failed)
+  if (result.status !== "written") return result
+  const file = await ask("pdf", result.pdf, "pages" in format ? [format.pages] : [])
+  return file.status === "saved" ? { ...file, issues: result.issues, changes: result.changes, warnings: result.warnings } : file
+}
+
+/** Reads the file again: the PDF must be about what is on the disk now, not about what was checked before. */
+const preparePdf = async (path: string, language: Locale): Promise<PreparedPdf> => {
+  let bytes
+  try {
+    bytes = await readInvoice(path)
+  } catch (e) {
+    return { status: "unchecked", error: { kind: "ReadError", message: (e as Error).message } }
+  }
+  return engine.preparePdf(bytes, { language }).catch(failed)
 }
 
 const handlers = {
@@ -92,6 +113,14 @@ const handlers = {
   ruleSets: engine.ruleSets,
   preview,
   save,
+  pickPages: async () => {
+    if (!window) return undefined
+    const { filePaths } = await dialog.showOpenDialog(window, { properties: ["openFile"], filters: [{ name: "PDF", extensions: ["pdf"] }] })
+    return filePaths[0]
+  },
+  preparePdf,
+  savePdf: (path: string, pdf: Uint8Array, locale: Locale): FileResult | Promise<FileResult> =>
+    window ? saveAs(window, join(dirname(path), `${basename(path, extname(path))}-zugferd.pdf`), pdf, locale, [path]) : { status: "cancelled" },
   showInFolder: (path: string) => shell.showItemInFolder(path),
   mcp: mcp.state,
   setMcpEnabled: mcp.setEnabled,

@@ -11,10 +11,10 @@ Baue das Image und starte es:
 
 ```sh
 docker build -t beleglint-server -f apps/server/Dockerfile https://github.com/strackfeldt/beleglint.git
-docker run -d --name beleglint --restart unless-stopped --read-only --cap-drop ALL --memory 3g -p 127.0.0.1:8080:8080 beleglint-server
+docker run -d --name beleglint --restart unless-stopped --read-only --cap-drop ALL --memory 4g -p 127.0.0.1:8080:8080 beleglint-server
 ```
 
-Das Image gibt es für amd64 und arm64. Es läuft ohne Root-Rechte und hat einen Health-Check. Behalte `--memory` und `--restart` bei: Eine bösartige Datei kann den Speicher aufbrauchen. Der Container wird dann an dieser Grenze beendet und startet neu.
+Das Image gibt es für amd64 und arm64. Es läuft ohne Root-Rechte und hat einen Health-Check. Behalte `--memory` und `--restart` bei: Eine bösartige Datei kann den Speicher aufbrauchen, und diese Grenze schützt die anderen Programme auf dem Rechner. [Was dann passiert](#einstellungen)
 
 > **Der Server hat keine Anmeldung.** Wer ihn erreicht, kann ihn benutzen. Lass ihn in deinem eigenen Netz oder setze einen Proxy mit Anmeldung und TLS davor. Durch `127.0.0.1:` im Befehl oben ist er nur von diesem Rechner aus erreichbar.
 
@@ -226,7 +226,7 @@ docker run --rm --user "$(id -u)" -v ./peppol-rules:/rules beleglint-server node
 Starte den Server dann mit den Regeln. Entferne vorher den Container aus Schritt 1 (`docker rm -f beleglint`):
 
 ```sh
-docker run -d --name beleglint --restart unless-stopped --read-only --cap-drop ALL --memory 3g -p 127.0.0.1:8080:8080 -v ./peppol-rules:/rules:ro -e BELEGLINT_PEPPOL_RULES=/rules beleglint-server
+docker run -d --name beleglint --restart unless-stopped --read-only --cap-drop ALL --memory 4g -p 127.0.0.1:8080:8080 -v ./peppol-rules:/rules:ro -e BELEGLINT_PEPPOL_RULES=/rules beleglint-server
 ```
 
 Sende Peppol-Rechnungen wie alle anderen an `/v1/validate`. `ruleSet.version` im Prüfbericht ist die [Version der Regeln](/de/docs/peppol#versionen). Sie endet auf `-modified` oder `-unverified`, wenn die Datei keine ist, die OpenPeppol veröffentlicht hat und beleglint kennt.
@@ -248,10 +248,10 @@ Schlägt eine Anfrage fehl, ist die Antwort `{ "error": { "code", "message" } }`
 | 408 | `request-timeout` | Das Senden der Anfrage hat zu lange gedauert |
 | 413 | `too-large` | Die Datei ist größer als erlaubt |
 | 422 | `not-an-invoice`, `no-matching-rules` | Die Datei lässt sich nicht prüfen, siehe [Fehler](/de/docs/errors) |
-| 422 | `invalid-input`, `rejected` | Die Rechnung lässt sich nicht erstellen; `issues` nennt die Felder |
+| 422 | `invalid-input`, `rejected` | Die Rechnung lässt sich nicht erstellen; `issues` nennt die Felder. Bei `invalid-input` sind es höchstens 10.000, und `omittedIssues` sagt, wie viele es noch gibt |
 | 422 | `unusable-input` | Aus dieser Datei lässt sich das PDF nicht erstellen; `reason` [nennt den Grund](/de/docs/pdf#fehler) |
 | 422 | `not-pdfa` | Dein PDF kann nicht PDF/A-3 werden; `problems` nennt die Gründe |
-| 422 | `limit-exceeded` | Die Verarbeitung braucht zu viel Zeit oder Speicher, oder die Antwort wäre mehr als fünfmal so groß wie die größte Anfrage |
+| 422 | `limit-exceeded` | Die Verarbeitung braucht zu viel Zeit oder Speicher, oder die Antwort wäre mehr als fünfmal so groß wie die größte Anfrage. Auch JSON mit mehr als 1.000.000 Werten (Listen, Objekte und alles darin), egal wie groß |
 | 431 | `headers-too-large` | Adresse und Header sind größer als 16 KB |
 | 500 | `internal` | Ein Fehler im Server. Bitte [melde ihn](https://github.com/strackfeldt/beleglint/issues). |
 | 503 | `busy` | Zu viele Anfragen auf einmal, oder der Server startet gerade. Versuch es gleich noch einmal. |
@@ -276,7 +276,9 @@ Umgebungsvariablen, zum Beispiel `docker run -e BELEGLINT_WORKERS=2 …`:
 | `BELEGLINT_PEPPOL_RULES` | keine | Verzeichnis mit den Regeln für [Peppol](#peppol) |
 | `BELEGLINT_HOST`, `BELEGLINT_PORT` | `127.0.0.1`, 8080 | Adresse außerhalb des Containers. Im Container lässt du beide unverändert. |
 
-Bei kleinen Rechnungen braucht der Server etwa 200 MB. Plane für sehr große und für PDFs etwa 700 MB je Worker ein. `BELEGLINT_WORKER_MEMORY_MB` ist keine Garantie: Eine bösartige Datei kann mehr belegen, bevor der Worker beendet wird. Sicher ist nur die Grenze des Containers (`--memory`). Wird sie erreicht, beendet das System den Server, laufende Anfragen gehen verloren, und `--restart` startet ihn neu.
+Mit vier Workern und kleinen Rechnungen braucht der Server etwa 400 MB, mit den Peppol-Regeln etwa 120 MB mehr. Plane für sehr große Rechnungen, PDFs und bösartige Dateien etwa 900 MB je Worker ein. `BELEGLINT_WORKER_MEMORY_MB` ist keine Garantie: Eine Datei kann mehr belegen, bevor der Worker beendet wird. Sicher ist nur die Grenze des Containers (`--memory`).
+
+Jeder Worker ist ein eigener Prozess. Geht ihm der Speicher aus oder erreicht der Container seine Grenze, wird in der Regel nur dieser Worker beendet und ersetzt, und seine Anfrage bekommt `limit-exceeded`. Anfragen in anderen Workern laufen weiter. Es ist nicht auszuschließen, dass das System an der Grenze des Containers den Server selbst beendet, und Kubernetes kann dann alle Prozesse eines Containers beenden. In diesem Fall gehen laufende Anfragen verloren. Betreibe ihn deshalb immer so, dass er automatisch neu startet.
 
 ## Was mit den Rechnungen passiert
 
@@ -296,7 +298,7 @@ pnpm --filter @beleglint/server start
 
 Er ist dann nur unter `127.0.0.1` erreichbar.
 
-Vor Node 26 kann eine bösartige Datei, die den Speicher eines Workers aufbraucht, in seltenen Fällen den ganzen Server beenden. Betreibe ihn mit einem Dienstmanager, der ihn neu startet, zum Beispiel systemd.
+Betreibe ihn mit einem Dienstmanager, der seinen Speicher begrenzt und ihn neu startet, falls er endet, zum Beispiel systemd.
 
 ## GitHub Action
 

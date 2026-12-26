@@ -1,6 +1,7 @@
 // Requests that take up time, connections or memory, and many at once.
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
+import { readFileSync } from "node:fs"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { fileURLToPath } from "node:url"
@@ -194,6 +195,49 @@ describe("the health check of the container", () => {
   })
 })
 
+describe("the process of a worker", () => {
+  const workersOf = (pid: number) => spawnSync("ps", ["-o", "pid=", "--ppid", String(pid)], { encoding: "utf8" }).stdout.trim().split(/\s+/).filter(Boolean).map(Number)
+  const isRunning = (pid: number) => {
+    try {
+      // One that has ended stays as "Z" until its parent, or whoever took its place, asks for it.
+      return !/^State:\s+[ZX]/m.test(readFileSync(`/proc/${pid}/status`, "utf8"))
+    } catch {
+      return false
+    }
+  }
+
+  // What V8 does if memory runs out in the wrong place, and what the system does at the limit of a container.
+  it.skipIf(process.platform !== "linux").each(["SIGABRT", "SIGKILL"] as const)("takes only its own request with it when it ends with %s", async (signal) => {
+    const other = await start({ ...enoughTime, BELEGLINT_WORKERS: "2" })
+    const before = await until("both workers", () => {
+      const pids = workersOf(other.child.pid!)
+      return pids.length === 2 && pids
+    })
+    const { socket, received } = await other.begin("/v1/validate", slow)
+    // One of them has the request.
+    for (const pid of before) {
+      process.kill(pid, signal)
+      await until("another worker", () => workersOf(other.child.pid!).filter((p) => p !== pid).length === 2)
+      expect((await other.validate(ubl)).status).toBe(200)
+    }
+    await until("the answer", () => received().includes("}}"))
+    expect(received()).toMatch(/^HTTP\/1\.1 422 [^]*"code":"limit-exceeded"/)
+    socket.destroy()
+    expect(workersOf(other.child.pid!).filter((pid) => before.includes(pid))).toEqual([])
+    await other.stop()
+  })
+
+  it.skipIf(process.platform !== "linux")("ends with the server, however that ends", async () => {
+    for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+      const other = await start({ BELEGLINT_WORKERS: "2" })
+      const workers = workersOf(other.child.pid!)
+      expect(workers).toHaveLength(2)
+      other.child.kill(signal)
+      await until("all have ended", () => !workers.some(isRunning))
+    }
+  })
+})
+
 describe("many at once", () => {
   it("queues a burst", async () => {
     const answers = await Promise.all(Array.from({ length: 100 }, () => server.validate(wrongTotal)))
@@ -227,9 +271,16 @@ describe("many at once", () => {
     }
     socket.destroy()
     await until("all are answered", () => unread.every((c) => c.received()))
-    expect(unread.map((c) => c.received().slice(9, 12))).toEqual(["200", "200", "200", "503"])
+    expect(unread.map((c) => c.received().slice(9, 12))).toEqual(["200", "200", "503", "503"])
+    // The others are still served: there is room for their requests, large ones too, and for small answers.
+    for (let i = 0; i < 3; i++) expect((await other.validate(ubl)).status).toBe(200)
+    expect(await code(await other.validate("a".repeat(10 * MB)))).toEqual([422, "not-an-invoice"])
     for (const { socket } of unread) socket.destroy()
-    await until("there is room again", async () => (await other.validate(ubl)).status === 200)
+    await until("there is room again", async () => {
+      const answer = await other.post("/v1/read", ciiWith("<a>1</a>".repeat(420_000)))
+      await answer.arrayBuffer()
+      return answer.status === 200
+    })
     await other.stop()
   })
 

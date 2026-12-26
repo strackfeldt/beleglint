@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { CircleAlertIcon, CircleCheckIcon, CircleXIcon, FileInputIcon, InfoIcon, PlusIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from "lucide-react"
+import { CircleAlertIcon, CircleCheckIcon, CircleXIcon, FileInputIcon, FileOutputIcon, InfoIcon, PlusIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 import { accountingProfileOf, accountingText } from "@beleglint/docs/src/lib/accounting-profiles.ts"
-import type { CheckResult, Report, RuleSet } from "../shared/types"
+import type { CheckResult, PreparedPdf, Report, RuleSet } from "../shared/types"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner"
 import { ruleTitle, useText } from "./lib/text"
+import { PdfPanel } from "./pdf-panel"
 
 interface Options {
   readonly ruleSet: string
@@ -153,6 +154,19 @@ function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: Read
   const { path, options, result } = item
   const c = t.check
   const profile = result?.ok ? accountingProfileOf(result.report) : undefined
+  // Belongs to one check and one language. After another one, or for another file, a late answer is out of date.
+  const [pdf, setPdf] = useState<{ readonly of: CheckResult; readonly language: string; readonly prepared?: PreparedPdf }>()
+  const shown = pdf?.of === result && pdf?.language === locale ? pdf : undefined
+  const pdfButton = useRef<HTMLButtonElement>(null)
+  // A PDF looks fine whatever is wrong. One with an invoice inside already has the pages of the seller.
+  const canBePdf = result?.ok && verdictOf(result) === "valid" && result.report.document.source === "xml"
+  const createPdf = async () => {
+    if (!result || shown) return
+    const started = { of: result, language: locale }
+    setPdf(started)
+    const prepared = await window.api.preparePdf(path, locale).catch((e: Error): PreparedPdf => ({ status: "failed", message: e.message }))
+    setPdf((now) => (now === started ? { ...started, prepared } : now))
+  }
 
   let title = c.busy
   let summary = ""
@@ -170,6 +184,11 @@ function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: Read
         <span className="min-w-0 flex-1 truncate text-muted-foreground" title={path}>
           {fileName(path)}
         </span>
+        {canBePdf && (
+          <Button ref={pdfButton} variant="ghost" size="sm" aria-disabled={!!shown} className="aria-disabled:opacity-50" onClick={() => void createPdf()}>
+            {shown && !shown.prepared ? <Spinner /> : <FileOutputIcon />} {shown && !shown.prepared ? t.pdf.working : t.pdf.start}
+          </Button>
+        )}
         <Button variant="ghost" size="sm" disabled={!result} onClick={() => onCheck(options)}>
           <RefreshCwIcon /> {c.again}
         </Button>
@@ -199,6 +218,20 @@ function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: Read
               </p>
             )}
           </div>
+          {/* Always there, because screen readers only announce changes inside a region they know. */}
+          <p role="status" className="sr-only">
+            {shown && !shown.prepared && t.pdf.working}
+          </p>
+          {shown?.prepared && (
+            <PdfPanel
+              path={path}
+              prepared={shown.prepared}
+              onClose={() => {
+                setPdf(undefined)
+                pdfButton.current?.focus()
+              }}
+            />
+          )}
           {result?.ok && <Findings report={result.report} />}
           {result && (
             <details className="group" open={!result.ok || undefined}>
@@ -227,7 +260,7 @@ const withoutId = (message: string) => message.replace(/^\[[^\]]+\]\s*-?\s*/, ""
 /** More than anyone reads, and few enough to show at once. */
 const MAX_SHOWN = 1000
 
-function Findings({ report }: { report: Report }) {
+export function Findings({ report }: { report: Report }) {
   const { t, locale } = useText()
   const findings = useMemo(() => report.findings.toSorted((a, b) => ORDER[a.severity] - ORDER[b.severity]).slice(0, MAX_SHOWN), [report])
   const { error, warning, information } = report.counts

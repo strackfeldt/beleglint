@@ -77,7 +77,8 @@ describe("size", () => {
 
   it("survives XML and JSON that are deep or fill the memory", async () => {
     expect(await code(await server.validate("<a>".repeat(900_000)))).toEqual([422, "not-an-invoice"])
-    expect(await code(await server.post("/v1/create", "[".repeat(3_000_000)))).toEqual([400, "bad-request"])
+    expect(await code(await server.post("/v1/create", "[".repeat(900_000)))).toEqual([400, "bad-request"])
+    expect(await code(await server.post("/v1/create", "[".repeat(3_000_000)))).toEqual([422, "limit-exceeded"])
     expect((await server.validate(`<a>${"<b/>".repeat(700_000)}</a>`)).status).toBe(422)
   })
 })
@@ -150,6 +151,55 @@ const parse = (text: string) => {
   expect(Number(/content-length: (\d+)/i.exec(header!)![1])).toBe(Buffer.byteLength(content!, "latin1"))
   return [Number(header!.slice(9, 12)), JSON.parse(content!).error.code]
 }
+
+describe("JSON with very many values", () => {
+  const withLines = (lines: string) => `{"syntax":"cii","invoice":{"lines":[${lines}]}}`
+
+  // Each of the first two, as the first request, ended the whole server on every version of Node.
+  it.each([
+    ["empty objects", `${"{},".repeat(3_000_000)}{}`],
+    ["numbers", `${"1,".repeat(4_900_000)}1`],
+    ["lists", `${"[],".repeat(3_000_000)}[]`],
+    ["nested objects", `${'{"vat":{}},'.repeat(900_000)}{}`],
+  ])("refuses %s before it reads them", async (_, lines) => {
+    const other = await start({ ...enoughTime, BELEGLINT_WORKERS: "1", BELEGLINT_WORKER_MEMORY_MB: "128" })
+    for (const [path, body] of [["/v1/create", withLines(lines)], ["/v1/embed", `{"pdf":[${lines}]}`]] as const)
+      expect(await (await other.post(path, body)).json(), path).toEqual({ error: { code: "limit-exceeded", message: "The request has more than 1,000,000 values." } })
+    expect((await other.validate(ubl)).status).toBe(200)
+    expect(other.printed()).not.toContain("fault")
+    await other.stop()
+  })
+
+  it("lists only so many problems, and says how many more there are", async () => {
+    const response = await server.post("/v1/create", withLines(`${"1,".repeat(499_999)}1`))
+    const { error } = await response.json()
+    expect([response.status, error.code, error.issues.length]).toEqual([422, "invalid-input", 10_000])
+    // Every line, and what is missing in the invoice
+    expect(error.omittedIssues).toBeGreaterThan(490_000)
+    expect(error.message).toMatch(/\n {2}… and 49\d,\d{3} more$/)
+  })
+
+  it("lists only so many files that are not Base64", async () => {
+    const response = await server.create({ syntax: "cii", invoice: { attachments: Array(10_001).fill({ content: "!" }) } })
+    const { error } = await response.json()
+    expect([response.status, error.code, error.issues.length, error.omittedIssues]).toEqual([422, "invalid-input", 10_000, 1])
+  })
+
+  it.each(["{}", "[]", "{ \n}", "1"])("counts %s once", async (value) => {
+    // With the request, its syntax, the invoice and the list
+    const request = (count: number) => withLines(Array(count).fill(value).join())
+    const other = await start({ ...enoughTime, BELEGLINT_WORKERS: "1", BELEGLINT_WORKER_MEMORY_MB: "512" })
+    const code = async (count: number) => (await (await other.post("/v1/create", request(count))).json()).error.code
+    expect(await code(1_000_000 - 4)).toBe("invalid-input")
+    expect(await code(1_000_000 - 3)).toBe("limit-exceeded")
+    await other.stop()
+  })
+
+  it("counts only values, not what is in texts", async () => {
+    const request = { syntax: "cii", invoice: { ...invoice, notes: [`${"[{,".repeat(400_000)}\\`, '"'] } }
+    expect((await server.create(request)).status).toBe(200)
+  })
+})
 
 describe("malformed", () => {
   it("answers in JSON to what is not HTTP", async () => {

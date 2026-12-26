@@ -27,6 +27,7 @@ export type ErrorCode = keyof typeof errorCodes
 export interface ErrorDetails {
   /** With `invalid-input` and `rejected`. */
   readonly issues?: ReadonlyArray<InvoiceIssue>
+  readonly omittedIssues?: number
   /** With `no-matching-rules`, if known. */
   readonly specificationId?: string
   readonly profile?: string

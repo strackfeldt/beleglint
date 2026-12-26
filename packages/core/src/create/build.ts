@@ -2,7 +2,7 @@
 import type { Report } from "../types.ts"
 import { checkInput } from "./check.ts"
 import { toCii } from "./cii.ts"
-import { InvoiceInputError, InvoiceRejectedError } from "./errors.ts"
+import { InvoiceRejectedError } from "./errors.ts"
 import { issuesOf } from "./findings.ts"
 import { profileOf } from "./profiles.ts"
 import type { Document } from "./shared.ts"
@@ -14,10 +14,10 @@ import { toUbl } from "./ubl.ts"
 
 const checked = (input: CoreInvoiceInput, profile: Profile | undefined, syntax?: CreateOptions["syntax"]): Calculated => {
   const issues = checkInput(input, profileOf(profile))
-  if (issues.list.length) throw new InvoiceInputError(issues.list)
+  issues.throwIfAny()
   const calculated = calculate(input, issues)
   if (syntax) checkSyntax(input, calculated, syntax, issues)
-  if (issues.list.length) throw new InvoiceInputError(issues.list)
+  issues.throwIfAny()
   return calculated
 }
 

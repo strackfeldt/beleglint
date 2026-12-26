@@ -1,18 +1,13 @@
-// When the pool gives up, with a clock that only the tests move and threads that never finish.
+// When the pool gives up, with a clock that only the tests move and workers that never finish.
 import { EventEmitter } from "node:events"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { createPool } from "../src/pool.ts"
 
-vi.mock("node:worker_threads", () => ({
-  Worker: class extends EventEmitter {
-    readonly stdout = { resume: () => {} }
-    readonly stderr = { resume: () => {} }
-    constructor() {
-      super()
-      queueMicrotask(() => this.emit("message", { ready: true }))
-    }
-    postMessage() {}
-    terminate() {}
+vi.mock("node:child_process", () => ({
+  fork: () => {
+    const child = Object.assign(new EventEmitter(), { send: () => true, kill: () => false })
+    queueMicrotask(() => child.emit("message", { ready: true }))
+    return child
   },
 }))
 beforeEach(() => void vi.useFakeTimers())
@@ -26,7 +21,7 @@ it("stops work, and turns away what waits, exactly when the time is up", async (
   const run = (name: string) => void pool.run({ path: "/v1/validate", query: "", body: new Uint8Array(1) }, new AbortController().signal).catch((e) => ends.push(`${name}: ${e.code}`))
   run("first")
   await vi.advanceTimersByTimeAsync(500)
-  run("second") // gets the next thread after 1500 ms of waiting, and then has the whole time
+  run("second") // gets the next worker after 1500 ms of waiting, and then has the whole time
   await vi.advanceTimersByTimeAsync(499)
   run("third") // waits from 999 to 2999
   await vi.advanceTimersByTimeAsync(1000)

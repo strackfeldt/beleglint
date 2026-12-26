@@ -2,6 +2,7 @@
 // by a rule whose finding would not say which field to change. The official rules check the rest.
 import { exact, format, minus, normalise, parseDecimal } from "./decimal.ts"
 import { CREDIT_NOTE_CODES, INVOICE_CODES, TRANSFER_CODES, XRECHNUNG_CODES } from "./codes.ts"
+import { InvoiceInputError } from "./errors.ts"
 import { hasRule, type ProfileDefinition } from "./profiles.ts"
 import { paymentCode, paymentParts } from "./shared.ts"
 import type { Adjustment, Attachment, AttachmentReference, BankAccount, Classification, Contact, CoreAddress, CoreBuyer, CoreInvoiceInput, CorePayment, CoreSeller, Identifier, InvoiceIssue, InvoiceNote, Line, Payee, Period, TaxCurrency, TaxRepresentative, Vat } from "./types.ts"
@@ -11,9 +12,13 @@ export type Path = ReadonlyArray<string | number>
 /** One rule, or several that say the same in different profiles. */
 type RuleIds = string | ReadonlyArray<string>
 
-/** Collects input issues. */
+/** Enough for one in each of 10,000 lines. Input from others can have millions, which would take up more memory than the input. */
+export const MAX_ISSUES = 10_000
+
+/** Counts all input issues, and collects the first ones. */
 export class Issues {
   readonly list: InvoiceIssue[] = []
+  count = 0
   readonly profile: ProfileDefinition
   constructor(profile: ProfileDefinition) {
     this.profile = profile
@@ -23,8 +28,12 @@ export class Issues {
     return (typeof ruleIds === "string" ? [ruleIds] : ruleIds)?.find((id) => hasRule(this.profile, id))
   }
   add(path: Path, message: string, ruleIds?: RuleIds, source: "input" | "totals" = "input") {
+    if (++this.count > MAX_ISSUES) return
     const ruleId = this.rule(ruleIds)
     this.list.push({ path, exact: true, source, severity: "error", ...(ruleId ? { ruleId } : {}), message })
+  }
+  throwIfAny() {
+    if (this.count) throw new InvoiceInputError(this.list, this.count - this.list.length)
   }
 }
 
@@ -63,12 +72,12 @@ const object =
     const known: Record<string, Field> = fields
     const present = Object.keys(record).filter((key) => record[key] !== undefined)
     for (const key of present) if (!Object.hasOwn(known, key)) issues.add([...path, key], "Unknown field; it would be missing from the invoice.")
-    const before = issues.list.length
+    const before = issues.count
     for (const [key, field] of Object.entries(known)) {
       if (record[key] !== undefined) field.check(record[key], [...path, key], issues)
       else if (field.missing && (!field.byRule || issues.rule(field.ruleId)) && (!field.unless || record[field.unless] === undefined)) issues.add([...path, key], `Missing ${field.missing}.`, field.ruleId)
     }
-    if (nonEmpty && !present.length && issues.list.length === before) issues.add(path, nonEmpty.message, nonEmpty.ruleId)
+    if (nonEmpty && !present.length && issues.count === before) issues.add(path, nonEmpty.message, nonEmpty.ruleId)
   }
 
 const array =
@@ -116,18 +125,18 @@ const decimal: Check = (value, path, issues) => {
 
 /** An amount of money. Rounding is the caller's decision, so more than two decimals are an error. */
 const amount: Check = (value, path, issues) => {
-  const before = issues.list.length
+  const before = issues.count
   decimal(value, path, issues)
-  if (issues.list.length > before || exact(normalise(value as string | number)).scale <= 2) return
+  if (issues.count > before || exact(normalise(value as string | number)).scale <= 2) return
   issues.add(path, `Amounts have at most two decimals, got ${value}. Round it first.`)
 }
 
 const sign =
   (check: Check, test: (units: bigint) => boolean, message: string, ruleId?: string): Check =>
   (value, path, issues) => {
-    const before = issues.list.length
+    const before = issues.count
     check(value, path, issues)
-    if (issues.list.length === before && !test(exact(value as string | number).units)) issues.add(path, message, ruleId)
+    if (issues.count === before && !test(exact(value as string | number).units)) issues.add(path, message, ruleId)
   }
 const notNegative = (message: string, ruleId?: string) => sign(decimal, (u) => u >= 0n, message, ruleId)
 const positive = (message: string, ruleId?: string) => sign(decimal, (u) => u > 0n, message, ruleId)
@@ -277,9 +286,9 @@ const adjustment =
 const period = (emptyRule: string, orderRule: string): Check => {
   const shape = object<Period>({ start: optional(date), end: optional(date) }, { message: "Give a start or an end, or leave the period out.", ruleId: emptyRule })
   return (value, path, issues) => {
-    const before = issues.list.length
+    const before = issues.count
     shape(value, path, issues)
-    if (issues.list.length > before) return
+    if (issues.count > before) return
     const { start, end } = value as Period
     if (start && end && end < start) issues.add([...path, "end"], `Ends before it starts (${start}).`, orderRule)
   }
@@ -575,6 +584,6 @@ const checkConditions = (invoice: CoreInvoiceInput, issues: Issues) => {
 export const checkInput = (value: unknown, profile: ProfileDefinition): Issues => {
   const issues = new Issues(profile)
   input(value, [], issues)
-  if (!issues.list.length) checkConditions(value as CoreInvoiceInput, issues)
+  if (!issues.count) checkConditions(value as CoreInvoiceInput, issues)
   return issues
 }

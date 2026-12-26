@@ -12,6 +12,7 @@ import type { ReadDocument, ReadResult, StatedTotals, UnmappedContent } from "be
 import type { Config } from "./config.ts"
 import { errorCodes, type ErrorBody, type ErrorCode } from "./errors.ts"
 import * as examples from "./examples.ts"
+import { MAX_VALUES } from "./json.ts"
 import { about, anyOf, base64, boolean, date, decimal, input, integer, list, may, must, object, oneOf, only, received, ref, text, type Schema } from "./schema.ts"
 import { maxHeaderSize } from "node:http"
 import manifest from "../package.json" with { type: "json" }
@@ -156,6 +157,7 @@ const error = object<ErrorBody>({
       code: must(text(`Use this in programs. Treat a code you do not know like its status: new ones may be added. At present: ${Object.keys(errorCodes).join(", ")}.`)),
       message: must(text("For people. May quote the request, and may change.")),
       issues: may(list(ref("Issue"), { description: "With `invalid-input` and `rejected`." })),
+      omittedIssues: may(about(integer(), "With `invalid-input`, if there are more than 10,000 `issues`: how many are not listed.")),
       specificationId: may(text("With `no-matching-rules`, if known.")),
       profile: may(text("With `no-matching-rules`, if known.")),
       reason: may(oneOf(Object.keys(pdfReasons), `With \`unusable-input\`. ${Object.entries(pdfReasons).map(([name, meaning]) => `\`${name}\`: ${meaning}`).join(". ")}.`)),
@@ -563,6 +565,8 @@ const drawingLimits =
 const pdfLimits =
   "A PDF with more than 1,000 files, 100 MB in one part or 200 MB in all parts together, once unpacked, is refused as `unusable-input` with the reason `size`, if the time or memory limit is not reached first."
 
+const jsonLimits = `JSON with more than ${MAX_VALUES.toLocaleString("en")} values is refused as \`limit-exceeded\`, whatever its size. Values are lists and objects, and everything in them.`
+
 /** More connections are closed at once. */
 export const maxConnections = 1000
 
@@ -625,7 +629,7 @@ export const describe = (limits: Limits) => {
         post: {
           operationId: "create",
           summary: "Create an invoice, if you like with a ZUGFeRD PDF",
-          description: `Calculates the totals and checks the invoice with the official rules before returning it. With \`zugferd\`, the answer also has a PDF/A-3 that shows the invoice and contains it. ${drawingLimits}`,
+          description: `Calculates the totals and checks the invoice with the official rules before returning it. With \`zugferd\`, the answer also has a PDF/A-3 that shows the invoice and contains it. ${drawingLimits} ${jsonLimits}`,
           requestBody: { required: true, content: content(ref("CreateRequest"), "xrechnung", "zugferd") },
           responses: {
             "200": { description: "The invoice was created and is valid.", content: content(ref("CreatedInvoice"), "created") },
@@ -650,7 +654,7 @@ export const describe = (limits: Limits) => {
         post: {
           operationId: "embed",
           summary: "Put a CII invoice into your own PDF",
-          description: `Turns the PDF into a ZUGFeRD / Factur-X file, which is PDF/A-3. The invoice is not checked, and neither is whether the PDF shows the same: use \`/v1/validate\` for the first. ${pdfLimits}`,
+          description: `Turns the PDF into a ZUGFeRD / Factur-X file, which is PDF/A-3. The invoice is not checked, and neither is whether the PDF shows the same: use \`/v1/validate\` for the first. ${pdfLimits} ${jsonLimits}`,
           requestBody: { required: true, content: content(ref("EmbedRequest"), "embed") },
           responses: {
             "200": { description: "The invoice is in the PDF.", content: content(ref("InvoicePdf"), "embedded") },

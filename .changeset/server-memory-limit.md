@@ -2,4 +2,4 @@
 "@beleglint/server": patch
 ---
 
-**Large invoices no longer end the server on Node 24.** If an invoice used up the memory of a worker, the whole server could stop, and requests in progress were lost. Now only that request fails, with `limit-exceeded`. The Docker image was not affected.
+**A request that uses up the memory no longer ends the server.** A malicious or very large request could stop the whole server, also in the Docker image, and requests in progress were lost. Each worker is now a process of its own: when its memory runs out, only its request fails, with `limit-exceeded`. JSON with more than 1,000,000 values is refused before it is read. Allow about 900 MB of memory for each worker, and keep a restart policy: when the container reaches its memory limit, the system can still end the server.

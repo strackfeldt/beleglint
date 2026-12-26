@@ -1,5 +1,6 @@
-// A worker thread: checking an invoice blocks the thread it runs in, and an invoice made to use up
-// time or memory must not take the server down. pool.ts ends the thread when it exceeds a limit.
+// The thread that does the work of a worker (child.ts): checking an invoice blocks the thread it runs in,
+// and an invoice made to use up time or memory must not take the server down. pool.ts ends the worker
+// when it exceeds a limit.
 import { parentPort, workerData } from "node:worker_threads"
 import type { CustomRuleSet } from "beleglint"
 import { ApiError } from "./errors.ts"
@@ -41,7 +42,7 @@ const traceOf = (e: unknown): string => {
   return [e.constructor.name, ...frames].join("\n")
 }
 
-// The heap has a limit of its own (resourceLimits in pool.ts), but the bytes a compressed PDF
+// The heap has a limit of its own (resourceLimits in child.ts), but the bytes a compressed PDF
 // unpacks to are outside of it. Half as much is plenty for them: an invoice of 10 MB needs 80 MB.
 // This is no guarantee: the timer runs only when the work lets go of the thread. The hard limit is
 // that of the container, which the guide recommends.

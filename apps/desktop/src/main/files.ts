@@ -4,9 +4,15 @@ import { extname, isAbsolute, join } from "node:path"
 const isInvoice = (path: string) => [".xml", ".pdf"].includes(extname(path).toLowerCase())
 const MAX_BYTES = 100 * 1024 * 1024
 
-export const readInvoice = async (path: string): Promise<Uint8Array> => {
+export const readInvoice = (path: string) => read(path, isInvoice, "Only .xml and .pdf files can be checked.")
+const isXml = (path: string) => extname(path).toLowerCase() === ".xml"
+export const readXml = (path: string) => read(path, isXml, "The invoice must be an .xml file.")
+const isPdf = (path: string) => extname(path).toLowerCase() === ".pdf"
+export const readPdf = (path: string) => read(path, isPdf, "The pages must come from a .pdf file.")
+
+const read = async (path: string, isAllowed: (path: string) => boolean, otherwise: string): Promise<Uint8Array> => {
   if (!isAbsolute(path)) throw new Error("Give an absolute path.")
-  if (!isInvoice(path)) throw new Error("Only .xml and .pdf files can be checked.")
+  if (!isAllowed(path)) throw new Error(otherwise)
   const { size, isFile } = await stat(path).then((s) => ({ size: s.size, isFile: s.isFile() }))
   if (!isFile) throw new Error("This is not a regular file.") // reading a named pipe could wait forever
   if (size > MAX_BYTES) throw new Error("The file is larger than 100 MB.")
@@ -14,9 +20,18 @@ export const readInvoice = async (path: string): Promise<Uint8Array> => {
 }
 
 /** Never replaces a file: an assistant chooses the path, and nobody has confirmed it. */
-export const writeNewInvoice = async (path: string, xml: string) => {
-  if (!isAbsolute(path) || extname(path).toLowerCase() !== ".xml") throw new Error("Give an absolute path that ends in .xml.")
-  await writeFile(path, xml, { flag: "wx" })
+export const writeNewInvoice = async (path: string, content: string | Uint8Array) => {
+  checkNewPath(path, typeof content === "string" ? ".xml" : ".pdf")
+  await writeFile(path, content, { flag: "wx" })
+}
+export const checkNewPath = (path: string, extension: ".xml" | ".pdf") => {
+  if (!isAbsolute(path) || extname(path).toLowerCase() !== extension) throw new Error(`Give an absolute path that ends in ${extension}.`)
+}
+
+/** Also through links, and with other spellings where the file system does not tell them apart. */
+export const isSameFile = async (a: string, b: string): Promise<boolean> => {
+  const [one, other] = await Promise.all([a, b].map((path) => stat(path, { bigint: true }).catch(() => undefined)))
+  return one !== undefined && other !== undefined && one.ino === other.ino && one.dev === other.dev
 }
 
 export const expand = async (paths: ReadonlyArray<string>): Promise<string[]> => {
