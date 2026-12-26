@@ -276,8 +276,8 @@ const lostFiles = async (input: Uint8Array, { document }: ReadResult, pages?: Ui
     }
     const filesOf = async (pdf: Uint8Array) => {
       const [files, invoice] = [await listAttachments(pdf), await extractInvoiceFromPdf(pdf)]
-      // As readInvoice does. The invoice may be `incomplete` and still whole, for example without its checksum.
-      const own = invoice.ok ? files.findIndex((f) => f.name === invoice.value.name) : -1
+      // It may be `incomplete` and still whole, for example without its checksum. Other files can have its name.
+      const own = invoice.ok ? files.findIndex((f) => f.name === invoice.value.name && Buffer.compare(f.bytes, invoice.value.bytes) === 0) : -1
       return files.filter((_, i) => i !== own)
     }
     const kept = await filesOf(result)

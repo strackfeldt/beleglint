@@ -500,6 +500,16 @@ describe("PDF", () => {
     expect([code, JSON.parse(stderr).differences]).toEqual([0, undefined])
   })
 
+  it("does not take another file for the invoice that has the same name", async () => {
+    const bytes = new TextEncoder().encode(await write(minimal, "cii"))
+    const pdf = await makePdf([{ name: "evidence.xml", bytes: new TextEncoder().encode("<terms/>") }, { name: "factur-x.xml", bytes }])
+    // Its other name says that it is the invoice.
+    save("a.pdf", Buffer.from(Buffer.from(pdf).toString("latin1").replace("/UF (factur-x.xml)", "/UF (evidence.xml)"), "latin1"))
+    save("b.pdf", await makePdf([{ name: "copy.xml", bytes }]))
+    const { code, stderr } = await run(["convert", "--to", "pdf", "--pages", "b.pdf", "a.pdf", "-o", "c.pdf", "--json"])
+    expect([code, JSON.parse(stderr).differences]).toEqual([1, [{ path: ["document", "otherFiles"], before: ["evidence.xml"] }]])
+  })
+
   it("names the file that is too large", async () => {
     save("a.xml", await write(minimal, "cii"))
     save("own.pdf", await makePdf(Array.from({ length: 1000 }, (_, i) => ({ name: `${i}.txt`, bytes: new Uint8Array(1) }))))
