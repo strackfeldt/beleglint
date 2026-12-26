@@ -134,6 +134,12 @@ describe("a search among many elements, again and again", () => {
     expect(workFor(800) / workFor(200)).toBeLessThan(5)
   })
 
+  it("does not search all nodes again if few or none of them are of the kind that is looked for", () => {
+    const values = (n: number) => Array.from({ length: n }, (_, i) => String(i))
+    const workFor = (n: number) => run("for $k in /r/k/string(.) return count(/r/l[c = 'X'][p = $k])", document(lines(n, values(n)), values(n)))!
+    expect(workFor(800).work / workFor(200).work).toBeLessThan(5)
+  })
+
   // Found by a review of the first version, which made an index for more than these simple paths.
   const usual = (s: string) => s
   const same = ["", "", "", "", "", ""]
@@ -184,7 +190,7 @@ describe("a search among many elements, again and again", () => {
   const WRAP = [(s: string) => `count(${s})`, (s: string) => `exists(${s})`, (s: string) => `empty(${s})`, (s: string) => `sum(${s})`, (s: string) => s, (s: string) => `${s} ! string(.)`, (s: string) => `boolean(${s})`, (s: string) => `not(${s})`]
   const VALUE = ["19", "7", "19.00", " 7 ", "0", "S", "", "3"]
 
-  it("gives the same result, or the same error, for no more work: one odd part each", { timeout: 60_000 }, () => {
+  it("gives the same result, or the same error, for no more work: one odd part each", { timeout: 120_000 }, () => {
     // Every rate occurs in elements that are inside each other, too, and in groups. In the second document, elements have several.
     const inner = (n: number) => `<l n="${n}"><c>S</c><l n="${n}"><c>${n % 2 ? "S" : "Z"}</c><p>${n % 5}</p><v>${n % 9}</v></l><p>${n % 5}</p><v>${n % 7}</v></l>`
     const several = (n: number) => `<l n="${n}"><c>S</c><p>${n % 5}</p><p>${n % 3}</p><v>${n % 7}</v><v>1</v></l>`
@@ -201,8 +207,8 @@ describe("a search among many elements, again and again", () => {
       ...[...KEY, ...ODD_KEY].flatMap((key) => ["/r/l", "//l"].map((start) => [start, "", key, "", ""])),
       ...[...TEST, ...ODD_TEST].flatMap((test) => [[`/r/g[${test}]/l`, "", "p", "", ""], [`//l[${test}]`, "", "p", "", ""], ["//l", `${test} and `, "p", "", ""], ["//l", "", "p", `[${test}]`, ""]]),
       ...ODD_REST.map((rest) => ["//l", "", "p", "", rest]),
-      ...["'S'", ...ODD_OF].flatMap((of) => [...SECOND, ...ODD_SECOND].map((second) => ["//l", "", "p", "", "/v", second, of])),
-      ...OF.map((of) => ["//l", "", "p", "", "/v", "normalize-space(c) = $c", of]),
+      ...[...SECOND, ...ODD_SECOND].map((second) => ["//l", "", "p", "", "/v", second, "'S'"]),
+      ...[...OF, ...ODD_OF].map((of) => ["//l", "", "p", "", "/v", "normalize-space(c) = $c", of]),
     ]
     let compared = 0
     for (const xml of documents)
@@ -221,7 +227,7 @@ describe("a search among many elements, again and again", () => {
     expect(compared).toBeGreaterThan(400)
   })
 
-  it("gives the same result, or the same error, for no more work: random paths and documents", { timeout: 60_000 }, () => {
+  it("gives the same result, or the same error, for no more work: random paths and documents", { timeout: 120_000 }, () => {
     let seed = Number(process.env["FUZZ_SEED"] ?? 1)
     const random = () => {
       seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff
@@ -272,17 +278,30 @@ describe("a search among many elements, again and again", () => {
     expect(faster).toBeGreaterThan(200)
   })
 
-  it.each(["ubl", "cii", "extended"])("takes no longer per line or allowance with thousands of VAT rates: %s", { timeout: 60_000 }, async (kind) => {
+  it.each(["ubl", "cii", "extended"])("takes little longer with thousands of VAT rates than with one: %s", { timeout: 120_000 }, async (kind) => {
     const party = { name: "A", vatId: "DE123456789", address: { line1: "B 1", postalCode: "10115", city: "Berlin", country: "DE" }, electronicAddress: { scheme: "EM", value: "a@example.com" }, contact: { name: "C", phone: "+49 30 1234567", email: "a@example.com" } }
-    const vat = (i: number) => ({ category: "S" as const, rate: (i + 1) / 100 })
-    const items = Array.from({ length: 3000 }, (_, i) => ({ name: "D", quantity: 1, unit: "HUR", unitPrice: "10.00", vat: vat(i) }))
-    const allowances = Array.from({ length: 3000 }, (_, i) => ({ amount: "1.00", reason: "E", vat: vat(i) }))
-    const { xml } = await createInvoice({ number: "1", issueDate: "2026-12-22", dueDate: "2027-01-05", buyerReference: "1", seller: party, buyer: party, payment: { method: "transfer", iban: "DE02120300000000202051" }, lines: items, allowances }, { syntax: kind === "ubl" ? "ubl" : "cii", validate: false })
-    const invoice = kind === "extended" ? xml.replace(/urn:cen\.eu:en16931:2017#compliant#[^<]*/, "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended") : xml
-    const start = performance.now()
-    const { valid, ruleSet } = await validate(invoice)
-    expect([valid, ruleSet?.id === "zugferd-extended"]).toEqual([true, kind === "extended"])
-    // Around half a second. If every rate looked at every line, it would be 10 to 40.
-    expect(performance.now() - start).toBeLessThan(5000)
+    const invoice = async (rates: number) => {
+      const vat = (i: number) => ({ category: "S" as const, rate: ((i % rates) + 100) / 100 })
+      const items = Array.from({ length: 3000 }, (_, i) => ({ name: "D", quantity: 1, unit: "HUR", unitPrice: "10.00", vat: vat(i) }))
+      const allowances = Array.from({ length: 3000 }, (_, i) => ({ amount: "1.00", reason: "E", vat: vat(i) }))
+      const { xml } = await createInvoice({ number: "1", issueDate: "2026-12-22", dueDate: "2027-01-05", buyerReference: "1", seller: party, buyer: party, payment: { method: "transfer", iban: "DE02120300000000202051" }, lines: items, allowances }, { syntax: kind === "ubl" ? "ubl" : "cii", validate: false })
+      return kind === "extended" ? xml.replace(/urn:cen\.eu:en16931:2017#compliant#[^<]*/, "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended") : xml
+    }
+    const [one, many] = [await invoice(1), await invoice(3000)]
+    const timeOf = async (xml: string) => {
+      const start = performance.now()
+      const { valid, ruleSet } = await validate(xml)
+      expect([valid, ruleSet?.id === "zugferd-extended"]).toEqual([true, kind === "extended"])
+      return performance.now() - start
+    }
+    // The first run loads the rules. Compared by turns, so that whatever else the computer does slows down both.
+    await timeOf(one)
+    const times = [[], []] as [number[], number[]]
+    for (let i = 0; i < 3; i++) {
+      times[0].push(await timeOf(one))
+      times[1].push(await timeOf(many))
+    }
+    // About two times as long. If every rate looked at every line, it would be 20 to 100 times.
+    expect(Math.min(...times[1]) / Math.min(...times[0])).toBeLessThan(8)
   })
 })

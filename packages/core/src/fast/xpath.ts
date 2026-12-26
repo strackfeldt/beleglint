@@ -1148,9 +1148,8 @@ const path = (steps: ReadonlyArray<Step>, env: Env): Expr => {
   return nodes(walk!, shape.single, shape.unique && shape.ordered, all)
 }
 
-/** From how many searches of how many nodes on it is worth sorting them by what is looked for. */
+/** From how many searches on it is worth sorting the nodes by what is looked for. */
 const SEARCHES = 6
-const MANY = 32
 
 /**
  * A path that looks for nodes by a value, such as `/Invoice/InvoiceLine[Category = 'S' and xs:decimal(Percent) = $rate]/Amount`.
@@ -1321,7 +1320,6 @@ class Indexed extends Base {
     const comparable = keys.every((key, i) => (isDecimal(key.type) && isDecimal(values[i]!.type)) || (isText(key.type) && isText(values[i]!.type)))
     if (!comparable || !values.every((e) => e.single) || (this.last ?? nodes).type !== type) return undefined
     const rows = nodes.all(at) as ReadonlyArray<number>
-    if (rows.length < MANY) return undefined
     const index = new Map<Item, number[]>()
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]!
