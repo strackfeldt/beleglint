@@ -1245,6 +1245,8 @@ const sharedPath = (steps: ReadonlyArray<Step>, text: string, env: Env): Expr =>
  */
 const inLoop = (e: Expr, steps: ReadonlyArray<Step>, env: Env): Expr => {
   if (!env.loop || env.loop !== env.focus || (steps.length === 1 && steps[0]!.predicates.length === 0)) return e
+  // Values in a sequence all have the same row, so what depends on one of them cannot be told apart by it.
+  if (e.depends !== 0 && env.focus?.type !== "node") return e
   return (e.depends & ~(FOCUS | FOCUS_NAME)) !== 0 || e.constant || e.type === "mixed" || e instanceof Remembered ? e : new Remembered(e)
 }
 

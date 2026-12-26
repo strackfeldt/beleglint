@@ -81,6 +81,20 @@ describe("the lines of the payment terms (BR-DE-18)", () => {
   })
 })
 
+describe("a loop inside a predicate", () => {
+  // Values in a sequence have no place in the document that could tell them apart.
+  it.each([
+    "count(('a', 'b')[some $i in ('a', 'c') satisfies .[1] = $i]) = 1",
+    "count(('a', 'b')[every $i in ('a', 'a') satisfies .[1] = $i]) = 1",
+    "count(tokenize('a b c', ' ')[some $i in ('b', 'c') satisfies .[last()] = $i]) = 2",
+    "count(('a', 'b')[some $i in ('a', 'c') satisfies .[. = $i]]) = 1",
+    "count(('a', 'b')[some $i in ('a', 'c') satisfies tokenize(., ' ')[1] = $i]) = 1",
+    "count(p/n[some $i in ('a', 'c') satisfies tokenize(., ' ')[1] = $i]) = 2",
+  ])("sees each item: %s", (expr) => {
+    expect(both(expr, "<r><p><n>a</n><n>b</n><n>c d</n></p></r>")).toEqual([true, true])
+  })
+})
+
 describe("a value that earlier elements may have, too", () => {
   /** The rules BR-DE-22 of XRechnung for UBL and CII, and UBL-SR-44 of EN 16931. */
   const RULES = [
