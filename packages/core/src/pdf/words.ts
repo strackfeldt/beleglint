@@ -18,6 +18,11 @@ export const MIN_SIZE = 5
 /** Scripts whose letters change with their neighbours or run from right to left. */
 const COMPLEX = /[\u0590-\u08ff\u0900-\u0dff\u0f00-\u109f\u1780-\u17ff\ufb1d-\ufdff\ufe70-\ufefe]/u
 
+const withCode = (c: string) => `${c} (U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")})`
+
+/** 10,000 lines take up around 500 pages, and with very many details a few thousand. */
+export const MAX_PAGES = 10_000
+
 export class Words {
   readonly regular: Typeface
   readonly bold: Typeface
@@ -49,8 +54,18 @@ export class Words {
       .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufe00-\ufe0f]/g, "")
       .replace(/[\t\u2028\u2029]/g, " ")
       .replace(/[\0-\x09\x0b-\x1f\x7f-\x9f]/g, "")
-    for (const c of out) if (c !== "\n" && (COMPLEX.test(c) || !this.regular.has(c.codePointAt(0)!) || !this.bold.has(c.codePointAt(0)!))) this.missing.add(c)
+    for (const c of out) if (!this.canShow(c)) this.missing.add(c)
     return out
+  }
+  private canShow(c: string) {
+    return c === "\n" || (!COMPLEX.test(c) && this.regular.has(c.codePointAt(0)!) && this.bold.has(c.codePointAt(0)!))
+  }
+  /** The characters that `clean` would leave and the font lacks, without remembering them. */
+  unshown(s: string): string[] {
+    const before = new Set(this.missing)
+    const found = [...new Set(this.clean(s))].filter((c) => !this.canShow(c))
+    for (const c of this.missing) if (!before.has(c)) this.missing.delete(c)
+    return found.map(withCode)
   }
 
   /** Lines that are at most `width` wide. */
@@ -118,7 +133,7 @@ export class Words {
   /** Throws if a text had characters that cannot be shown. */
   check() {
     if (this.missing.size) {
-      const list = [...this.missing].slice(0, 10).map((c) => `${c} (U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")})`)
+      const list = [...this.missing].slice(0, 10).map(withCode)
       const complex = [...this.missing].every((c) => COMPLEX.test(c))
       const problem = `The invoice has characters that the PDF cannot show: ${list.join(", ")}${this.missing.size > 10 ? ", …" : ""}.`
       throw new PdfInputError("characters", complex ? `${problem} This script is not supported.` : explained(problem, "other-fonts", "Pass fonts that have them, or use embedInvoice with a PDF of your own."))

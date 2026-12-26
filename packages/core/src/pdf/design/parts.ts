@@ -13,13 +13,13 @@ export const pair = ([label, value]: Pairs[number], width: number, gap: number, 
 export const factLabel = (engine: Engine, list: Pairs, width: number, size: number): number =>
   Math.min(width / 2, Math.max(width * 0.38, ...list.flatMap(([s]) => s.split(" ")).map((s) => engine.width(s, size) + 1)))
 
-export const lineTable = (v: InvoiceView, size: number): Block => {
+export const lineTable = (v: InvoiceView, size: number, gap: number): Block => {
   const t = v.labels
   const cell = (s: string, look: TextLook = {}) => [{ text: s, ...look }]
   const cells = (l: LineView) => [cell(l.position, { ink: "muted" }), [{ text: l.name, bold: true }, ...l.details.map((d) => ({ text: d, size: size - 1, ink: "muted" as const }))], cell(l.quantity), cell(l.price), cell(l.vat), cell(l.amount)]
   return {
     type: "table",
-    gap: 10,
+    gap,
     padding: 4.5,
     look: { size },
     headLook: { size: 8, ink: "muted" },
@@ -56,17 +56,22 @@ export const vatTable = (v: InvoiceView): Block => {
   }
 }
 
-/** What the VAT consists of has space beside the totals if there are only a few rates and no reasons. */
-export const isShortVat = (v: InvoiceView) => v.vat.length > 0 && v.vat.length <= 5 && !v.vat.some((g) => g.reason)
+const longest = (list: ReadonlyArray<number>) => list.reduce((a, b) => Math.max(a, b), 0)
+/** Between the totals and what stands beside them. */
+const BESIDE = 20
 
-/** On the right, with `beside` on the left. `width` is what it gets if its texts fit in there on one line. */
-export const totals = (engine: Engine, v: InvoiceView, full: number, width: number, size: number, beside: Block): Block => {
+/**
+ * On the right. `width` is what they get if their texts fit in there on one line. What the VAT consists of stands
+ * beside them as `vat` if it is short; `isVatShown` tells.
+ */
+export const totals = (engine: Engine, v: InvoiceView, full: number, width: number, size: number, vat: Block): { readonly block: Block; readonly isVatShown: boolean } => {
   const labels = [...v.totals.map(([label]) => label), ...v.adjustments.flatMap(([label, details]) => [label, details])]
-  const longest = (list: ReadonlyArray<number>) => list.reduce((a, b) => Math.max(a, b), 0)
   const amounts = Math.min(190, longest([engine.width(v.payable[1], size, true), ...v.totals.map(([, s]) => engine.width(s, 9)), ...v.adjustments.map(([, , s]) => engine.width(s, 9))]) + 1)
   const needed = longest([engine.width(v.payable[0], size, true), ...labels.map((s) => engine.width(s, 9))]) + 12 + amounts
   const own = needed <= width ? width : Math.min(Math.max(needed, width), full * 0.66)
   const line = (label: Block, value: Block): Block => row(12, { block: label }, { width: amounts, block: value })
+  // Who owes whom only needs saying where it is not the buyer who pays the seller, as for credit notes.
+  const isUsual = v.owed === v.labels.owed.buyer(undefined, false)
   const plain = ([label, value]: Pairs[number]) => line(text(label), text(value, { align: "right" }))
   const [first, ...rest] = v.totals
   // The amount to pay stays on one page with the sums it follows from, and with everything else if there is space.
@@ -81,14 +86,17 @@ export const totals = (engine: Engine, v: InvoiceView, full: number, width: numb
           { type: "rule", ink: "accentText", thickness: 0.9 },
           space(5),
           line(text(v.payable[0], { size, bold: true }), text(v.payable[1], { size, bold: true, align: "right", whole: true })),
-          ...(v.owed ? [space(2), text(v.owed, { size: 7.5, ink: "muted" })] : []),
+          ...(v.owed && !isUsual ? [space(2), text(v.owed, { size: 7.5, ink: "muted" })] : []),
         ],
         { keep: true },
       ),
     ],
     { keep: true },
   )
-  return row(20, { block: beside }, { width: own, block })
+  // As wide as its amounts, with the rate and the space between them.
+  const vatWidth = longest(v.vat.map((g) => engine.width(g.rate, 9))) + Math.max(70, longest(v.vat.map((g) => engine.width(g.taxable, 9)))) + Math.max(70, longest(v.vat.map((g) => engine.width(g.tax, 9)))) + 24
+  const isVatShown = v.vat.length > 0 && v.vat.length <= 5 && !v.vat.some((g) => g.reason) && vatWidth <= full - own - BESIDE
+  return { isVatShown, block: row(BESIDE, { block: isVatShown ? vat : space(0) }, { width: own, block }) }
 }
 
 /** Pairs of a section. Those that belong together stay on one page, and the payee is repeated with its accounts. */

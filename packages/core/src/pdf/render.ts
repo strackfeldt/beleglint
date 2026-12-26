@@ -9,11 +9,14 @@ import { Budget } from "./limits.ts"
 import { Typeface } from "./typeface.ts"
 import type { CreatePdfOptions, InvoicePdf } from "./types.ts"
 import { checkText, type InvoiceView, type LineView, OWN_PDF, type Pairs, type Section, viewOf } from "./view.ts"
-import { type Style, Words } from "./words.ts"
+import { MAX_PAGES, type Style, Words } from "./words.ts"
 
 export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): Promise<InvoicePdf> => {
   if (options?.language !== "de" && options?.language !== "en") throw new TypeError('createInvoicePdf needs the option language: "de" or "en".')
   const date = options.date ?? new Date()
+  // Copied before anything is awaited, as the caller may reuse the buffer.
+  const { design: given } = options
+  const design = given?.logo instanceof Uint8Array ? { ...given, logo: Uint8Array.from(given.logo) } : given
   const invoice = await readInvoice(xml, options)
   const view = viewOf(invoice.doc, options.language)
   const fonts = await loadFonts(options.fonts)
@@ -26,7 +29,7 @@ export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): P
   doc.add(root)
   const pages = dict({ Type: pdfName("Pages") })
   const parent = doc.add(pages)
-  const { contents, images } = options.design ? await (await import("./design/draw.ts")).drawDesign(doc, words, view, options.design) : { contents: draw(words, view), images: undefined }
+  const { contents, images } = design !== undefined ? await (await import("./design/draw.ts")).drawDesign(doc, words, view, design) : { contents: draw(words, view), images: undefined }
   // Damage in a single glyph only shows now.
   const embed = (name: "regular" | "bold") => fonts[name].embed(doc).catch((e: unknown) => unusable(name, e))
   const resources = doc.add(dict({ Font: dict({ F1: await embed("regular"), F2: await embed("bold") }), XObject: images }))
@@ -84,9 +87,6 @@ const largest = (numbers: Iterable<number>) => {
   for (const n of numbers) if (n > max) max = n
   return max
 }
-
-/** 10,000 lines take up around 500 pages, and with very many details a few thousand. */
-export const MAX_PAGES = 10_000
 
 /** Pages with a position that moves down. y counts from the top. */
 class Canvas {

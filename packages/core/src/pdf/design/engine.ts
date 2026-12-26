@@ -5,13 +5,14 @@ import { PdfInputError } from "../errors.ts"
 import { checkText, OWN_PDF } from "../view.ts"
 import type { Words } from "../words.ts"
 import type { Block, Ink, Layout, TextLook } from "./blocks.ts"
+import { type Logo, UPRIGHT } from "./image.ts"
 
 export const WIDTH = 595.28
 export const HEIGHT = 841.89
 
 export interface Look {
   readonly inks: Readonly<Record<Ink, readonly [red: number, green: number, blue: number]>>
-  readonly logo: { readonly width: number; readonly height: number } | undefined
+  readonly logo: Pick<Logo, "width" | "height" | "turn"> | undefined
   readonly pageOf: (page: number, count: number) => string
 }
 
@@ -96,7 +97,7 @@ export class Engine {
   }
 
   private ink(ink: Ink, operator: "rg" | "RG") {
-    return `${this.look.inks[ink].map((c) => n(Math.round((c / 255) * 1000) / 1000 === 0 ? 0 : c / 255)).join(" ")} ${operator}`
+    return `${this.look.inks[ink].map((c) => (c / 255).toFixed(3).replace(/\.?0+$/, "")).join(" ")} ${operator}`
   }
 
   private part(block: Block, width: number): Part {
@@ -187,7 +188,7 @@ export class Engine {
       height,
       start: height,
       place: (page, x) => {
-        page.ops.push(`q ${n(width)} 0 0 ${n(height)} ${n(box.align === "right" ? x + space - width : x)} ${n(HEIGHT - page.y - height)} cm /Logo Do Q`)
+        page.ops.push(`q ${n(width)} 0 0 ${n(height)} ${n(box.align === "right" ? x + space - width : x)} ${n(HEIGHT - page.y - height)} cm ${logo.turn === UPRIGHT ? "" : `${logo.turn.join(" ")} cm `}/Logo Do Q`)
         page.y += height
         page.fresh = false
       },

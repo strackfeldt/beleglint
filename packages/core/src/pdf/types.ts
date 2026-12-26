@@ -67,11 +67,11 @@ export interface PdfDesign {
    * `banner`: a band of colour across the first page with the amount and the date it is due.
    */
   readonly layout: "letter" | "banner"
-  /** PNG or JPEG: its bytes, or a data URL, such as `data:image/png;base64,…`. */
+  /** PNG or JPEG: its bytes, or a data URL, such as `data:image/png;base64,…`. At most 5 MB and 10 million pixels. */
   readonly logo?: Uint8Array | string
   /** Such as `#0b6e4f`. Text on it is black or white, whichever is easier to read. */
   readonly accentColor?: string
-  /** At the bottom of the first page, such as the names of the managing directors. */
+  /** At the bottom of the first page, such as the names of the managing directors. At most 500 characters and 5 lines. */
   readonly footerText?: string
 }
 
@@ -79,7 +79,7 @@ export interface CreatePdfOptions {
   readonly language: "de" | "en"
   /** TrueType fonts to use instead of the built-in Noto Sans, e.g. for other scripts. */
   readonly fonts?: { readonly regular: Uint8Array; readonly bold: Uint8Array }
-  /** Layout, logo, accent colour and footer text. Without it, the pages are plain. */
+  /** Layout, logo, accent colour and footer text. Without it, all sections follow in one column. */
   readonly design?: PdfDesign
   /** Time of creation, default now. Set it to get the same bytes for the same input. */
   readonly date?: Date

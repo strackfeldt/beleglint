@@ -1,41 +1,40 @@
-// EARLY VERSION: only PNG with 8 bits, for the pictures of the proposal.
-import { dict, pdfName, type PdfDocument, type PdfRef } from "../document.ts"
-import { decodeStream } from "../extract.ts"
-import { Budget } from "../limits.ts"
+// What the readers of PNG and JPEG share. The logo may come from anyone, so nothing in the file is trusted: its size is limited before anything is
+// unpacked, and what the PDF gets is written anew (PNG) or taken over part by part (JPEG), without the metadata.
+import { dict, pdfName, type PdfDocument, type PdfRef, type Value } from "../document.ts"
+import { readIcc } from "../icc.ts"
 
-export interface Logo { readonly width: number; readonly height: number; readonly add: (doc: PdfDocument) => Promise<PdfRef> }
-export const readLogo = async (b: Uint8Array): Promise<Logo> => {
-  const v = new DataView(b.buffer, b.byteOffset, b.length)
-  const [width, height, type] = [v.getUint32(16), v.getUint32(20), b[25]!]
-  const parts: Uint8Array[] = []
-  for (let at = 8; at < b.length; at += v.getUint32(at) + 12) if (v.getUint32(at + 4) === 0x49444154) parts.push(b.subarray(at + 8, at + 8 + v.getUint32(at)))
-  const data = new Uint8Array(await new Blob(parts as BlobPart[]).arrayBuffer())
-  const raw = await decodeStream(dict({ Filter: pdfName("FlateDecode") }), data, (x) => x, new Budget(1e8))
-  const ch = type === 6 ? 4 : 3
-  const stride = width * ch
-  const px = new Uint8Array(stride * height)
-  for (let y = 0; y < height; y++) {
-    const f = raw[y * (stride + 1)]!
-    for (let i = 0; i < stride; i++) {
-      const [a, u, c] = [i >= ch ? px[y * stride + i - ch]! : 0, y ? px[(y - 1) * stride + i]! : 0, y && i >= ch ? px[(y - 1) * stride + i - ch]! : 0]
-      const p = a + u - c
-      const [pa, pu, pc] = [Math.abs(p - a), Math.abs(p - u), Math.abs(p - c)]
-      px[y * stride + i] = raw[y * (stride + 1) + 1 + i]! + [0, a, u, (a + u) >> 1, pa <= pu && pa <= pc ? a : pu <= pc ? u : c][f]!
-    }
-  }
-  const rgb = new Uint8Array(width * height * 3)
-  const alpha = new Uint8Array(width * height)
-  for (let i = 0; i < width * height; i++) {
-    rgb.set(px.subarray(i * ch, i * ch + 3), i * 3)
-    alpha[i] = ch === 4 ? px[i * 4 + 3]! : 255
-  }
-  const common = { Type: pdfName("XObject"), Subtype: pdfName("Image"), Width: width, Height: height, BitsPerComponent: 8 }
-  return {
-    width,
-    height,
-    add: async (doc) => {
-      const mask = ch === 4 ? await doc.addCompressed(dict({ ...common, ColorSpace: pdfName("DeviceGray") }), alpha) : undefined
-      return doc.addCompressed(dict({ ...common, ColorSpace: pdfName("DeviceRGB"), SMask: mask }), rgb)
-    },
-  }
+export interface Logo {
+  /** In pixels, as it is meant to be looked at. */
+  readonly width: number
+  readonly height: number
+  /** How its unit square is turned or mirrored, as a photo may say that it lies on its side. */
+  readonly turn: readonly [a: number, b: number, c: number, d: number, e: number, f: number]
+  readonly add: (doc: PdfDocument) => Promise<PdfRef>
+}
+
+export const MB = 1024 * 1024
+/** Of the file. */
+export const MAX_BYTES = 5 * MB
+/** Printed 8 cm wide, 1,900 pixels are 600 dpi. Unpacked, this many take up 40 MB. */
+export const MAX_PIXELS = 10_000_000
+
+/** What is wrong with a logo, to follow "design.logo". */
+export class LogoError extends Error {}
+
+export const checkSize = (width: number, height: number) => {
+  if (width < 1 || height < 1) throw new LogoError("is damaged: it says that it has no pixels.")
+  if (width * height > MAX_PIXELS) throw new LogoError(`has ${width.toLocaleString("en")} × ${height.toLocaleString("en")} pixels. At most ${MAX_PIXELS.toLocaleString("en")} pixels in all are allowed.`)
+}
+export const cutOff = () => new LogoError("is cut off: the end of the file is missing.")
+export const damaged = (what: string) => new LogoError(`is damaged: ${what}.`)
+
+export const UPRIGHT: Logo["turn"] = [1, 0, 0, 1, 0, 0]
+export const DEVICE = { 1: "DeviceGray", 3: "DeviceRGB" } as const
+
+/** The colour space of an image with this profile, or undefined if PDF/A does not allow the profile or it is for other colours. */
+export const profiled = async (doc: PdfDocument, icc: Uint8Array | undefined, components: number): Promise<Value | undefined> => {
+  if (!icc) return undefined
+  const profile = readIcc(icc)
+  if (profile?.components !== components || profile.space === "Lab") return undefined
+  return [pdfName("ICCBased"), await doc.addCompressed(dict({ N: components }), icc)]
 }

@@ -6,7 +6,7 @@ import type { InvoiceView } from "../view.ts"
 import type { Words } from "../words.ts"
 import { type Block, type Layout, mm, row, space, stack, text } from "./blocks.ts"
 import { type Engine, shareOut } from "./engine.ts"
-import { factLabel, isShortVat, lineTable, pair, pairs, totals, vatTable } from "./parts.ts"
+import { factLabel, lineTable, pair, pairs, totals, vatTable } from "./parts.ts"
 import type { Design } from "./settings.ts"
 
 const LEFT = mm(25)
@@ -62,6 +62,7 @@ export const letter = (v: InvoiceView, { logo, footerText }: Design, engine: Eng
 
   // --- Text ----------------------------------------------------------------------------------------
   const titled = (title: string, block: Block): Block => stack([space(13), row(mm(5), { width: mm(35), again: true, block: text(title, { bold: true, leading: 12.6 }) }, { block })])
+  const sums = totals(engine, v, WIDTH, FACTS, 11, stack([text(t.vatBreakdown, { bold: true }), space(3), vatTable(v)]))
   const body = stack([
     head,
     { type: "from", y: mm(45) },
@@ -72,11 +73,11 @@ export const letter = (v: InvoiceView, { logo, footerText }: Design, engine: Eng
     space(8),
     ...v.notes.flatMap((s) => [text(s, { size: 9.5, leading: 13.6 }), space(6)]),
     space(8),
-    ...(v.lines.length ? [lineTable(v, 9)] : []),
+    ...(v.lines.length ? [lineTable(v, 9, 8)] : []),
     space(8),
-    totals(engine, v, WIDTH, FACTS, 11, isShortVat(v) ? stack([text(t.vatBreakdown, { bold: true }), space(3), vatTable(v)]) : space(0)),
+    sums.block,
     space(4),
-    ...(v.vat.length && !isShortVat(v) ? [titled(t.vatBreakdown, vatTable(v))] : []),
+    ...(v.vat.length && !sums.isVatShown ? [titled(t.vatBreakdown, vatTable(v))] : []),
     ...sections.map((s) => titled(s.title, pairs(engine, s, mm(125), mm(4)))),
   ])
 

@@ -15,6 +15,7 @@ import { viewOf } from "../src/pdf/view.ts"
 import { openPdf, PdfDocument } from "../src/pdf/document.ts"
 import { type Element, parseXmlDocument } from "../src/xml.ts"
 import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomInvoice } from "./helpers/invoices.ts"
+import { expectAllShown } from "./helpers/shown.ts"
 import { makePdf, type ShownText, shownText } from "./helpers/pdf.ts"
 import { CASES, iccOf, nestedPages, pdfOf } from "./helpers/pdf-cases.ts"
 
@@ -479,61 +480,11 @@ describe("createInvoicePdf()", () => {
   })
 
   it("shows every value of the XML on the pages", async () => {
-    const digits = (s: string) => s.replace(/^-/, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "")
-    const words = (s: string) => s.replace(/[\s,]/g, "")
-    const labels = LABELS.en
-    /** What stands on the page for a value, or undefined with a reason if nothing does. */
-    const expected = (name: string, value: string, parent: string, amounts: string): string | undefined => {
-      // Technical identifiers of the format and the process, for programs.
-      if (parent.endsWith("ContextParameter")) return undefined
-      // The content of attached files, their type, and how a date is written.
-      if (name === "AttachmentBinaryObject" || name === "mimeCode" || name === "format") return undefined
-      // Amounts are in the currency of the invoice, unless they name another one.
-      if (name === "currencyID") return value === amounts ? undefined : value
-      // Shown by the sign of the amount, or the label of the tax number.
-      if (name === "Indicator" || (name === "schemeID" && /^(VA|FC|EM)$/.test(value))) return undefined
-      // The rate says that it is the standard one. All taxes in an invoice are VAT.
-      if ((name === "CategoryCode" && value === "S") || (name === "TypeCode" && value === "VAT")) return undefined
-      // A price for one of what is billed, which it always is in these invoices.
-      if ((name === "BasisQuantity" || parent === "BasisQuantity") && /^(1(\.0*)?|[A-Z]\w*)$/.test(value)) return undefined
-      // createInvoice writes it because the schema wants a name.
-      if (value === "Project reference") return undefined
-      // Totals of zero that take nothing off and add nothing.
-      if (/^(AllowanceTotalAmount|ChargeTotalAmount|TotalPrepaidAmount|RoundingAmount)$/.test(name) && Number(value) === 0) return undefined
-
-      if (name === "TypeCode") {
-        if (parent === "ExchangedDocument") return labels.types[value]!
-        if (parent === "SpecifiedTradeSettlementPaymentMeans") return labels.methods[value] ?? value
-        return { "50": labels.tender, "130": labels.object, "916": labels.attachments }[value] ?? value
-      }
-      if (name === "CountryID" || parent === "OriginTradeCountry") return new Intl.DisplayNames(["en"], { type: "region" }).of(value)!
-      if (name === "DateTimeString" || name === "DateString") return `${Number(value.slice(6))} ${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[Number(value.slice(4, 6)) - 1]} ${value.slice(0, 4)}`
-      if (name === "unitCode") return labels.one[value] ?? labels.units[value] ?? value
-      if (name === "schemeID") return ({ "0088": "GLN", "0060": "D-U-N-S", "0204": "Leitweg-ID", "0160": "GTIN" } as Record<string, string>)[value] ?? value
-      const discount = /#SKONTO#TAGE=(\d+)#PROZENT=(\d+)/.exec(value)
-      if (discount) return labels.skonto(discount[2]!, discount[1]!)
-      return /^-?\d+(\.\d+)?$/.test(value) ? digits(value) : value
-    }
     const random = Array.from({ length: 40 }, (_, i) => (i % 2 ? randomInvoice(i) : randomCoreInvoice(i)))
     for (const [i, input] of [full, card, core, cash, directDebit, ...random].entries()) {
       const xml = (await createInvoice(input as typeof full, { syntax: "cii", validate: false, profile: "en16931" })).xml.replaceAll("数量", "Menge")
       const pages = await shownText((await createInvoicePdf(xml, { language: "en" })).pdf)
-      // Column by column, because a value may go on below, or on the next page.
-      const columns = new Map<number, string>()
-      for (const { text, x } of pages.flat()) columns.set(x, (columns.get(x) ?? "") + text)
-      const shown = words(`${[...columns.values()].join("|")}|${pages.flat().map((p) => p.text).join("")}`)
-      const doc = parseXmlDocument(xml)
-      const amounts = /<ram:InvoiceCurrencyCode>(\w+)/.exec(xml)![1]!
-      const check = (name: string, value: string, parent: string) => {
-        const text = value.trim() && expected(name, value.trim(), parent, amounts)
-        if (text) expect(shown, `${parent}/${name} of invoice ${i}`).toContain(words(text))
-      }
-      const visit = (e: Element, parent = "") => {
-        for (const a of e.attributes) if (a.prefix !== "xmlns") check(a.localName, a.value, e.localName)
-        if (e.children.length) return e.children.forEach((c) => visit(c, e.localName))
-        check(e.localName, e.textContent!, parent)
-      }
-      visit(doc.documentElement as unknown as Element)
+      expectAllShown(xml, pages, `invoice ${i}`)
     }
   })
 

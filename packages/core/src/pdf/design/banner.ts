@@ -3,7 +3,7 @@
 import type { InvoiceView } from "../view.ts"
 import { type Block, type Layout, mm, row, space, stack, text } from "./blocks.ts"
 import type { Engine } from "./engine.ts"
-import { factLabel, isShortVat, lineTable, pair, pairs, totals, vatTable } from "./parts.ts"
+import { factLabel, lineTable, pair, pairs, totals, vatTable } from "./parts.ts"
 import type { Design } from "./settings.ts"
 
 const LEFT = mm(18)
@@ -48,6 +48,7 @@ export const banner = (v: InvoiceView, { logo, footerText }: Design, engine: Eng
   const sections = v.sections.filter((s) => !(few && s === buyer)).flatMap((s) => (s.title !== t.seller || !(name || address.length) ? [s] : s.groups.length > 1 ? [{ ...s, groups: s.groups.slice(1) }] : []))
   const recipient = stack([text(v.recipient, { size: 8, ink: "muted" }), space(2), text(v.buyer.name, { size: 10, bold: true }), ...v.buyer.address.map((s) => text(s, { size: 10 })), ...(few ? [space(3), ...few.map(([label, value]) => text(`${label}: ${value}`, { size: 8, ink: "muted" }))] : [])])
   const titled = (title: string, block: Block): Block => stack([text(title, { size: 10, bold: true }), space(4), block], { heading: 2 })
+  const sums = totals(engine, v, WIDTH, HALF, 11, titled(t.vatBreakdown, vatTable(v)))
   const body = stack([
     head,
     space(mm(8)),
@@ -57,9 +58,9 @@ export const banner = (v: InvoiceView, { logo, footerText }: Design, engine: Eng
     space(mm(5)),
     ...v.notes.flatMap((s) => [text(s, { size: 9.5, leading: 13.6 }), space(6)]),
     space(5),
-    ...(v.lines.length ? [lineTable(v, 9)] : []),
+    ...(v.lines.length ? [lineTable(v, 9, 10)] : []),
     space(10),
-    totals(engine, v, WIDTH, HALF, 11, isShortVat(v) ? titled(t.vatBreakdown, vatTable(v)) : space(0)),
+    sums.block,
     space(mm(7)),
     {
       type: "pairwise",
@@ -67,7 +68,7 @@ export const banner = (v: InvoiceView, { logo, footerText }: Design, engine: Eng
       below: 18,
       max: 230,
       blocks: [
-        ...(v.vat.length && !isShortVat(v) ? [{ block: titled(t.vatBreakdown, vatTable(v)), wide: true }] : []),
+        ...(v.vat.length && !sums.isVatShown ? [{ block: titled(t.vatBreakdown, vatTable(v)), wide: true }] : []),
         ...sections.map((s) => ({ block: titled(s.title, pairs(engine, s, HALF, mm(3))) })),
       ],
     },

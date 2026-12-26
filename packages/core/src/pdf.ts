@@ -9,7 +9,7 @@ import type { Input } from "./types.ts"
 export type * from "./pdf/types.ts"
 export type { Input } from "./types.ts"
 export type { Advice } from "./advice.ts"
-export { OutputProfileError, PdfConformanceError, PdfInputError } from "./pdf/errors.ts"
+export { OutputProfileError, PdfConformanceError, PdfDesignError, PdfInputError } from "./pdf/errors.ts"
 
 xmlParser.loadWith(() => import("./xml.ts"))
 
@@ -25,6 +25,7 @@ export const embedInvoice = (pdf: Uint8Array | ArrayBuffer, xml: Input, options?
 /**
  * Draw a plain, readable PDF from a CII invoice and embed the invoice in it.
  *
- * Rejects with a `PdfInputError` if the XML cannot be used or has characters the font lacks.
+ * Rejects with a `PdfInputError` if the XML cannot be used or has characters the font lacks, and with a
+ * `PdfDesignError` that names the setting if the option `design` cannot be used.
  */
 export const createInvoicePdf = (xml: Input, options: CreatePdfOptions): Promise<InvoicePdf> => create(xml, options)
