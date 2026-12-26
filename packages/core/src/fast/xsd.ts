@@ -538,9 +538,10 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
       const max = check && maxLengths.get(check)
       if (check !== isBase64 && check !== isAnyURI && max === undefined) return
       const value = t.value(row)
+      const length = max === undefined ? 0 : normalizeSpace(value).length
       const other = check === isBase64 ? /[^A-Za-z0-9+/= \t\n\r]/u.exec(value)?.[0] : undefined
-      // Xerces counts UTF-16 units, libxml2 characters.
-      if (max !== undefined ? normalizeSpace(value).length <= max || [...normalizeSpace(value)].length > max : check === isBase64 ? other === undefined : isAnyURI(value)) return
+      // Xerces counts UTF-16 units, libxml2 characters, of which each has at most two units.
+      if (max !== undefined ? length <= max || length > 2 * max || [...normalizeSpace(value)].length > max : check === isBase64 ? other === undefined : isAnyURI(value)) return
       const { namespace, local } = t.nameOf(t.name[element]!)
       const line = t.nodes ? undefined : lineOf(element)
       const where = `Element '${namespace ? `{${namespace}}` : ""}${local}'${row === element ? "" : `, attribute '${t.nameOf(t.name[row]!).local}'`}`

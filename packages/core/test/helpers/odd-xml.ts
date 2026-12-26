@@ -84,6 +84,7 @@ export const crowded: Readonly<Record<string, () => string>> = {
   "values that a list does not have": () => references(200_000, () => '<cbc:ID>1</cbc:ID><cbc:DocumentTypeCode languageID="1 2 3">1</cbc:DocumentTypeCode>'),
   "very many wrong dates": () => references(200_000, () => "<cbc:ID>1</cbc:ID><cbc:IssueDate> x </cbc:IssueDate>"),
   "codes that a ZUGFeRD list does not have": () => extended(many(1500, (i) => CII_LINE.replace(/(unitCode=")[^"]*/g, `$1${long(18_000, i)}`))),
+  "one very long code in ZUGFeRD": () => extended(CII_LINE.replace(/(unitCode=")[^"]*/g, `$1${"x".repeat(25_000_000)}`)),
   "very many lines in ZUGFeRD": () => extended(CII_LINE.repeat(15_000)),
   "very many different wrong dates": () => references(100_000, (i) => `<cbc:ID>1</cbc:ID><cbc:IssueDate> 2026-02-30${i} </cbc:IssueDate>`),
 }
