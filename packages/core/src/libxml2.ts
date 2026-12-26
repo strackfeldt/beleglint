@@ -47,7 +47,8 @@ const isDateOfType = (value: string, type: string): boolean => {
   let validator = dateTypes.get(type)
   if (!validator) dateTypes.set(type, (validator = withDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="v" type="xs:${type}"/></xs:schema>`, (doc) => XsdValidator.fromDoc(doc))))
   const v = validator
-  return withDocument(`<v>${value.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)}</v>`, (doc) => validateDocument(v, doc, () => {}))
+  if (/[&<>]/.test(value)) return false
+  return withDocument(`<v>${value}</v>`, (doc) => validateDocument(v, doc, () => {}))
 }
 /** Whether KoSIT's validator accepts the value that an error is about. `known` has the dates of the document so far. */
 const isMistaken = (message: string, known: Map<string, boolean>): boolean => {
@@ -99,6 +100,21 @@ const rejectedOf = (doc: Document): Set<string> => {
     }
   return rejected
 }
+// Written so that nothing can make a text of 100 MB several times as long. Every character that is written longer
+// was a reference before, or a part of another CDATA section, and xml-limits.ts limits how many of those there are.
+const writtenText = (s: string): string =>
+  /[&<\r]|\]\]>|^\]?>/.test(s) ? `<![CDATA[${s.split("]]>").join("]]]]><![CDATA[>").split("\r").join("]]>&#13;<![CDATA[")}]]>` : s
+const count = (s: string, c: string): number => {
+  let n = 0
+  for (let at = s.indexOf(c); at >= 0; at = s.indexOf(c, at + 1)) n++
+  return n
+}
+const writtenAttribute = (s: string): string => {
+  const [quote, entity] = s.includes('"') && count(s, '"') > count(s, "'") ? ["'", "&#39;"] : ['"', "&#34;"]
+  let out = s
+  for (const [c, reference] of [["&", "&#38;"], ["<", "&#60;"], ["\t", "&#9;"], ["\n", "&#10;"], ["\r", "&#13;"], [quote, entity]] as const) if (out.includes(c)) out = out.split(c).join(reference)
+  return `${quote}${out}${quote}`
+}
 /**
  * Any text can be the name of a namespace, but libxml2 wants a URI. For a document with others, what our
  * own parser read is written anew, with the names that libxml2 rejects as URIs that no schema has.
@@ -111,9 +127,9 @@ const rewritten = (doc: Document, e: unknown): Uint8Array => {
   const todo: Array<Node | string> = [doc.documentElement!]
   for (let n = todo.pop(); n !== undefined; n = todo.pop()) {
     if (typeof n === "string") out.push(n)
-    else if (n.nodeType === 3) out.push(escaped(n.nodeValue!))
+    else if (n.nodeType === 3) out.push(writtenText(n.nodeValue!))
     else if (n.nodeType === 1) {
-      const attributes = (n as Element).attributes.map(({ name, value }) => ` ${name}="${escaped(/^xmlns(?::|$)/.test(name) && rejected.has(value) ? `urn:x:${encodeURIComponent(value)}` : value)}"`)
+      const attributes = (n as Element).attributes.map(({ name, value }) => ` ${name}=${/^xmlns(?::|$)/.test(name) && rejected.has(value) ? `"urn:x:${encodeURIComponent(value)}"` : writtenAttribute(value)}`)
       out.push(`<${n.nodeName}${attributes.join("")}>`)
       todo.push(`</${n.nodeName}>`)
       for (let c = n.lastChild; c; c = c.previousSibling) todo.push(c)

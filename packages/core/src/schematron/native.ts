@@ -1,4 +1,5 @@
 // Functions of a Schematron file, and those that have a native implementation (see functions.ts).
+import { inParts } from "../fast/text.ts"
 import type { UserFunction } from "../fast/xpath.ts"
 
 export interface CompiledFunctions {
@@ -34,7 +35,7 @@ export const NATIVE: Readonly<Record<string, NativeFunction>> = {
     global: "XR-IBAN-REGEX",
     call: (iban, regex, matches) => {
       // normalize-space(replace($iban, '([\s])', ''))  — XPath \s is [ \t\n\r]
-      const normalized = iban.replace(/[ \t\n\r]/g, "")
+      const normalized = inParts(iban, (part) => part.split(/[ \t\n\r]+/).join(""))
       if (!matches(normalized, regex)) return false
       const rearranged = normalized.slice(4) + normalized.slice(0, 2).toUpperCase() + normalized.slice(2, 4)
       let digits = ""
