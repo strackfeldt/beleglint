@@ -1,5 +1,6 @@
-# Validation must stay fast: within limits, linear in the size of the invoice, and faster than
-# comparable packages. Those are third-party code, so this job gets no secrets and only reads.
+# Validation must stay fast: not slower than before the change, within limits, linear in the size of the
+# invoice, and about as fast as comparable packages. Those are third-party code, so what runs them gets no
+# secrets and only reads.
 name: performance
 on:
   pull_request:
@@ -7,6 +8,7 @@ on:
     branches: [main]
 permissions:
   contents: read
+  pull-requests: read
 concurrency:
   group: performance-${{ github.ref }}
   cancel-in-progress: true
@@ -15,12 +17,40 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # A pull request is checked out as merged into its base, which is the first parent.
       - uses: actions/checkout@v4
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 2 }
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter beleglint build
       - run: pnpm --filter @beleglint/perf test
-      - run: pnpm --filter @beleglint/perf perf
+      - name: Build the base of the pull request
+        if: github.event_name == 'pull_request'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/before" HEAD^1
+          cd "$RUNNER_TEMP/before"
+          pnpm install --frozen-lockfile --filter beleglint...
+          pnpm --filter beleglint build
+          echo "BEFORE_BUILD=$RUNNER_TEMP/before/packages/core/dist/index.js" >> "$GITHUB_ENV"
+      # Many small steps would add up unnoticed if main were only compared with the commit before.
+      - name: Install the last release
+        if: github.event_name == 'push'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/before" --ignore-scripts --no-audit --no-fund beleglint@latest
+          echo "BEFORE_BUILD=$RUNNER_TEMP/before/node_modules/beleglint/dist/index.js" >> "$GITHUB_ENV"
+      # Read now and not from the event, so that it is enough to run the job again after adding the label.
+      - name: Is it accepted that this is slower?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -n "$PR" ]; then
+            labelled=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels --jq 'any(.labels[]; .name == "accept-slower")')
+          else
+            released=$(npm view beleglint time --json | jq -r --arg v "$(npm view beleglint version)" '.[$v]')
+            labelled=$(gh pr list --repo "$GITHUB_REPOSITORY" --state merged --search "label:accept-slower merged:>$released" --json number --jq 'length > 0')
+          fi
+          echo "ACCEPT_SLOWER=$labelled" | tee -a "$GITHUB_ENV"
+      - run: pnpm --filter @beleglint/perf perf --before "$BEFORE_BUILD"

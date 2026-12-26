@@ -27,6 +27,15 @@ pnpm --filter @beleglint/perf perf                       # needs a build
 cd packages/conformance && node --conditions=source src/cli.ts   # needs Java 21 for KoSIT
 ```
 
+## Performance
+
+CI measures every pull request against its base, and `main` against the last release, in turns on the same machine. The
+check fails if validation has clearly become more than 10 % slower. To see it here, build the older version elsewhere and
+run `pnpm --filter @beleglint/perf perf --alone --before <its packages/core/dist/index.js>`.
+
+If a change is worth being slower, say why in the pull request, add the label `accept-slower` and run the job again. It
+then only reports the difference. On `main`, that holds until the next release. The limits stay as they are.
+
 ## Conformance
 
 `packages/conformance` runs beleglint and KoSIT validator 1.6.3 on the XRechnung test suite,
