@@ -1,10 +1,10 @@
 # beleglint
 
-Validate **XRechnung, ZUGFeRD, Factur-X** and other EN 16931 e-invoices in TypeScript, without Java and without uploading them, and create XRechnung invoices that pass the official KoSIT validator, also as ZUGFeRD PDFs.
+Validate **XRechnung, ZUGFeRD, Factur-X** and other EN 16931 e-invoices in TypeScript, without Java and without uploading them, and create XRechnung invoices that pass the official KoSIT validator, also as ZUGFeRD PDFs, and Peppol invoices.
 
 - **Same result as KoSIT for EN 16931 and XRechnung.** On all of the more than 5,000 test documents, beleglint and the [KoSIT validator](https://github.com/itplr-kosit/validator) choose the same rules, report the same findings with the same severity, and accept or reject the same invoices. Every change is compared again, and one difference fails the build. KoSIT has no rules for the ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED, so it cannot confirm those; they are compared with the compiled rules that the publishers of ZUGFeRD deliver. [How it works](https://beleglint.tstr.app/docs/conformance)
 - **Official rules.** It runs the published EN 16931, XRechnung and ZUGFeRD Schematron files and XML Schemas, not a rewrite of them.
-- **Node, browsers and Cloudflare Workers.** Types included, 11.6 MB installed.
+- **Node, browsers and Cloudflare Workers.** Types included, 11.7 MB installed.
 
 **[Documentation](https://beleglint.tstr.app/docs)** · [Try it in your browser](https://beleglint.tstr.app) · [Rule reference](https://beleglint.tstr.app/rules) · [Changelog](https://github.com/strackfeldt/beleglint/blob/main/packages/core/CHANGELOG.md) · [Issues](https://github.com/strackfeldt/beleglint/issues) · [Deutsch](https://beleglint.tstr.app/de/docs)
 
@@ -96,7 +96,7 @@ An invalid invoice does not throw. `validate` rejects only if there is nothing t
 
 ## Create an invoice
 
-`beleglint/create` writes XRechnung 3.0 or plain EN 16931 as UBL or CII from a plain object. It calculates the totals and checks the result with the official rules before you get it:
+`beleglint/create` writes XRechnung 3.0 or plain EN 16931 as UBL or CII, or [Peppol BIS Billing 3](https://beleglint.tstr.app/docs/create#peppol) as UBL, from a plain object. It calculates the totals and checks the result with the official rules before you get it:
 
 ```js
 import { createInvoice } from "beleglint/create"

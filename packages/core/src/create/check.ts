@@ -1,7 +1,7 @@
 // Input checks: everything that would make the XML impossible to write, silently wrong, or rejected
 // by a rule whose finding would not say which field to change. The official rules check the rest.
 import { exact, format, minus, normalise, parseDecimal } from "./decimal.ts"
-import { CREDIT_NOTE_CODES, INVOICE_CODES, TRANSFER_CODES, XRECHNUNG_CODES } from "./codes.ts"
+import { CREDIT_NOTE_CODES, INVOICE_CODES, isCreditNote, PEPPOL_CODES, TRANSFER_CODES, XRECHNUNG_CODES } from "./codes.ts"
 import { InvoiceInputError } from "./errors.ts"
 import { hasRule, type ProfileDefinition } from "./profiles.ts"
 import { paymentCode, paymentParts } from "./shared.ts"
@@ -25,7 +25,9 @@ export class Issues {
   }
   /** The first of the rules that the profile has. */
   rule(ruleIds: RuleIds | undefined): string | undefined {
-    return (typeof ruleIds === "string" ? [ruleIds] : ruleIds)?.find((id) => hasRule(this.profile, id))
+    const ruleId = (typeof ruleIds === "string" ? [ruleIds] : ruleIds)?.find((id) => hasRule(this.profile, id))
+    // EN 16931 1.3.17 has other names for the rules on L and M. Which version checks a Peppol invoice is up to the validator.
+    return this.profile.isPeppol && ruleId !== undefined && /^BR-A[FG]-/.test(ruleId) ? undefined : ruleId
   }
   add(path: Path, message: string, ruleIds?: RuleIds, source: "input" | "totals" = "input") {
     if (++this.count > MAX_ISSUES) return
@@ -173,7 +175,7 @@ const emptyContact = { message: "Give a name, phone or email, or leave the conta
 const contact = object<Contact>({ name: optional(text), phone: optional(text), email: optional(text) }, emptyContact)
 
 const electronicAddress = (ruleId: string) =>
-  object<NonNullable<CoreSeller["electronicAddress"]>>({ scheme: required('scheme, e.g. "EM" for an e-mail address', text, ruleId), value: required("electronic address", text) })
+  object<NonNullable<CoreSeller["electronicAddress"]>>({ scheme: required('scheme, e.g. "0088" for a GLN or "9930" for a German VAT ID', text, ruleId), value: required("electronic address", text) })
 
 const seller = object<CoreSeller>({
   name: required("seller name (BT-27)", text, "BR-06"),
@@ -339,10 +341,12 @@ const cardNumber: Check = (value, path, issues) => {
   if (value.trim().length > 10) return issues.add(path, "An invoice must not contain a full card number. Give only its last 4 to 6 digits.", "BR-51")
   if (!/^\d{4,6}$/.test(value)) issues.add(path, "Expected only the last 4 to 6 digits of the card number.")
 }
+/** Require what a direct debit has. */
+const DEBIT_RULES = ["BR-DE-25-a", "PEPPOL-EN16931-R061"]
 /** Codes that say more than the method "other" can hold. EN 16931 accepts cards and direct debits without details. */
 const otherCode: Check = (value, path, issues) => {
   if (value === "30" || value === "58") issues.add(path, `Code ${value} is a credit transfer; use method "transfer".`, ["BR-DE-23-a", "BR-61"])
-  else if ((value === "49" || value === "59") && issues.rule("BR-DE-25-a")) issues.add(path, `Code ${value} is a direct debit; use method "sepa-direct-debit".`, "BR-DE-25-a")
+  else if ((value === "49" || value === "59") && issues.rule(DEBIT_RULES)) issues.add(path, `Code ${value} is a direct debit; use method "sepa-direct-debit".`, DEBIT_RULES)
   else if (CARD.includes(value as string) && issues.rule("BR-DE-24-a")) issues.add(path, `Code ${value} is a card payment; use method "card".`, "BR-DE-24-a")
   else paymentMeansCode(value, path, issues)
 }
@@ -411,6 +415,12 @@ const note: Check = (value, path, issues) => (typeof value === "object" && value
 /** All codes of EN 16931 are too many to list in a message. */
 const typeCode: Check = (value, path, issues) => {
   if (issues.rule("BR-DE-17")) return oneOf(XRECHNUNG_CODES)(value, path, issues)
+  if (issues.profile.isPeppol) {
+    if (value === "389") return issues.add(path, "Peppol has a specification of its own for self-billed invoices, which beleglint cannot create.")
+    if (!PEPPOL_CODES.includes(value as never))
+      issues.add(path, `Expected a UNTDID 1001 code that Peppol accepts, such as "380" or "381"; got ${show(value)}.`, isCreditNote(value as string) ? "PEPPOL-EN16931-P0101" : "PEPPOL-EN16931-P0100")
+    return
+  }
   if (![...INVOICE_CODES, ...CREDIT_NOTE_CODES].includes(value as never)) issues.add(path, `Expected a UNTDID 1001 code that EN 16931 accepts, such as "380" or "381"; got ${show(value)}.`, "BR-CL-01")
 }
 
@@ -580,10 +590,21 @@ const checkConditions = (invoice: CoreInvoiceInput, issues: Issues) => {
   if (issues.rule("BR-DE-22")) unique((invoice.attachments ?? []).map((a) => a.filename), (i) => ["attachments", i, "filename"], "file name", issues, "BR-DE-22")
 }
 
+/** What Peppol requires beyond EN 16931, if it does not depend on one field alone. The rest is up to its rules; peppol-fields.ts says which fields they mean. */
+const checkPeppol = (invoice: CoreInvoiceInput, issues: Issues) => {
+  const isGerman = invoice.seller.address.country === "DE" && invoice.buyer.address.country === "DE"
+  if ((invoice.notes?.length ?? 0) > 1 && !isGerman) issues.add(["notes", 1], "Peppol allows only one note, unless seller and buyer are both in Germany. Combine them.", "PEPPOL-EN16931-R002")
+}
+
 /** Conditions are only checked once every field has the right shape. */
 export const checkInput = (value: unknown, profile: ProfileDefinition): Issues => {
+  const given = (typeof value === "object" && value !== null ? value : {}) as Partial<Record<keyof CoreInvoiceInput, unknown>>
   const issues = new Issues(profile)
   input(value, [], issues)
-  if (!issues.count) checkConditions(value as CoreInvoiceInput, issues)
+  if (profile.isPeppol && given.buyerReference === undefined && given.orderReference === undefined)
+    issues.add(["buyerReference"], "Missing buyer reference (BT-10) or the number of the buyer's order (BT-13), orderReference.", "PEPPOL-EN16931-R003")
+  if (issues.count) return issues
+  checkConditions(value as CoreInvoiceInput, issues)
+  if (profile.isPeppol) checkPeppol(value as CoreInvoiceInput, issues)
   return issues
 }

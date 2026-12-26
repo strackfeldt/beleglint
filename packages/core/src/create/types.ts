@@ -4,7 +4,7 @@
 // them under the plain names, because it is the default.
 import type { BeleglintValidator } from "../index.ts"
 import type { Report, Severity } from "../types.ts"
-import type { CREDIT_NOTE_CODES, INVOICE_CODES, TRANSFER_CODES, XRECHNUNG_CODES } from "./codes.ts"
+import type { CREDIT_NOTE_CODES, INVOICE_CODES, PEPPOL_CODES, TRANSFER_CODES, XRECHNUNG_CODES } from "./codes.ts"
 
 /** An exact decimal such as "12.50". A number is read as its shortest decimal text. */
 export type Decimal = number | string
@@ -381,16 +381,35 @@ export interface InvoiceInput extends CoreInvoiceInput {
   readonly payment: Payment
 }
 
+export type PeppolPayment =
+  | SharedPayment
+  /** 59 (default) is a SEPA direct debit, 49 any other. */
+  | (AnyPayment & { readonly method: "sepa-direct-debit"; readonly code?: "49" | "59"; readonly mandateId: string; readonly debtorIban?: string } & CoreCreditorId)
+
+/**
+ * A Peppol BIS Billing 3 invoice: EN 16931 plus the fields that Peppol requires everywhere. The rules of
+ * some countries require more, for example if seller and buyer are both in Germany.
+ */
+export type PeppolInvoiceInput = CoreInvoiceInput & {
+  /** BT-3, default "380" (invoice). "381" is a credit note. "326" and "384" are only for some countries. */
+  readonly typeCode?: (typeof PEPPOL_CODES)[number]
+  readonly seller: CoreSeller & Pick<Party, "electronicAddress">
+  readonly buyer: CoreBuyer & Pick<Party, "electronicAddress">
+  readonly payment?: PeppolPayment
+} & ({ readonly buyerReference: string } | { readonly orderReference: string })
+
 /** What each profile needs as input. */
 export interface ProfileInputs {
   /** XRechnung 3.0 */
   readonly xrechnung: InvoiceInput
   /** Plain EN 16931, which is also the ZUGFeRD/Factur-X profile EN 16931 (COMFORT). */
   readonly en16931: CoreInvoiceInput
+  /** Peppol BIS Billing 3, only in UBL. */
+  readonly peppol: PeppolInvoiceInput
 }
 export type Profile = keyof ProfileInputs
-/** The input for a profile. If the profile is only known at run time, that of XRechnung, which fits all. */
-export type InputFor<P extends Profile> = "xrechnung" extends P ? InvoiceInput : ProfileInputs[P]
+/** The input for a profile. If the profile is only known at run time, that of XRechnung, which has the fields of all. */
+export type InputFor<P extends Profile> = "xrechnung" extends P ? InvoiceInput : "peppol" extends P ? PeppolInvoiceInput : ProfileInputs[P]
 
 /** Exact amounts with two decimals. */
 export interface InvoiceTotals {
@@ -432,17 +451,23 @@ export interface InvoiceIssue {
 /** Which specification the invoice follows. Default "xrechnung"; every other profile must be named. */
 export type ProfileOption<P extends Profile = Profile> = "xrechnung" extends P ? { readonly profile?: P } : { readonly profile: P }
 
-/**
- * Without a type argument, options for any profile; they go with an `InvoiceInput`, which fits all.
- * To create a `CoreInvoiceInput`, use `CreateOptions<"en16931">`.
- */
-export type CreateOptions<P extends Profile = Profile> = ProfileOption<P> & {
-  readonly syntax: "ubl" | "cii"
+/** Peppol invoices are only written as UBL. */
+export type SyntaxOption<P extends Profile = Profile> = { readonly syntax: [P] extends ["peppol"] ? "ubl" : "ubl" | "cii" }
+
+interface CheckOptions {
   /** Check the result with the official rules. Default true. Input checks always run. */
   readonly validate?: boolean
   /** Validator to use. Needed in browsers and Workers, which must say where the rules come from. */
   readonly validator?: Pick<BeleglintValidator, "validate">
 }
+/** The rules of OpenPeppol are not part of beleglint, so a Peppol invoice needs a validator that has them. */
+type PeppolCheckOptions = (CheckOptions & { readonly validate: false }) | (CheckOptions & { readonly validator: Pick<BeleglintValidator, "validate"> })
+
+/**
+ * Without a type argument, options for any profile; they go with an `InvoiceInput`, which has the fields of all.
+ * To create a `CoreInvoiceInput`, use `CreateOptions<"en16931">`.
+ */
+export type CreateOptions<P extends Profile = Profile> = ProfileOption<P> & SyntaxOption<P> & ([P] extends ["peppol"] ? PeppolCheckOptions : CheckOptions)
 
 export interface CreatedInvoice {
   readonly xml: string

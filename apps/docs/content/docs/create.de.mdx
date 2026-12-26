@@ -1,9 +1,9 @@
 ---
 title: Rechnung erstellen
-description: Rechnungen nach XRechnung und EN 16931 als UBL oder CII aus einem einfachen Objekt erstellen, mit exakten Summen und Fehlern, die das Eingabefeld nennen.
+description: Rechnungen nach XRechnung, EN 16931 und Peppol als UBL oder CII aus einem einfachen Objekt erstellen, mit exakten Summen und Fehlern, die das Eingabefeld nennen.
 ---
 
-`createInvoice` aus `beleglint/create` schreibt eine Rechnung nach XRechnung 3.0 oder reiner EN 16931 und prüft sie mit den offiziellen Regeln, bevor du sie bekommst.
+`createInvoice` aus `beleglint/create` schreibt eine Rechnung nach XRechnung 3.0, reiner EN 16931 oder Peppol BIS Billing 3 und prüft sie mit den offiziellen Regeln, bevor du sie bekommst.
 
 ```js title="create.mjs"
 import { createInvoice } from "beleglint/create"
@@ -48,8 +48,9 @@ Will er ein ZUGFeRD- oder Factur-X-PDF, nimm `"cii"` und [mach aus dem XML ein P
 | --- | --- |
 | `"xrechnung"` (Standard) | XRechnung 3.0 |
 | `"en16931"` | Reine EN 16931. Als CII ist das auch das XML des ZUGFeRD- und Factur-X-Profils EN 16931 (COMFORT) |
+| `"peppol"` | [Peppol BIS Billing 3](#peppol), nur als UBL |
 
-EN 16931 verlangt weniger Felder. Käuferreferenz, Kontakt des Verkäufers, elektronische Adressen, Postleitzahlen und Orte sowie die Zahlung dürfen fehlen, auch in den TypeScript-Typen:
+Reine EN 16931 verlangt weniger Felder als XRechnung. Käuferreferenz, Kontakt des Verkäufers, elektronische Adressen, Postleitzahlen und Orte sowie die Zahlung dürfen fehlen, auch in den TypeScript-Typen:
 
 ```js
 await createInvoice(
@@ -66,6 +67,55 @@ await createInvoice(
 ```
 
 Auch `typeCode` darf dort jeder Code sein, den EN 16931 zulässt (`INVOICE_CODES` und `CREDIT_NOTE_CODES` enthalten sie); XRechnung kennt [acht](/de/rules/BR-DE-17). Ob das reicht, entscheidet der Empfänger. Steht das Profil erst zur Laufzeit fest, gib die Felder an, die XRechnung braucht; sie passen für beide. Der Typ für reine EN 16931 heißt `CoreInvoiceInput`.
+
+## Peppol
+
+Das Ergebnis wird mit den Regeln von OpenPeppol geprüft, auch mit den nationalen. Sie sind nicht Teil von beleglint: [Lade sie einmal herunter](/de/docs/peppol#kommandozeile) und übergib einen Validator, der sie hat. Du brauchst beleglint 0.8.0 oder neuer.
+
+```js title="create-peppol.mjs"
+import { createValidator } from "beleglint"
+import { createInvoice } from "beleglint/create"
+import { readPeppolRules } from "beleglint/peppol"
+
+const validator = createValidator({ customRuleSets: await readPeppolRules("peppol-rules") })
+
+const { xml } = await createInvoice(
+  {
+    number: "RE-2026-0044",
+    issueDate: "2026-12-22",
+    dueDate: "2027-01-21",
+    orderReference: "PO-4711", // oder buyerReference
+    seller: {
+      name: "Muster GmbH",
+      vatId: "DE123456789",
+      address: { country: "DE" },
+      electronicAddress: { scheme: "9930", value: "DE123456789" },
+    },
+    buyer: {
+      name: "Voorbeeld B.V.",
+      vatId: "NL123456782B90",
+      address: { country: "NL" },
+      electronicAddress: { scheme: "9944", value: "NL123456782B90" },
+    },
+    payment: { method: "transfer", iban: "DE02120300000000202051" },
+    lines: [{ name: "Consulting", quantity: 12, unit: "HUR", unitPrice: "95.00", vat: { category: "AE", exemptionReason: "Reverse charge" } }],
+  },
+  { syntax: "ubl", profile: "peppol", validator },
+)
+```
+
+Ohne Validator, oder mit einem ohne diese Regeln, bekommst du [`NoMatchingRuleSet`](/de/docs/errors) und keine Rechnung. Kennt beleglint die Regeldatei nicht oder wurde sie geändert, sagt das eine Warnung in `issues`.
+
+Was anders ist als bei reiner EN 16931:
+
+- **Pflicht:** die `electronicAddress` von Verkäufer und Käufer und eine `buyerReference` oder `orderReference`. Eine SEPA-Lastschrift braucht die `mandateId`.
+- **Elektronische Adressen** verwenden die [Schemata von Peppol](https://docs.peppol.eu/poacc/billing/3.0/codelist/eas/). E-Mail (`EM`) gehört nicht dazu.
+- **Nur eine Bemerkung** in `notes`, außer Verkäufer und Käufer sitzen beide in Deutschland.
+- **`typeCode`** ist auf die Codes von Peppol beschränkt. Self-Billing (`"389"`) ist eine eigene Peppol-Spezifikation und wird abgelehnt.
+- **Länder haben weitere Regeln.** Sitzen Verkäufer und Käufer beide in Deutschland, sind `buyerReference`, `payment`, der Kontakt des Verkäufers sowie Postleitzahlen und Orte nötig, ähnlich wie bei XRechnung.
+- **Befreiungsgründe werden auf Deutsch eingetragen.** Setze `exemptionReason`, wenn der Käufer eine andere Sprache braucht.
+
+Der Typ heißt `PeppolInvoiceInput`. Fehler nennen das Eingabefeld, auch solche, die erst die Regeln von OpenPeppol finden. Deutsche Behörden, die Rechnungen über Peppol empfangen, wollen meist eine XRechnung; nimm dafür das Standardprofil.
 
 ## Was du bekommst
 
@@ -89,7 +139,7 @@ Hat ein anderes System die Summen schon berechnet, übergib sie als `expectedTot
 expectedTotals: { net: "1140.00", vat: "216.60", due: "1356.60" }
 ```
 
-Willst du Summen anzeigen, bevor die Rechnung vollständig ist, zum Beispiel in einem Formular, ruf `calculateTotals(input)` auf. Es nimmt dieselbe Eingabe, liefert nur die Summen und lädt keine Regeln. Für reine EN 16931 übergib `{ profile: "en16931" }` als zweites Argument.
+Willst du Summen anzeigen, bevor die Rechnung vollständig ist, zum Beispiel in einem Formular, ruf `calculateTotals(input)` auf. Es nimmt dieselbe Eingabe, liefert nur die Summen und lädt keine Regeln. Ein anderes Profil übergibst du als zweites Argument, zum Beispiel `{ profile: "en16931" }`.
 
 ### Bruttopreise
 
@@ -162,7 +212,7 @@ paymentTerms: "#SKONTO#TAGE=7#PROZENT=2.00#\n"
 | --- | --- |
 | `"transfer"` | `iban`, oder `accountId` für ein Konto ohne IBAN; optional `bic` und `accountName`; `code: "30"` oder [ein anderer Code für eine Überweisung](https://docs.peppol.eu/poacc/billing/3.0/codelist/UNCL4461/), wenn es keine SEPA-Überweisung ist; `TRANSFER_CODES` enthält alle |
 | `"card"` | `cardNumber`, optional `cardholder`; `code: "54"` für Kreditkarte, `"55"` für Debitkarte |
-| `"sepa-direct-debit"` | `mandateId`, `creditorId`, `debtorIban`; bei reiner EN 16931 optional. `code: "49"`, wenn es keine SEPA-Lastschrift ist; `creditorIdOwner: "payee"`, wenn die `creditorId` dem Zahlungsempfänger gehört |
+| `"sepa-direct-debit"` | `mandateId`, `creditorId`, `debtorIban`; bei reiner EN 16931 sind alle optional, bei Peppol nur die letzten beiden. `code: "49"`, wenn es keine SEPA-Lastschrift ist; `creditorIdOwner: "payee"`, wenn die `creditorId` dem Zahlungsempfänger gehört |
 | `"other"` | `code` aus UNTDID 4461, zum Beispiel `"10"` für Barzahlung |
 
 Dazu passen jeweils `reference`, der Verwendungszweck, und `text`, eine Beschreibung der Zahlungsart. Kann der Käufer zwischen mehreren Konten wählen, ergänze die weiteren:
@@ -289,10 +339,10 @@ Für die Prüfung braucht es die Regeldateien. Erstelle einen Validator wie für
 await createInvoice(input, { syntax: "ubl", validator })
 ```
 
-Mit `validate: false` wird nur die Eingabe geprüft, und es werden keine Regeln geladen. Nutze das nur, wenn du das XML an anderer Stelle prüfst.
+Mit `validate: false` wird nur die Eingabe geprüft, und es werden keine Regeln geladen oder gebraucht. Nutze das nur, wenn du das XML an anderer Stelle prüfst.
 
 ## Nicht unterstützt
 
 - Die ZUGFeRD- und Factur-X-Profile MINIMUM, BASIC WL, BASIC und EXTENDED.
-- Peppol BIS Billing
+- Peppol-Rechnungen in CII, Self-Billing, PINT und nationale Erweiterungen von Peppol wie EHF
 - Die XRechnung-Extension, zum Beispiel mit Unterpositionen

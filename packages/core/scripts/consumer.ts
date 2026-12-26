@@ -1,6 +1,6 @@
 // Calls as users of the package write them. check-package.mjs compiles this against the packed types;
 // it never runs.
-import { type Attachment, type BankAccount, calculateTotals, type CreateOptions, createInvoice, type InvoiceInput, type CoreInvoiceInput, type CorePayment, CREDIT_NOTE_CODES, INVOICE_CODES, type Payment, type TRANSFER_CODES, type Vat } from "beleglint/create"
+import { type Attachment, type BankAccount, calculateTotals, type CreateOptions, createInvoice, type InvoiceInput, type CoreInvoiceInput, type CorePayment, CREDIT_NOTE_CODES, INVOICE_CODES, type Payment, type PeppolInvoiceInput, type TRANSFER_CODES, type Vat } from "beleglint/create"
 import { createValidator, InputError, NoMatchingRuleSet } from "beleglint"
 import { OutputProfileError, PdfInputError } from "beleglint/pdf"
 import { readPeppolRules } from "beleglint/peppol"
@@ -8,6 +8,7 @@ import { readPeppolRules } from "beleglint/peppol"
 declare const invoices: InvoiceInput[]
 declare const invoice: InvoiceInput
 declare const plain: CoreInvoiceInput
+declare const peppol: PeppolInvoiceInput
 
 export const dues: string[] = invoices.map(calculateTotals).map((totals) => totals.due)
 calculateTotals(invoice)
@@ -56,6 +57,17 @@ export const rateOf = (vat: Extract<Vat, { category: "S" }>) => vat.rate
 export const typeCodes: ReadonlyArray<NonNullable<CoreInvoiceInput["typeCode"]>> = [...INVOICE_CODES, ...CREDIT_NOTE_CODES]
 
 export const withPeppol = createValidator({ customRuleSets: await readPeppolRules("peppol-rules") })
+await createInvoice(peppol, { syntax: "ubl", profile: "peppol", validator: withPeppol })
+await createInvoice(peppol, { syntax: "ubl", profile: "peppol", validate: false })
+calculateTotals(peppol, { profile: "peppol" })
+const peppolOptions: CreateOptions<"peppol"> = { syntax: "ubl", profile: "peppol", validator: withPeppol }
+await createInvoice(peppol, peppolOptions)
+// @ts-expect-error The rules of OpenPeppol are needed.
+await createInvoice(peppol, { syntax: "ubl", profile: "peppol" })
+// @ts-expect-error Peppol is only UBL.
+await createInvoice(peppol, { syntax: "cii", profile: "peppol", validator: withPeppol })
+// @ts-expect-error Peppol needs more fields.
+await createInvoice(plain, { syntax: "ubl", profile: "peppol", validator: withPeppol })
 export const problemOf = (error: unknown): string => {
   if (error instanceof InputError || error instanceof NoMatchingRuleSet || error instanceof PdfInputError) return error.advice?.code === "peppol-rules" ? "Ask for the rules." : (error.advice?.problem ?? error.message)
   return error instanceof OutputProfileError ? error.message : "unknown"

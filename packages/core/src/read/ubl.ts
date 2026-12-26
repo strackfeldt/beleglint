@@ -2,6 +2,7 @@
 import { isCreditNote } from "../create/codes.ts"
 import type { Classification, Contact, CoreAddress, CoreInvoiceInput, CoreSeller, Identifier, InvoiceNote, Line, Payee, Period, TaxRepresentative } from "../create/types.ts"
 import type { At } from "./cursor.ts"
+import { isPeppolBilling, NO_ORDER } from "../unsupported.ts"
 import { adjustment, adjustmentsOf, amountIn, base64, canBeVat, decimal, equals, fields, isoDate, isVat, list, payment, prepaidAmount, priceOf, taxCurrency, totalsIn, vatWith } from "./values.ts"
 import type { Body } from "./read.ts"
 import type { Received, ReceivedAttachment, ReceivedBuyer, ReceivedInvoice, ReceivedLine, ReceivedSeller, ReceivedVat, StatedTotals } from "./types.ts"
@@ -28,7 +29,8 @@ const vatIdOf = (party: At) => {
   return registration.one("cbc:CompanyID").token()
 }
 
-const party = (at: At) => {
+/** @param taxSchemes what the scheme of the tax number may be */
+const party = (at: At, taxSchemes: ReadonlyArray<string> = ["FC"]) => {
   const entity = at.one("cac:PartyLegalEntity")
   const contact = at.one("cac:Contact")
   const endpoint = at.one("cbc:EndpointID")
@@ -40,7 +42,7 @@ const party = (at: At) => {
     entity,
     identifications: at.all("cac:PartyIdentification"),
     taxNumber: () => {
-      codeOf(other).expect(equals("FC"))
+      codeOf(other).expect((code) => taxSchemes.includes(code))
       return other.one("cbc:CompanyID").token()
     },
     shared: {
@@ -126,7 +128,9 @@ export const fromUbl = (root: At, credit: boolean): Body => {
       return category ? { ...read, vat: category } : read
     })
 
-  const seller = party(root.one("cac:AccountingSupplierParty").one("cac:Party"))
+  const isPeppol = isPeppolBilling(root.look("cbc:CustomizationID").peek ?? "")
+  // createInvoice writes the second one for Peppol, as OpenPeppol does.
+  const seller = party(root.one("cac:AccountingSupplierParty").one("cac:Party"), isPeppol ? ["FC", "TAX"] : ["FC"])
   const buyerAt = root.one("cac:AccountingCustomerParty").one("cac:Party")
   const buyer = party(buyerAt)
   const payeeAt = root.one("cac:PayeeParty")
@@ -164,6 +168,9 @@ export const fromUbl = (root: At, credit: boolean): Body => {
   const delivery = root.one("cac:Delivery")
   const location = delivery.one("cac:DeliveryLocation")
   const order = root.one("cac:OrderReference")
+  // Peppol requires a reference of the buyer, so without another one it is a number, not a missing one.
+  const isWithoutOrder = isPeppol && root.look("cbc:BuyerReference").isClear && order.look("cbc:SalesOrderID").peek !== undefined && order.look("cbc:ID").peek === NO_ORDER
+  if (isWithoutOrder) order.one("cbc:ID").expect(equals(NO_ORDER))
   const references = root.all("cac:AdditionalDocumentReference")
   const typeOf = (reference: At) => reference.look("cbc:DocumentTypeCode").peek ?? "916"
   // Not one too many of the kinds that have a field, but of a kind without one.
@@ -244,7 +251,7 @@ export const fromUbl = (root: At, credit: boolean): Body => {
       dueDate: (credit ? root.oneOf(root.all("cac:PaymentMeans").flatMap((m) => m.all("cbc:PaymentDueDate"))) : root.one("cbc:DueDate")).as(isoDate),
       paymentTerms: root.one("cac:PaymentTerms").one("cbc:Note").text(),
       notes: list(root.all("cbc:Note").map((n) => note(n.enter()))),
-      orderReference: order.one("cbc:ID").token(),
+      orderReference: isWithoutOrder ? undefined : order.one("cbc:ID").token(),
       salesOrderReference: order.one("cbc:SalesOrderID").token(),
       despatchAdviceReference: root.one("cac:DespatchDocumentReference").one("cbc:ID").token(),
       receivingAdviceReference: root.one("cac:ReceiptDocumentReference").one("cbc:ID").token(),

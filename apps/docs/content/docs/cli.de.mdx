@@ -138,7 +138,9 @@ npx beleglint read old.xml | jq '.invoice | .number = "RE-2026-0043"' | npx bele
 | Option | Wirkung |
 | --- | --- |
 | `--syntax <ubl\|cii\|pdf>` | Format der Rechnung. Pflicht |
-| `--profile <name>` | `xrechnung` (Vorgabe) oder `en16931` |
+| `--profile <name>` | `xrechnung` (Vorgabe), `en16931` oder `peppol` für [Peppol BIS Billing 3](/de/docs/create#peppol), das es nur als UBL gibt |
+| `--peppol <Datei oder Verzeichnis>` | Für `--profile peppol`: die [Regeln von OpenPeppol](/de/docs/peppol). Dafür Pflicht |
+| `--download` | Mit `--peppol <Verzeichnis>`: diese Regeln vorher bei OpenPeppol herunterladen und dort speichern |
 | `--language <de\|en>` | Für ein PDF: die Seiten auf Deutsch oder Englisch zeichnen lassen |
 | `--pages <datei.pdf>` | Für ein PDF: stattdessen die Seiten dieses PDFs nehmen. Die Datei selbst bleibt unverändert |
 
@@ -155,7 +157,9 @@ Liest eine Rechnung aus, erstellt sie im anderen Format und vergleicht beide mit
 | Option | Wirkung |
 | --- | --- |
 | `--to <ubl\|cii\|pdf>` | Format des Ergebnisses. Pflicht |
-| `--profile <name>` | `xrechnung` oder `en16931`. Vorgabe: `xrechnung` bei einer XRechnung, sonst `en16931` |
+| `--profile <name>` | `xrechnung`, `en16931` oder `peppol`, das es nur als UBL gibt. Vorgabe: `xrechnung` bei einer XRechnung, sonst `en16931`, auch bei einer Peppol-Rechnung |
+| `--peppol <Datei oder Verzeichnis>` | Für `--profile peppol`: die [Regeln von OpenPeppol](/de/docs/peppol). Dafür Pflicht |
+| `--download` | Mit `--peppol <Verzeichnis>`: diese Regeln vorher bei OpenPeppol herunterladen und dort speichern |
 | `--allow-differences` | Das Ergebnis schreiben, auch wenn es sich unterscheidet |
 | `--language <de\|en>` | Für ein PDF: die Seiten auf Deutsch oder Englisch zeichnen lassen |
 | `--pages <datei.pdf>` | Für ein PDF: stattdessen die Seiten dieses PDFs nehmen. Die Datei selbst bleibt unverändert |

@@ -1,5 +1,7 @@
 // The part of createInvoice that needs no rules: input → XML, and report → result.
+import type { Explained } from "../advice.ts"
 import type { Report } from "../types.ts"
+import { isPeppolReport, isUnofficialPeppol, uncheckedPeppol } from "../unsupported.ts"
 import { checkInput } from "./check.ts"
 import { toCii } from "./cii.ts"
 import { InvoiceRejectedError } from "./errors.ts"
@@ -36,6 +38,8 @@ export function calculateTotals(input: CoreInvoiceInput, options?: ProfileOption
 export interface Built {
   readonly xml: string
   readonly totals: InvoiceTotals
+  /** Why the invoice cannot be checked, or has not been checked by the rules of its profile. Without a report: with the rules of beleglint alone. */
+  readonly unchecked: (report?: Report) => Explained | undefined
   /** The created invoice; throws an InvoiceRejectedError if the report is not a pass. */
   readonly finish: (report: Report) => CreatedInvoice
 }
@@ -46,15 +50,23 @@ export const NO_LIMIT = { maxTags: Infinity } as const
 export const build = (input: CoreInvoiceInput, options: { readonly syntax: CreateOptions["syntax"]; readonly profile?: Profile } | undefined): Built => {
   const syntax = options?.syntax
   if (syntax !== "ubl" && syntax !== "cii") throw new TypeError('createInvoice needs the option syntax: "ubl" or "cii".')
+  const profile = profileOf(options?.profile)
+  if (profile.isPeppol && syntax !== "ubl") throw new TypeError('Peppol invoices can only be created as UBL. Use syntax: "ubl".')
   const calculated = checked(input, options?.profile, syntax)
-  const document: Document = (syntax === "ubl" ? toUbl : toCii)(input, calculated, profileOf(options?.profile))
+  const document: Document = (syntax === "ubl" ? toUbl : toCii)(input, calculated, profile)
   const serialised: Serialised = serialise(document.root, document.namespaces)
   const { xml } = serialised
   return {
     xml,
     totals: calculated.totals,
+    unchecked: (report) => {
+      if (!profile.isPeppol || (report && isPeppolReport(report))) return undefined
+      return uncheckedPeppol(report ? `The Peppol invoice was checked with other rules (${report.ruleSet?.id ?? "none"}), not with those of OpenPeppol.` : "The rules of OpenPeppol, which a Peppol invoice must follow, are not part of beleglint.")
+    },
     finish: (report) => {
       const issues = issuesOf(report, document.root, serialised)
+      if (isUnofficialPeppol(report))
+        issues.push({ path: [], exact: false, source: "rule", severity: "warning", message: `Not checked with the official rules: ${report.ruleSet!.title}` })
       if (!report.valid || !report.complete) throw new InvoiceRejectedError(issues, xml, report)
       return { xml, totals: calculated.totals, issues, report }
     },

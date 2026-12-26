@@ -1,9 +1,10 @@
 import { Effect } from "effect"
-import type { ValidationError } from "../errors.ts"
+import { NoMatchingRuleSet, type ValidationError } from "../errors.ts"
 import { Validator } from "../validator.ts"
 import { build, NO_LIMIT } from "./build.ts"
 import { InvoiceInputError, InvoiceRejectedError } from "./errors.ts"
-import type { CreatedInvoice, CreateOptions, InputFor, Profile, ProfileOption } from "./types.ts"
+import { PEPPOL_BILLING } from "../unsupported.ts"
+import type { CreatedInvoice, InputFor, Profile, ProfileOption, SyntaxOption } from "./types.ts"
 
 /** Expected errors go to the error channel; anything else is a defect. */
 const attempt = <A>(f: () => A): Effect.Effect<A, InvoiceInputError | InvoiceRejectedError> =>
@@ -19,11 +20,13 @@ const attempt = <A>(f: () => A): Effect.Effect<A, InvoiceInputError | InvoiceRej
 /** Like `createInvoice` of beleglint/create, with the `Validator` service checking the result. */
 export const createInvoice = <P extends Profile = "xrechnung">(
   input: InputFor<P>,
-  options: Pick<CreateOptions, "syntax"> & ProfileOption<P>,
+  options: SyntaxOption<P> & ProfileOption<P>,
 ): Effect.Effect<CreatedInvoice, InvoiceInputError | InvoiceRejectedError | ValidationError, Validator.Service> =>
   Effect.gen(function* () {
     const built = yield* attempt(() => build(input, options))
     const validator = yield* Validator.Service
     const report = yield* validator.validate(built.xml, NO_LIMIT)
+    const reason = built.unchecked(report)
+    if (reason) return yield* new NoMatchingRuleSet({ message: reason.message, specificationId: PEPPOL_BILLING, ...(reason.advice ? { advice: reason.advice } : {}) })
     return yield* attempt(() => built.finish(report))
   })

@@ -76,7 +76,8 @@ XML Schema that it cannot. For a new rule that never fails, add an invoice to
 OpenPeppol's terms apply to its rules. They and their texts must not get into the repository,
 the packages, the documentation or test fixtures; tests in `packages/core` use made-up rules.
 [`peppol.ts`](packages/conformance/src/peppol.ts) downloads the real ones into a cache that Git ignores and compares
-them with OpenPeppol's unit tests and with SchXslt and Saxon. For a new version, add it to `PEPPOL_VERSIONS` in
+them with OpenPeppol's unit tests and with SchXslt and Saxon. It also creates Peppol invoices, and breaks fields of the
+input to see that the errors name them ([`peppol-fields.ts`](packages/conformance/src/peppol-fields.ts)). For a new version, add it to `PEPPOL_VERSIONS` in
 [`peppol-rules.ts`](packages/core/src/peppol-rules.ts) and run the comparison, which says what else to change.
 
 The rule files stay unmodified. Where KoSIT's build of a rule differs from the published file, beleglint
