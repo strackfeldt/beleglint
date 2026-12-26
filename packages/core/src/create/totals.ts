@@ -2,6 +2,7 @@
 // VAT is rounded once for each breakdown entry (BR-CO-10 to BR-CO-17).
 import { type Issues, lineId, type Path, vatEntries } from "./check.ts"
 import { cents, exact, formatCents, fromCents, normalise } from "./decimal.ts"
+import { discountCents } from "./discounts.ts"
 import type { Adjustment, CoreInvoiceInput, InvoiceTotals, Vat } from "./types.ts"
 
 const HUNDRED = { units: 100n, scale: 0 }
@@ -87,6 +88,12 @@ export const calculate = (invoice: CoreInvoiceInput, issues: Issues): Calculated
     if (expected === undefined || cents(exact(expected)) === calculated[key]) continue
     issues.add(["expectedTotals", key], `Expected ${formatCents(cents(exact(expected)))}, but the invoice adds up to ${formatCents(calculated[key])}${key === "vat" ? ` (${explain})` : ""}.`, undefined, "totals")
   }
+
+  invoice.paymentDiscounts?.forEach((d, i) => {
+    const discount = discountCents(d, formatCents(due))!
+    if (d.amount !== undefined && cents(exact(d.amount)) !== discount)
+      issues.add(["paymentDiscounts", i, "amount"], `${normalise(d.percent)} % of ${formatCents(cents(exact(d.baseAmount ?? formatCents(due))))} is ${formatCents(discount)}, got ${d.amount}.`)
+  })
 
   if (invoice.taxCurrency) {
     const converted = cents(exact(invoice.taxCurrency.vat))

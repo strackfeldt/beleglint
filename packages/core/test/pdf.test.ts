@@ -483,7 +483,9 @@ describe("createInvoicePdf()", () => {
     const words = (s: string) => s.replace(/[\s,]/g, "")
     const labels = LABELS.en
     /** What stands on the page for a value, or undefined with a reason if nothing does. */
-    const expected = (name: string, value: string, parent: string, amounts: string): string | undefined => {
+    const expected = (name: string, value: string, parent: string, amounts: string, isSplit: boolean): string | undefined => {
+      // With split payment, the VAT in it and the rest stand apart. They have their own test.
+      if (name === "TotalPrepaidAmount" && isSplit) return undefined
       // Technical identifiers of the format and the process, for programs.
       if (parent.endsWith("ContextParameter")) return undefined
       // The content of attached files, their type, and how a date is written.
@@ -510,8 +512,8 @@ describe("createInvoicePdf()", () => {
       if (name === "DateTimeString" || name === "DateString") return `${Number(value.slice(6))} ${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[Number(value.slice(4, 6)) - 1]} ${value.slice(0, 4)}`
       if (name === "unitCode") return labels.one[value] ?? labels.units[value] ?? value
       if (name === "schemeID") return ({ "0088": "GLN", "0060": "D-U-N-S", "0204": "Leitweg-ID", "0160": "GTIN" } as Record<string, string>)[value] ?? value
-      const discount = /#SKONTO#TAGE=(\d+)#PROZENT=(\d+)/.exec(value)
-      if (discount) return labels.skonto(discount[2]!, discount[1]!)
+      if (value.includes("#SKONTO#"))
+        return value.replace(/#SKONTO#TAGE=(\d+)#PROZENT=([\d.]+)(?:#BASISBETRAG=([-\d.]+))?#/g, (_, days: string, percent: string, base?: string) => labels.skonto(digits(percent), days, base && `${base} ${amounts}`))
       return /^-?\d+(\.\d+)?$/.test(value) ? digits(value) : value
     }
     const random = Array.from({ length: 40 }, (_, i) => (i % 2 ? randomInvoice(i) : randomCoreInvoice(i)))
@@ -525,7 +527,7 @@ describe("createInvoicePdf()", () => {
       const doc = parseXmlDocument(xml)
       const amounts = /<ram:InvoiceCurrencyCode>(\w+)/.exec(xml)![1]!
       const check = (name: string, value: string, parent: string) => {
-        const text = value.trim() && expected(name, value.trim(), parent, amounts)
+        const text = value.trim() && expected(name, value.trim(), parent, amounts, xml.includes("<ram:CategoryCode>B<"))
         if (text) expect(shown, `${parent}/${name} of invoice ${i}`).toContain(words(text))
       }
       const visit = (e: Element, parent = "") => {
@@ -535,6 +537,25 @@ describe("createInvoicePdf()", () => {
       }
       visit(doc.documentElement as unknown as Element)
     }
+  })
+
+  it("says a discount for early payment in words, also in the profile extended", async () => {
+    const input = { ...minimal, issueDate: "2026-12-22", dueDate: "2027-01-21", paymentTerms: "Bitte Rechnungsnummer angeben", paymentDiscounts: [{ percent: 3, days: 7 }, { percent: "2.5", until: "2027-01-05", baseAmount: "10.00" }] } as const
+    const inGermany = ["3 % Skonto bei Zahlung innerhalb von 7 Tagen", "2,5 % Skonto auf 10,00 EUR bei Zahlung innerhalb von 14 Tagen", "Bitte Rechnungsnummer angeben"]
+    for (const [profile, expected] of [["xrechnung", inGermany], ["en16931", inGermany], ["extended", inGermany]] as const) {
+      const { xml } = await createInvoice<"en16931">(input, { syntax: "cii", profile: profile as "en16931" })
+      const result = await createInvoicePdf(xml, { language: "de", date })
+      expect(result).toMatchObject({ pdfa: "PDF/A-3b", problems: [], warnings: [] })
+      expect((await validate(result.pdf)).valid).toBe(true)
+      const shown = (await shownText(result.pdf)).flat().map((p) => p.text).join(" ")
+      for (const part of expected) expect(shown, profile).toContain(part)
+      expect(shown).not.toContain("#")
+      expect(shown).toContain("21.01.2027")
+      expect(shown).not.toContain("05.01.2027")
+    }
+    const { xml } = await createInvoice<"extended">({ ...core, issueDate: "2026-12-22", paymentDiscounts: input.paymentDiscounts }, { syntax: "cii", profile: "extended" })
+    const shown = (await shownText((await createInvoicePdf(xml, { language: "en" })).pdf)).flat().map((p) => p.text).join(" ")
+    expect(shown).toContain("3 % early payment discount if paid by 2026-12-29")
   })
 
   it("names every type of invoice, and never calls a credit note an invoice", async () => {

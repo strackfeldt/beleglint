@@ -1,6 +1,7 @@
 // InvoiceInput → UBL 2.1 Invoice or CreditNote. The order of elements is that of the XML Schema.
 import { lineId, type Path } from "./check.ts"
 import { formatCents, money, normalise } from "./decimal.ts"
+import { termsWithDiscounts } from "./discounts.ts"
 import type { ProfileDefinition } from "./profiles.ts"
 import { isCreditNote } from "./codes.ts"
 import { compactIban, creditorIdOf, type Document, noteOf, paymentCode, paymentParts, percentPart, prepaidOf, toBase64 } from "./shared.ts"
@@ -228,7 +229,7 @@ export const toUbl = (invoice: CoreInvoiceInput, { lineNets, groups, totals }: C
       ["delivery"],
     ),
     paymentMeans,
-    group("cac:PaymentTerms", [leaf("cbc:Note", invoice.paymentTerms, ["paymentTerms"])]),
+    group("cac:PaymentTerms", [leaf("cbc:Note", termsWithDiscounts(invoice, totals.due, profile), [invoice.paymentTerms === undefined ? "paymentDiscounts" : "paymentTerms"])]),
     adjustments(invoice.allowances, false, []),
     adjustments(invoice.charges, true, []),
     group("cac:TaxTotal", [

@@ -9,7 +9,7 @@ export const SYNTAXES = ["ubl", "cii"] as const
 export type Syntax = (typeof SYNTAXES)[number]
 
 /** `input` is unknown because received invoices can lack anything; createInvoice checks it. */
-export const write = async (input: unknown, syntax: Syntax, profile: "xrechnung" | "en16931" = "xrechnung") =>
+export const write = async (input: unknown, syntax: Syntax, profile: "xrechnung" | "en16931" | "extended" = "xrechnung") =>
   (await createInvoice<"en16931">(input as CoreInvoiceInput, { syntax, validate: false, profile: profile as "en16931" })).xml
 export const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8")
 
@@ -50,11 +50,23 @@ export const lost = (xml: string, result: ReadResult): string[] => {
   const kept = new Set(strings([result.document, result.invoice, result.totals]))
   const { currency, taxCurrency } = result.invoice
   const isPeppol = result.document.specificationId?.includes("peppol.eu:2017:poacc:billing:3.0") ?? false
+  /** Whether each line about Skonto is a discount, and the others are the payment terms. */
+  const isDiscounted = (value: string): boolean => {
+    const all = value.split("\n")
+    const discounts = all.filter((l) => l.startsWith("#SKONTO#"))
+    const isKnown = (l: string) =>
+      result.invoice.paymentDiscounts?.some((d) => {
+        const [days, percent, base] = ["TAGE", "PROZENT", "BASISBETRAG"].map((key) => new RegExp(`#${key}=([^#]*)`).exec(l)?.[1])
+        return d.days === days && Number(d.percent) === Number(percent) && (base === undefined || Number(d.baseAmount) === Number(base))
+      })
+    return discounts.length > 0 && discounts.every(isKnown) && all.filter((l) => l.trim() && !discounts.includes(l)).every((l) => result.invoice.paymentTerms?.includes(l.trimEnd()))
+  }
   const implied = ({ name, value, parent }: Leaf): boolean => {
     const v = value.trim()
     const sibling = (local: string) => parent.parentNode!.childNodes.find((c): c is Element => (c as Element).localName === local)?.textContent?.trim()
     if (name === "@currencyID") return v === currency || v === taxCurrency?.currency
     if (name === "@format") return v === "102"
+    if (name === "@unitCode" && parent.localName === "BasisPeriodMeasure") return v === "DAY"
     if (name === "@schemeID") return ["VA", "FC", "SEPA"].includes(v)
     if (name === "ID") return ["VAT", "FC", ...(isPeppol ? ["TAX"] : [])].includes(v) && parent.parentNode!.nodeName.endsWith("TaxScheme")
     if (name === "TypeCode" || name === "DocumentTypeCode" || name === "PaymentMeansCode") return ["VAT", "916", "50", "130"].includes(v)
@@ -64,6 +76,9 @@ export const lost = (xml: string, result: ReadResult): string[] => {
     // The event that makes the VAT due.
     if (name === "DescriptionCode") return kept.has({ 3: "issue", 35: "delivery", 432: "payment" }[v]!)
     if (name === "DueDateTypeCode") return kept.has({ 5: "issue", 29: "delivery", 72: "payment" }[v]!)
+    if ((name === "Note" || name === "Description") && (isDiscounted(value) || (result.invoice.paymentTerms?.includes(v) ?? false))) return true
+    // EXTENDED states what a discount comes to, and from when its days count: both follow from the rest.
+    if (name === "DateTimeString" && parent.parentNode!.nodeName.endsWith("BasisDateTime")) return result.invoice.paymentDiscounts !== undefined
     // UBL has the subject of a note before its text.
     if (name === "Note") return v.startsWith("#") && kept.has(v.slice(1, 4)) && kept.has(value.replace(/^\s*#...#/, ""))
     if (name === "Name") return v === "Project reference"

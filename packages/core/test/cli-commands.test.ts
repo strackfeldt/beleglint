@@ -147,7 +147,8 @@ describe("create", () => {
 
   it("knows every decimal field", () => {
     const types = readFileSync(new URL("../src/create/types.ts", import.meta.url), "utf8")
-    expect([...new Set([...types.matchAll(/(\w+)\??: Decimal\b/g)].map((m) => m[1]))].sort()).toEqual([...DECIMALS].sort())
+    // The days of a discount are a whole number, for which JavaScript is exact enough.
+    expect([...new Set([...types.matchAll(/(\w+)\??: Decimal\b/g)].map((m) => m[1]).filter((name) => name !== "days"))].sort()).toEqual([...DECIMALS].sort())
   })
 
   it("rejects a number that is too small, and one in place of a text or file", async () => {
@@ -540,6 +541,38 @@ describe("PDF", () => {
   })
 })
 
+describe("discounts and --profile extended", () => {
+  const discounted = { ...core, delivery: { date: "2026-12-21" }, buyer: { ...core.buyer, address: { country: "DE" } }, seller: { ...core.seller, address: { country: "DE" } }, issueDate: "2026-12-22", dueDate: "2027-01-21", paymentDiscounts: [{ percent: 2, days: 14 }] }
+  const xrechnung = { ...minimal, issueDate: "2026-12-22", dueDate: "2027-01-21", paymentDiscounts: [{ percent: 2, days: 14 }] }
+  const EXTENDED = "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended"
+
+  it("creates and keeps EXTENDED", async () => {
+    const created = await run(["create", "--syntax", "cii", "--profile", "extended", "-"], json(discounted))
+    expect(created).toMatchObject({ code: 0, stderr: "" })
+    expect(created.stdout).toContain("<ram:ApplicableTradePaymentDiscountTerms>")
+    save("a.xml", created.stdout)
+    expect(await run(["convert", "--to", "cii", "a.xml"])).toMatchObject({ code: 0, stdout: created.stdout, stderr: "" })
+    const { invoice } = JSON.parse((await run(["read", "a.xml"])).stdout)
+    expect(invoice.paymentDiscounts).toMatchObject([{ percent: "2.00", days: "14" }])
+    expect(await run(["create", "--syntax", "pdf", "--language", "de", "--profile", "extended", "-o", "a.pdf", "-"], json(discounted))).toMatchObject({ code: 0 })
+    expect(JSON.parse((await run(["read", "a.pdf"])).stdout)).toMatchObject({ document: { specificationId: EXTENDED }, invoice: { paymentDiscounts: [{ percent: "2.00", days: "14" }] } })
+  })
+
+  it("converts EXTENDED to XRechnung and EN 16931 without losing the discount", async () => {
+    save("a.xml", (await run(["create", "--syntax", "cii", "--profile", "extended", "-"], json({ ...xrechnung, businessProcess: "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0" }))).stdout)
+    for (const args of [["ubl", "--profile", "xrechnung"], ["cii", "--profile", "xrechnung"], ["ubl"], ["cii", "--profile", "en16931"]]) {
+      const { code, stdout, stderr } = await run(["convert", "--to", ...args, "a.xml"])
+      expect(code, stderr).toBe(0)
+      expect(stdout).toContain(">#SKONTO#TAGE=14#PROZENT=2.00#\n</")
+      expect(stdout).toContain("2027")
+    }
+  })
+
+  it("says if en16931 is enough", async () => {
+    expect(await run(["create", "--syntax", "cii", "--profile", "extended", "-"], json(core))).toMatchObject({ code: 0, stderr: expect.stringContaining('Use "en16931" instead') })
+  })
+})
+
 describe("--profile peppol", () => {
   // Made up; OpenPeppol's rules are not in this repository.
   const own = ["--profile", "peppol", "--peppol", "rules.sch"]
@@ -603,7 +636,9 @@ describe("usage", () => {
     [["create", "--max-tags", "5", "--syntax", "ubl", "a.json"], '--max-tags is only for read, convert and checking, not for "create"\n'],
     [["read", "--o", "a.json", "a.xml"], "Unknown option '--o'"],
     [["convert", "--to", "pdf", "--pages", "-", "a.xml"], "--pages must be a PDF file"],
-    [["create", "--syntax", "ubl", "--profile", "basic", "a.json"], '--profile must be xrechnung, en16931, or peppol, not "basic"'],
+    [["create", "--syntax", "ubl", "--profile", "basic", "a.json"], '--profile must be xrechnung, en16931, peppol, or extended, not "basic"'],
+    [["create", "--syntax", "ubl", "--profile", "extended", "a.json"], "the ZUGFeRD profile EXTENDED only exists in CII; use --syntax cii or --syntax pdf"],
+    [["convert", "--to", "ubl", "--profile", "extended", "a.xml"], "the ZUGFeRD profile EXTENDED only exists in CII; use --to cii or --to pdf"],
     [["convert", "a.xml"], "--to is missing; use ubl, cii, or pdf"],
     [["convert", "--to", "cii", "-o", "", "a.xml"], "--output is empty"],
   ])("%j is a usage error", async (args, message) => {

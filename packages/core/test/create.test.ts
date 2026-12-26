@@ -277,15 +277,16 @@ describe("fields", () => {
 
   it.each(FULL_FIELDS)("writes %s", async (field, ubl, cii) => {
     for (const [syntax, at] of [["ubl", ubl], ["cii", cii]] as const) {
-      const [actual, expected] = await written(full, syntax, field, at)
+      // Discounts are lines of the same text.
+      const [actual, expected] = await written(field === "paymentTerms" ? { ...full, paymentDiscounts: [] } : full, syntax, field, at)
       expect(actual, `${syntax} ${at}`).toEqual(expected)
     }
   })
 
   it("covers every field of the full invoice", () => {
     // Lines 2 and 3 only repeat fields of line 1.
-    // The payment method has no element of its own; the code says it. Notes with a subject have their own test.
-    const covered = new Set(["payment.method", "notes.2.text", "notes.2.subjectCode", ...FULL_FIELDS.map(([field]) => field.replace(/^lines\.\d/, "lines"))])
+    // The payment method has no element of its own; the code says it. Notes with a subject and discounts have their own tests.
+    const covered = new Set(["payment.method", "notes.2.text", "notes.2.subjectCode", ...leaves(full).map((p) => p.join(".")).filter((f) => f.startsWith("paymentDiscounts.")), ...FULL_FIELDS.map(([field]) => field.replace(/^lines\.\d/, "lines"))])
     expect(leaves(full).map((p) => p.join(".").replace(/^lines\.\d/, "lines")).filter((f) => !covered.has(f))).toEqual([])
   })
 
@@ -504,7 +505,7 @@ describe("profile en16931", () => {
   })
 
   it("rejects other profiles", async () => {
-    await expect(createInvoice(core as InvoiceInput, { syntax: "cii", profile: "basic" as string as Profile })).rejects.toThrow('Unknown profile "basic". Use "xrechnung", "en16931", or "peppol".')
+    await expect(createInvoice(core as InvoiceInput, { syntax: "cii", profile: "basic" as string as Profile })).rejects.toThrow('Unknown profile "basic". Use "xrechnung", "en16931", "peppol", or "extended".')
   })
 
   it("asks for the payment if a UBL credit note has a due date, which is part of it there", async () => {
@@ -994,8 +995,8 @@ describe("the rule an input error names", () => {
   ])
   it.each(cases)("is one that fires: %s", async (_, value) => {
     const input = value as unknown as CoreInvoiceInput
-    for (const profile of ["xrechnung", "en16931"] as const)
-      for (const syntax of SYNTAXES) {
+    for (const profile of ["xrechnung", "en16931", "extended"] as const)
+      for (const syntax of profile === "extended" ? (["cii"] as const) : SYNTAXES) {
         const definition = profileOf(profile)
         const issues = checkInput(input, definition)
         const calculated = calculate(input, new Issues(definition))
@@ -1036,7 +1037,7 @@ describe("findings of the official rules", () => {
     [full, "lines.2.vat.exemptionCode", "NOPE", "BR-CL-22"],
     [full, "lines.0.charges.0.reasonCode", "ZZZZ", "BR-CL-20"],
     [full, "attachments.0.mimeType", "text/html", "BR-CL-24"],
-    [full, "paymentTerms", "#SKONTO#", "BR-DE-18"],
+    [minimal, "paymentTerms", "#SKONTO#", "BR-DE-18"],
     [minimal, "payment.iban", "DE00", "BR-DE-19"],
     [directDebit, "payment.debtorIban", "DE00", "BR-DE-20"],
     [cash, "payment.code", "99", "BR-CL-16"],

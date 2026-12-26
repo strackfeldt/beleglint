@@ -247,6 +247,20 @@ describe("/v1/create", () => {
       expect(await failed(await server.post("/v1/create", text)), text).toMatchObject({ code: "bad-request" })
   })
 
+  it("creates XRechnung with discounts for early payment, but no EXTENDED", async () => {
+    const paymentDiscounts = [{ percent: 2, days: 7 }, { percent: "1.5", until: "2026-12-31", baseAmount: "10.00", amount: "0.15" }]
+    const request = { syntax: "cii", invoice: { ...invoice, issueDate: "2026-12-22", paymentDiscounts } }
+    expect(described(request)).toEqual([])
+    const { xml } = await body(await server.create(request))
+    expect(xml).toContain("#SKONTO#TAGE=7#PROZENT=2.00#\n#SKONTO#TAGE=9#PROZENT=1.50#BASISBETRAG=10.00#\n<")
+    expect((await body(await server.post("/v1/read", xml))).invoice.paymentDiscounts).toEqual([{ percent: "2.00", days: "7" }, { percent: "1.50", days: "9", baseAmount: "10.00" }])
+    const both = { ...request, invoice: { ...request.invoice, paymentDiscounts: [{ percent: 2, days: 7, until: "2026-12-31" }] } }
+    expect(described(both)).not.toEqual([])
+    expect(await failed(await server.create(both))).toMatchObject({ code: "invalid-input", issues: [{ path: ["paymentDiscounts", 0, "days"] }] })
+    expect(described({ ...request, profile: "extended" })).not.toEqual([])
+    expect(await failed(await server.create({ ...request, profile: "extended" }))).toMatchObject({ code: "bad-request", message: 'profile must be "xrechnung" or "en16931".' })
+  })
+
   it("asks for less with the profile en16931", async () => {
     const { buyerReference: _, payment: __, ...less } = invoice
     const party = ({ electronicAddress: _, contact: __, ...p }: any) => ({ ...p, address: { country: "DE" } })

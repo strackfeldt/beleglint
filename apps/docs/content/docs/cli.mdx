@@ -138,7 +138,7 @@ npx beleglint read old.xml | jq '.invoice | .number = "RE-2026-0043"' | npx bele
 | Option | Effect |
 | --- | --- |
 | `--syntax <ubl\|cii\|pdf>` | Format of the invoice. Required |
-| `--profile <name>` | `xrechnung` (default), `en16931`, or `peppol` for [Peppol BIS Billing 3](/docs/create#peppol), which is only UBL |
+| `--profile <name>` | `xrechnung` (default), `en16931`, `peppol` for [Peppol BIS Billing 3](/docs/create#peppol), which is only UBL, or `extended` for [ZUGFeRD EXTENDED](/docs/create#zugferd-extended), which is only CII or PDF |
 | `--peppol <file or dir>` | For `--profile peppol`: the [rules of OpenPeppol](/docs/peppol). Required for it |
 | `--download` | With `--peppol <dir>`: get these rules from OpenPeppol first and save them there |
 | `--language <de\|en>` | For a PDF: have the pages drawn in German or English |
@@ -157,7 +157,7 @@ Reads an invoice, creates it in the other format, and compares the two with [`co
 | Option | Effect |
 | --- | --- |
 | `--to <ubl\|cii\|pdf>` | Format of the result. Required |
-| `--profile <name>` | `xrechnung`, `en16931`, or `peppol`, which is only UBL. Default: `xrechnung` for an XRechnung, `en16931` for all others, also for a Peppol invoice |
+| `--profile <name>` | `xrechnung`, `en16931`, `peppol`, which is only UBL, or `extended`, which is only CII or PDF. Default: `xrechnung` for an XRechnung, `extended` for an EXTENDED invoice if the result is CII, `en16931` for all others, also for a Peppol invoice |
 | `--peppol <file or dir>` | For `--profile peppol`: the [rules of OpenPeppol](/docs/peppol). Required for it |
 | `--download` | With `--peppol <dir>`: get these rules from OpenPeppol first and save them there |
 | `--allow-differences` | Write the result even if it differs |

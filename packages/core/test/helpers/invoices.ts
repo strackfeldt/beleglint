@@ -2,7 +2,7 @@
 // ones. The conformance harness also uses the random ones, to compare them with KoSIT.
 import { calculateTotals } from "../../src/create.ts"
 import { CREDIT_NOTE_CODES, INVOICE_CODES, isCreditNote, PEPPOL_CODES } from "../../src/create/codes.ts"
-import type { Adjustment, CoreInvoiceInput, InvoiceInput, Line, PeppolInvoiceInput, Vat } from "../../src/create.ts"
+import type { Adjustment, CoreInvoiceInput, InvoiceInput, Line, PaymentDiscount, PeppolInvoiceInput, Vat } from "../../src/create.ts"
 
 export const minimal: InvoiceInput = {
   number: "RE-2026-0042",
@@ -38,7 +38,8 @@ export const full: InvoiceInput = {
   taxCurrency: { currency: "PLN", vat: "94.37" },
   buyerReference: "04011000-12345-34",
   dueDate: "2027-01-05",
-  paymentTerms: "#SKONTO#TAGE=7#PROZENT=2.00#\n",
+  paymentTerms: "Zahlbar ohne Abzug bis zum 05.01.2027",
+  paymentDiscounts: [{ percent: 2, days: 7 }, { percent: "3.5", until: "2026-12-24", baseAmount: "50.00", amount: "1.75" }],
   notes: ["Erste Bemerkung", "Zweite Bemerkung: a < b & c", { text: "Dritte Bemerkung", subjectCode: "REG" }],
   orderReference: "PO-1",
   salesOrderReference: "SO-1",
@@ -246,6 +247,12 @@ export const randomInvoice = (seed: number, syntax?: Syntax): InvoiceInput => {
   const representative = represented ? (kind === "B" ? italian({ ...full.taxRepresentative!, vatId: "IT11111111111" }) : pick([full.taxRepresentative!, { ...full.taxRepresentative!, address: { country: "DE" } }])) : undefined
   const seller = represented && chance(0.5) && parties.seller.registrationId ? { ...sellerWithoutVat, address: parties.seller.address } : parties.seller
   const taxPoint = pick(["date", "event", undefined, undefined, undefined])
+  const discounts = several(0.3, (): PaymentDiscount => ({
+    percent: pick([2, "3.00", "2.25", 0]),
+    ...(chance(0.5) ? { days: pick([7, "14", 0]) } : { until: pick(["2026-12-22", "2026-12-31", "2027-03-01"]) }),
+    ...(chance(0.3) ? { baseAmount: decimal(100, 2) } : {}),
+  }))
+  const terms = pick(["#SKONTO#TAGE=7#PROZENT=2.00#\n", "Zahlbar sofort", "Netto 14 Tage\r\nDanke"])
   const usual: InvoiceInput = {
     number: `T-${seed}`,
     issueDate: "2026-12-22",
@@ -260,10 +267,11 @@ export const randomInvoice = (seed: number, syntax?: Syntax): InvoiceInput => {
     ]),
     delivery: kind === "B" ? { ...full.delivery!, address: italian({ address: full.delivery!.address! }).address } : full.delivery!,
     lines: Array.from({ length: int(1, 6) }, line),
-    ...optional<Pick<InvoiceInput, "currency" | "dueDate" | "paymentTerms" | "notes" | "orderReference" | "salesOrderReference" | "despatchAdviceReference" | "receivingAdviceReference" | "tenderReference" | "invoicedObject" | "accountingReference" | "taxPointDate" | "taxPointEvent" | "businessProcess" | "contractReference" | "projectReference" | "precedingInvoices" | "payee" | "taxRepresentative" | "period" | "allowances" | "charges" | "prepaidAmount" | "roundingAmount" | "attachments">>({
+    ...optional<Pick<InvoiceInput, "currency" | "dueDate" | "paymentTerms" | "paymentDiscounts" | "notes" | "orderReference" | "salesOrderReference" | "despatchAdviceReference" | "receivingAdviceReference" | "tenderReference" | "invoicedObject" | "accountingReference" | "taxPointDate" | "taxPointEvent" | "businessProcess" | "contractReference" | "projectReference" | "precedingInvoices" | "payee" | "taxRepresentative" | "period" | "allowances" | "charges" | "prepaidAmount" | "roundingAmount" | "attachments">>({
       currency: some(0.2, () => "USD"),
       dueDate: some(0.7, () => "2027-01-05"),
-      paymentTerms: some(0.4, () => pick([full.paymentTerms!, "Zahlbar sofort", "Netto 14 Tage\r\nDanke"])),
+      paymentTerms: some(0.4, () => (discounts && terms.startsWith("#") ? "Zahlbar sofort" : terms)),
+      paymentDiscounts: discounts,
       notes: several(0.3, () => pick<string | { text: string; subjectCode?: string }>([word(), { text: word() }, { text: word(), subjectCode: "REG" }])),
       orderReference: some(0.3, () => "PO-1"),
       salesOrderReference: some(0.3, () => "SO-1"),

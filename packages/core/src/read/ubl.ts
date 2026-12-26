@@ -4,6 +4,7 @@ import type { Classification, Contact, CoreAddress, CoreInvoiceInput, CoreSeller
 import type { At } from "./cursor.ts"
 import { isPeppolBilling, NO_ORDER } from "../unsupported.ts"
 import { adjustment, adjustmentsOf, amountIn, base64, canBeVat, decimal, equals, fields, isoDate, isVat, list, payment, prepaidAmount, priceOf, taxCurrency, totalsIn, vatWith } from "./values.ts"
+import { termsOf } from "./discounts.ts"
 import type { Body } from "./read.ts"
 import type { Received, ReceivedAttachment, ReceivedBuyer, ReceivedInvoice, ReceivedLine, ReceivedSeller, ReceivedVat, StatedTotals } from "./types.ts"
 
@@ -237,19 +238,26 @@ export const fromUbl = (root: At, credit: boolean): Body => {
       rounding: amount(sums.one("cbc:PayableRoundingAmount")),
       due: amount(sums.one("cbc:PayableAmount")),
     }) ?? {}
+  const countryOf = (party: string) => root.look(party).look("cac:Party").look("cac:PostalAddress").look("cac:Country").look("cbc:IdentificationCode").peek
   const allowances = list(adjustments(root, false, true))
   const charges = list(adjustments(root, true, true))
+  const specificationId = root.one("cbc:CustomizationID").token()
+  const issueDate = root.one("cbc:IssueDate").as(isoDate)
+  const { paymentTerms, paymentDiscounts } = termsOf(root.one("cac:PaymentTerms").one("cbc:Note").text(), {
+    specificationId, issueDate, currency, due: stated.due, seller: countryOf("cac:AccountingSupplierParty"), buyer: countryOf("cac:AccountingCustomerParty"),
+  })
   const invoice: ReceivedInvoice = {
     ...fields<Omit<ReceivedInvoice, "lines">>({
       number: root.one("cbc:ID").token(),
-      issueDate: root.one("cbc:IssueDate").as(isoDate),
+      issueDate,
       typeCode: isContradiction ? undefined : type.token(),
       businessProcess: root.one("cbc:ProfileID").token(),
       currency,
       taxCurrency: taxCurrency(root.one("cbc:TaxCurrencyCode"), currency, root.oneOf(converted.filter(isConvertedVat)).one("cbc:TaxAmount")),
       buyerReference: root.one("cbc:BuyerReference").token(),
       dueDate: (credit ? root.oneOf(root.all("cac:PaymentMeans").flatMap((m) => m.all("cbc:PaymentDueDate"))) : root.one("cbc:DueDate")).as(isoDate),
-      paymentTerms: root.one("cac:PaymentTerms").one("cbc:Note").text(),
+      paymentTerms,
+      paymentDiscounts,
       notes: list(root.all("cbc:Note").map((n) => note(n.enter()))),
       orderReference: isWithoutOrder ? undefined : order.one("cbc:ID").token(),
       salesOrderReference: order.one("cbc:SalesOrderID").token(),
@@ -316,7 +324,7 @@ export const fromUbl = (root: At, credit: boolean): Body => {
     lines,
   }
   return {
-    specificationId: root.one("cbc:CustomizationID").token(),
+    specificationId,
     invoice,
     totals: {
       lines: lineTotals,

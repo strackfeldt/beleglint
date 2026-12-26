@@ -1,6 +1,7 @@
 // InvoiceInput → UN/CEFACT Cross Industry Invoice D16B. The order of elements is that of the XML Schema.
 import { lineId, type Path } from "./check.ts"
 import { formatCents, money, normalise } from "./decimal.ts"
+import { daysBetween, discountCents, discountTexts, termsWithDiscounts } from "./discounts.ts"
 import type { ProfileDefinition } from "./profiles.ts"
 import { compactIban, type Document, noteOf, paymentCode, paymentParts, percentPart, prepaidOf, toBase64 } from "./shared.ts"
 import { adjustmentCents, type Calculated, rateOf } from "./totals.ts"
@@ -269,8 +270,23 @@ export const toCii = (invoice: CoreInvoiceInput, { lineNets, groups, totals }: C
     period(invoice.period, ["period"]),
     adjustments(invoice.allowances, false, []),
     adjustments(invoice.charges, true, []),
+    // One for each discount, and one for the full amount. Only that one has a due date, so it cannot be taken for another.
+    profile.isExtended ? discountTexts(invoice, totals.due, profile).map((text, i) => {
+      const at: Path = ["paymentDiscounts", i]
+      const d = invoice.paymentDiscounts![i]!
+      return group("ram:SpecifiedTradePaymentTerms", [
+        leaf("ram:Description", text, at),
+        group("ram:ApplicableTradePaymentDiscountTerms", [
+          date("ram:BasisDateTime", invoice.issueDate, ["issueDate"]),
+          leaf("ram:BasisPeriodMeasure", String(d.days === undefined ? daysBetween(invoice.issueDate, d.until) : Number(d.days)), [...at, d.days === undefined ? "until" : "days"], { unitCode: attr("DAY") }),
+          leaf("ram:BasisAmount", money(d.baseAmount ?? totals.due), [...at, "baseAmount"]),
+          leaf("ram:CalculationPercent", money(d.percent), [...at, "percent"]),
+          leaf("ram:ActualDiscountAmount", formatCents(discountCents(d, totals.due)!), [...at, "amount"]),
+        ], at),
+      ], at)
+    }) : undefined,
     group("ram:SpecifiedTradePaymentTerms", [
-      leaf("ram:Description", invoice.paymentTerms, ["paymentTerms"]),
+      leaf("ram:Description", profile.isExtended ? invoice.paymentTerms : termsWithDiscounts(invoice, totals.due, profile), [invoice.paymentTerms === undefined ? "paymentDiscounts" : "paymentTerms"]),
       date("ram:DueDateDateTime", invoice.dueDate, ["dueDate"]),
       leaf("ram:DirectDebitMandateID", debit?.mandateId, ["payment", "mandateId"]),
     ]),

@@ -70,7 +70,7 @@ describe("create → read → create", () => {
   it("gives back every field of the input", async () => {
     const all: Record<InputField, true> = {
       ".number": true, ".issueDate": true, ".typeCode": true, ".businessProcess": true, ".taxPointDate": true, ".accountingReference": true, ".currency": true, ".taxCurrency.currency": true,
-      ".taxCurrency.vat": true, ".buyerReference": true, ".dueDate": true, ".paymentTerms": true, ".notes": true, ".notes.text": true, ".notes.subjectCode": true, ".orderReference": true,
+      ".taxCurrency.vat": true, ".buyerReference": true, ".dueDate": true, ".paymentTerms": true, ".paymentDiscounts.percent": true, ".paymentDiscounts.days": true, ".paymentDiscounts.until": true, ".paymentDiscounts.baseAmount": true, ".paymentDiscounts.amount": true, ".notes": true, ".notes.text": true, ".notes.subjectCode": true, ".orderReference": true,
       ".salesOrderReference": true, ".despatchAdviceReference": true, ".receivingAdviceReference": true, ".tenderReference": true, ".contractReference": true, ".projectReference": true,
       ".invoicedObject.value": true, ".invoicedObject.scheme": true, ".precedingInvoices.number": true, ".precedingInvoices.issueDate": true, ".seller.name": true,
       ".seller.tradingName": true, ".seller.vatId": true, ".seller.taxNumber": true, ".seller.registrationId.value": true, ".seller.registrationId.scheme": true,
@@ -122,19 +122,22 @@ describe("create → read → create", () => {
       const text = value instanceof Uint8Array ? value.join() : String(value)
       return [[path, /iban$/i.test(path) ? text.replaceAll(" ", "") : /(?:rate|percent|amount|quantity|price|discount|vat)$/i.test(path) ? String(Number(text)) : text]]
     }
+    // XRechnung has no place for these in a discount: a date becomes a number of days, and the amount follows from the percentage.
+    const implied = [".paymentDiscounts.until", ".paymentDiscounts.amount"]
     for (const syntax of SYNTAXES) {
       const missing = new Set(known)
       for (const input of examples) {
-        const { invoice } = await readInvoice(await write(input, syntax))
+        const { invoice, totals } = await readInvoice(await write(input, syntax))
+        expect(compareInvoices(await readInvoice(await write(input, "cii", "extended")), { document: { source: "xml", syntax: syntax as "cii" }, invoice, totals, unmapped: [] }).filter((d) => d.path[1] === "paymentDiscounts")).toEqual([])
         const read = valuesOf(invoice).map((v) => v.join("="))
         for (const [field, value] of valuesOf(input)) {
-          if (syntax === "cii" && field === ".payment.creditorIdOwner") continue
+          if (implied.includes(field) || (syntax === "cii" && field === ".payment.creditorIdOwner")) continue
           expect(read).toContain(`${field}=${value}`)
           missing.delete(field)
         }
       }
       // CII has no place for it. The guide says so, and compareInvoices reports it.
-      expect([...missing]).toEqual(syntax === "cii" ? [".payment.creditorIdOwner"] : [])
+      expect([...missing]).toEqual([...implied, ...(syntax === "cii" ? [".payment.creditorIdOwner"] : [])].sort((a, b) => known.indexOf(a) - known.indexOf(b)))
     }
   })
 })

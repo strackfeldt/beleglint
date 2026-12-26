@@ -137,7 +137,7 @@ curl --data-binary @invoice.json http://127.0.0.1:8080/v1/create
 
 The answer has the invoice in `xml`, the calculated `totals`, warnings in `issues` and the `report`. The file of an attachment (`content`) is sent as Base64. Send amounts as strings, such as `"95.00"`; a JSON number with more digits than JavaScript can hold is refused, not rounded.
 
-By default you create an XRechnung. For invoices to companies outside the public sector, `"profile": "en16931"` next to `syntax` creates a plain EN 16931 invoice, which [needs fewer fields](/docs/create#profiles).
+By default you create an XRechnung. For invoices to companies outside the public sector, `"profile": "en16931"` next to `syntax` creates a plain EN 16931 invoice, which [needs fewer fields](/docs/create#profiles). The server creates no Peppol or EXTENDED invoices; the [command line](/docs/cli) does.
 
 ## 5. Create a ZUGFeRD PDF
 

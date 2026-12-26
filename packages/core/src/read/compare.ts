@@ -2,6 +2,7 @@
 // totals itself and has defaults for some missing fields, so an empty `unmapped` is not enough.
 import { inParts } from "../fast/text.ts"
 import { normalise } from "../create/decimal.ts"
+import { discountMeaning } from "../create/discounts.ts"
 import type { ReadResult } from "./types.ts"
 
 export interface Difference {
@@ -12,7 +13,7 @@ export interface Difference {
   readonly after?: unknown
 }
 
-const DECIMALS = new Set("quantity unitPrice grossPrice priceDiscount priceBaseQuantity rate percent amount baseAmount prepaidAmount roundingAmount net taxable tax lineTotal allowances charges vat gross prepaid rounding due".split(" "))
+const DECIMALS = new Set("quantity unitPrice grossPrice priceDiscount priceBaseQuantity rate percent amount baseAmount days prepaidAmount roundingAmount net taxable tax lineTotal allowances charges vat gross prepaid rounding due".split(" "))
 /** createInvoice leaves these out if there is nothing to state, which is the same as stating 0. No other missing value is, except for the rate of `RATELESS`. */
 const ZERO_IF_MISSING = new Set("allowances charges prepaid rounding prepaidAmount roundingAmount priceDiscount".split(" "))
 /** VAT categories that always have the rate 0. */
@@ -88,6 +89,15 @@ const withOwner = (invoice: ReadResult["invoice"]): ReadResult["invoice"] => {
   return { ...invoice, payment: { ...payment, creditorId: payment.creditorId, creditorIdOwner: "seller" } }
 }
 
+/** A discount can end after some days or on a date, and state amounts that follow from the others. If all mean the same, they are left out. */
+const withoutSame = (before: ReadResult, after: ReadResult): readonly [ReadResult["invoice"], ReadResult["invoice"]] => {
+  const meaning = ({ invoice, totals }: ReadResult) => (invoice.paymentDiscounts ?? []).map((d) => discountMeaning(d, invoice.issueDate, totals.due)).sort().join()
+  if (meaning(before) !== meaning(after)) return [before.invoice, after.invoice]
+  const { paymentDiscounts: _, ...left } = before.invoice
+  const { paymentDiscounts: _after, ...right } = after.invoice
+  return [left, right]
+}
+
 /**
  * Everything in which two documents differ, after reading both; empty if they state the same invoice.
  * Compares `invoice` and `totals`. Content in `unmapped` always counts as a difference, because it
@@ -98,7 +108,8 @@ export const compareInvoices = (before: ReadResult, after: ReadResult): Readonly
   const found: Difference[] = []
   const { vatBreakdown, ...totals } = before.totals
   const { vatBreakdown: otherBreakdown, ...otherTotals } = after.totals
-  compare({ invoice: withOwner(before.invoice), totals }, { invoice: withOwner(after.invoice), totals: otherTotals }, [], found)
+  const [invoice, other] = withoutSame(before, after)
+  compare({ invoice: withOwner(invoice), totals }, { invoice: withOwner(other), totals: otherTotals }, [], found)
   compareBreakdown(vatBreakdown, otherBreakdown, found)
   // Without a type code, only the root tells an invoice from a credit note.
   if (before.invoice.typeCode === undefined && after.invoice.typeCode === undefined && rootOf(before) !== rootOf(after)) found.push({ path: ["document", "syntax"], before: before.document.syntax, after: after.document.syntax })

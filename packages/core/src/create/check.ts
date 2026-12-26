@@ -3,9 +3,9 @@
 import { exact, format, minus, normalise, parseDecimal } from "./decimal.ts"
 import { CREDIT_NOTE_CODES, INVOICE_CODES, isCreditNote, PEPPOL_CODES, TRANSFER_CODES, XRECHNUNG_CODES } from "./codes.ts"
 import { InvoiceInputError } from "./errors.ts"
-import { hasRule, type ProfileDefinition } from "./profiles.ts"
+import { hasRule, nameOf, type ProfileDefinition } from "./profiles.ts"
 import { paymentCode, paymentParts } from "./shared.ts"
-import type { Adjustment, Attachment, AttachmentReference, BankAccount, Classification, Contact, CoreAddress, CoreBuyer, CoreInvoiceInput, CorePayment, CoreSeller, Identifier, InvoiceIssue, InvoiceNote, Line, Payee, Period, TaxCurrency, TaxRepresentative, Vat } from "./types.ts"
+import type { Adjustment, Attachment, AttachmentReference, BankAccount, Classification, Contact, CoreAddress, CoreBuyer, CoreInvoiceInput, CorePayment, CoreSeller, Identifier, InvoiceIssue, InvoiceNote, Line, Payee, PaymentDiscount, Period, TaxCurrency, TaxRepresentative, Vat } from "./types.ts"
 
 export type Path = ReadonlyArray<string | number>
 
@@ -26,8 +26,7 @@ export class Issues {
   /** The first of the rules that the profile has. */
   rule(ruleIds: RuleIds | undefined): string | undefined {
     const ruleId = (typeof ruleIds === "string" ? [ruleIds] : ruleIds)?.find((id) => hasRule(this.profile, id))
-    // EN 16931 1.3.17 has other names for the rules on L and M. Which version checks a Peppol invoice is up to the validator.
-    return this.profile.isPeppol && ruleId !== undefined && /^BR-A[FG]-/.test(ruleId) ? undefined : ruleId
+    return ruleId === undefined ? undefined : nameOf(this.profile, ruleId)
   }
   add(path: Path, message: string, ruleIds?: RuleIds, source: "input" | "totals" = "input") {
     if (++this.count > MAX_ISSUES) return
@@ -409,6 +408,29 @@ const attachment: Check = (value, path, issues) => {
   })(value, path, issues)
 }
 
+const discountPercent: Check = (value, path, issues) => {
+  const before = issues.count
+  decimal(value, path, issues)
+  if (issues.count > before) return
+  const { units, scale } = exact(normalise(value as string | number))
+  if (units < 0n || units > 100n * 10n ** BigInt(scale)) issues.add(path, `Expected a percentage from 0 to 100, got ${value}.`)
+  else if (scale > 2) issues.add(path, `The percentage has at most two decimals, got ${value}.`)
+}
+const paymentDiscount: Check = (value, path, issues) => {
+  const byDate = typeof value === "object" && value !== null && (value as { until?: unknown }).until !== undefined
+  object<PaymentDiscount>({
+    percent: required("percentage of the discount", discountPercent),
+    days: byDate
+      ? optional((_, at, list) => list.add(at, "Give either days or until."))
+      : required("days, or until for a date", (days, at, list) => {
+          if (!(typeof days === "number" || typeof days === "string") || !/^\d{1,4}$/.test(String(days))) list.add(at, `Expected a whole number of days after the issue date, at most 9999; got ${show(days)}.`)
+        }),
+    until: optional(date),
+    baseAmount: optional(amount),
+    amount: optional(amount),
+  })(value, path, issues)
+}
+
 const noteObject = object<InvoiceNote>({ text: required("text of the note (BT-22)", text), subjectCode: optional(matching(/^[A-Z0-9]{3}$/, 'a UNTDID 4451 code such as "REG"')) })
 const note: Check = (value, path, issues) => (typeof value === "object" && value !== null ? noteObject : text)(value, path, issues)
 
@@ -436,6 +458,7 @@ const input = object<CoreInvoiceInput>({
   buyerReference: requiredBy("BR-DE-15", "buyer reference (BT-10), for German authorities the Leitweg-ID", text),
   dueDate: optional(date),
   paymentTerms: optional(text),
+  paymentDiscounts: optional(array(paymentDiscount)),
   notes: optional(array(note)),
   orderReference: optional(text),
   salesOrderReference: optional(text),
@@ -539,6 +562,15 @@ const checkSplitPayment = (invoice: CoreInvoiceInput, issues: Issues) => {
   }
 }
 
+const checkDiscounts = ({ issueDate, paymentTerms, paymentDiscounts }: CoreInvoiceInput, issues: Issues) => {
+  if (!paymentDiscounts?.length) return
+  paymentDiscounts.forEach(({ until }, i) => {
+    if (until !== undefined && until < issueDate) issues.add(["paymentDiscounts", i, "until"], `Before the issue date, ${issueDate}.`)
+  })
+  // It would state a discount twice, or break the rule for the lines that beleglint writes.
+  if (/(?:^|\n)\s*#/.test(paymentTerms ?? "")) issues.add(["paymentTerms"], "Beside paymentDiscounts, no line of the text can start with #. Give every discount in paymentDiscounts.", "BR-DE-18")
+}
+
 const checkConditions = (invoice: CoreInvoiceInput, issues: Issues) => {
   const { seller, buyer, taxRepresentative, delivery, period, lines } = invoice
   const entries = vatEntries(invoice)
@@ -576,6 +608,7 @@ const checkConditions = (invoice: CoreInvoiceInput, issues: Issues) => {
     for (const { account, path } of paymentParts(invoice.payment))
       if (account?.accountId !== undefined) issues.add([...path, "accountId"], 'A SEPA transfer (code 58) needs an IBAN. Use code "30" for other accounts.')
   if (invoice.taxPointDate !== undefined && invoice.taxPointEvent !== undefined) issues.add(["taxPointEvent"], "Give either taxPointDate or taxPointEvent.", "BR-CO-03")
+  checkDiscounts(invoice, issues)
   checkSplitPayment(invoice, issues)
   checkPayee(invoice, issues)
   if (invoice.taxCurrency && invoice.taxCurrency.currency === (invoice.currency ?? "EUR"))

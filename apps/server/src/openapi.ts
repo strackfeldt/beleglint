@@ -4,8 +4,8 @@
 import type { Report } from "beleglint"
 import { CREDIT_NOTE_CODES, INVOICE_CODES, TRANSFER_CODES } from "beleglint/create"
 import type {
-  Address, Adjustment, Attachment, AttachmentReference, Buyer, Classification, Contact, CoreAddress, CoreBuyer, CoreDelivery, CoreInvoiceInput, CorePayment, CoreSeller, CreatedInvoice, Delivery,
-  IbanAccount, IbanTransfer, Identifier, InvoiceInput, InvoiceIssue, InvoiceNote, InvoiceTotals, Line, OtherAccount, OtherTransfer, Payee, Payment, Period, Seller, TaxCurrency, TaxRepresentative, Vat,
+  Address, Adjustment, Attachment, AttachmentReference, Buyer, Classification, Contact, CoreAddress, CoreBuyer, CoreDelivery, CoreInvoiceInput, CorePayment, CoreSeller, CreatedInvoice, Decimal, Delivery,
+  IbanAccount, IbanTransfer, Identifier, InvoiceInput, InvoiceIssue, InvoiceNote, InvoiceTotals, Line, OtherAccount, OtherTransfer, Payee, Payment, PaymentDiscount, Period, Seller, TaxCurrency, TaxRepresentative, Vat,
 } from "beleglint/create"
 import type { InvoicePdf, PdfInputError, PdfProblem, PdfProblemCode } from "beleglint/pdf"
 import type { ReadDocument, ReadResult, StatedTotals, UnmappedContent } from "beleglint/read"
@@ -322,6 +322,11 @@ const document = { id: must(text()), description: may(text()), url: may(text("Wh
 const ofDelivery = { date: may(date("BT-72")), name: may(text("BT-70")), locationId: may(about(ref("Identifier"), "Where the delivery went, for example a GLN (BT-71).")) }
 const typeCode = (codes: ReadonlyArray<string>) => may(oneOf(codes, "380 invoice (default), 381 credit note, 384 corrected invoice (BT-3)."))
 const buyerReference = text("For German authorities the Leitweg-ID (BT-10).")
+const ofDiscount = {
+  percent: must(about(decimal, "0 to 100, with at most two decimals.")),
+  baseAmount: may(about(decimal, "What the percentage applies to, including VAT, if it is not the amount due.")),
+  amount: may(about(decimal, "The discount in your own system. Any difference to the percentage, even one cent, rejects the invoice.")),
+}
 const coreInvoice = {
   number: must(text("BT-1")),
   issueDate: must(date("BT-2")),
@@ -336,7 +341,15 @@ const coreInvoice = {
   ),
   buyerReference: may(buyerReference),
   dueDate: may(date()),
-  paymentTerms: may(text()),
+  paymentTerms: may(text("BT-20")),
+  paymentDiscounts: may(
+    list({
+      oneOf: [
+        input<Extract<PaymentDiscount, { days: Decimal }>>({ ...ofDiscount, days: must(about(decimal, "Whole days after the issue date.")) }, { title: "Within a number of days" }),
+        input<Extract<PaymentDiscount, { until: string }>>({ ...ofDiscount, until: must(date("The last day.")) }, { title: "Until a date" }),
+      ],
+    }, { description: "Discounts for early payment (Skonto). They do not change the amount due. The invoice has them as lines of its payment terms, in the form that XRechnung prescribes, or in English if the parties are not both in Germany and the profile is `en16931`." }),
+  ),
   notes: may(list({ anyOf: [text(), input<InvoiceNote>({ text: must(text()), subjectCode: may(text('UNTDID 4451 code, for example "REG" (BT-21).')) })] })),
   orderReference: may(text("Number of the buyer's order (BT-13).")),
   salesOrderReference: may(text("Number the seller gave the order (BT-14).")),
