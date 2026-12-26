@@ -208,6 +208,12 @@ describe.each(LAYOUTS)("the layout %s", (layout) => {
   }, 30_000)
 })
 
+it.each(LAYOUTS)("the layout %s repeats only the beginning of a name of many lines", async (layout) => {
+  const name = Array.from({ length: 70 }, (_, i) => `N${i}`).join("\n")
+  const xml = (await cii()).replace("<ram:SpecifiedTradeSettlementPaymentMeans>", `<ram:PayeeTradeParty><ram:Name>${name}</ram:Name></ram:PayeeTradeParty>$&`)
+  expect((await drawn(xml, layout)).length).toBeLessThan(8)
+})
+
 describe("the layout letter", () => {
   it("has the address in the window of an envelope, however long it is", async () => {
     // DIN 5008, form B: 45 to 90 mm from the top, 20 to 105 mm from the left.
@@ -235,6 +241,44 @@ describe("the layout letter", () => {
     const long = texts(await drawn(await cii({ ...minimal, seller: { ...minimal.seller, legalInfo: "Legal ".repeat(400) } }), "letter"))
     expect(long).toContain("Seller")
     expect(long.join(" ").match(/Legal(?! information)/g)).toHaveLength(400)
+  })
+
+  it("has an account in the footer only if it is the seller's", async () => {
+    const iban = "IBAN: DE02 1203 0000 0000 2020 51"
+    const xml = await cii()
+    expect(texts(await drawn(xml, "letter"))).toContain(iban)
+    const payees = ["<ram:ID>1</ram:ID>", "<ram:Name>Bank</ram:Name>", "<ram:DefinedTradeContact><ram:PersonName>A</ram:PersonName></ram:DefinedTradeContact>"]
+    const others = payees.map((payee) => xml.replace("<ram:SpecifiedTradeSettlementPaymentMeans>", `<ram:PayeeTradeParty>${payee}</ram:PayeeTradeParty>$&`))
+    for (const other of [...others, await cii({ ...minimal, typeCode: "381" })]) {
+      expect(other).not.toBe(xml)
+      const shown = texts(await drawn(other, "letter"))
+      expect(shown).not.toContain(iban)
+      expect(shown).toContain("DE02 1203 0000 0000 2020 51")
+    }
+  })
+
+  it("keeps an address of twelve lines in the window", async () => {
+    const lines = Array.from({ length: 11 }, (_, i) => `Line ${i}`)
+    const xml = (await cii()).replace(/(<ram:BuyerTradeParty>[\s\S]*?<ram:Name>)[^<]*/, `$1${lines.join("\n")}`).replace(/(<ram:BuyerTradeParty>[\s\S]*?)<ram:PostalTradeAddress>[\s\S]*?<\/ram:PostalTradeAddress>/, "$1<ram:PostalTradeAddress><ram:CountryID>DE</ram:CountryID></ram:PostalTradeAddress>")
+    const [page] = await drawn(xml, "letter")
+    const address = page!.filter((p) => lines.includes(p.text) || p.text === "Germany")
+    expect(address.length).toBeGreaterThanOrEqual(12)
+    const heights = address.filter((p) => p.x > mm(24) && p.x < mm(26) && p.y > 841.89 - mm(100)).map((p) => 841.89 - p.y)
+    expect(Math.min(...heights)).toBeGreaterThan(mm(48))
+    expect(Math.max(...heights)).toBeLessThan(mm(90))
+  })
+
+  it("has the first detail of a seller without name and address", async () => {
+    const xml = (await cii()).replace(/<ram:SellerTradeParty>[\s\S]*?<\/ram:SellerTradeParty>/, '<ram:SellerTradeParty><ram:ID>S-77</ram:ID><ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">DE123456789</ram:ID></ram:SpecifiedTaxRegistration></ram:SellerTradeParty>')
+    for (const layout of LAYOUTS) expect(texts(await drawn(xml, layout)).join(" ")).toContain("S-77")
+  })
+
+  it("never draws beyond the page", async () => {
+    const pages = await drawn(await cii({ ...minimal, seller: { ...minimal.seller, name: "Long Company ".repeat(200).trim() } }), "letter")
+    for (const { y } of pages.flat()) {
+      expect(y).toBeGreaterThan(0)
+      expect(y).toBeLessThan(841.89)
+    }
   })
 })
 
@@ -391,6 +435,9 @@ describe("the logo", () => {
     expect(await reject(jpeg("rgb").subarray(0, 400))).toBe("design.logo is cut off: the end of the file is missing.")
     const changed = Uint8Array.from(png)
     changed[60]! ^= 1
+    const scan = Buffer.from(jpeg("gray")).indexOf(Buffer.from([0xff, 0xda]))
+    const scanned = scan + 2 + jpeg("gray")[scan + 3]!
+    expect(await reject(Uint8Array.from([...jpeg("gray").subarray(0, scanned), 0xff, 0xd9]))).toBe("design.logo is damaged: it has no pixels.")
     expect(await reject(changed)).toBe("design.logo is damaged: a checksum in it is wrong.")
     const file = (...chunks: Buffer[]) => new Uint8Array(Buffer.concat([SIGNATURE, ...chunks, chunk("IEND", Buffer.alloc(0))]))
     const data = (bytes: number) => chunk("IDAT", deflateSync(Buffer.alloc(bytes)))

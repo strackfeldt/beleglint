@@ -75,9 +75,11 @@ export const readJpeg = (b: Uint8Array): Logo => {
     if (marker === 0xda) {
       if (!frame) throw damaged("its header is missing")
       scans++
+      const pixels = at
       // The pixels go on until the next marker. A zero after ff makes it a value, and restarts belong to the pixels.
       while (at < b.length && !(b[at] === 0xff && b[at + 1] !== 0 && !(b[at + 1]! >= 0xd0 && b[at + 1]! <= 0xd7))) at++
       if (at + 1 >= b.length) throw cutOff()
+      if (at === pixels) throw damaged("it has no pixels")
     }
     kept.push(Uint8Array.of(0xff), b.subarray(from + 1, at))
   }

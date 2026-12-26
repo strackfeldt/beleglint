@@ -68,7 +68,7 @@ const { pdf } = await createInvoicePdf(xml, {
 
 Das alles sind einfache Daten. Mit dem Logo als Data-URL kannst du sie als JSON speichern.
 
-Ein Layout ordnet die Rechnung nur an. Alle Beträge und Texte kommen aus dem XML, und was an seinem üblichen Platz nicht passt, rückt dorthin, wo Platz ist. Zwei Dinge sind anders als auf den Seiten ohne `design`: Der Satz, wer den Betrag schuldet, erscheint nur, wenn das nicht offensichtlich ist, etwa bei einer Gutschrift. Und `letter` hat keine Überschrift über der Anschrift, weil sie im Fenster zu sehen wäre.
+Ein Layout ordnet die Rechnung nur an. Alle Beträge und Texte kommen aus dem XML, und was an seinem üblichen Platz nicht passt, rückt dorthin, wo Platz ist. Zwei Dinge sind anders als auf den Seiten ohne `design`: Der Satz, wer den Betrag schuldet, erscheint nur, wenn das nicht offensichtlich ist, etwa bei einer Gutschrift. Und `letter` hat keine Überschrift über der Anschrift, weil sie im Fenster zu sehen wäre. Ins Fenster passen zwölf Zeilen Anschrift; eine längere geht darunter weiter.
 
 SVG-Logos werden nicht unterstützt; exportiere sie als PNG, etwa 1.000 Pixel breit. Die Farben eines CMYK-Logos ohne Farbprofil sind nur angenähert. Eine Einstellung, die nicht verwendbar ist, führt zu einem `PdfDesignError`; `error.setting` nennt sie.
 

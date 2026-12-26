@@ -244,6 +244,12 @@ export class Engine {
     return (bold ? this.words.bold : this.words.regular).width(s, size)
   }
 
+  /** A text of more than four lines as its first three. */
+  beginning(s: string, width: number, size: number): string {
+    const lines = this.words.wrap(s, width, { size })
+    return lines.length > 4 ? `${lines.slice(0, 3).join("\n")}\n…` : s
+  }
+
   private table(width: number, t: Extract<Block, { type: "table" }>): Part {
     const { words } = this
     const size = t.look.size ?? 9

@@ -6,7 +6,7 @@ import type { InvoiceView } from "../view.ts"
 import type { Words } from "../words.ts"
 import { type Block, type Layout, mm, row, space, stack, text } from "./blocks.ts"
 import { type Engine, shareOut } from "./engine.ts"
-import { factLabel, lineTable, pair, pairs, totals, vatTable } from "./parts.ts"
+import { factLabel, isOwedToSeller, lineTable, pair, pairs, totals, vatTable } from "./parts.ts"
 import type { Design } from "./settings.ts"
 
 const LEFT = mm(25)
@@ -29,8 +29,8 @@ export const letter = (v: InvoiceView, { logo, footerText }: Design, engine: Eng
   // --- Address -------------------------------------------------------------------------------------
   const lines = [{ s: v.buyer.name, bold: true }, ...v.buyer.address.map((s) => ({ s, bold: false }))]
   const count = (size: number) => lines.reduce((sum, { s, bold }) => sum + (s ? words.wrap(s, ADDRESS, { size, bold }).length : 0), 0)
-  // Six lines fit below the sender, and eight if they begin higher. More need smaller type.
-  const [size, leading] = count(10) <= 8 ? [10, 12.9] : [8, 10.6]
+  // Six lines fit below the sender, and eight if they begin higher. More need smaller type. Thirteen or more leave the window.
+  const [size, leading] = count(10) <= 8 ? [10, 12.9] : count(8) <= 10 ? [8, 10.6] : [7, 8.6]
   const above = Math.max(0, Math.min(mm(12.7) - 3, count(size) * leading - mm(27.3)))
   const address = stack([
     space(ADDRESS_TOP - above - 12.8 - mm(45)),
@@ -43,21 +43,27 @@ export const letter = (v: InvoiceView, { logo, footerText }: Design, engine: Eng
   // --- Footer --------------------------------------------------------------------------------------
   const seller = v.sections.find((s) => s.title === t.seller)
   const payment = v.sections.find((s) => s.title === t.payment)
-  const details = seller?.groups.slice(1).flat() ?? []
+  // The first group is the name and the address, if there are any.
+  const details = seller?.groups.slice(name || v.seller.address.length ? 1 : 0).flat() ?? []
   const isContact = (label: string) => [t.contact, t.phone, t.email, t.electronicAddress].includes(label)
   const small = (list: ReadonlyArray<string>) => stack(list.map((s) => text(s, { size: 7, leading: 9.6, ink: "muted" })))
   const labelled = (list: typeof details) => small(list.map(([label, value]) => `${label}: ${value.replaceAll("\n", ", ")}`))
-  // The account of someone else does not belong in the letterhead.
-  const account = payment && !payment.payee ? payment.groups[0]!.filter(([label]) => ["IBAN", "BIC", t.accountName, t.account].includes(label)) : []
+  // The account of someone else, such as the buyer who gets money back, does not belong in the letterhead.
+  const account = payment && isOwedToSeller(v) ? payment.groups[0]!.filter(([label]) => ["IBAN", "BIC", t.accountName, t.account].includes(label)) : []
   const footerColumns = [small([name, ...v.seller.address]), labelled(details.filter(([label]) => isContact(label))), labelled(details.filter(([label]) => !isContact(label))), labelled(account)]
-  const columns = footerColumns.filter((b) => b.type === "stack" && b.blocks.length)
-  // Each as wide as its texts, with the same space between them.
-  const natural = columns.map((b) => (b.type === "stack" ? Math.max(...b.blocks.map((c) => (c.type === "text" ? engine.width(c.text, 7) + 1 : 0))) : 0))
-  const widths = shareOut(natural, WIDTH - 12 * (columns.length - 1))
-  const between = columns.length > 1 ? (WIDTH - widths.reduce((a, b) => a + b, 0)) / (columns.length - 1) : 0
-  const footer = (list: ReadonlyArray<Block>): Block => stack([{ type: "rule", ink: "accentText", thickness: 0.9 }, space(6), row(between, ...list.map((block, i) => ({ block, width: widths[i]! }))), space(5), row(12, { block: text(footerText, { size: 7, leading: 10.5, ink: "muted" }) }, { width: 90, block: { type: "pageNumber", size: 7.5, ink: "muted", align: "right" } })])
+  /** Each as wide as its texts, with the same space between them. */
+  const spread = (all: ReadonlyArray<Block>): Block => {
+    const columns = all.filter((b) => b.type === "stack" && b.blocks.length)
+    const natural = columns.map((b) => (b.type === "stack" ? Math.max(...b.blocks.map((c) => (c.type === "text" ? engine.width(c.text, 7) + 1 : 0))) : 0))
+    const widths = shareOut(natural, WIDTH - 12 * (columns.length - 1))
+    const between = columns.length > 1 ? (WIDTH - widths.reduce((a, b) => a + b, 0)) / (columns.length - 1) : 0
+    return row(between, ...columns.map((block, i) => ({ block, width: widths[i]! })))
+  }
+  const footer = (list: ReadonlyArray<Block>): Block => stack([{ type: "rule", ink: "accentText", thickness: 0.9 }, space(6), spread(list), space(5), row(12, { block: text(footerText, { size: 7, leading: 10.5, ink: "muted" }) }, { width: 90, block: { type: "pageNumber", size: 7.5, ink: "muted", align: "right" } })])
+  const isLow = (list: ReadonlyArray<Block>) => engine.height(footer(list), WIDTH) <= mm(45)
   // Too much for the footer stays in the text, in full.
-  const fits = engine.height(footer(columns), WIDTH) <= mm(45)
+  const fits = isLow(footerColumns)
+  const inFooter = [footerColumns, footerColumns.slice(0, 1)].find(isLow) ?? []
   const sections = v.sections.filter((s) => !(fits && s === seller))
 
   // --- Text ----------------------------------------------------------------------------------------
@@ -95,7 +101,7 @@ export const letter = (v: InvoiceView, { logo, footerText }: Design, engine: Eng
       mark(105, 4),
       mark(148.5, 6),
       mark(210, 4),
-      { on: "first", x: LEFT, width: WIDTH, bottom: mm(287), block: footer(fits ? columns : columns.slice(0, 1)) },
+      { on: "first", x: LEFT, width: WIDTH, bottom: mm(287), block: footer(inFooter) },
       { on: "next", x: LEFT, width: WIDTH, bottom: mm(287), block: pageLine },
     ],
   }

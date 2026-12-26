@@ -13,6 +13,9 @@ export const pair = ([label, value]: Pairs[number], width: number, gap: number, 
 export const factLabel = (engine: Engine, list: Pairs, width: number, size: number): number =>
   Math.min(width / 2, Math.max(width * 0.38, longest(list.flatMap(([s]) => s.split(" ")).map((s) => engine.width(s, size) + 1))))
 
+/** The buyer pays the seller, as usual, and not the other way round as for credit notes, or someone else. Nobody needs to be told then. */
+export const isOwedToSeller = (v: InvoiceView): boolean => v.owed === v.labels.owed.buyer(undefined, false)
+
 export const lineTable = (v: InvoiceView, size: number, gap: number): Block => {
   const t = v.labels
   const cell = (s: string, look: TextLook = {}) => [{ text: s, ...look }]
@@ -70,8 +73,6 @@ export const totals = (engine: Engine, v: InvoiceView, full: number, width: numb
   const needed = longest([engine.width(v.payable[0], size, true), ...labels.map((s) => engine.width(s, 9))]) + 12 + amounts
   const own = needed <= width ? width : Math.min(Math.max(needed, width), full * 0.66)
   const line = (label: Block, value: Block): Block => row(12, { block: label }, { width: amounts, block: value })
-  // Who owes whom only needs saying where it is not the buyer who pays the seller, as for credit notes.
-  const isUsual = v.owed === v.labels.owed.buyer(undefined, false)
   const plain = ([label, value]: Pairs[number]) => line(text(label), text(value, { align: "right" }))
   const [first, ...rest] = v.totals
   // The amount to pay stays on one page with the sums it follows from, and with everything else if there is space.
@@ -86,7 +87,7 @@ export const totals = (engine: Engine, v: InvoiceView, full: number, width: numb
           { type: "rule", ink: "accentText", thickness: 0.9 },
           space(5),
           line(text(v.payable[0], { size, bold: true }), text(v.payable[1], { size, bold: true, align: "right", whole: true })),
-          ...(v.owed && !isUsual ? [space(2), text(v.owed, { size: 7.5, ink: "muted" })] : []),
+          ...(v.owed && !isOwedToSeller(v) ? [space(2), text(v.owed, { size: 7.5, ink: "muted" })] : []),
         ],
         { keep: true },
       ),
@@ -108,6 +109,6 @@ export const pairs = (engine: Engine, { groups, payee }: Section, width: number,
   if (!payee) return stack(blocks)
   const { pair: named } = payee
   // The beginning of a very long name is enough. All of it would leave no space for what follows.
-  const short = [named[0], named[1].length > 200 ? `${named[1].slice(0, 200)}…` : named[1]] as const
+  const short = [named[0], engine.beginning(named[1], width - label - gap, 9)] as const
   return stack([stack(blocks.slice(0, payee.groups), { again: pair(short, label, gap) }), ...blocks.slice(payee.groups)])
 }
