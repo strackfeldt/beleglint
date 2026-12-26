@@ -62,6 +62,11 @@ const empty = (count: number, ns: string) => inXRechnung(`<a xmlns="${ns}">${"<a
 const references = (count: number, f: (i: number) => string, root = "") =>
   ubl.replace("<cac:AccountingSupplierParty>", (tag) => many(count, (i) => `<cac:AdditionalDocumentReference>${f(i)}</cac:AdditionalDocumentReference>`) + tag).replace(/<(?:\w+:)?Invoice\b/, (tag) => `${tag} ${root}`)
 
+const CII_LINE = /<ram:IncludedSupplyChainTradeLineItem>[\s\S]*?<\/ram:IncludedSupplyChainTradeLineItem>/.exec(cii)![0]
+/** The rules of this profile look codes up in lists of their own. */
+const extended = (lines: string) =>
+  cii.replace(/(<ram:GuidelineSpecifiedDocumentContextParameter>\s*<ram:ID>)[^<]*/, "$1urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended").replace(CII_LINE, () => lines)
+
 /** Very many findings or much unmapped content, each with something long. They may not take more than the heap of a small server. */
 export const crowded: Readonly<Record<string, () => string>> = {
   "few deep elements in a long namespace": () => empty(200, `urn:${"x".repeat(9900)}`),
@@ -78,6 +83,8 @@ export const crowded: Readonly<Record<string, () => string>> = {
   "very many lines without content": () => ubl.replace(LINE, () => "<cac:InvoiceLine/>".repeat(700_000)),
   "values that a list does not have": () => references(200_000, () => '<cbc:ID>1</cbc:ID><cbc:DocumentTypeCode languageID="1 2 3">1</cbc:DocumentTypeCode>'),
   "very many wrong dates": () => references(200_000, () => "<cbc:ID>1</cbc:ID><cbc:IssueDate> x </cbc:IssueDate>"),
+  "codes that a ZUGFeRD list does not have": () => extended(many(1500, (i) => CII_LINE.replace(/(unitCode=")[^"]*/g, `$1${long(18_000, i)}`))),
+  "very many lines in ZUGFeRD": () => extended(CII_LINE.repeat(15_000)),
   "very many different wrong dates": () => references(100_000, (i) => `<cbc:ID>1</cbc:ID><cbc:IssueDate> 2026-02-30${i} </cbc:IssueDate>`),
 }
 

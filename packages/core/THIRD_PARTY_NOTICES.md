@@ -26,8 +26,14 @@ Their licence texts are at the end of this file.
 ## Validation rules
 
 Rule files are not part of this package; they come from `@beleglint/rules`, which ships the
-unmodified upstream files with their own licences (EN 16931 rules: EUPL-1.2; XRechnung rules and
-KoSIT configuration: Apache-2.0). See that package's README.
+unmodified upstream files with their own licences (EN 16931 rules: EUPL-1.2; XRechnung rules,
+KoSIT configuration and ZUGFeRD / Factur-X rules: Apache-2.0). See that package's README.
+
+### ZUGFeRD / Factur-X
+
+beleglint is an application of the ZUGFeRD publication by FeRD. Content of EN 16931 in it is
+reproduced with the permission of CEN and DIN, the owners of the copyright.
+([FeRD's terms of use](https://www.ferd-net.de/en/ueber-uns/ressourcen-1/veroeffentlichungen/disclaimer-and-rights-of-use-zugferd))
 
 ## Licence texts
 

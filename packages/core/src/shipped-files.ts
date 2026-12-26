@@ -2,10 +2,10 @@
 // (scripts/inline-shipped.ts), so only the tests and tools that run from source read the files.
 import { readFileSync } from "node:fs"
 import { checksumAt, matchKey, stepKey } from "./checksum.ts"
-import type { Manifest } from "./types.ts"
+import { readManifest } from "./manifest.ts"
 
 const rules = new URL("../../rules/", import.meta.url)
-const { ruleSets } = JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")) as Manifest
+const { ruleSets } = readManifest(JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")))!
 const paths = new Set(ruleSets.flatMap((r) => r.steps.flatMap((s) => (s.kind === "xsd" ? [s.schema, ...s.files] : [s.file, ...s.includes]))))
 
 /** `checksumAt` of every file, and of every step and `match` as in shipped.ts. */

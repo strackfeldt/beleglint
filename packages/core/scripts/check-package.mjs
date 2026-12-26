@@ -95,7 +95,7 @@ console.log(await validate(malformed).catch((e) => e.name))
 import { readFileSync } from "node:fs"
 const read = (path) => readFileSync("node_modules/@beleglint/rules/" + path)
 const manifest = JSON.parse(read("manifest.json"))
-const paths = manifest.ruleSets.flatMap((r) => r.steps.flatMap((s) => (s.kind === "xsd" ? [s.schema, ...s.files] : [s.file, ...s.includes])))
+const paths = [...manifest.ruleSets, ...manifest.publisherRuleSets].flatMap((r) => r.steps.flatMap((s) => (s.kind === "xsd" ? [s.schema, ...s.files] : [s.file, ...s.includes])))
 const { validate } = createValidator({ rules: rulesFromMemory(manifest, Object.fromEntries(paths.map((p) => [p, read("data/" + p)]))) })`))
   for (const platform of ["browser", "node"]) {
     await build({ absWorkingDir: dir, entryPoints: ["bundled.mjs"], bundle: true, format: "esm", platform, external: ["node:*"], outfile: "single.mjs", allowOverwrite: true, logLevel: "error" })

@@ -13,8 +13,8 @@ export const getRule = (id: string) => byId.get(id)
 /** The ID in its official spelling, for links typed in another case. */
 export const findRuleId = (id: string) => rules.find((r) => r.id.toLowerCase() === id.toLowerCase())?.id
 
-/** Rules that say which optional elements of a syntax not to use: 1,347 of them, rarely looked up. */
-export const isSyntaxRule = (r: Rule) => /^(CII|UBL)-/.test(r.id)
+/** Rules on which elements, attributes and codes a syntax or a ZUGFeRD profile allows: thousands, rarely looked up. */
+export const isSyntaxRule = (r: Rule) => /^(CII|UBL|FX-SCH)-/.test(r.id)
 
 const ruleTitles: Localized<Record<string, string>> = { en, de }
 
@@ -30,7 +30,7 @@ export const ruleSummary = (r: Rule, locale: Locale) => {
   return r.messages.find((m) => messageLocale(m) === locale) ?? (title ? title[0]!.toUpperCase() + title.slice(1) : r.messages[0]!)
 }
 /** The standard that defines the rule. XRechnung takes over some Peppol rules. */
-export const ruleStandard = (r: Rule) => (/^(BR-(DE|DEX|TMP)|PEPPOL)-/.test(r.id) ? "XRechnung" : "EN 16931")
+export const ruleStandard = (r: Rule) => (/^(BR-(DE|DEX|TMP)|PEPPOL)-/.test(r.id) ? "XRechnung" : /^(BR-FXEXT|FX-SCH)-/.test(r.id) ? "ZUGFeRD" : "EN 16931")
 
 // The first match wins.
 const groups: Array<readonly [title: Localized, pattern: RegExp]> = [
@@ -38,6 +38,7 @@ const groups: Array<readonly [title: Localized, pattern: RegExp]> = [
   [{ en: "XRechnung: extension", de: "XRechnung: Extension" }, /^BR-DEX-/],
   [{ en: "XRechnung", de: "XRechnung" }, /^BR-(DE|TMP)-/],
   [{ en: "Peppol rules used by XRechnung", de: "Peppol-Regeln in XRechnung" }, /^PEPPOL-/],
+  [{ en: "ZUGFeRD: profile EXTENDED", de: "ZUGFeRD: Profil EXTENDED" }, /^BR-FXEXT-/],
   [{ en: "Totals and conditions", de: "Summen und Bedingungen" }, /^BR-CO-/],
   [{ en: "Decimal places", de: "Nachkommastellen" }, /^BR-DEC-/],
   [{ en: "Code lists", de: "Codelisten" }, /^BR-CL-/],
@@ -53,6 +54,7 @@ const groups: Array<readonly [title: Localized, pattern: RegExp]> = [
   [{ en: "Required information", de: "Pflichtangaben" }, /^BR-\d/],
   [{ en: "CII syntax", de: "CII-Syntax" }, /^CII-/],
   [{ en: "UBL syntax", de: "UBL-Syntax" }, /^UBL-/],
+  [{ en: "ZUGFeRD: elements and codes", de: "ZUGFeRD: Elemente und Codes" }, /^FX-SCH-/],
 ]
 const other: Localized = { en: "Other", de: "Sonstige" }
 
@@ -152,9 +154,9 @@ export const ruleMarkdown = (rule: Rule, locale: Locale) => {
 
 const indexIntro: Localized<(business: number, syntax: number, synced: string) => string> = {
   en: (business, syntax, synced) =>
-    `The ${business} business rules beleglint runs, from the official EN 16931 and XRechnung rule files (last sync ${synced}). Add \`.md\` to a rule's URL for its Markdown version. The ${syntax} CII-* and UBL-* syntax rules are not listed here but have pages of their own, e.g. /rules/UBL-CR-001.md.`,
+    `The ${business} business rules beleglint runs, from the official EN 16931, XRechnung and ZUGFeRD rule files (last sync ${synced}). Add \`.md\` to a rule's URL for its Markdown version. The ${syntax} CII-*, UBL-* and FX-SCH-* syntax rules are not listed here but have pages of their own, e.g. /rules/UBL-CR-001.md.`,
   de: (business, syntax, synced) =>
-    `Die ${business} Geschäftsregeln, die beleglint ausführt, aus den offiziellen Regeldateien zu EN 16931 und XRechnung (Stand ${synced}). Mit \`.md\` am Ende der URL gibt es jede Regel als Markdown. Die ${syntax} Syntaxregeln CII-* und UBL-* fehlen in dieser Liste, haben aber eigene Seiten, z. B. /de/rules/UBL-CR-001.md.`,
+    `Die ${business} Geschäftsregeln, die beleglint ausführt, aus den offiziellen Regeldateien zu EN 16931, XRechnung und ZUGFeRD (Stand ${synced}). Mit \`.md\` am Ende der URL gibt es jede Regel als Markdown. Die ${syntax} Syntaxregeln CII-*, UBL-* und FX-SCH-* fehlen in dieser Liste, haben aber eigene Seiten, z. B. /de/rules/UBL-CR-001.md.`,
 }
 
 export const rulesIndexMarkdown = (locale: Locale) =>

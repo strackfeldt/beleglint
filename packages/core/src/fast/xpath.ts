@@ -626,15 +626,20 @@ const generalComparison = (l: Expr, op: Comparison, r: Expr): Expr => {
       y = cr(v)
       return scan(n)
     }, both)
+  let prepared = false
   return bool((n) => {
-    const all = r.all(n)
-    if (all.length === 0) {
-      if (!l.safe) l.all(n)
-      return false
-    }
-    ys = all.map(cr)
+    // Always new, as it remembers long texts of the document. The keys of others are the same.
     keyOf = keys()
-    set = op === "=" && ys.length > 8 ? new Set(ys.map(keyOf)) : undefined
+    if (!prepared) {
+      const all = r.all(n)
+      if (all.length === 0) {
+        if (!l.safe) l.all(n)
+        return false
+      }
+      ys = all.map(cr)
+      set = op === "=" && ys.length > 8 ? new Set(ys.map(keyOf)) : undefined
+      prepared = r.constant && ys.every((y) => typeof y !== "string" || y.length <= PART)
+    }
     return scan(n)
   }, both)
 }
@@ -1374,12 +1379,12 @@ const sum = (e: Expr, anyZero = false): Expr => {
   return unsupported()
 }
 
+const PART = 16_000
 /**
  * What stands for a value in a Set or Map. To find the place of a text there, V8 only looks at its length
  * from 16,384 characters on, so many long ones would be compared with each other. These are found part by part.
  */
 export const keys = () => {
-  const PART = 16_000
   let parts: Map<string, { readonly id: number }> | undefined
   return (v: Item): unknown => {
     // Two of these are never the same object. None has the value of a number.
@@ -1575,6 +1580,24 @@ const call = (prefix: string, local: string, args: ReadonlyArray<Ast>, env: Env)
         return f(convert(v) as number)
       }, { safe: oneSafe(e) && e.type !== "untyped", depends: e.depends })
     }
+    case "max/1": {
+      const greater = compareDecimals(">")
+      const e = arg(0)
+      if (e.type !== "integer" && e.type !== "decimal") unsupported()
+      return atom(e.type, (n) => {
+        // Not Math.max(...items), which fails for very many.
+        let max: Decimal | undefined
+        for (const v of e.all(n) as ReadonlyArray<Decimal>) if (max === undefined || greater(v, max)) max = v
+        return max
+      }, e)
+    }
+    case "number/1": {
+      const e = atomize(arg(0))
+      if (!isNumber(e.type) && e.type !== "untyped") unsupported()
+      const { convert } = converter(e.type, "number")
+      // Without an item, or if it is not a number, the result is NaN: rare enough for fontoxpath.
+      return atom("double", (n) => asDouble(convert(e.one(n) ?? bail())), { safe: false, depends: e.depends })
+    }
     default:
       if (local !== "concat" || args.length < 2) return unsupported()
   }
@@ -1756,6 +1779,27 @@ const compileOne = (ast: Ast, env: Env): Expr => {
         }
         return every
       }, info(source, { ...testInfo(test), depends: test.depends & ~bit }))
+    }
+    case "for": {
+      const source = compile(ast.in, env)
+      if (source.type === "text" || source.type === "empty" || source.type === "mixed") unsupported()
+      const bit = nextBit(env)
+      const cell: Item[] = [0]
+      const result = compile(ast.return, bind(env, ast.name, known(source.type, true, bit, () => cell)))
+      if (result.type === "text" || result.type === "mixed") unsupported()
+      const i = info(source, { safe: result.safe, depends: result.depends & ~bit })
+      const all = (n: number) =>
+        source.all(n).flatMap((v) => {
+          cell[0] = v
+          return result.all(n)
+        })
+      if (!source.single || !result.single || result.type === "node") return known(result.type, source.single && result.single, i.depends, all, i.safe)
+      return atom(result.type, (n) => {
+        const v = source.one(n)
+        if (v === undefined) return undefined
+        cell[0] = v
+        return result.one(n)
+      }, i)
     }
   }
 }

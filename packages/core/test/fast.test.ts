@@ -7,13 +7,13 @@ import { BAIL, begin, compileXPath, enterRule, finish } from "../src/fast/xpath.
 import { parseInput } from "../src/input.ts"
 import { schemaErrors } from "../src/libxml2.ts"
 import { programOf, namesOf } from "../src/schematron/program.ts"
-import type { Manifest } from "../src/types.ts"
+import { readManifest } from "../src/manifest.ts"
 import { parseXmlDocument } from "../src/xml.ts"
 import { evaluateXPath, evaluateXPathToBoolean, evaluateXPathToString } from "../src/xpath.ts"
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")
 const rules = new URL("../../rules/", import.meta.url)
-const { ruleSets } = JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")) as Manifest
+const { ruleSets } = readManifest(JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")))!
 const compiled = new Map<string, CompiledRuleSet>()
 const compile = (id: string) => {
   const ruleSet = ruleSets.find((r) => r.id === id)!
@@ -99,6 +99,13 @@ describe("compiled XPath", () => {
     "('1', '2') = //r:i/@n",
     "0 = round(sum(//r:missing) * 10 * 10) div 100",
     "xs:decimal(sum(//r:missing)) = 0",
+    "for $a in xs:decimal(/r:r/r:i[1]/r:v[1]), $b in $a + 1 return $a * $b",
+    "sum(for $v in /r:r/r:i[1]/r:v return xs:decimal($v) * 2)",
+    "exists(for $v in //r:missing return true())",
+    "count(for $v in /r:r/r:i, $w in $v/r:v return $w)",
+    "max((1, xs:decimal(/r:r/r:i[2]/r:v[1]), 0.5))",
+    "max((for $i in //r:i return count($i/r:v)))",
+    "number(/r:r/r:i[2]/r:v[1]) > 1",
     "matches('030 – 123', '.*([0-9].*){3,}.*')",
   ])("%s gives fontoxpath's result", (expr) => {
     const result = compileXPath(expr, names, () => undefined)

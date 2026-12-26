@@ -13,7 +13,7 @@ An wenigen Stellen weicht KoSITs Build einer Regel von der veröffentlichten Dat
 
 ## Bei jeder Änderung verglichen
 
-Bei jedem Pull Request laufen beleglint und der KoSIT-Validator über mehr als 4.000 Dokumente: die XRechnung-Testsuite, die Beispiele zu EN 16931, generierte und veränderte Rechnungen sowie Rechnungen mit ungewöhnlichen Werten, etwa geschützten Leerzeichen, sehr langen Zahlen und Daten, die es nicht gibt. Bei jedem Dokument muss übereinstimmen:
+Bei jedem Pull Request laufen beleglint und der KoSIT-Validator über mehr als 5.000 Dokumente: die XRechnung-Testsuite, die Beispiele zu EN 16931, generierte und veränderte Rechnungen sowie Rechnungen mit ungewöhnlichen Werten, etwa geschützten Leerzeichen, sehr langen Zahlen und Daten, die es nicht gibt. Bei jedem Dokument muss übereinstimmen:
 
 - der gewählte Regelsatz
 - ob das XML-Schema es akzeptiert
@@ -22,11 +22,33 @@ Bei jedem Pull Request laufen beleglint und der KoSIT-Validator über mehr als 4
 
 Eine einzige Abweichung lässt den Build fehlschlagen. Ein wöchentlicher Lauf wiederholt das mit neuen Zufallsrechnungen.
 
+Die ungewöhnlichen Werte wechseln sich ab: Jedes Feld bekommt einige davon. Vor größeren Änderungen an der Engine wird jeder Wert in jedem Feld ausprobiert.
+
+### Wo beleglint strenger ist
+
+Steht in der Spezifikationskennung ein Kommentar oder eine Verarbeitungsanweisung, betrachtet KoSIT die einzelnen Teile, beleglint dagegen den ganzen Wert. `urn:cen.eu:en16931:2017<!-- -->#something` prüft KoSIT deshalb als Rechnung nach EN 16931. beleglint meldet [`NoMatchingRuleSet`](/de/docs/errors) oder nimmt das ZUGFeRD-Profil, das die ganze Kennung nennt.
+
+## ZUGFeRD-Profile
+
+KoSIT hat für die Profile MINIMUM, BASIC WL, BASIC und EXTENDED keine Regeln und kann diese Ergebnisse deshalb nicht bestätigen. Verglichen wird mit dem, was die Herausgeber von ZUGFeRD und Factur-X, FeRD und FNFE-MPE, selbst mitliefern: dieselben Regeln als XSLT, ausgeführt mit Saxon, und ihre XML-Schemas, ausgeführt mit Xerces.
+
+Jeder Pull Request vergleicht damit mehr als 5.000 Dokumente, auf dieselbe Weise wie oben:
+
+- die offiziellen Beispielrechnungen zu ZUGFeRD 2.6 und 2.5, auch mit den Kennungen der anderen Profile
+- die CII-Rechnungen der XRechnung-Testsuite und der Beispiele zu EN 16931
+- eigens erzeugte fehlerhafte Rechnungen, zum Beispiel mit jedem Element, das das Schema eines Profils erlaubt, mit falschen Codes oder mit fehlenden Beträgen
+- dieselben ungewöhnlichen Werte wie oben, abwechselnd in jedem Feld, das es in einem Profil gibt
+
+Von den 2.431 Regeln in diesen Dateien wurden dabei 1.857 mindestens einmal verletzt. Die übrigen 574 lassen sich in einer Rechnung, die das XML-Schema akzeptiert, nicht verletzen, zum Beispiel weil schon das Schema das Feld verlangt. Das wird [aus den Schemas abgeleitet](https://github.com/strackfeldt/beleglint/blob/main/packages/conformance/src/impossible.ts), und der Build schlägt fehl, wenn eine davon doch verletzt wird.
+
+Die Dateien stammen aus [einer öffentlichen Kopie](https://github.com/LandrixSoftware/validator-configuration-zugferd) des offiziellen Pakets, weil der Download beim Herausgeber persönliche Daten verlangt. Jede Datei wird mit einer zweiten Kopie in [Mustang](https://github.com/ZUGFeRD/mustangproject) verglichen.
+
 ## Was nicht geprüft wird
 
 - **PDF/A-3.** Bei einem PDF wird nur das eingebettete XML geprüft. Für die Datei selbst nimm [veraPDF](https://verapdf.org).
 - **Sichtbarer Inhalt.** beleglint vergleicht die PDF-Seiten nicht mit dem XML.
-- **Die ZUGFeRD-Profile MINIMUM, BASIC WL, BASIC und EXTENDED.** Ihre Regeln sind noch nicht enthalten; solche Dateien werden mit [`NoMatchingRuleSet`](/de/docs/errors) abgelehnt.
+- **Zusätzliche Factur-X-Regeln für das Profil EN 16931.** Solche Rechnungen werden mit den EN-16931-Regeln geprüft, die auch KoSIT verwendet.
+- **ZUGFeRD 1.0.** Solche Dateien werden mit [`NoMatchingRuleSet`](/de/docs/errors) abgelehnt.
 - **Die Fakten.** Auch eine gültige Rechnung kann den falschen Preis, Steuersatz oder Empfänger haben.
 
 Technische Grenzen: höchstens 256 verschachtelte Elemente, kein `DOCTYPE` und keine Zahlen mit mehr als 5.000 Stellen in Regelausdrücken (der Prüfbericht gilt dann als unvollständig).
