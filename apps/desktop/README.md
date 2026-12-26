@@ -3,8 +3,10 @@
 Check and create e-invoices on your own computer. Built with Electron, React and [shadcn/ui](https://ui.shadcn.com)
 (preset `b27I2tlI`).
 
-- **Check:** drop XML files, ZUGFeRD or Factur-X PDFs, or folders.
-- **Create:** fill in an XRechnung. It is only saved once it passes the official rules.
+- **Check:** drop XML files, ZUGFeRD or Factur-X PDFs, or folders. A valid XML invoice can be saved as a ZUGFeRD PDF; if
+  converting it from UBL changes something, the app says so first.
+- **Create:** fill in an XRechnung. It is only saved once it passes the official rules, as XML or as a ZUGFeRD PDF. The
+  pages of the PDF are drawn, or come from a PDF of your own.
 - **Assistants:** a local MCP server, off until you turn it on.
 
 ## Install
@@ -39,6 +41,7 @@ It speaks Streamable HTTP on `127.0.0.1`, needs the token shown in the app, and 
 | --- | --- |
 | `check_invoice` | Checks a file (`.xml`, `.pdf`) or XML text |
 | `create_invoice` | Creates an invoice; `saveTo` writes a new `.xml` file and never replaces one |
+| `create_pdf` | Makes a ZUGFeRD PDF from a valid `.xml` invoice, with drawn pages or those of a `.pdf`; writes a new file and never replaces one. If converting changes something, it saves nothing until the user agrees |
 | `open_draft` | Offers a draft, complete or not, in the Create tab |
 
 The Assistants tab has the command for Claude Code and the settings for other clients. Clients that only start
