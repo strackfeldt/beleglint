@@ -10,6 +10,8 @@ import { libxml2Workerd } from "./scripts/libxml2-workerd.ts"
 //                          are chunks of their own, loaded on demand (src/lazy.ts).
 //   dist/create.js         Writes invoices. Loads index.js only to validate.
 //   dist/read.js           Reads invoices into objects. Loads neither rules nor engine.
+//   dist/pdf.js            Writes ZUGFeRD PDFs. Loads neither the rules nor the engine,
+//                          so Cloudflare Workers use the same file.
 //   dist/cli.js            The `beleglint` command. Loads index.js only to validate.
 //   dist/effect.js         Effect API. Imports the caller's own `effect` (optional peer dependency):
 //                          services, layers and errors must come from the caller's copy.
@@ -43,7 +45,7 @@ const libxml2 = /^libxml2-wasm(\/|$)/
 export default defineConfig([
   {
     ...shared("promise"),
-    entry: ["src/index.ts", "src/create.ts", "src/read.ts", "src/cli.ts", "src/default-rules-node.ts", "src/default-rules-browser.ts"],
+    entry: ["src/index.ts", "src/create.ts", "src/pdf.ts", "src/read.ts", "src/cli.ts", "src/default-rules-node.ts", "src/default-rules-browser.ts"],
     deps: { neverBundle: [internal, /^node:/], alwaysBundle: [/^effect(\/|$)/, libxml2], onlyBundle: ["effect", "libxml2-wasm"], onlyImport: [internal, /^node:/, libxml2] },
     dts: true,
     plugins: [inlineShipped(), libxml2Bundled()],

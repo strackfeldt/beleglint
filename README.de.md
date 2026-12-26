@@ -8,10 +8,10 @@ Prüfe XRechnung, ZUGFeRD, Factur-X und andere E-Rechnungen nach EN 16931 in Typ
 XRechnungen. beleglint kommt bei allen mehr als 5.000 Testrechnungen für EN 16931 und XRechnung zum selben Ergebnis wie der offizielle
 KoSIT-Validator. Läuft in Node, im Browser und in Cloudflare Workers. Ohne Java. MIT.
 
-**[Im Browser ausprobieren](https://beleglint.vercel.app/de)** · [Dokumentation](https://beleglint.vercel.app/de/docs) ·
-[Regelübersicht](https://beleglint.vercel.app/de/rules) · [npm-Paket](https://www.npmjs.com/package/beleglint)
+**[Im Browser ausprobieren](https://beleglint.tstr.app/de)** · [Dokumentation](https://beleglint.tstr.app/de/docs) ·
+[Regelübersicht](https://beleglint.tstr.app/de/rules) · [npm-Paket](https://www.npmjs.com/package/beleglint)
 
-Eine Datei prüfst du auf der Kommandozeile mit `npx beleglint rechnung.xml` ([Optionen](https://beleglint.vercel.app/de/docs/cli)), oder im Code:
+Eine Datei prüfst du auf der Kommandozeile mit `npx beleglint rechnung.xml` ([Optionen](https://beleglint.tstr.app/de/docs/cli)), oder im Code:
 
 ```sh
 npm install beleglint
@@ -26,14 +26,14 @@ report.ruleSet      // z. B. { id: "xrechnung-cii", version: "2.6.0+kosit.2026-0
 report.findings     // [{ ruleId: "BR-CO-16", severity: "error", message, location, step }]
 ```
 
-Rechnungen erstellst du mit `createInvoice` aus [`beleglint/create`](https://beleglint.vercel.app/de/docs/create).
+Rechnungen erstellst du mit `createInvoice` aus [`beleglint/create`](https://beleglint.tstr.app/de/docs/create).
 
 beleglint führt die **offiziellen** Schematron-Regeln und XML-Schemas zu EN 16931, XRechnung und den
 ZUGFeRD-/Factur-X-Profilen mit eigener Engine aus. Vor jeder Veröffentlichung werden die Ergebnisse für EN 16931
 und XRechnung mit dem KoSIT-Validator verglichen. Für die ZUGFeRD-Profile MINIMUM, BASIC WL, BASIC und EXTENDED
 hat KoSIT keine Regeln; sie werden mit den kompilierten Regeln verglichen, die die Herausgeber von ZUGFeRD
 mitliefern.
-[So funktioniert der Vergleich, und das wird nicht geprüft](https://beleglint.vercel.app/de/docs/conformance)
+[So funktioniert der Vergleich, und das wird nicht geprüft](https://beleglint.tstr.app/de/docs/conformance)
 
 > beleglint ist nicht der offizielle KoSIT-Validator und nicht mit KoSIT, CEN oder FeRD verbunden.
 

@@ -1,5 +1,31 @@
 # @beleglint/desktop
 
+## 0.2.0
+
+### Minor Changes
+
+- ef2aad2: **Hint for the ZUGFeRD profiles MINIMUM and BASIC WL.** For a valid file in one of these profiles, the app now says that FeRD, the publisher of ZUGFeRD, regards the profile as an accounting aid, and that it does not count as a full invoice in Germany. The result is still "Valid".
+- 27426f8: **Less contact with other servers.** On Windows and Linux, the app no longer downloads a spelling dictionary from Google when it first starts, so spelling mistakes in the text fields are no longer underlined there. When it looks for updates, it no longer sends the random number by which GitHub could have recognised your installation.
+
+### Patch Changes
+
+- 1584cf3: **Invoices with very many mistakes stay readable.** The app shows the 1,000 most important findings and says how many more there are. `check_invoice` tells an AI assistant if findings are missing in its answer.
+- 3a3add8: **Notice on ZUGFeRD.** The start page of Check now has the notice that the publisher of ZUGFeRD asks for: which publication the rules come from, and that CEN and DIN permit the use of EN 16931.
+- Updated dependencies [8469cbc]
+- Updated dependencies [add69a9]
+- Updated dependencies [add69a9]
+- Updated dependencies [07927f2]
+- Updated dependencies [7d1c2c2]
+- Updated dependencies [4f377ca]
+- Updated dependencies [9d95667]
+- Updated dependencies [c7615c8]
+- Updated dependencies [080b3a9]
+- Updated dependencies [f681ad5]
+- Updated dependencies [0616573]
+- Updated dependencies [07927f2]
+- Updated dependencies [af89830]
+  - beleglint@0.6.0
+
 ## 0.1.0
 
 ### Minor Changes

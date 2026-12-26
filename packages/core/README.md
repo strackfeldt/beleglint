@@ -1,12 +1,12 @@
 # beleglint
 
-Validate **XRechnung, ZUGFeRD, Factur-X** and other EN 16931 e-invoices in TypeScript, without Java and without uploading them, and create XRechnung invoices that pass the official KoSIT validator.
+Validate **XRechnung, ZUGFeRD, Factur-X** and other EN 16931 e-invoices in TypeScript, without Java and without uploading them, and create XRechnung invoices that pass the official KoSIT validator, also as ZUGFeRD PDFs.
 
-- **Same result as KoSIT for EN 16931 and XRechnung.** On all of the more than 5,000 test documents, beleglint and the [KoSIT validator](https://github.com/itplr-kosit/validator) choose the same rules, report the same findings with the same severity, and accept or reject the same invoices. Every change is compared again, and one difference fails the build. KoSIT has no rules for the ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED, so it cannot confirm those; they are compared with the compiled rules that the publishers of ZUGFeRD deliver. [How it works](https://beleglint.vercel.app/docs/conformance)
+- **Same result as KoSIT for EN 16931 and XRechnung.** On all of the more than 5,000 test documents, beleglint and the [KoSIT validator](https://github.com/itplr-kosit/validator) choose the same rules, report the same findings with the same severity, and accept or reject the same invoices. Every change is compared again, and one difference fails the build. KoSIT has no rules for the ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED, so it cannot confirm those; they are compared with the compiled rules that the publishers of ZUGFeRD deliver. [How it works](https://beleglint.tstr.app/docs/conformance)
 - **Official rules.** It runs the published EN 16931, XRechnung and ZUGFeRD Schematron files and XML Schemas, not a rewrite of them.
-- **Node, browsers and Cloudflare Workers.** Types included, 11.1 MB installed.
+- **Node, browsers and Cloudflare Workers.** Types included, 11.5 MB installed.
 
-**[Documentation](https://beleglint.vercel.app/docs)** · [Try it in your browser](https://beleglint.vercel.app) · [Rule reference](https://beleglint.vercel.app/rules) · [Changelog](https://github.com/strackfeldt/beleglint/blob/main/packages/core/CHANGELOG.md) · [Issues](https://github.com/strackfeldt/beleglint/issues) · [Deutsch](https://beleglint.vercel.app/de/docs)
+**[Documentation](https://beleglint.tstr.app/docs)** · [Try it in your browser](https://beleglint.tstr.app) · [Rule reference](https://beleglint.tstr.app/rules) · [Changelog](https://github.com/strackfeldt/beleglint/blob/main/packages/core/CHANGELOG.md) · [Issues](https://github.com/strackfeldt/beleglint/issues) · [Deutsch](https://beleglint.tstr.app/de/docs)
 
 ## Command line
 
@@ -22,10 +22,10 @@ invoice.xml: invalid
 
   error BR-CO-16 at /ubl:Invoice[1]/cac:LegalMonetaryTotal[1]
     Amount due for payment (BT-115) = Invoice total amount with VAT (BT-112) -Paid amount (BT-113) +Rounding amount (BT-114).
-    https://beleglint.vercel.app/rules/BR-CO-16
+    https://beleglint.tstr.app/rules/BR-CO-16
 ```
 
-It exits with 0 if all invoices are valid, 1 if one is invalid or not fully checked, and 2 if a file could not be checked at all. `--json` prints the full reports. `beleglint read`, `create` and `convert` turn an invoice into JSON, JSON into an invoice, and UBL into CII or back. [All options and a GitHub Actions example](https://beleglint.vercel.app/docs/cli)
+It exits with 0 if all invoices are valid, 1 if one is invalid or not fully checked, and 2 if a file could not be checked at all. `--json` prints the full reports. `beleglint read`, `create` and `convert` turn an invoice into JSON, JSON into an invoice, and UBL into CII or back. [All options and a GitHub Actions example](https://beleglint.tstr.app/docs/cli)
 
 ## Quick start
 
@@ -60,7 +60,7 @@ error BR-CO-16 /ubl:Invoice[1]/cac:LegalMonetaryTotal[1] [BR-CO-16]-Amount due f
 | --- | --- |
 | XRechnung 3.0 in UBL and CII, including the extension | Whether a PDF is valid PDF/A-3 (use [veraPDF](https://verapdf.org)) |
 | EN 16931 invoices and credit notes | Whether the PDF pages show the same amounts as the XML |
-| ZUGFeRD 2 / Factur-X, as XML or PDF: MINIMUM, BASIC WL, BASIC, EN 16931, EXTENDED and XRECHNUNG ([how it was checked](https://beleglint.vercel.app/docs/conformance#zugferd-profiles)) | ZUGFeRD 1.0 |
+| ZUGFeRD 2 / Factur-X, as XML or PDF: MINIMUM, BASIC WL, BASIC, EN 16931, EXTENDED and XRECHNUNG ([how it was checked](https://beleglint.tstr.app/docs/conformance#zugferd-profiles)) | ZUGFeRD 1.0 |
 | Your own Schematron rules, with `customRuleSet` | |
 
 ## How it compares
@@ -132,7 +132,20 @@ If something is missing or wrong, it throws and names the input field, for examp
 
 For plain EN 16931, which is also the ZUGFeRD/Factur-X profile EN 16931 (COMFORT), add `profile: "en16931"`. Fields that only XRechnung requires, such as the buyer reference and the seller's contact, are optional then.
 
-It writes XML, not ZUGFeRD PDFs. [Guide with all fields](https://beleglint.vercel.app/docs/create)
+[Guide with all fields](https://beleglint.tstr.app/docs/create)
+
+## Create a ZUGFeRD PDF
+
+`beleglint/pdf` puts a CII invoice into your PDF as ZUGFeRD / Factur-X, or draws a plain PDF from it in German or English:
+
+```js
+import { createInvoicePdf, embedInvoice } from "beleglint/pdf"
+
+const { pdf } = await embedInvoice(yourPdf, xml)
+const { pdf: drawn } = await createInvoicePdf(xml, { language: "de" }) // or "en"
+```
+
+The result is PDF/A-3b. If your PDF cannot become that, for example because a font is not embedded, you get an error with the reasons instead of the label. [Guide](https://beleglint.tstr.app/docs/pdf)
 
 ## Read an invoice
 
@@ -148,7 +161,7 @@ console.log(invoice.number, invoice.seller?.name, totals.due)
 for (const { term, location, value } of unmapped) console.log("Not in the object:", term ?? location, value)
 ```
 
-Any field can be missing. Amounts are exact strings, and `totals` has them as the document states them, never recalculated. `unmapped` lists everything that has no place in the object, so nothing is dropped silently. [Guide](https://beleglint.vercel.app/docs/read)
+Any field can be missing. Amounts are exact strings, and `totals` has them as the document states them, never recalculated. `unmapped` lists everything that has no place in the object, so nothing is dropped silently. [Guide](https://beleglint.tstr.app/docs/read)
 
 ## Browsers
 

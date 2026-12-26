@@ -1,5 +1,28 @@
 # @beleglint/server
 
+## 0.2.0
+
+### Minor Changes
+
+- 1584cf3: **Reports with very many findings.** If an invoice has more findings than a report has room for, the new field `omittedFindings` in the answer says how many are missing, and `counts` has all. The GitHub Action counts them in its summary.
+
+### Patch Changes
+
+- Updated dependencies [8469cbc]
+- Updated dependencies [add69a9]
+- Updated dependencies [add69a9]
+- Updated dependencies [07927f2]
+- Updated dependencies [7d1c2c2]
+- Updated dependencies [4f377ca]
+- Updated dependencies [9d95667]
+- Updated dependencies [c7615c8]
+- Updated dependencies [080b3a9]
+- Updated dependencies [f681ad5]
+- Updated dependencies [0616573]
+- Updated dependencies [07927f2]
+- Updated dependencies [af89830]
+  - beleglint@0.6.0
+
 ## 0.1.0
 
 ### Minor Changes
