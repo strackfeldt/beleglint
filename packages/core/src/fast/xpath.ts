@@ -648,14 +648,22 @@ const generalComparison = (l: Expr, op: Comparison, r: Expr): Expr => {
 // ---------------------------------------------------------------------------------------------
 // What rules ask for again and again
 //
-// Two shapes of the shipped rules took time in proportion to the square of their input. Only exactly these are kept,
-// and everything else is evaluated as it always was, because what is kept may change neither a result nor an error,
-// nor take more work for any document:
+// Three shapes of the shipped rules took time in proportion to the square of their input. Only exactly these are kept,
+// and everything else is evaluated as it always was, because what is kept may change neither a result nor an error, nor
+// take noticeably more work for any document:
 //
-// - Paths only go down by name. So they yield each node once and in order, never raise an error, and as each node has
-//   one parent, all of them together look at each node once.
-// - A repeated node, a step back up, a computed value or a predicate that is not a plain number would break that.
-// - Something is read only once it is certain that the usual way would read it as well.
+// - The usual way does all the work until several searches have shown that it is worth keeping something.
+// - Something is read only if the usual way has read it as well, or would now. So it raises no new error.
+// - Paths only go down by name, from one place. So each node occurs once and in order. A repeated node, a step back up or
+//   a position would break that.
+// - Where the usual way stops at the first value that matches, only a single value is noted.
+// - Whatever else is close to these shapes stays with the usual way, and nothing that is kept contains another.
+//
+// `Once` is for the parts of a text, `AmongEarlier` for a value that must not occur twice, and `Search` for the lines
+// that belong to a VAT breakdown.
+
+/** How many searches at one place are made as usual before it is worth noting what they find. */
+const SEARCHES = 6
 
 /** `a/b/@c`, each step by name alone; `.` in between says nothing. */
 const downwards = (ast: Ast): ReadonlyArray<NameStep> | undefined => {
@@ -715,31 +723,37 @@ class Once extends Base {
 const inLoop = (e: Expr, steps: ReadonlyArray<Step>, env: Env): Expr =>
   env.loop && env.loop === env.focus && env.focus.type === "node" && isText(e.type) && (e.depends & ~(FOCUS | FOCUS_NAME)) === 0 && isSplitText(steps) ? new Once(e) : e
 
-/** From how many searches on it is worth remembering where each value occurs first. */
-const SEARCHES = 8
 interface Places {
-  readonly keyOf: ReturnType<typeof keys>
-  /** Where the first element with this value ends. */
-  readonly first: Map<unknown, number>
+  /** Up to where the elements are noted: a row, or how many of those with the name. */
+  at: number
+  /** Where the first element with each value ends; undefined if there is none with a value. */
+  first?: Map<unknown, number>
   /** Where the first element with any value ends. */
-  readonly start: number
+  start?: number
+  /** They have to be looked through as usual. */
+  usual?: boolean
 }
 /**
  * Whether a value also occurs before the current node, as in `@filename = preceding-sibling::Reference/@filename` or
  * `preceding::PaymentID/. = .`. Rules ask this of every such node, to find out whether all are different, so looking
  * at all earlier ones each time takes minutes for many thousands.
+ *
+ * After several searches, the values of the elements before the current node are noted, and of no others.
  */
 class AmongEarlier extends Base {
   private readonly plain: Expr
-  private readonly own: Expr | undefined
+  private readonly own: Expr
   private readonly siblings: boolean
   private readonly id: number
-  private readonly rest: Expr | undefined
+  private readonly rest: NamePath | undefined
   private searches = 0
-  /** For siblings by their parent; undefined if they have to be looked through as usual. */
-  private readonly places = new Map<number, Places | undefined>()
-  /** @param own @param rest where the value is, below the node that is searched for and those that are looked through */
-  constructor(plain: Expr, own: Expr | undefined, siblings: boolean, id: number, rest: Expr | undefined) {
+  /** For siblings by their parent. */
+  private readonly places = new Map<number, Places>()
+  private keyOf = keys()
+  /** Where the first element with the value of a node ends, if that is long: reading it once is enough. */
+  private readonly long = new Map<number, number | undefined>()
+  /** @param rest where the value is, below the elements that are looked through */
+  constructor(plain: Expr, own: Expr, siblings: boolean, id: number, rest: NamePath | undefined) {
     super("boolean", true, plain)
     this.plain = plain
     this.own = own
@@ -751,13 +765,13 @@ class AmongEarlier extends Base {
     if (this.searches === 0) filled.push(this)
     if (++this.searches <= SEARCHES || n === 0 || tree.isAttribute(n)) return this.plain.test(n)
     const parent = this.siblings ? PARENT[n]! : 0
-    if (!this.places.has(parent)) this.places.set(parent, this.placesBelow(parent))
-    const places = this.places.get(parent)
-    if (!places) return this.plain.test(n)
-    const { keyOf, first, start } = places
-    if (start > n) return false
-    const isEarlier: Visit = (row) => first.get(keyOf(nodeValue(row), false))! <= n
-    return this.own ? this.own.walk(n, isEarlier) : isEarlier(n)
+    let places = this.places.get(parent)
+    if (!places) this.places.set(parent, (places = { at: this.siblings ? parent + 1 + ATTRS[parent]! : 0 }))
+    if (!places.usual) places.usual = this.siblings ? this.noteSiblings(places, n) : this.noteAll(places, n)
+    if (places.usual) return this.plain.test(n)
+    const { first, start } = places
+    // Nodes may come in any order, so what is noted may be further on.
+    return first !== undefined && start! <= n && this.own.walk(n, (row) => this.endOf(row, first)! <= n)
   }
   override one(n: number) {
     return this.test(n)
@@ -768,40 +782,231 @@ class AmongEarlier extends Base {
   clear() {
     this.searches = 0
     this.places.clear()
+    this.long.clear()
+    this.keyOf = keys()
   }
-  private placesBelow(parent: number): Places | undefined {
-    const { id, siblings, rest } = this
-    const keyOf = keys()
-    const first = new Map<unknown, number>()
-    let start = Infinity
-    let end = 0
-    const add: Visit = (row) => {
-      const key = keyOf(nodeValue(row))
+  private endOf(row: number, first: ReadonlyMap<unknown, number>): number | undefined {
+    const v = nodeValue(row)
+    if (v.length <= PART) return first.get(v)
+    if (!this.long.has(row)) this.long.set(row, first.get(this.keyOf(v, false)))
+    return this.long.get(row)
+  }
+  /** @returns whether they have to be looked through as usual */
+  private noteSiblings(places: Places, n: number): boolean {
+    for (; places.at < n; places.at = END[places.at]!) if (NAME[places.at] === this.id && this.note(places, places.at)) return true
+    return false
+  }
+  private noteAll(places: Places, n: number): boolean {
+    const list = tree.named(this.id)
+    for (let row; (row = list[places.at]!) < n; places.at++) {
+      // One inside another would have to be read twice, and would not end in the order they begin.
+      if (list[places.at + 1]! < END[row]!) return true
+      if (END[row]! > n) return false
+      if (this.note(places, row)) return true
+    }
+    return false
+  }
+  private note(places: Places, row: number): boolean {
+    const end = END[row]!
+    const add: Visit = (at) => {
+      // With one of the elements inside, the text would be read again when that one is noted, and so on for each level.
+      for (let c = at + 1; c < END[at]!; c++) if (NAME[c] === this.id) return true
+      const key = this.keyOf(nodeValue(at))
+      const first = (places.first ??= new Map<unknown, number>())
+      places.start ??= end
       if (!first.has(key)) first.set(key, end)
-      start = Math.min(start, end)
       return false
     }
-    // One inside another would have to be read twice, and would not end in the order they begin.
-    const isNested: Visit = (row) => {
-      if (row < end) return true
-      end = END[row]!
-      return rest ? rest.walk(row, add) : add(row)
-    }
-    if (siblings ? childWalk(id, undefined)(parent, isNested) : tree.named(id).some(isNested)) return undefined
-    return { keyOf, first, start }
+    return this.rest ? this.rest.walk(row, add) : add(row)
   }
 }
-/** @param plain the comparison as usual @param own whose value is searched for among `earlier` */
-const amongEarlier = (plain: Expr, own: Ast, earlier: Ast, env: Env): Expr | undefined => {
-  if (env.focus?.type !== "node" || earlier.kind !== "path") return undefined
+/** @param plain the comparison as usual @param own whose value, given by `value`, is searched for among `earlier` */
+const amongEarlier = (plain: Expr, own: Ast, value: Expr, earlier: Ast, env: Env): Expr | undefined => {
+  if (env.focus?.type !== "node" || value.type !== "node" || earlier.kind !== "path") return undefined
   const [first, ...others] = earlier.steps
   if (first?.kind !== "axis" || (first.axis !== "preceding-sibling" && first.axis !== "preceding") || first.test.kind !== "name" || first.predicates.length > 0) return undefined
-  const from = downwards(own)
   const rest = downwards({ kind: "path", steps: others, text: undefined })
-  if (!from || !rest) return undefined
-  const below = (steps: ReadonlyArray<NameStep>) => (steps.length > 0 ? path(steps, { ...env, focus: focusOn("node") }) : undefined)
-  return new AmongEarlier(plain, below(from), first.axis === "preceding-sibling", idOf(env, first.test, false), below(rest))
+  if (!downwards(own) || !rest) return undefined
+  return new AmongEarlier(plain, value, first.axis === "preceding-sibling", idOf(env, first.test, false), rest.length > 0 ? namePath(rest, env) : undefined)
 }
+
+/** What `for`, `some` or `every` goes through. Its value is always there already. */
+class LoopVariable extends Known {}
+type Conversion = Extract<Ast, { kind: "call" }>
+const isConversion = (e: Ast, env: Env): e is Conversion =>
+  e.kind === "call" && e.args.length === 1 && (e.prefix === "" ? e.local === "normalize-space" : e.local === "decimal" && env.names.namespace(e.prefix) === XS)
+/** Where `a/b/@c` is, or `xs:decimal(a/b)`, or `a/normalize-space(b)`: steps by name, and at most one of these two functions. */
+const valueIn = (e: Ast, env: Env): ReadonlyArray<NameStep> | undefined => {
+  if (isConversion(e, env)) return downwards(e.args[0]!)
+  const last = e.kind === "path" ? e.steps[e.steps.length - 1]! : undefined
+  if (e.kind !== "path" || last?.kind !== "expr" || last.predicates.length > 0 || !isConversion(last.expr, env)) return downwards(e)
+  const rest = downwards(last.expr.args[0]!)
+  const steps = rest && [...e.steps.slice(0, -1), ...rest]
+  return steps?.every(isName) ? steps : undefined
+}
+/** `'S'`, `('S', 'Z')`, `true()` or `$rate` */
+const isGiven = (e: Ast): boolean =>
+  e.kind === "string" || e.kind === "number" || e.kind === "var" || (e.kind === "sequence" && e.items.every((i) => i.kind === "string")) || (e.kind === "call" && e.prefix === "" && e.args.length === 0 && (e.local === "true" || e.local === "false"))
+/** `Status = 'DETAIL'`, or as in `not(Status) or Status = 'DETAIL'`, which the profile EXTENDED asks of each line. It contains no search. */
+const isCondition = (e: Ast, env: Env): boolean =>
+  e.kind === "or"
+    ? e.items.every((i) => isCondition(i, env))
+    : e.kind === "call"
+      ? e.prefix === "" && e.local === "not" && e.args.length === 1 && downwards(e.args[0]!) !== undefined
+      : e.kind === "compare" && e.general && e.op === "=" && ((isGiven(e.right) && valueIn(e.left, env) !== undefined) || (isGiven(e.left) && valueIn(e.right, env) !== undefined))
+/** The parts of `[a = 'b' and c = $d][e = 'f']`, in the order in which they are evaluated. */
+const conditions = (step: Step) => step.predicates.flatMap((p) => (p.kind === "and" ? p.items : [p]))
+/** `Item/xs:decimal(Percent) = $rate`, either way round, where the variable is that of a loop. */
+const pairIn = (e: Ast, env: Env) => {
+  if (e.kind !== "compare" || !isCondition(e, env)) return undefined
+  const [value, given] = e.right.kind === "var" ? [e.left, e.right] : [e.right, e.left]
+  const variable = given.kind === "var" ? env.variable(given.name) : undefined
+  return variable instanceof LoopVariable && (isDecimal(variable.type) || isText(variable.type)) ? { value, at: valueIn(value, env)!, variable } : undefined
+}
+const isChild = (s: Step) => s.kind === "axis" && s.axis === "child" && s.test.kind === "name"
+/**
+ * The step that searches, in `/Invoice/InvoiceLine[Category = 'S'][Item/xs:decimal(Percent) = $rate]/Amount`,
+ * `../../InvoiceLine[…]/Amount` or `//InvoiceLine[…]/Amount`, or -1. Up to it there is one place to start from and then
+ * only children by name, so each node comes once and in order. After `//`, there may be no further step: elements inside
+ * each other may have children in another order than their own.
+ */
+const searchIn = (steps: ReadonlyArray<Step>, env: Env): number => {
+  let from = 0
+  while (from < steps.length && isNodeStep(steps[from]!, "parent")) from++
+  const root = steps[0]!
+  if (from === 0 && (root.kind !== "expr" || root.expr.kind !== "root" || root.predicates.length > 0)) return -1
+  const all = from === 0 && steps.length > 1 && isNodeStep(steps[1]!, "descendant-or-self")
+  if (from === 0) from = all ? 2 : 1
+  for (let i = from; i < (all ? 3 : steps.length); i++) {
+    const s = steps[i]
+    if (!s || !isChild(s) || !conditions(s).every((p) => isCondition(p, env))) return -1
+    if (conditions(s).some((p) => pairIn(p, env))) return i
+  }
+  return -1
+}
+interface SearchParts {
+  readonly nodes: Expr
+  readonly before: ReadonlyArray<Expr>
+  /** Whether a node has at most one value. This does not look at any value. */
+  readonly single: (row: number) => boolean
+  readonly key: Expr
+  readonly variable: Expr
+  readonly after: ReadonlyArray<Expr>
+}
+/**
+ * Rules look for all lines with the VAT rate of a breakdown, for each breakdown, which took time in proportion to lines
+ * times rates. This stands for the steps up to the one that searches; what follows them is evaluated as always.
+ *
+ * `plain` does all the work until several searches in a row, from the same place, have looked at every node. Only then are the nodes sorted by the
+ * value that is looked for, unless one has several: `plain` stops at the first that matches, and may not have read the
+ * others. So this reads what each of these searches has read, and takes about as long as one of them. Afterwards a search
+ * finds, in the same order, the nodes for which everything up to `key = $variable` holds, and evaluates the rest of the
+ * predicates for these as always.
+ *
+ * For rules that are added later: there is one index, for the last place. A loop inside others that goes back and forth
+ * between two parents, as in `sum(//v ! ../../../g/l/sum(for $k in (…) return count(../l[p = $k])))`, sorts the nodes
+ * again at each change, and reads many times what the usual way reads. No shipped rule does this.
+ */
+class Search {
+  private readonly plain: Walk
+  private readonly steps: ReadonlyArray<Step>
+  private readonly env: Env
+  /** How many steps up it begins, or 0 for the document. */
+  private readonly up: number
+  private parts: SearchParts | "none" | undefined
+  /** The context node of the last search, where it began, and how many in a row from there looked at every node. */
+  private from = -1
+  private at = -1
+  private complete = 0
+  private index: ReadonlyMap<Item, ReadonlyArray<number>> | undefined
+  constructor(plain: Walk, steps: ReadonlyArray<Step>, env: Env) {
+    this.plain = plain
+    this.steps = steps
+    this.env = env
+    this.up = steps.findIndex((s) => !isNodeStep(s, "parent"))
+  }
+  walk(n: number, f: Visit): boolean {
+    if (n !== this.from) {
+      let at = this.up === 0 ? 0 : n
+      for (let i = this.up; i > 0; i--) {
+        if (at === 0) return this.plain(n, f)
+        at = PARENT[at]!
+      }
+      if (this.from < 0) filled.push(this)
+      this.from = n
+      if (at !== this.at) {
+        this.at = at
+        this.complete = 0
+        this.index = undefined
+      }
+    }
+    const { index } = this
+    if (!index) {
+      if (this.plain(n, f)) return true
+      if (++this.complete === SEARCHES) this.index = this.sorted(n)
+      return false
+    }
+    const { variable, after } = this.parts as SearchParts
+    const v = variable.one(0)!
+    // What is long is not in the index, or there would be none.
+    if (isLongKey(v)) return false
+    for (const row of index.get(v) ?? []) if (after.every((e) => e.test(row)) && f(row)) return true
+    return false
+  }
+  clear() {
+    this.from = this.at = -1
+    this.index = undefined
+  }
+  private sorted(n: number) {
+    const parts = (this.parts ??= this.compiled())
+    if (parts === "none") return undefined
+    const { nodes, before, single, key } = parts
+    const index = new Map<Item, number[]>()
+    for (const row of nodes.all(n) as ReadonlyArray<number>) {
+      if (!before.every((e) => e.test(row))) continue
+      if (!single(row)) return undefined
+      const v = key.one(row)
+      if (v === undefined) continue
+      if (isLongKey(v)) return undefined
+      const same = index.get(v)
+      if (same) same.push(row)
+      else index.set(v, [row])
+    }
+    return index
+  }
+  /** None if values are compared in another way than in a Map, or depend on more than the node. */
+  private compiled(): SearchParts | "none" {
+    const step = this.steps[this.steps.length - 1] as AxisStep
+    // Paths that `plain` has as well are not shared with it: that would read all of their nodes instead of the first.
+    const env: Env = { ...this.env, names: { ...this.env.names, shared: new Map() } }
+    const inner: Env = { ...env, focus: focusOn("node") }
+    const all = conditions(step)
+    const i = all.findIndex((p) => pairIn(p, this.env))
+    const { value, at, variable } = pairIn(all[i]!, this.env)!
+    const nodes = path([...this.steps.slice(0, -1), { ...step, predicates: [] }], env)
+    const before = all.slice(0, i).map((p) => compile(p, inner))
+    const key = atomize(compile(value, inner))
+    if (!(isDecimal(key.type) && isDecimal(variable.type)) && !(isText(key.type) && isText(variable.type))) return "none"
+    if ([nodes, key, ...before].some((e) => (e.depends & ~(FOCUS | FOCUS_NAME)) !== 0)) return "none"
+    return { nodes, before, single: singleAt(value, at, env), key, variable, after: all.slice(i + 1).map((p) => compile(p, inner)) }
+  }
+}
+/**
+ * Whether `at` yields at most one value for a node. A line may have several `Tax` of which only one has a `Percent`: that
+ * is one value for `Tax/xs:decimal(Percent)`, but `Tax/normalize-space(Percent)` yields an empty text for each of the others.
+ */
+const singleAt = (value: Ast, at: ReadonlyArray<NameStep>, env: Env): ((row: number) => boolean) => {
+  if (at.length === 0) return () => true
+  const last = value.kind === "path" ? value.steps[value.steps.length - 1]! : undefined
+  const each = last?.kind === "expr" && last.expr.kind === "call" && last.expr.local === "normalize-space"
+  const paths = (each ? at.map((_, i) => at.slice(0, i + 1)) : [at]).map((steps) => namePath(steps, env))
+  return (row) =>
+    paths.every((path) => {
+      let found = false
+      return !path.walk(row, () => found || ((found = true), false))
+    })
+}
+const isLongKey = (v: Item) => isLong(v) || (typeof v === "string" && v.length > PART)
 
 const valueComparison = (left: Expr, op: Comparison, right: Expr): Expr => {
   const l = atomize(left)
@@ -1182,6 +1387,7 @@ const filterWalk = (env: Env, base: Walk, asts: ReadonlyArray<Ast>, reverse: boo
 }
 
 const path = (steps: ReadonlyArray<Step>, env: Env): Expr => {
+  const searchAt = searchIn(steps, env)
   let walk: Walk | undefined
   let shape = ONE
   let all: Info = { safe: true, depends: 0 }
@@ -1217,6 +1423,13 @@ const path = (steps: ReadonlyArray<Step>, env: Env): Expr => {
     shape = NESTED
   }
 
+  /** The steps up to this one have been compiled. */
+  const searching = (i: number) => {
+    if (i !== searchAt || !walk || !shape.unique) return
+    const search = new Search(walk, steps.slice(0, i + 1), env)
+    walk = (n, f) => search.walk(n, f)
+  }
+
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i]!
     settle()
@@ -1237,6 +1450,7 @@ const path = (steps: ReadonlyArray<Step>, env: Env): Expr => {
             then(plain.walk, { ...axis.shape, keepsOrder: true })
             all = info(all, plain.info)
             i++
+            searching(i)
             continue
           }
         }
@@ -1263,6 +1477,7 @@ const path = (steps: ReadonlyArray<Step>, env: Env): Expr => {
       const down = step.axis === "child" || step.axis === "attribute"
       if (step.axis === "self") then(filtered.walk, SELF)
       else then(filtered.walk, { ...axis.shape, single: axis.shape.single || filtered.single, keepsOrder: down })
+      searching(i)
       continue
     }
 
@@ -1318,7 +1533,7 @@ const sharedPath = (steps: ReadonlyArray<Step>, text: string, env: Env): Expr =>
     shared.set(text, e)
     return e
   }
-  const e = memo(steps.every(isName) ? new NamePath(steps.map((s) => matcher(env, s.test, s.axis === "attribute").id!), steps[steps.length - 1]!.axis === "attribute") : path(steps, env))
+  const e = memo(steps.every(isName) ? namePath(steps, env) : path(steps, env))
   if ((e.depends & ~(FOCUS | FOCUS_NAME)) === 0) shared.set(text, e)
   return e
 }
@@ -1377,6 +1592,9 @@ class NamePath extends Nodes {
     return false
   }
 }
+
+const namePath = (steps: ReadonlyArray<NameStep>, env: Env) =>
+  new NamePath(steps.map((s) => idOf(env, s.test, s.axis === "attribute")), steps[steps.length - 1]!.axis === "attribute")
 
 const valueAt = (from: Expr, e: Expr, n: number): Item | undefined => {
   const row = from.one(n)
@@ -1873,7 +2091,7 @@ const compileOne = (ast: Ast, env: Env): Expr => {
       const r = compile(ast.right, operands)
       if (!ast.general) return valueComparison(l, ast.op, r)
       const plain = generalComparison(l, ast.op, r)
-      return ast.op === "=" ? (amongEarlier(plain, ast.left, ast.right, env) ?? amongEarlier(plain, ast.right, ast.left, env) ?? plain) : plain
+      return ast.op === "=" ? (amongEarlier(plain, ast.left, l, ast.right, env) ?? amongEarlier(plain, ast.right, r, ast.left, env) ?? plain) : plain
     }
     case "arithmetic":
       return arithmetic(compile(ast.left, env), ast.op, compile(ast.right, env))
@@ -1940,7 +2158,7 @@ const compileOne = (ast: Ast, env: Env): Expr => {
       if (source.type === "empty") return source.safe ? constant("boolean", ast.every) : unsupported()
       const bit = nextBit(env)
       const cell: Item[] = [0]
-      const test = compile(ast.satisfies, bind({ ...env, loop: env.focus }, ast.name, known(source.type, true, bit, () => cell)))
+      const test = compile(ast.satisfies, bind({ ...env, loop: env.focus }, ast.name, new LoopVariable(source.type, true, bit, () => cell)))
       const { every } = ast
       return bool((n) => {
         for (const v of source.all(n)) {
@@ -1955,7 +2173,7 @@ const compileOne = (ast: Ast, env: Env): Expr => {
       if (source.type === "text" || source.type === "empty" || source.type === "mixed") unsupported()
       const bit = nextBit(env)
       const cell: Item[] = [0]
-      const result = compile(ast.return, bind({ ...env, loop: env.focus }, ast.name, known(source.type, true, bit, () => cell)))
+      const result = compile(ast.return, bind({ ...env, loop: env.focus }, ast.name, new LoopVariable(source.type, true, bit, () => cell)))
       if (result.type === "text" || result.type === "mixed") unsupported()
       const i = info(source, { safe: result.safe, depends: result.depends & ~bit })
       const all = (n: number) =>
