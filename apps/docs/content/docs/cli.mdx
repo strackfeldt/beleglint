@@ -166,7 +166,7 @@ Reads an invoice, creates it in the other format, and compares the two with [`co
 | `2` | Wrong usage, not an invoice, or a file could not be read or written |
 
 - An invoice that breaks the rules is never written, with any option.
-- The other files in a PDF count as a difference. The pages of the PDF are not converted.
+- The other files in a PDF count as a difference, unless the PDF of `--pages` has them, too. The pages of the PDF are not converted.
 - Another specification identifier, for example that of the current XRechnung version, is mentioned but is no difference.
 
 ### ZUGFeRD PDF

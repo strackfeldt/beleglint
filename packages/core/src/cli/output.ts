@@ -122,11 +122,11 @@ export const isTerminal = async (path: string): Promise<boolean> => {
   }
 }
 
-/** Whether both are the same file, whatever links lead to it. "-" is standard input. */
+/** Whether both are the same file, whatever links lead to it. "-" is standard output or input. */
 export const isSameFile = async (path: string, input: string): Promise<boolean> => {
   const bigint = true
   try {
-    const [a, b] = [await stat(path, { bigint }), input === "-" ? fstatSync(0, { bigint }) : await stat(input, { bigint })]
+    const [a, b] = [path === "-" ? fstatSync(1, { bigint }) : await stat(path, { bigint }), input === "-" ? fstatSync(0, { bigint }) : await stat(input, { bigint })]
     return a.isFile() && a.dev === b.dev && a.ino === b.ino
   } catch {
     return false // one of them does not exist

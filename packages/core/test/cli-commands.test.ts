@@ -449,8 +449,37 @@ describe("PDF", () => {
     if (process.platform !== "win32") symlinkSync("a.xml", join(dir, "link.xml"))
     for (const output of ["a.xml", "own.pdf", `.${sep}own.pdf`, "hard.pdf", ...(process.platform === "win32" ? [] : ["link.xml"])])
       expect(await run(["convert", "--to", "pdf", "--pages", "own.pdf", "a.xml", "-o", output, "--force"])).toMatchObject({ code: 2, stderr: expect.stringContaining(`${output} is what the PDF is made from and is never replaced`) })
+    // `1<>a.xml` in a shell: standard output is the input, and was not emptied.
+    const same = openSync(join(dir, "a.xml"), "r+")
+    const { status, stderr } = spawnSync(process.execPath, ["--conditions=source", cli, "convert", "--to", "pdf", "--language", "de", "a.xml"], { cwd: dir, stdio: ["ignore", same, "pipe"], encoding: "utf8" })
+    closeSync(same)
+    expect([status, stderr]).toEqual([2, expect.stringContaining("standard output is what the PDF is made from")])
     expect(load("a.xml")).toBe(await write(minimal, "cii"))
     expect(bytesOf("own.pdf")).toEqual(pdfFile("libreoffice.pdf"))
+  })
+
+  it("does not count files as lost that the pages bring along", async () => {
+    const file = (name: string, content: string) => ({ name, bytes: new TextEncoder().encode(content) })
+    for (const syntax of ["cii", "ubl"] as const) {
+      const invoice = file("factur-x.xml", await write(minimal, syntax))
+      save("a.pdf", await makePdf([invoice, file("terms.txt", "terms"), file("xrechnung.xml", "<other/>")]))
+      save("b.pdf", await makePdf([invoice, file("terms.txt", "others")]))
+      const kept = await run(["convert", "--to", "pdf", "--pages", "a.pdf", "a.pdf", "-o", "c.pdf", "--force", "--json"])
+      expect(kept.code).toBe(0)
+      expect(JSON.parse(kept.stderr)).not.toHaveProperty("differences")
+      expect((await readInvoice(bytesOf("c.pdf"))).document.otherFiles).toHaveLength(2)
+      const lost = await run(["convert", "--to", "pdf", "--pages", "b.pdf", "a.pdf", "-o", "d.pdf", "--json"])
+      expect(lost.code).toBe(1)
+      expect(JSON.parse(lost.stderr)).toMatchObject({ error: { name: "DifferenceError" }, differences: [{ before: ["terms.txt", "xrechnung.xml"] }] })
+    }
+  })
+
+  it("names the file that is too large", async () => {
+    save("a.xml", await write(minimal, "cii"))
+    save("own.pdf", await makePdf(Array.from({ length: 1000 }, (_, i) => ({ name: `${i}.txt`, bytes: new Uint8Array(1) }))))
+    const run1 = async (...args: string[]) => JSON.parse((await run(["convert", "--to", "pdf", "--pages", "own.pdf", "a.xml", "-o", "a.pdf", "--json", ...args])).stderr)
+    expect(await run1()).toMatchObject({ file: "own.pdf", written: false, error: { name: "PdfInputError" } })
+    expect(await run1("--max-tags", "10")).toMatchObject({ file: "a.xml", written: false })
   })
 
   it("is not printed to a terminal", async () => {

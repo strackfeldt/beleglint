@@ -7,7 +7,7 @@ import { createInvoice, formatPath, type CreatedInvoice, type InvoiceInput, Invo
 import { NO_LIMIT } from "../create/build.ts"
 import { toBase64 } from "../create/shared.ts"
 import type { PdfProblem, PdfProblemCode } from "../pdf.ts"
-import { extractInvoiceFromPdf } from "../pdf/extract.ts"
+import { extractInvoiceFromPdf, listAttachments } from "../pdf/extract.ts"
 import { isPdfInput } from "../input.ts"
 import { compareInvoices, type Difference, readInvoice, type ReadResult, type UnmappedContent } from "../read.ts"
 import type { Report } from "../types.ts"
@@ -138,7 +138,9 @@ const toPdf = async (xml: string | Uint8Array, { language, pages: file }: Values
     }
     if (!(e instanceof PdfInputError)) throw e
     const isUnreadable = e.reason === "pdf" || e.reason === "encrypted"
-    return { code: isUnreadable ? 2 : 1, ...(isUnreadable || e.reason === "signed" ? about : {}), error: { name: e.name, message: forUsers(e.message) } }
+    // Either of the two can be too large.
+    const isAboutPages = isUnreadable || e.reason === "signed" || (e.reason === "size" && !e.message.startsWith("The invoice "))
+    return { code: isUnreadable ? 2 : 1, ...(isAboutPages ? about : {}), error: { name: e.name, message: forUsers(e.message) } }
   }
 }
 
@@ -262,8 +264,27 @@ Fields: https://beleglint.tstr.app/docs/create
 
 // ---------------------------------------------------------------------------------------------
 
-/** Files next to the invoice in a PDF have no place in XML. */
-const otherFiles = ({ document }: ReadResult): ReadonlyArray<Difference> => (document.otherFiles?.length ? [{ path: ["document", "otherFiles"], before: document.otherFiles }] : [])
+/** Files next to the invoice in a PDF have no place in XML, nor in a new PDF. @param result the PDF, if its pages, and so its files, were given */
+const lostFiles = async (input: Uint8Array, { document }: ReadResult, result?: Uint8Array): Promise<ReadonlyArray<Difference>> => {
+  let lost = document.otherFiles ?? []
+  if (lost.length && result) {
+    // By content: one with the name of an invoice gets another, which `changes` says.
+    const isIn = (files: Array<{ readonly bytes: Uint8Array }>, bytes: Uint8Array) => {
+      const at = files.findIndex((f) => Buffer.compare(f.bytes, bytes) === 0)
+      if (at >= 0) files.splice(at, 1)
+      return at >= 0
+    }
+    const filesOf = async (pdf: Uint8Array) => {
+      const [files, invoice] = [await listAttachments(pdf), await extractInvoiceFromPdf(pdf)]
+      if (invoice.ok) isIn(files, invoice.value.bytes)
+      return files
+    }
+    const kept = await filesOf(result)
+    lost = (await filesOf(input)).filter((f) => !isIn(kept, f.bytes)).map((f) => f.name)
+  }
+  return lost.length ? [{ path: ["document", "otherFiles"], before: lost }] : []
+}
+const pdfWithFiles = ({ output }: Outcome, pages: Uint8Array | undefined) => (pages && output instanceof Uint8Array ? output : undefined)
 
 /** A CII invoice stays as it is, byte for byte, and gets pages. */
 const wrap = async (input: Uint8Array, before: ReadResult, values: Values, pages: Uint8Array | undefined): Promise<Outcome> => {
@@ -275,12 +296,13 @@ const wrap = async (input: Uint8Array, before: ReadResult, values: Values, pages
   const xml = found?.ok ? found.value.bytes : input
   const report = await (await import("../index.ts")).validate(xml, readOptions(values))
   const issues = report.findings.map((f): Issue => ({ path: [], exact: false, source: "rule", severity: f.severity, ruleId: f.ruleId, message: f.message, ...(f.location === undefined ? {} : { location: f.location }), ...(f.line === undefined ? {} : { line: f.line }) }))
-  const differences = otherFiles(before)
-  const said = { ...(issues.length ? { issues } : {}), ...(differences.length ? { differences } : {}) }
-  if (!report.valid) return { code: 1, title, error: { name: "InvoiceRejectedError", message: rejection(report) }, ...said }
-  if (differences.length && !allowed) return { code: 1, title, error: DIFFERENT, ...said }
+  const remarks = issues.length ? { issues } : {}
+  if (!report.valid) return { code: 1, title, error: { name: "InvoiceRejectedError", message: rejection(report) }, ...remarks }
   const result = await toPdf(xml, values, pages, readOptions(values))
   if (result.error) return { ...result, title }
+  const differences = await lostFiles(input, before, pdfWithFiles(result, pages))
+  const said = { ...remarks, ...(differences.length ? { differences } : {}) }
+  if (differences.length && !allowed) return { code: 1, title, error: DIFFERENT, ...said }
   const outcome = { ...result, ...said }
   return { ...outcome, ...(differences.length ? { title: "converted, with differences" } : hasRemarks(outcome) ? { title: "converted, with remarks" } : {}) }
 }
@@ -320,7 +342,9 @@ ${pdfHelp}${maxTagsHelp}${sharedHelp}${exitCodes(`The invoice was converted. Any
     const created = await tryCreate(before.invoice, to === "pdf" ? "cii" : String(to), String(profile ?? (specificationId?.includes("xrechnung") ? "xrechnung" : "en16931")))
     const xml = created.ok ? created.invoice.xml : created.xml
     const after = xml === undefined ? undefined : await readInvoice(xml, NO_LIMIT)
-    const differences = [...otherFiles(before), ...(after ? compareInvoices(before, after) : before.unmapped.map((content, i): Difference => ({ path: ["unmapped", i], before: content })))]
+    const result: Outcome | undefined = !created.ok ? undefined : to === "pdf" ? await toPdf(created.invoice.xml, values, pages, NO_LIMIT) : { code: 0, output: [created.invoice.xml] }
+    if (result?.error) return { ...result, title: "not converted" }
+    const differences = [...(await lostFiles(bytes, before, result && pdfWithFiles(result, pages))), ...(after ? compareInvoices(before, after) : before.unmapped.map((content, i): Difference => ({ path: ["unmapped", i], before: content })))]
     const said = {
       ...(differences.length ? { differences } : {}),
       ...(after && after.document.specificationId !== specificationId ? { specificationId: { ...(specificationId === undefined ? {} : { before: specificationId }), after: after.document.specificationId! } } : {}),
@@ -330,9 +354,7 @@ ${pdfHelp}${maxTagsHelp}${sharedHelp}${exitCodes(`The invoice was converted. Any
     const remarks = issues.length ? { issues } : {}
     if (differences.length && !allowed)
       return { code: 1, title: "not converted", error: DIFFERENT, ...remarks, ...said }
-    const result: Outcome = to === "pdf" ? await toPdf(created.invoice.xml, values, pages, NO_LIMIT) : { code: 0, output: [created.invoice.xml] }
-    if (result.error) return { ...result, title: "not converted" }
-    const outcome = { ...result, ...remarks, ...said }
+    const outcome = { ...result!, ...remarks, ...said }
     return { ...outcome, ...(hasRemarks(outcome) || Object.keys(said).length ? { title: differences.length ? "converted, with differences" : "converted" } : {}) }
   },
 }
@@ -392,7 +414,7 @@ export const runCommand = async (name: CommandName, args: ReadonlyArray<string>)
   if (isPdf) {
     if (await isTerminal(output).catch(() => false)) return usageError("a PDF cannot be shown in a terminal; write it to a file with --output invoice.pdf", name)
     // Even with --force: nobody wants to lose the original, and the PDF could not be made again.
-    for (const input of pages === undefined ? [file] : [file, pages]) if (await isSameFile(output, input)) return usageError(`${output} is what the PDF is made from and is never replaced; write to another file`, name)
+    for (const input of pages === undefined ? [file] : [file, pages]) if (await isSameFile(output, input)) return usageError(`${output === "-" ? "standard output" : output} is what the PDF is made from and is never replaced; write to another file`, name)
   }
 
   const report = async (input: string, outcome: Outcome, written: boolean) => {
