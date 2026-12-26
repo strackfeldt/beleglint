@@ -2,10 +2,10 @@
 //
 //   node src/cli.ts [--alone] [--beleglint <path of another build's dist/index.js>]
 //
-// Needs a build (pnpm --filter beleglint build). Every number is the best of several processes, because
-// other work on the machine only ever adds time, and whoever is compared takes turns, so that a slow
-// phase hits all of them. A check that fails is measured again with more processes before it counts.
-// Exit code 1 if any check fails:
+// Needs a build (pnpm --filter beleglint build). Every number is the median of several processes, and whoever
+// is compared takes turns, so that a slow phase of the machine hits all of them. A check is measured until it
+// is clear whether it passes. If that is still unclear in the end, the difference is smaller than the noise,
+// and the check passes; see decide.ts. Exit code 1 if any check fails:
 //
 //   limit    beleglint alone. Far above the usual time, because machines differ; the aim is to catch
 //            what makes validation several times slower, such as an expression that cannot be compiled.
@@ -20,6 +20,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { promisify } from "node:util"
+import { decide, median } from "./decide.ts"
 import { invoice } from "./invoices.ts"
 import { VALIDATORS, type Validator } from "./validators.ts"
 
@@ -44,8 +45,8 @@ const MEASURES: ReadonlyArray<Measure> = [
   { name: "1000 lines, CII", what: "large", syntax: "cii", lines: 1000, limit: 250 },
 ]
 const GROWTH = { from: 250, to: 2000, limit: 1.6 }
-/** Processes per number: at first, then in total if a check fails. */
-const ROUNDS = [5, 11, 21]
+/** Processes per number: at first, then in total as long as a check is unclear. */
+const ROUNDS = [9, 21, 45]
 
 const args = process.argv.slice(2)
 const alone = args.includes("--alone")
@@ -70,26 +71,25 @@ const file = async (syntax: "ubl" | "cii", lines: number) => {
   writeFileSync(path, await invoice(syntax, lines))
   return path
 }
-const best = (ms: ReadonlyArray<number>) => Math.min(...ms)
 const show = (n: number) => n.toFixed(n < 10 ? 2 : 0)
 
-interface Problem {
-  readonly text: string
-  /** How many times the allowed time it took. */
-  readonly factor: number
+interface Check {
+  /** What is wrong if it fails. */
+  readonly text: () => string
+  /** For each round, how many times the allowed time it took. */
+  readonly factors: ReadonlyArray<number>
 }
 const failures: string[] = []
-/** Measure until all checks pass, or often enough to be sure that they do not. */
-const check = async (measure: (round: number) => Promise<void>, problems: () => ReadonlyArray<Problem>) => {
+/** Measure until it is clear for all checks whether they pass, or as often as makes sense. */
+const check = async (measure: (round: number) => Promise<void>, checks: () => ReadonlyArray<Check>) => {
   let round = 0
   const end = performance.now() + 180_000
-  // No noise explains five times as long.
-  const isClear = () => round > 0 && (performance.now() > end || problems().some((p) => p.factor > 5))
+  const isDone = () => checks().every((c) => decide(c.factors) !== "unclear")
   for (const rounds of ROUNDS) {
-    while (round < rounds && !isClear()) await measure(round++)
-    if (problems().length === 0) return
+    while (round < rounds && (round === 0 || performance.now() < end)) await measure(round++)
+    if (isDone()) break
   }
-  failures.push(...problems().map((p) => p.text))
+  failures.push(...checks().filter((c) => decide(c.factors) === "fails").map((c) => c.text()))
 }
 
 const validators = (Object.keys(VALIDATORS) as Validator[]).filter((v) => !alone || v === "beleglint")
@@ -101,21 +101,22 @@ try {
     const ms = Object.fromEntries(validators.map((v) => [v, [] as number[]])) as Record<Validator, number[]>
     await check(
       async (round) => {
-        for (const v of validators) {
+        // Nobody is always first.
+        for (const v of round % 2 ? validators.toReversed() : validators) {
           // One look is enough at a package that takes many times as long.
           if (round > 0 && ms[v][0]! > 5 * ms.beleglint[0]!) continue
           ms[v].push((await run(v, what, path))[0]!)
         }
       },
       () => {
-        const own = best(ms.beleglint)
+        const own = show(median(ms.beleglint))
         return [
-          { text: `${name}: ${show(own)} ms, limit ${limit} ms`, factor: own / limit },
-          ...others.map((v) => ({ text: `${name}: ${show(own)} ms, ${v} ${show(best(ms[v]))} ms`, factor: own / best(ms[v]) / (ratio?.[v] ?? 1) })),
-        ].filter((p) => p.factor >= 1)
+          { text: () => `${name}: ${own} ms, limit ${limit} ms`, factors: ms.beleglint.map((n) => n / limit) },
+          ...others.map((v) => ({ text: () => `${name}: ${own} ms, ${v} ${show(median(ms[v]))} ms`, factors: ms[v].map((n, i) => ms.beleglint[i]! / n / (ratio?.[v] ?? 1)) })),
+        ]
       },
     )
-    console.log(`| ${name} | ${validators.map((v) => show(best(ms[v]))).join(" | ")} |`)
+    console.log(`| ${name} | ${validators.map((v) => show(median(ms[v]))).join(" | ")} |`)
   }
 
   console.log(`\n| ms per line | ${GROWTH.from} lines | ${GROWTH.to} lines |\n|---|---:|---:|`)
@@ -130,12 +131,12 @@ try {
         larger.push(b / GROWTH.to)
       },
       () => {
-        const growth = best(larger) / best(smaller)
-        const text = `${syntax.toUpperCase()}: a line of an invoice with ${GROWTH.to} lines takes ${growth.toFixed(1)} times as long as with ${GROWTH.from}, limit ${GROWTH.limit}`
-        return [{ text, factor: growth / GROWTH.limit }].filter((p) => p.factor >= 1)
+        const growth = larger.map((n, i) => n / smaller[i]!)
+        const text = () => `${syntax.toUpperCase()}: a line of an invoice with ${GROWTH.to} lines takes ${median(growth).toFixed(1)} times as long as with ${GROWTH.from}, limit ${GROWTH.limit}`
+        return [{ text, factors: growth.map((n) => n / GROWTH.limit) }]
       },
     )
-    console.log(`| ${syntax.toUpperCase()} | ${best(smaller).toFixed(4)} | ${best(larger).toFixed(4)} |`)
+    console.log(`| ${syntax.toUpperCase()} | ${median(smaller).toFixed(4)} | ${median(larger).toFixed(4)} |`)
   }
 } catch (e) {
   failures.push((e as Error).message)
