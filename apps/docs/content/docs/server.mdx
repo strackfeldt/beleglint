@@ -208,6 +208,31 @@ If your PDF cannot become PDF/A-3, which ZUGFeRD requires, the answer is the err
 
 The pages are drawn with the built-in font, which has the Latin, Greek and Cyrillic letters of the European languages. A character it lacks is an error (`unusable-input`), never an empty box. For other scripts, use your own PDF.
 
+## Peppol
+
+The server can also check Peppol BIS Billing 3 invoices in UBL. The rules belong to OpenPeppol and are [not part of beleglint](/docs/peppol). Get them once:
+
+```sh
+npx beleglint --peppol peppol-rules --download
+```
+
+Without Node, use the image for it:
+
+```sh
+mkdir -p peppol-rules
+docker run --rm --user "$(id -u)" -v ./peppol-rules:/rules beleglint-server node_modules/beleglint/dist/cli.js --peppol /rules --download
+```
+
+Then start the server with them. Remove the container from step 1 first (`docker rm -f beleglint`):
+
+```sh
+docker run -d --name beleglint --restart unless-stopped --read-only --cap-drop ALL --memory 3g -p 127.0.0.1:8080:8080 -v ./peppol-rules:/rules:ro -e BELEGLINT_PEPPOL_RULES=/rules beleglint-server
+```
+
+Send Peppol invoices to `/v1/validate` like all others. `ruleSet.version` in the report is the [version of the rules](/docs/peppol#versions). It ends in `-modified` or `-unverified` if the file is not one that OpenPeppol published and beleglint knows.
+
+The server reads the rules only when it starts and never downloads any. After changing them, restart it. If the directory is empty or a file cannot be used, the server does not start, and `docker logs beleglint` says why. Without the setting, a Peppol invoice is answered with `no-matching-rules`.
+
 ## The API
 
 The server describes itself at `/openapi.json` (OpenAPI 3.1), with all fields, limits and examples. You can generate a client from it, for example for Java or C#.
@@ -248,6 +273,7 @@ Environment variables, for example `docker run -e BELEGLINT_WORKERS=2 …`:
 | `BELEGLINT_TIMEOUT_SECONDS` | 30 | Longest time in the queue, and longest processing time |
 | `BELEGLINT_TRANSFER_SECONDS` | 60 | Longest time to send a request, and to receive the answer. Address and headers must arrive within 10 seconds. |
 | `BELEGLINT_WORKER_MEMORY_MB` | 512 | Memory above which a worker is stopped. Raise it together with the largest request. |
+| `BELEGLINT_PEPPOL_RULES` | none | Directory with the rules for [Peppol](#peppol) |
 | `BELEGLINT_HOST`, `BELEGLINT_PORT` | `127.0.0.1`, 8080 | Address outside of the container. Leave both alone in the container. |
 
 The server needs about 200 MB with small invoices, and allow about 700 MB for each worker for very large ones and PDFs. `BELEGLINT_WORKER_MEMORY_MB` is not a guarantee: a malicious file can take more before the worker is stopped. Only the limit of the container is certain (`--memory`). When it is reached, the system ends the server, requests in progress are lost, and `--restart` starts it again.

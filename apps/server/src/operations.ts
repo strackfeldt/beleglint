@@ -3,16 +3,27 @@
 // To add an operation: add it here under its path and describe it in
 // openapi.ts, which is also where the HTTP server takes its routes from. An option of an existing
 // one is a new property of its request.
-import { createValidator, InputError, NoMatchingRuleSet, RuleSetNotFound, type ValidateOptions } from "beleglint"
+import { workerData } from "node:worker_threads"
+import { type Advice, createValidator, InputError, NoMatchingRuleSet, RuleSetNotFound, type ValidateOptions } from "beleglint"
 import { createInvoice, InvoiceInputError, InvoiceRejectedError, type InvoiceInput, type InvoiceIssue } from "beleglint/create"
-import { createInvoicePdf, embedInvoice, PdfConformanceError, PdfInputError, type InvoicePdf } from "beleglint/pdf"
+import { createInvoicePdf, embedInvoice, OutputProfileError, PdfConformanceError, PdfInputError, type InvoicePdf } from "beleglint/pdf"
 import { InputError as ReadError, readInvoice, type ReadResult } from "beleglint/read"
 import { ApiError } from "./errors.ts"
+import type { WorkerData } from "./worker.ts"
 
 /** Returns the body of a 200 answer, which is sent as JSON. */
 type Operation = (body: Uint8Array, query: URLSearchParams) => Promise<unknown>
 
-const validator = createValidator()
+const validator = createValidator({ customRuleSets: (workerData as WorkerData | null)?.customRuleSets ?? [] }) // null in tests
+
+/** What beleglint advises is for programmers: its options and functions. This is what users of the server can do. */
+const advice: Readonly<Record<Advice["code"], string>> = {
+  "peppol-rules": " This server has no rules for it. Whoever runs it can add them with the setting BELEGLINT_PEPPOL_RULES: https://beleglint.tstr.app/docs/server#peppol",
+  "raise-max-tags": "",
+  "own-pdf": " Use /v1/embed with a PDF of your own.",
+  "other-fonts": " Use /v1/embed with a PDF of your own.",
+}
+const messageOf = (e: Error & { readonly advice?: Advice }) => (e.advice ? e.advice.problem + advice[e.advice.code] : e.message)
 
 /** Load and compile the rules, so that the first request does not wait for it. */
 export const warmUp = async () => {
@@ -41,10 +52,10 @@ const validate: Operation = async (body, query) => {
   try {
     return await validator.validate(body, options)
   } catch (e) {
-    if (e instanceof InputError) throw new ApiError("not-an-invoice", e.message)
+    if (e instanceof InputError) throw new ApiError("not-an-invoice", messageOf(e))
     if (e instanceof RuleSetNotFound) throw new ApiError("unknown-rule-set", `${e.message}. Available: ${(await validator.ruleSets()).map((r) => `${r.id}@${r.version}`).join(", ")}`)
     if (e instanceof NoMatchingRuleSet)
-      throw new ApiError("no-matching-rules", e.message, { ...(e.specificationId ? { specificationId: e.specificationId } : {}), ...(e.profile ? { profile: e.profile } : {}) })
+      throw new ApiError("no-matching-rules", messageOf(e), { ...(e.specificationId ? { specificationId: e.specificationId } : {}), ...(e.profile ? { profile: e.profile } : {}) })
     throw e
   }
 }
@@ -79,7 +90,7 @@ const read: Operation = async (body, query) => {
   try {
     result = await readInvoice(body)
   } catch (e) {
-    if (e instanceof ReadError) throw new ApiError("not-an-invoice", e.message)
+    if (e instanceof ReadError) throw new ApiError("not-an-invoice", messageOf(e))
     throw e
   }
   const { attachments } = result.invoice
@@ -128,10 +139,9 @@ const pdfAnswer = async (create: () => Promise<InvoicePdf>) => {
     const { pdf, ...rest } = await create()
     return { pdf: toBase64(pdf), ...rest }
   } catch (e) {
-    if (e instanceof PdfInputError) throw new ApiError("unusable-input", e.message, { reason: e.reason })
+    if (e instanceof PdfInputError) throw new ApiError("unusable-input", messageOf(e), { reason: e.reason })
     if (e instanceof PdfConformanceError) throw new ApiError("not-pdfa", e.message, { problems: e.problems })
-    // beleglint has no class of its own for this one.
-    if (e instanceof TypeError && e.message.startsWith("outputProfile must be ")) throw new ApiError("bad-request", e.message)
+    if (e instanceof OutputProfileError) throw new ApiError("bad-request", e.message)
     throw e
   }
 }

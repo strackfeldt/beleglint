@@ -1,8 +1,9 @@
 // Worker threads that take one job each. A thread that takes too long, needs too much memory or
 // fails in an unexpected way is replaced; only its own job is lost.
 import { Worker } from "node:worker_threads"
+import type { CustomRuleSet } from "beleglint"
 import { ApiError } from "./errors.ts"
-import type { Job, Message } from "./worker.ts"
+import type { Job, Message, WorkerData } from "./worker.ts"
 
 export interface Answer {
   readonly status: number
@@ -15,6 +16,8 @@ export interface PoolOptions {
   readonly timeoutMs: number
   /** In bytes. */
   readonly maxAnswer: number
+  /** Rules besides those that come with beleglint. */
+  readonly customRuleSets: ReadonlyArray<CustomRuleSet>
   /** Further jobs are turned away. */
   readonly maxWaiting: number
   /** Something is wrong with the server, not with an invoice. */
@@ -32,7 +35,7 @@ interface Task {
 
 const RESTART_MS = 1000
 
-export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer, maxWaiting, onFault }: PoolOptions) => {
+export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer, customRuleSets, maxWaiting, onFault }: PoolOptions) => {
   const waiting: Task[] = []
   /** Threads that can take a job, with the function that gives them one. */
   const idle: Array<(task: Task) => void> = []
@@ -55,7 +58,7 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
     if (closed) return
     const started = performance.now()
     const worker = new Worker(new URL("./worker.ts", import.meta.url), {
-      workerData: { memoryMb: workerMemoryMb, maxAnswer },
+      workerData: { memoryMb: workerMemoryMb, maxAnswer, customRuleSets } satisfies WorkerData,
       // At the limit, Node gives a thread 16 MB more to end in. If one step needs more, V8 ends the whole
       // process. Moving new objects to the old ones is such a step, so there must be less than that of them.
       // Before Node 26, a single huge array can still do it; the guide says so.

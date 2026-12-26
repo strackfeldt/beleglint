@@ -65,7 +65,7 @@ await createInvoice(
 )
 ```
 
-`typeCode` can also be any code EN 16931 allows; XRechnung has [eight](/rules/BR-DE-17). The recipient decides whether that is enough. If only your code knows the profile at run time, give the fields XRechnung needs; they are valid for both. The type for plain EN 16931 is `CoreInvoiceInput`.
+`typeCode` can also be any code EN 16931 allows (`INVOICE_CODES` and `CREDIT_NOTE_CODES` list them); XRechnung has [eight](/rules/BR-DE-17). The recipient decides whether that is enough. If only your code knows the profile at run time, give the fields XRechnung needs; they are valid for both. The type for plain EN 16931 is `CoreInvoiceInput`.
 
 ## What you get
 

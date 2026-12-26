@@ -29,6 +29,26 @@ try {
 
 Falls `instanceof` nicht funktioniert, zum Beispiel über eine Worker-Grenze hinweg, vergleiche `error._tag`: `"beleglint/InputError"` und so weiter.
 
+### Meldungen in eigenen Worten
+
+Manche Meldungen enden mit einer Option oder Funktion dieses Pakets, mit der die Nutzer deines Programms nichts anfangen können. Dann hat der Fehler auch `advice`: `advice.problem` ist die Meldung ohne diesen Teil, und `advice.code` sagt, was helfen würde. So kannst du es selbst formulieren.
+
+```ts
+const messageFor = (error) => {
+  if (error.advice?.code === "peppol-rules") return "Peppol-Rechnungen können wir noch nicht prüfen."
+  return error.advice?.problem ?? error.message
+}
+```
+
+| `advice.code` | Was die Meldung rät | Fehler |
+| --- | --- | --- |
+| `raise-max-tags` | Die Grenze mit [`maxTags`](#große-rechnungen) erhöhen | `InputError`, `PdfInputError` |
+| `peppol-rules` | Die [Regeln von OpenPeppol](/de/docs/peppol) hinzufügen | `NoMatchingRuleSet` |
+| `own-pdf` | [`embedInvoice`](/de/docs/pdf) mit einem eigenen PDF verwenden | `PdfInputError` |
+| `other-fonts` | Andere `fonts` übergeben oder `embedInvoice` verwenden | `PdfInputError` |
+
+Spätere Versionen können weitere Codes haben. Behalte deshalb einen Standardfall wie oben.
+
 ## Welche Datei in einem PDF geprüft wird
 
 In ZUGFeRD und Factur-X hat die Rechnung einen festen Namen. beleglint nimmt die erste dieser Dateien, die im PDF ist: `factur-x.xml`, `ZUGFeRD-invoice.xml`, `xrechnung.xml`, `ZUGFeRD_invoice.xml`. Ist diese Datei keine Rechnung, bekommst du einen `InputError`, auch wenn ein anderer Anhang eine ist: Programme, die das PDF empfangen, würden dort nicht suchen. Gibt es keine solche Datei, prüft beleglint den ersten XML-Anhang, der eine Rechnung ist. Sein Name steht in `report.document.attachment`.

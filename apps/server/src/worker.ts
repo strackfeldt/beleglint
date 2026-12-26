@@ -1,6 +1,7 @@
 // A worker thread: checking an invoice blocks the thread it runs in, and an invoice made to use up
 // time or memory must not take the server down. pool.ts ends the thread when it exceeds a limit.
 import { parentPort, workerData } from "node:worker_threads"
+import type { CustomRuleSet } from "beleglint"
 import { ApiError } from "./errors.ts"
 import { operations, warmUp } from "./operations.ts"
 
@@ -9,10 +10,17 @@ export interface Job {
   readonly query: string
   readonly body: Uint8Array<ArrayBuffer>
 }
+export interface WorkerData {
+  readonly memoryMb: number
+  /** In bytes. */
+  readonly maxAnswer: number
+  /** Used by operations.ts. */
+  readonly customRuleSets: ReadonlyArray<CustomRuleSet>
+}
 /** `trace`: an error nobody expected; the thread may be in a bad state. `exhausted`: out of memory or stack. */
 export type Message = { readonly ready: true } | { readonly exhausted: true } | { readonly trace: string } | { readonly status: number; readonly body: Uint8Array<ArrayBuffer> }
 
-const { memoryMb, maxAnswer } = workerData as { memoryMb: number; maxAnswer: number }
+const { memoryMb, maxAnswer } = workerData as WorkerData
 const port = parentPort!
 const send = (message: Message, transfer: ArrayBuffer[] = []) => port.postMessage(message, transfer)
 const answer = (status: number, value: unknown): void => {

@@ -12,6 +12,7 @@ import { loadPeppolRules, peppolRules, readPeppolRules } from "../src/peppol.ts"
 import { loadPeppolFiles, PEPPOL_VERSIONS } from "../src/peppol-rules.ts"
 import { hintFor, PEPPOL_BILLING } from "../src/unsupported.ts"
 import type { Manifest } from "../src/types.ts"
+import { rules } from "./helpers/peppol.ts"
 
 const ubl = readFileSync(new URL("./fixtures/en16931.ubl.xml", import.meta.url), "utf8")
 const withId = (id: string, xml = ubl) => xml.replace(/(<cbc:CustomizationID>)[^<]*/, `$1${id}`)
@@ -19,13 +20,6 @@ const invoice = withId(PEPPOL_BILLING)
 const creditNote = invoice
   .replaceAll("oasis:names:specification:ubl:schema:xsd:Invoice-2", "oasis:names:specification:ubl:schema:xsd:CreditNote-2")
   .replace(/<(\/?)((?:\w+:)?)Invoice\b/g, "<$1$2CreditNote")
-const rules = (version: string, extra = "") => `<?xml version="1.0" encoding="UTF-8"?>
-<!-- Last update: ${version}. -->
-<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2">
-  <ns prefix="cbc" uri="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"/>
-  <ns prefix="inv" uri="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"/>
-  <pattern><rule context="/*"><assert id="PEPPOL-EN16931-R004" flag="fatal" test="cbc:ID != 'wrong'">Made up for the test.</assert></rule></pattern>${extra}
-</schema>`
 
 describe("Peppol rules of the user", () => {
   it("run after the schema and the EN 16931 rules, for invoices and credit notes", async () => {
