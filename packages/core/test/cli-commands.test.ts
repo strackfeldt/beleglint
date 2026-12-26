@@ -474,6 +474,22 @@ describe("PDF", () => {
     }
   })
 
+  it("counts files as lost if it cannot tell what is in them", async () => {
+    // Packed in a way that beleglint does not unpack.
+    const packed = async (name: string, content: string) => {
+      const pdf = await makePdf([{ name: "terms.txt", bytes: new TextEncoder().encode(`\x02${content}\x7f`) }, { name: "factur-x.xml", bytes: new TextEncoder().encode(await write(minimal, "cii")) }])
+      const text = Buffer.from(pdf).toString("latin1")
+      save(name, Buffer.from(text.replace("/Type /EmbeddedFile ", "/Type /EmbeddedFile /Filter /RunLengthDecode "), "latin1"))
+    }
+    await packed("a.pdf", "abc")
+    await packed("b.pdf", "xyz")
+    const lost = await run(["convert", "--to", "pdf", "--pages", "b.pdf", "a.pdf", "-o", "c.pdf", "--json"])
+    expect(JSON.parse(lost.stderr)).toMatchObject({ written: false, error: { name: "DifferenceError" }, differences: [{ before: ["terms.txt"] }] })
+    const kept = await run(["convert", "--to", "pdf", "--pages", "a.pdf", "a.pdf", "-o", "c.pdf", "--json"])
+    expect(kept.code).toBe(0)
+    expect(JSON.parse(kept.stderr)).not.toHaveProperty("differences")
+  })
+
   it("names the file that is too large", async () => {
     save("a.xml", await write(minimal, "cii"))
     save("own.pdf", await makePdf(Array.from({ length: 1000 }, (_, i) => ({ name: `${i}.txt`, bytes: new Uint8Array(1) }))))

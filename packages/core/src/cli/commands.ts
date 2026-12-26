@@ -7,7 +7,7 @@ import { createInvoice, formatPath, type CreatedInvoice, type InvoiceInput, Invo
 import { NO_LIMIT } from "../create/build.ts"
 import { toBase64 } from "../create/shared.ts"
 import type { PdfProblem, PdfProblemCode } from "../pdf.ts"
-import { extractInvoiceFromPdf, listAttachments } from "../pdf/extract.ts"
+import { type Attachment, extractInvoiceFromPdf, listAttachments } from "../pdf/extract.ts"
 import { isPdfInput } from "../input.ts"
 import { compareInvoices, type Difference, readInvoice, type ReadResult, type UnmappedContent } from "../read.ts"
 import type { Report } from "../types.ts"
@@ -264,13 +264,13 @@ Fields: https://beleglint.tstr.app/docs/create
 
 // ---------------------------------------------------------------------------------------------
 
-/** Files next to the invoice in a PDF have no place in XML, nor in a new PDF. @param result the PDF, if its pages, and so its files, were given */
-const lostFiles = async (input: Uint8Array, { document }: ReadResult, result?: Uint8Array): Promise<ReadonlyArray<Difference>> => {
+/** Files next to the invoice in a PDF have no place in XML, nor in a new PDF. @param pages the file of --pages, which can bring them along */
+const lostFiles = async (input: Uint8Array, { document }: ReadResult, pages?: Uint8Array, result?: Outcome["output"]): Promise<ReadonlyArray<Difference>> => {
   let lost = document.otherFiles ?? []
-  if (lost.length && result) {
+  if (lost.length && pages && result instanceof Uint8Array) {
     // By content: one with the name of an invoice gets another, which `changes` says.
-    const isIn = (files: Array<{ readonly bytes: Uint8Array }>, bytes: Uint8Array) => {
-      const at = files.findIndex((f) => Buffer.compare(f.bytes, bytes) === 0)
+    const isIn = (files: Attachment[], bytes: Uint8Array) => {
+      const at = files.findIndex((f) => !f.incomplete && Buffer.compare(f.bytes, bytes) === 0)
       if (at >= 0) files.splice(at, 1)
       return at >= 0
     }
@@ -280,11 +280,12 @@ const lostFiles = async (input: Uint8Array, { document }: ReadResult, result?: U
       return files
     }
     const kept = await filesOf(result)
-    lost = (await filesOf(input)).filter((f) => !isIn(kept, f.bytes)).map((f) => f.name)
+    // Of one that cannot be unpacked, nobody knows what is in it. It is only sure to be kept if the PDF is the same.
+    const isSamePdf = Buffer.compare(input, pages) === 0
+    lost = (await filesOf(input)).filter((f) => !(f.incomplete ? isSamePdf : isIn(kept, f.bytes))).map((f) => f.name)
   }
   return lost.length ? [{ path: ["document", "otherFiles"], before: lost }] : []
 }
-const pdfWithFiles = ({ output }: Outcome, pages: Uint8Array | undefined) => (pages && output instanceof Uint8Array ? output : undefined)
 
 /** A CII invoice stays as it is, byte for byte, and gets pages. */
 const wrap = async (input: Uint8Array, before: ReadResult, values: Values, pages: Uint8Array | undefined): Promise<Outcome> => {
@@ -300,7 +301,7 @@ const wrap = async (input: Uint8Array, before: ReadResult, values: Values, pages
   if (!report.valid) return { code: 1, title, error: { name: "InvoiceRejectedError", message: rejection(report) }, ...remarks }
   const result = await toPdf(xml, values, pages, readOptions(values))
   if (result.error) return { ...result, title }
-  const differences = await lostFiles(input, before, pdfWithFiles(result, pages))
+  const differences = await lostFiles(input, before, pages, result.output)
   const said = { ...remarks, ...(differences.length ? { differences } : {}) }
   if (differences.length && !allowed) return { code: 1, title, error: DIFFERENT, ...said }
   const outcome = { ...result, ...said }
@@ -344,7 +345,7 @@ ${pdfHelp}${maxTagsHelp}${sharedHelp}${exitCodes(`The invoice was converted. Any
     const after = xml === undefined ? undefined : await readInvoice(xml, NO_LIMIT)
     const result: Outcome | undefined = !created.ok ? undefined : to === "pdf" ? await toPdf(created.invoice.xml, values, pages, NO_LIMIT) : { code: 0, output: [created.invoice.xml] }
     if (result?.error) return { ...result, title: "not converted" }
-    const differences = [...(await lostFiles(bytes, before, result && pdfWithFiles(result, pages))), ...(after ? compareInvoices(before, after) : before.unmapped.map((content, i): Difference => ({ path: ["unmapped", i], before: content })))]
+    const differences = [...(await lostFiles(bytes, before, pages, result?.output)), ...(after ? compareInvoices(before, after) : before.unmapped.map((content, i): Difference => ({ path: ["unmapped", i], before: content })))]
     const said = {
       ...(differences.length ? { differences } : {}),
       ...(after && after.document.specificationId !== specificationId ? { specificationId: { ...(specificationId === undefined ? {} : { before: specificationId }), after: after.document.specificationId! } } : {}),
