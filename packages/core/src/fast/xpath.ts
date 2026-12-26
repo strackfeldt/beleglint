@@ -601,10 +601,11 @@ const generalComparison = (l: Expr, op: Comparison, r: Expr): Expr => {
   let found = false
   let y: Item
   let ys: ReadonlyArray<Item>
-  let set: Set<Item> | undefined
+  let set: Set<unknown> | undefined
+  let keyOf = keys()
   const visit = (v: Item): boolean => {
     const x = cl(v)
-    if (set ? x === x && set.has(x) : ys ? ys.some((y) => compare(x, y)) : compare(x, y)) {
+    if (set ? x === x && set.has(keyOf(x)) : ys ? ys.some((y) => compare(x, y)) : compare(x, y)) {
       found = true
       return stop
     }
@@ -628,6 +629,8 @@ const generalComparison = (l: Expr, op: Comparison, r: Expr): Expr => {
     }, both)
   let prepared = false
   return bool((n) => {
+    // Always new, as it remembers long texts of the document. The keys of others are the same.
+    keyOf = keys()
     if (!prepared) {
       const all = r.all(n)
       if (all.length === 0) {
@@ -635,8 +638,8 @@ const generalComparison = (l: Expr, op: Comparison, r: Expr): Expr => {
         return false
       }
       ys = all.map(cr)
-      set = op === "=" && ys.length > 8 && !ys.some(isLong) ? new Set(ys) : undefined
-      prepared = r.constant
+      set = op === "=" && ys.length > 8 ? new Set(ys.map(keyOf)) : undefined
+      prepared = r.constant && ys.every((y) => typeof y !== "string" || y.length <= PART)
     }
     return scan(n)
   }, both)
@@ -1353,6 +1356,7 @@ const inList = (list: string, e: Expr): Expr => {
   let uses = 0
   return bool((n) => {
     const code = (e.one(n) ?? "") as string
+    if (code.length > list.length) return false // at once, however long it is
     if (code === "" || ++uses < 8 || code.includes(" ")) return list.includes(` ${code} `)
     // What stands before the first space and after the last one is not between spaces.
     codes ??= new Set(list.split(" ").slice(1, -1))
@@ -1379,13 +1383,39 @@ const sum = (e: Expr, anyZero = false): Expr => {
   return unsupported()
 }
 
+const PART = 16_000
+/**
+ * What stands for a value in a Set or Map. To find the place of a text there, V8 only looks at its length
+ * from 16,384 characters on, so many long ones would be compared with each other. These are found part by part.
+ */
+export const keys = () => {
+  let parts: Map<string, { readonly id: number }> | undefined
+  return (v: Item): unknown => {
+    // Two of these are never the same object. None has the value of a number.
+    if (isLong(v)) v = String(v)
+    if (typeof v !== "string" || v.length <= PART) return v
+    parts ??= new Map()
+    let key: { readonly id: number } | undefined
+    for (let at = 0; at < v.length; at += PART) {
+      const part = `${key?.id ?? ""} ${v.slice(at, at + PART)}`
+      key = parts.get(part)
+      if (!key) parts.set(part, (key = { id: parts.size }))
+    }
+    return key
+  }
+}
+
 const distinct = (e: Expr): Expr => {
   const a = atomize(e)
   if (a.type === "empty") return a
   if (!isText(a.type) && a.type !== "integer" && a.type !== "decimal") unsupported()
   return atoms(a.type, (n) => {
-    const items = a.all(n)
-    return items.some(isLong) ? [...new Map(items.map((v) => [String(v), v])).values()] : [...new Set(items)]
+    const keyOf = keys()
+    const seen = new Set<unknown>()
+    return a.all(n).filter((v) => {
+      const size = seen.size
+      return seen.add(keyOf(v)).size > size
+    })
   }, a)
 }
 

@@ -97,11 +97,24 @@ export class Attr extends Node {
   }
 }
 
+/** Up to here, looking at all attributes is quickest. */
+const FEW = 8
+const declaration = (e: Element, name: string): string | null => {
+  if (e.attributes.length <= FEW) return e.getAttribute(name)
+  e.declared ??= new Map(e.attributes.filter((a) => a.name.startsWith("xmlns")).map((a) => [a.name, a.value]))
+  return e.declared.get(name) ?? null
+}
+
 export class Element extends Node {
   readonly namespaceURI: string | null
   readonly localName: string
   readonly prefix: string | null
   readonly attributes: Attr[]
+  // Not private, so that documents of other libraries still have the same type.
+  /** Its namespace declarations, if it has many attributes. */
+  declared?: Map<string, string>
+  /** Namespaces of its ancestors that were looked up. */
+  inherited?: Map<string, string>
 
   constructor(event: StartElement) {
     super(1, event.name)
@@ -125,11 +138,15 @@ export class Element extends Node {
     if (prefix === "xml") return "http://www.w3.org/XML/1998/namespace"
     if (prefix === "xmlns") return "http://www.w3.org/2000/xmlns/"
     const name = prefix ? "xmlns:" + prefix : "xmlns"
-    for (let n: Node | null = this; n && isElement(n); n = n.parentNode) {
-      const uri = n.getAttribute(name)
-      if (uri !== null) return uri || null
-    }
-    return null
+    const known = this.inherited?.get(name)
+    if (known !== undefined) return known
+    const own = declaration(this, name)
+    if (own !== null) return own || null
+    const uri = this.parentNode && isElement(this.parentNode) ? this.parentNode.lookupNamespaceURI(prefix) : null
+    // Not for the many elements that are asked only once. What is not declared may still be, as
+    // documents can be put into others.
+    if (uri !== null && (this.childNodes.length > 0 || this.attributes.length > FEW)) (this.inherited ??= new Map()).set(name, uri)
+    return uri
   }
 
   getElementsByTagNameNS(namespace: string | null, local: string): Element[] {

@@ -7,7 +7,7 @@
     "build": "pnpm run generate && next build",
     "start": "next start",
     "typecheck": "pnpm run generate && next typegen && tsc --noEmit",
-    "test": "node --conditions=source scripts/generate-rules.ts && node --conditions=source scripts/check-examples.ts && node scripts/check-csv.ts && node --conditions=source scripts/check-checker.ts && node --conditions=source scripts/check-viewer.ts && node --conditions=source scripts/check-payment.ts && node --conditions=source scripts/check-convert.ts"
+    "test": "node --conditions=source scripts/generate-rules.ts && node --conditions=source scripts/check-examples.ts && node scripts/check-csv.ts && node --conditions=source scripts/check-checker.ts && node --conditions=source scripts/check-viewer.ts && node --conditions=source scripts/check-payment.ts && node --conditions=source scripts/check-convert.ts && node --conditions=source scripts/check-profiles.ts"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",

@@ -46,6 +46,7 @@ Eine Datei, die sich nicht prüfen lässt, hält die anderen nicht auf.
 | `--json` | Vollständige Prüfberichte als [JSON](#json) ausgeben |
 | `--rule-set <id[@version]>` | Diesen [Regelsatz](/de/docs/rule-sets) für alle Dateien verwenden, statt ihn je Rechnung zu wählen |
 | `--date <YYYY-MM-DD>` | Die an diesem Tag gültigen Regeln verwenden statt der am Rechnungsdatum gültigen |
+| `--max-tags <Zahl>` | [Rechnungen mit mehr Tags und Attributen](/de/docs/errors#große-rechnungen) als 1.500.000 prüfen |
 | `-h`, `--help` | Hilfe anzeigen |
 | `-v`, `--version` | Version anzeigen |
 
@@ -111,6 +112,10 @@ Ein Befehl wird nur als erstes Wort erkannt. Um eine Datei oder ein Verzeichnis 
 
 Gibt aus, was [`readInvoice`](/de/docs/read) zurückgibt: `document`, `invoice`, `totals` und `unmapped`. Dateien in der Rechnung sind Base64. Die Rechnung wird nicht geprüft.
 
+| Option | Wirkung |
+| --- | --- |
+| `--max-tags <Zahl>` | [Rechnungen mit mehr Tags und Attributen](/de/docs/errors#große-rechnungen) als 1.500.000 lesen |
+
 | Exit-Code | Bedeutung |
 | --- | --- |
 | `0` | Alles aus der Rechnung steht im Ergebnis |
@@ -147,6 +152,7 @@ Liest eine Rechnung aus, erstellt sie im anderen Format und vergleicht beide mit
 | `--to <ubl\|cii>` | Format des Ergebnisses. Pflicht |
 | `--profile <name>` | `xrechnung` oder `en16931`. Vorgabe: `xrechnung` bei einer XRechnung, sonst `en16931` |
 | `--allow-differences` | Das Ergebnis schreiben, auch wenn es sich unterscheidet |
+| `--max-tags <Zahl>` | [Rechnungen mit mehr Tags und Attributen](/de/docs/errors#große-rechnungen) als 1.500.000 lesen |
 
 | Exit-Code | Bedeutung |
 | --- | --- |

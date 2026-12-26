@@ -88,7 +88,7 @@ Das Objekt hat für jeden Begriff aus EN 16931 ein Feld. Eine Rechnung kann trot
 | `unsupported-value` | Das Feld kann den Wert nicht aufnehmen: ein fehlerhaftes Datum, eine fehlerhafte Zahl, eine vertippte IBAN, eine Kontonummer, die eine sein könnte, oder eine unbekannte Steuerkategorie |
 | `conflict` | Es widerspricht einem Wert daneben, zum Beispiel ein Betrag in einer anderen Währung, ein Preis für eine andere als die berechnete Einheit, ein Bankkonto bei Barzahlung oder eine Gutschrift mit dem Typcode einer Rechnung |
 
-`location` ist ein XPath wie bei einem Befund der Prüfung. `attributes` enthält die Attribute des Elements, falls es welche hat. `term` ist der Begriff aus EN 16931, falls es einer ist, dessen Inhalt nicht immer passt. Nicht gemeldet werden Kommentare, Verarbeitungsanweisungen, leere Elemente und die Attribute `xsi:schemaLocation` und `xsi:noNamespaceSchemaLocation`, die nur sagen, wo eine Schemadatei liegt.
+`location` ist ein XPath wie bei einem Befund der Prüfung. Ist er ungewöhnlich lang oder gibt es Hunderttausende Einträge, steht „…“ für die äußeren Elemente; kein Eintrag wird ausgelassen. `attributes` enthält die Attribute des Elements, falls es welche hat. `term` ist der Begriff aus EN 16931, falls es einer ist, dessen Inhalt nicht immer passt. Nicht gemeldet werden Kommentare, Verarbeitungsanweisungen, leere Elemente und die Attribute `xsi:schemaLocation` und `xsi:noNamespaceSchemaLocation`, die nur sagen, wo eine Schemadatei liegt.
 
 Die häufigsten Fälle in gültigen Rechnungen:
 
@@ -118,7 +118,7 @@ Eine leere Liste heißt, dass beide Dokumente dieselbe Rechnung enthalten: jedes
 
 ## Fehler
 
-`readInvoice` schlägt nur mit einem `InputError` fehl: wenn die Eingabe kein wohlgeformtes XML ist, keine Rechnung in UBL oder CII, oder ein PDF ohne Rechnung. Auch `beleglint/read` exportiert die Klasse.
+`readInvoice` schlägt nur mit einem `InputError` fehl: wenn die Eingabe kein wohlgeformtes XML ist, keine Rechnung in UBL oder CII, oder ein PDF ohne Rechnung, oder wenn sie [zu groß](/de/docs/errors#große-rechnungen) ist. Für größere Rechnungen erhöhst du die Grenze mit `readInvoice(bytes, { maxTags: 5_000_000 })`. Auch `beleglint/read` exportiert die Klasse.
 
 ## Browser und Workers
 

@@ -3,7 +3,7 @@ import type { Failure } from "./core.ts"
 import { xmlParser } from "./lazy.ts"
 import { toPublicError } from "./public-errors.ts"
 import { read } from "./read/read.ts"
-import type { ReadResult } from "./read/types.ts"
+import type { ReadOptions, ReadResult } from "./read/types.ts"
 import type { Input } from "./types.ts"
 
 export { compareInvoices, type Difference } from "./read/compare.ts"
@@ -18,10 +18,10 @@ xmlParser.loadWith(() => import("./xml.ts"))
  * or lack fields: `invoice` has what the document states, and `unmapped` lists everything that has no
  * place in it. The invoice is not validated.
  *
- * Rejects with an `InputError` if the input is not an invoice.
+ * Rejects with an `InputError` if the input is not an invoice, or is too large.
  */
-export const readInvoice = async (input: Input): Promise<ReadResult> => {
-  const result = await read(input)
+export const readInvoice = async (input: Input, options: ReadOptions = {}): Promise<ReadResult> => {
+  const result = await read(input, options)
   if (!result.ok) throw toPublicError({ error: "InputError", message: result.error, fields: {} } as Failure)
   return result.value
 }

@@ -14,11 +14,6 @@ export const MAX_OBJECTS = 250 * MB
  * object of our 3,088 sample PDFs takes 0.7 MB. The worst files we know take up 520 MB in all with Node 22, and 660 MB with Node 24 and 26.
  */
 const MAX_PASSING = 60 * MB
-/**
- * Tags and attributes of the invoice, estimated by counting "<" and "=". A line usually has 50 to 100, and very
- * detailed ones 270, so 10,000 lines always fit. Validating an invoice of this size takes about 1 GB.
- */
-export const MAX_MARKUP = 3_000_000
 
 /** Bytes and values that reading may look at: a fixed amount, and more for each byte of the file and of what it unpacks to. Real PDFs need a small part of it. */
 const VISITS = 100 * MB

@@ -94,12 +94,14 @@ const main = async () => {
     const file = relative(root, path).replaceAll(sep, "/")
     const result = results.get(path) ?? { status: "error", error: { message: "beleglint returned no result for this file." } }
     const place = result.status !== "error" && result.report.document.source === "xml" && result.report.findings.length ? lineFinder(textOf(readFileSync(path))) : () => undefined
-    return { file, status: result.status, findings: findingsOf(result, place) }
+    const { omittedFindings = 0, omittedProblems = 0 } = result.report ?? {}
+    return { file, status: result.status, findings: findingsOf(result, place), omitted: omittedFindings + omittedProblems }
   })
-  for (const { file, status, findings } of checked) {
+  for (const { file, status, findings, omitted } of checked) {
     // Not a command, whatever the file is called
     console.log(`${JSON.stringify(file)}: ${status}`)
     for (const { severity, title, message, line } of findings) console.log(command(severity, { file, line, title }, message))
+    if (omitted) console.log(`${omitted} more are not listed`)
   }
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summaryOf(checked))
   if (problem) throw new Error(problem)

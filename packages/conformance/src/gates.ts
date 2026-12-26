@@ -13,7 +13,7 @@ export interface Group {
 const times = (origins: ReadonlyArray<string>, kinds: ReadonlyArray<string>) => origins.flatMap((o) => kinds.map((k) => `${o} ${k}`))
 
 /** The groups of a complete run, by reference. */
-export const KOSIT_GROUPS = [...times(["upstream", "retargeted", "generated", "mutated", "targeted", "names", "identifiers", "unusual", "created"], ["ubl", "cii"]), "malformed ubl"]
+export const KOSIT_GROUPS = [...times(["upstream", "retargeted", "generated", "mutated", "targeted", "names", "identifiers", "unusual", "created"], ["ubl", "cii"]), "malformed ubl", "malformed cii"]
 export const ZUGFERD_GROUPS = [...times(["upstream", "retargeted", "mutated", "identifiers", "unusual"], ["zugferd-minimum", "zugferd-basic-wl", "zugferd-basic", "zugferd-extended"]), ...times(["targeted"], ["zugferd-minimum", "zugferd-basic-wl", "zugferd-basic", "zugferd-extended"])]
 
 /**

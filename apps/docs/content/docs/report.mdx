@@ -32,15 +32,21 @@ Only `error` makes an invoice invalid. The severity is the final one: the KoSIT 
 
 `location` is the element the rule looks at, which is not always the one to change. A missing element has no position, so [BR-DE-15](/rules/BR-DE-15) (no buyer reference) points to the invoice itself. Look up the rule ID in the [rule reference](/rules).
 
+### Very many findings
+
+A report has at most 100,000 findings with 50 million characters in all, enough for ten findings on each of 10,000 lines. If there are more, `omittedFindings` is the number of those left out; otherwise the field is missing. Errors are kept before warnings. `valid`, `complete` and `counts` always follow from all findings.
+
+An unusually long value, name or path is shortened in `message` and `location`, with "…" in its place.
+
 ## Everything else
 
 | Field | Content |
 | --- | --- |
-| `counts` | Number of findings per severity |
+| `counts` | Number of all findings per severity |
 | `ruleSet` | ID, version and title of the rules used, and the `reason` they were [selected](/docs/rule-sets) |
 | `document` | Syntax, specification identifier, issue date, ZUGFeRD profile, name of the XML in a PDF |
 | `steps` | Each step with `passed`, `failed` or `skipped`, and why |
-| `problems` | Rules the engine could not evaluate. Please [report them](https://github.com/strackfeldt/beleglint/issues). |
+| `problems` | Rules the engine could not evaluate. Please [report them](https://github.com/strackfeldt/beleglint/issues). After 10,000, `omittedProblems` has the number of the others. |
 | `durationMs` | Time taken |
 
 The report is plain data: you can store it or send it as JSON.
