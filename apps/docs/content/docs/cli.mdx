@@ -15,15 +15,15 @@ broken.xml: invalid
 
   error BR-CO-16 at /ubl:Invoice[1]/cac:LegalMonetaryTotal[1]
     Amount due for payment (BT-115) = Invoice total amount with VAT (BT-112) -Paid amount (BT-113) +Rounding amount (BT-114).
-    https://beleglint.vercel.app/rules/BR-CO-16
+    https://beleglint.tstr.app/rules/BR-CO-16
 
   warning BR-CL-23 at /ubl:Invoice[1]/cac:InvoiceLine[1]/cbc:InvoicedQuantity[1]
     Unit code MUST be coded according to the UN/ECE Recommendation 20 with Rec 21 extension
-    https://beleglint.vercel.app/rules/BR-CL-23
+    https://beleglint.tstr.app/rules/BR-CL-23
 
   error BR-DE-15 at /ubl:Invoice[1]
     Das Element "Buyer reference" (BT-10) muss übermittelt werden.
-    https://beleglint.vercel.app/rules/BR-DE-15
+    https://beleglint.tstr.app/rules/BR-DE-15
 ```
 
 The messages are the official texts, some of them in German. Each rule links to its page in the [rule reference](/rules). Invoices are checked on your machine and not sent anywhere.

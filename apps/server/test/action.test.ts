@@ -47,7 +47,7 @@ describe("the action", () => {
     expect(status).toBe(1)
     expect(stdout).toContain(`::error file=out/deep/wrong.xml,line=${lineOf(wrongTotal, "<cac:LegalMonetaryTotal>")},title=BR-CO-16::Amount due`)
     expect(summary).toContain("1 of 2 valid")
-    expect(summary).toContain("[BR-CO-16](https://beleglint.vercel.app/rules/BR-CO-16)")
+    expect(summary).toContain("[BR-CO-16](https://beleglint.tstr.app/rules/BR-CO-16)")
   })
 
   it("finds the line in UTF-16, too", () => {
