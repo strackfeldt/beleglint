@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "perf": "node src/cli.ts",
+    "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -4,7 +4,7 @@ Validate **XRechnung, ZUGFeRD, Factur-X** and other EN 16931 e-invoices in TypeS
 
 - **Same result as KoSIT for EN 16931 and XRechnung.** On all of the more than 5,000 test documents, beleglint and the [KoSIT validator](https://github.com/itplr-kosit/validator) choose the same rules, report the same findings with the same severity, and accept or reject the same invoices. Every change is compared again, and one difference fails the build. KoSIT has no rules for the ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED, so it cannot confirm those; they are compared with the compiled rules that the publishers of ZUGFeRD deliver. [How it works](https://beleglint.tstr.app/docs/conformance)
 - **Official rules.** It runs the published EN 16931, XRechnung and ZUGFeRD Schematron files and XML Schemas, not a rewrite of them.
-- **Node, browsers and Cloudflare Workers.** Types included, 11.5 MB installed.
+- **Node, browsers and Cloudflare Workers.** Types included, 11.6 MB installed.
 
 **[Documentation](https://beleglint.tstr.app/docs)** · [Try it in your browser](https://beleglint.tstr.app) · [Rule reference](https://beleglint.tstr.app/rules) · [Changelog](https://github.com/strackfeldt/beleglint/blob/main/packages/core/CHANGELOG.md) · [Issues](https://github.com/strackfeldt/beleglint/issues) · [Deutsch](https://beleglint.tstr.app/de/docs)
 
@@ -61,6 +61,7 @@ error BR-CO-16 /ubl:Invoice[1]/cac:LegalMonetaryTotal[1] [BR-CO-16]-Amount due f
 | XRechnung 3.0 in UBL and CII, including the extension | Whether a PDF is valid PDF/A-3 (use [veraPDF](https://verapdf.org)) |
 | EN 16931 invoices and credit notes | Whether the PDF pages show the same amounts as the XML |
 | ZUGFeRD 2 / Factur-X, as XML or PDF: MINIMUM, BASIC WL, BASIC, EN 16931, EXTENDED and XRECHNUNG ([how it was checked](https://beleglint.tstr.app/docs/conformance#zugferd-profiles)) | ZUGFeRD 1.0 |
+| Peppol BIS Billing 3 in UBL, with the rules of OpenPeppol, which [one command downloads](https://beleglint.tstr.app/docs/peppol) | Peppol in CII, self-billing and other Peppol documents |
 | Your own Schematron rules, with `customRuleSet` | |
 
 ## How it compares
@@ -204,4 +205,4 @@ The engine is [MIT](https://github.com/strackfeldt/beleglint/blob/main/LICENSE).
 
 beleglint is an application of the ZUGFeRD publication by FeRD. Content of EN 16931 in it is reproduced with the permission of CEN and DIN, the owners of the copyright. More in the [third-party notices](https://github.com/strackfeldt/beleglint/blob/main/packages/core/THIRD_PARTY_NOTICES.md).
 
-beleglint is an independent project, not affiliated with KoSIT, CEN or FeRD.
+beleglint is an independent project, not affiliated with KoSIT, CEN, FeRD or OpenPeppol.

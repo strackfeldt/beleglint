@@ -3,8 +3,8 @@ import type { Locale, Localized } from "./i18n"
 export const appName = "beleglint"
 export const docsRoute = "/docs"
 export const description: Localized = {
-  en: "Validate EN 16931, XRechnung, ZUGFeRD and Factur-X invoices in TypeScript, with the official rules and without Java, and create XRechnung invoices.",
-  de: "E-Rechnungen nach EN 16931, XRechnung, ZUGFeRD und Factur-X in TypeScript prüfen, mit den offiziellen Regeln und ohne Java, und XRechnungen erstellen.",
+  en: "Validate EN 16931, XRechnung, ZUGFeRD and Factur-X invoices in TypeScript, with the official rules and without Java, and create XRechnung invoices, from version 0.7.0 also as ZUGFeRD PDFs.",
+  de: "E-Rechnungen nach EN 16931, XRechnung, ZUGFeRD und Factur-X in TypeScript prüfen, mit den offiziellen Regeln und ohne Java, und XRechnungen erstellen, ab Version 0.7.0 auch als ZUGFeRD-PDF.",
 }
 
 /** FeRD's terms of use require a notice like this that users can see. The desktop app has it, too. */
