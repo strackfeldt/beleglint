@@ -165,7 +165,7 @@ describe("a value that earlier elements may have, too", () => {
   })
 })
 
-// Only two exact shapes are remembered. Whatever is close to them has to be as if nothing were: a review found that
+// Only exact shapes are remembered. Whatever is close to them has to be as if nothing were: a review found that
 // repeated nodes, a step back up, `self::*` on an attribute and long computed values were not.
 describe("what is remembered is as if it were not", () => {
   type Outcome = string | typeof BAIL
@@ -203,8 +203,8 @@ describe("what is remembered is as if it were not", () => {
     const repeated = alone.outcomes.map((o) => (times === 0 || o === BAIL || o === "" ? o : Array(times).fill(o).join("|")))
     if (!together) return undefined
     expect(together.outcomes, `${expr} in ${xml.slice(0, 400)}`).toEqual(repeated)
-    // What is remembered is made once, from each node once.
-    expect(together.work, `${expr}, ${tree.size} nodes`).toBeLessThanOrEqual(alone.work * Math.max(times, 1) * 1.05 + 10 * tree.size)
+    // What is remembered is made once, from each node once; and each time takes a few looks to find it.
+    expect(together.work, `${expr}, ${tree.size} nodes`).toBeLessThanOrEqual(alone.work * Math.max(times, 1) * 1.05 + 10 * tree.size + 4 * times * tree.size)
     return { bailed: alone.outcomes.includes(BAIL), faster: together.work < alone.work * Math.max(times, 1) * 0.6 }
   }
 
@@ -238,6 +238,47 @@ describe("what is remembered is as if it were not", () => {
     expect(read).toBeLessThanOrEqual(5000)
   })
 
+  /** The third is how often the characters of the document may be read, to get a value or to find it again. */
+  it.each<readonly [string, string, number, (n: number) => string]>([
+    ["a value that no node can have", "count(a[some $i in b satisfies b/@x = preceding::z])", 0, (n) => `<z/><a>${"<b/>".repeat(n)}</a>`],
+    ["a value that no node can have, among siblings", "count(a[some $i in b satisfies b/@x = preceding-sibling::z])", 0, (n) => `<z/><a>${"<b/>".repeat(n)}</a>`],
+    ["nothing earlier", "count(//a[. = preceding-sibling::a])", 0, (n) => `${"<a>".repeat(n)}${"x".repeat(n * 100)}${"</a>".repeat(n)}`],
+    ["earlier elements without a value", "count(//a[. = preceding::z/c])", 0, (n) => `<z/>${"<a>".repeat(n)}${"x".repeat(n * 100)}${"</a>".repeat(n)}`],
+    ["what comes much later", "count(//b[. = preceding::a])", 0, (n) => `${"<b/>".repeat(20)}${`<a>${"x".repeat(100)}</a>`.repeat(n)}`],
+    ["long texts that differ at the end", "count(a[some $i in b satisfies @x = preceding::z])", 3, (n) => `<z>${"9".repeat(n * 100)}</z><a x="${"9".repeat(n * 100)}0">${"<b/>".repeat(n)}</a>`],
+  ])("takes no more work because of %s: %s", (_, expr, times, make) => {
+    const xml = `<r>${make(200)}</r>`
+    const source = treeOfDocument(parseDocument(xml))
+    let characters = 0
+    const read = new Set<number>()
+    const { value } = source
+    source.value = (row) => {
+      const text = value.call(source, row)
+      if (!read.has(row)) characters += text.length
+      read.add(row)
+      return text
+    }
+    const { work, tree } = counting(source)
+    const e = compileXPath(expr, namesOf(namespaces), () => undefined)!
+    const { slice } = String.prototype
+    const spy = vi.spyOn(String.prototype, "slice").mockImplementation(function (this: string, from, to) {
+      const part = slice.call(this, from, to)
+      characters += part.length
+      return part
+    })
+    begin(tree)
+    enterRule(1)
+    work.count = 0
+    try {
+      expect(e.one(1)).toBe(0)
+      expect(work.count).toBeLessThan(30 * tree.size)
+      expect(characters).toBeLessThanOrEqual(times * xml.length)
+    } finally {
+      finish()
+      spy.mockRestore()
+    }
+  })
+
   it("random expressions and documents", { timeout: 60_000 }, () => {
     const next = random(Number(process.env["FUZZ_SEED"] ?? 1))
     const pick = <A>(of: ReadonlyArray<A>) => of[Math.floor(next() * of.length)]!
@@ -248,13 +289,13 @@ describe("what is remembered is as if it were not", () => {
     const ODD_START = ["../a", "..", "//a", "(b, a)", "(., .)", "(., @x)", "a/..", "(b | a)", "preceding::a", "*", ".//b", "('a', 'b')"]
     const SPLIT = ["tokenize(., ' ')", "tokenize(., '[0-9]')"]
     const ODD_SPLIT = ["tokenize(., @x)", "tokenize(@x, 'a')", "self::*", "name()", ".", "string(.)", "concat(@x, ../@x)", "xs:decimal(.)", "text()"]
-    const OWN = [".", "@x", "b", "./b/@x", "a/b", "b/."]
+    const OWN = [".", "@x", "b", "./b/@x", "a/b", "b/.", "b/@y", "y"]
     const ODD_OWN = ["../a", "../@x", "@x/self::*", "b[1]", "b[position()]", "(b, a)", "(., .)", "concat(@x, ../@x)", "string(.)", ".//b", "*", "b/..", "'a'", "xs:decimal(@x)"]
     const BELOW = ["", "/.", "/@x", "/b", "/b/@x"]
     const ODD_BELOW = ["/..", "/../@x", "[1]", "[@x]", "//b", "/self::*", "/string(.)", "/(@x, b)", "/b[1]"]
     const split = () => `${often(START, ODD_START)}${often(PLACE, ODD)}/${often(SPLIT, ODD_SPLIT)}${often(PLACE, ODD)}`
     const earlier = () => {
-      const [own, others] = [often(OWN, ODD_OWN), `preceding${pick(["", "-sibling"])}::${pick(["a", "b", "c"])}${often(BELOW, ODD_BELOW)}`]
+      const [own, others] = [often(OWN, ODD_OWN), `preceding${pick(["", "-sibling"])}::${pick(["a", "b", "c", "y"])}${often(BELOW, ODD_BELOW)}`]
       return next() < 0.5 ? `${own} = ${others}` : `${others} = ${own}`
     }
     const element = (deep: number, values: number): string => {
@@ -269,7 +310,7 @@ describe("what is remembered is as if it were not", () => {
       const xml = `<r x="a">${Array.from({ length: pick([3, 12, 30]) }, () => element(1, values)).join("")}</r>`
       for (let j = 0; j < 40; j++) {
         const inLoop = next() < 0.5
-        const c = compare(inLoop ? split() : earlier(), xml, inLoop ? 4 : 0)
+        const c = compare(inLoop ? split() : earlier(), xml, inLoop ? 4 : pick([0, 0, 12]))
         if (!c) continue
         compared++
         if (c.bailed) bailed++
