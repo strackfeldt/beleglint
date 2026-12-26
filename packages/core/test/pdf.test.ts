@@ -355,6 +355,18 @@ describe("embedInvoice()", () => {
       expect(text(pdf)).toMatch(/\/Annots \[null( null){39}\]/)
     })
 
+    it("finds nothing wrong in its own PDFs, such as names that are no longer defined", async () => {
+      const xml = await cii()
+      let count = 0
+      for (const [name, pdf] of Object.entries(CASES)) {
+        const { pdf: created, pdfa } = await embedInvoice(pdf, xml, { allowNonConformant: true })
+        if (!pdfa) continue
+        count++
+        expect((await embedInvoice(created, xml, { allowNonConformant: true })).problems, name).toEqual([])
+      }
+      expect(count).toBeGreaterThan(80)
+    })
+
     it("keeps drawings whose names mean something elsewhere", async () => {
       const xml = await cii()
       for (const name of ["form named Metadata", "form named Metadata, without a type", "drawings named like parts of a font"]) {
@@ -939,6 +951,28 @@ describe("createInvoicePdf()", () => {
     for (const result of both(xml, 100_000)) expect((await result).pdfa).toBe("PDF/A-3b")
     const attachment = xml.replace("</rsm:CrossIndustryInvoice>", `<!--${"x".repeat(100 * 1024 * 1024)}-->$&`)
     expect(await fail(embedInvoice(pdf, attachment))).toMatchObject({ reason: "size", message: "The invoice is too large for a PDF: its XML has more than 100 MB." })
+  })
+
+  it("shows only the names of files that are attached to a line", async () => {
+    const xml = await cii()
+    const file = (length: number) => `<ram:AdditionalReferencedDocument><ram:IssuerAssignedID>A1</ram:IssuerAssignedID><ram:AttachmentBinaryObject mimeCode="application/pdf" filename="plan.pdf">${"QUFB".repeat(length)}</ram:AttachmentBinaryObject></ram:AdditionalReferencedDocument>`
+    const attached = (length: number) => xml.replace("</ram:SpecifiedLineTradeAgreement>", `${file(length)}$&`)
+    for (const language of ["de", "en"] as const) {
+      const details = viewOf(parseXmlDocument(attached(10)), language).lines[0]!.details.join("\n")
+      expect(details).toContain("plan.pdf")
+      expect(details).not.toContain("QUFB")
+    }
+    expect((await createInvoicePdf(attached(1_500_000), { language: "de", date })).pdfa).toBe("PDF/A-3b")
+  })
+
+  it("says how an invoice of ZUGFeRD 2.0 gets into a PDF", async () => {
+    const pdf = await makePdf([])
+    const xml = await cii()
+    for (const [old, current] of [["urn:zugferd.de:2p0:minimum", "MINIMUM"], ["urn:cen.eu:en16931:2017#conformant#urn:zugferd.de:2p0:extended", "EXTENDED"]] as const) {
+      const invoice = xml.replace(XRECHNUNG, old)
+      for (const result of [embedInvoice(pdf, invoice), createInvoicePdf(invoice, { language: "de" })]) expect(await fail(result)).toMatchObject({ reason: "xml", message: expect.stringContaining("write factur-x.eu:1p0 instead of zugferd.de:2p0") })
+      expect((await embedInvoice(pdf, invoice.replace("zugferd.de:2p0", "factur-x.eu:1p0"))).profile).toBe(current)
+    }
   })
 
   it("does not draw without end", { timeout: 60_000 }, async () => {

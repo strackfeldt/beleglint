@@ -82,7 +82,7 @@ Mit `date` bekommst du für dieselbe Eingabe dieselben Bytes, zum Beispiel in Te
 
 ## Profile
 
-Die Spezifikationskennung der Rechnung bestimmt das Profil. MINIMUM, BASIC WL, BASIC, EN 16931, EXTENDED und XRECHNUNG funktionieren. [`validate`](/de/docs/rule-sets) prüft jedes davon mit seinen eigenen Regeln. MINIMUM und BASIC WL sind in Deutschland keine vollständigen Rechnungen.
+Die Spezifikationskennung der Rechnung bestimmt das Profil. MINIMUM, BASIC WL, BASIC, EN 16931, EXTENDED und XRECHNUNG funktionieren. [`validate`](/de/docs/rule-sets) prüft jedes davon mit seinen eigenen Regeln. MINIMUM und BASIC WL sind in Deutschland keine vollständigen Rechnungen. Kennungen von ZUGFeRD 2.0 aus dem Jahr 2019 (`zugferd.de:2p0`) werden abgelehnt, weil PDFs dieser Version innen anders aufgebaut waren; schreibe stattdessen `factur-x.eu:1p0`.
 
 Die Dateien folgen ZUGFeRD 2.6 / Factur-X 1.10, gültig ab 4. Januar 2027. Die Vorversion weicht in einem Eintrag ab: Sie empfiehlt in den Metadaten von XRechnungen die Version `1.0`, jetzt ist es die der XRechnung, `3.0`.
 

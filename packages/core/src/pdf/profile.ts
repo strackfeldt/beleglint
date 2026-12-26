@@ -25,6 +25,12 @@ const PROFILES: Readonly<Record<string, PdfProfile>> = table({
 })
 const XRECHNUNG = /^urn:cen\.eu:en16931:2017#(?:compliant|conformant)#urn:xeinkauf\.de:kosit:(?:extension:)?xrechnung_(\d+\.\d+)(?:#|$)/
 
+/**
+ * ZUGFeRD 2.0 was the first with these profiles, but its PDFs differ: another file name and other metadata. An invoice
+ * with its identifier is still valid by the rules, but does not belong in a PDF of today.
+ */
+export const isZugferd20 = (guideline: string): boolean => /^(?:urn:cen\.eu:en16931:2017#(?:compliant|conformant)#)?urn:zugferd\.de:2p0:/.test(guideline)
+
 export const profileOf = (guideline: string): ProfileInfo | undefined => {
   const version = XRECHNUNG.exec(guideline)?.[1]
   if (version) return { profile: "XRECHNUNG", fileName: "xrechnung.xml", version, relationship: "Alternative" }

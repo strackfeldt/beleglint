@@ -9,7 +9,7 @@ import { dict, isDict, latin1, openPdf, pdfName, type PdfDict, type PdfDocument,
 import { PdfConformanceError, PdfInputError } from "./errors.ts"
 import { decodeText, extractInvoice, INVOICE_NAMES, isInvoice, isPdf, type PdfValue } from "./extract.ts"
 import { MAX_FILES, MAX_STREAM, PdfLimitError } from "./limits.ts"
-import { guidelineOf, profileOf, type ProfileInfo } from "./profile.ts"
+import { guidelineOf, isZugferd20, profileOf, type ProfileInfo } from "./profile.ts"
 import type { EmbedOptions, InvoicePdf, PdfProblem } from "./types.ts"
 import { type Description, writeXmp } from "./xmp.ts"
 import { table } from "./table.ts"
@@ -33,6 +33,7 @@ export const readInvoice = async (xml: Input, { maxTags }: Pick<EmbedOptions, "m
     throw new PdfInputError("xml", ubl ? "ZUGFeRD and Factur-X need the invoice as CII, but this one is UBL." : "The XML is not a CII invoice (CrossIndustryInvoice).")
   }
   const info = profileOf(found.guideline)
+  if (!info && isZugferd20(found.guideline)) throw new PdfInputError("xml", `The invoice has the guideline identifier (BT-24) of ZUGFeRD 2.0: ${found.guideline}. PDFs are created for the current version; write factur-x.eu:1p0 instead of zugferd.de:2p0 in it.`)
   if (!info) throw new PdfInputError("xml", `The guideline identifier of the invoice (BT-24) is not a ZUGFeRD or Factur-X profile: ${found.guideline || "it is missing"}`)
   // Bytes as they were given, also in another encoding.
   const bytes = typeof source === "string" ? parsed.value.bytes : source

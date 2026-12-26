@@ -176,6 +176,12 @@ export class ContentReader {
     return this.ids.get(o)!
   }
 
+  private written(v: Value): string {
+    const out = writeValue(v, (r) => `${r.num} R`)
+    this.doc.work.visit(out.length)
+    return out
+  }
+
   /** The same text for the same definition, wherever its parts are stored. */
   private definition(v: Value, depth = 0): string {
     const out = writeValue(v, (r) => {
@@ -282,17 +288,24 @@ export class ContentReader {
 
   /** Write the lent resources down, but only what is needed: a font must not end up in its own resources. */
   lendResources() {
+    const lent: Array<readonly [owner: PdfDict, resources: PdfDict, needed: PdfDict]> = []
     for (const [owner, { resources, users }] of this.lent) {
       const needed: PdfDict = new Map()
       for (const entry of this.looked.get(resources) ?? []) {
         const [category, name] = [entry.slice(0, entry.indexOf(" ")), entry.slice(entry.indexOf(" ") + 1)]
         const values = [...users].map((user) => this.doc.dict(user.get(category))?.get(name)).filter((v) => v !== undefined)
-        if (new Set(values.map((v) => this.definition(v))).size > 1) this.problem("content", "A part of the page content that is used several times does not say which resources it needs.")
+        // Mostly the same object, and following it everywhere takes long if drawings use each other.
+        const different = new Map(values.map((v) => [this.written(v), v]))
+        if (different.size > 1 && new Set([...different.values()].map((v) => this.definition(v))).size > 1) this.problem("content", "A part of the page content that is used several times does not say which resources it needs.")
         if (values[0] === undefined) continue
         let named = needed.get(category) as PdfDict | undefined
         if (!named) needed.set(category, (named = new Map()))
         named.set(name, values[0])
       }
+      lent.push([owner, resources, needed])
+    }
+    // Only now, as a drawing inside another one finds its resources in those that this one was lent.
+    for (const [owner, resources, needed] of lent) {
       resources.clear()
       for (const [category, values] of needed) resources.set(category, values)
       owner.set("Resources", resources)

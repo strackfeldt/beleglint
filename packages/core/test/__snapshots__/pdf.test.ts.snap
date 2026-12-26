@@ -147,6 +147,8 @@ exports[`embedInvoice() > never claims PDF/A-3 when it is not true > small PDFs 
   "form with a field that is a number": "form",
   "form with a field that is below itself": "form",
   "form without resources": "content",
+  "forms in forms without resources": "PDF/A-3b",
+  "forms that use many others, some without resources": "PDF/A-3b",
   "glyph with other resources than its font": "color",
   "graphics state that is a number": "content",
   "halftone": "PDF/A-3b",

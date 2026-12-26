@@ -178,6 +178,15 @@ export const CASES: Readonly<Record<string, Uint8Array>> = {
   "form with PostScript": withForm("/PS 6 0 R", draw, [stream("", "x")]),
   "PostScript object": pdfOf("/X Do", "/XObject << /X 5 0 R >>", [stream("/Type /XObject /Subtype /PS", "x")]),
   "form from another file": withForm("/Ref << /F (a.pdf) /Page 0 >>"),
+  "forms in forms without resources": pdfOf("/A Do", "/Font << /F 9 0 R >> /XObject << /A 5 0 R /B 6 0 R /C 7 0 R /D 8 0 R >>", [
+    ...["/B Do", "/C Do", "/D Do", draw].map((content) => stream("/Type /XObject /Subtype /Form /BBox [0 0 10 10]", content)),
+    "<< >>",
+  ]),
+  "forms that use many others, some without resources": (() => {
+    const all = `/XObject << ${Array.from({ length: 12 }, (_, i) => `/X${i} ${i + 5} 0 R`).join(" ")} >>`
+    const uses = (i: number) => `${draw} ${[i + 1, i + 2].filter((n) => n < 12).map((n) => `/X${n} Do`).join(" ")}`
+    return pdfOf("/X0 Do", all, Array.from({ length: 12 }, (_, i) => stream(`/Type /XObject /Subtype /Form /BBox [0 0 10 10] ${i % 2 ? `/Resources << ${all} >>` : ""}`, uses(i))))
+  })(),
   "form without resources": pdfOf("/X Do", "/Font << /F 6 0 R >> /XObject << /X 5 0 R >>", [stream("/Type /XObject /Subtype /Form /BBox [0 0 10 10]", "/G gs"), "<< >>"]),
   "transfer function": state("/TR 5 0 R", [FUNCTION]),
   "transfer function 2": state("/TR2 5 0 R", [FUNCTION]),

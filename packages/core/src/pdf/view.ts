@@ -112,7 +112,8 @@ class Reader {
         return children.forEach((c) => visit(c, [...trail, c.localName]))
       }
       this.read.add(x)
-      const value = x.textContent?.trim()
+      // Of an attached file, only the name is shown.
+      const value = x.localName === "AttachmentBinaryObject" ? "" : x.textContent?.trim()
       const extra = attributes.map(([, v]) => v).join(", ")
       if (value || extra) out.push([label, value && extra ? `${value} (${extra})` : value || extra])
     }
