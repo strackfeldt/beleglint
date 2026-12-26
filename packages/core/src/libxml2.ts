@@ -75,18 +75,38 @@ const unreadable = (e: unknown) => (e instanceof XmlParseError ? new UnreadableE
 
 /** libxml2-wasm passes on no more errors than this. */
 const MAX_ERRORS = 100
-/** What is certainly a URI for libxml2. */
+/** What is certainly a URI for libxml2, so that it need not be asked. */
 const PLAIN_URI = /^[A-Za-z][\w+.-]*:[\w.:/~-]*(?:#[\w.:/~-]*)?$/
+const escaped = (s: string) => s.replace(/[&<>"\t\n\r]/g, (c) => `&#${c.charCodeAt(0)};`)
+const detailsOf = (e: unknown) => (e instanceof XmlParseError ? e.details : [])
+/** The namespaces that errors of the parser say are no URIs. */
+const rejectedIn = (e: unknown) => detailsOf(e).flatMap((d) => /^xmlns[^']*: '([^]*)' is not a valid URI\s*$/.exec(d.message)?.[1] ?? [])
+/** All that libxml2 rejects: asked about a few at once, it says so of each. */
+const rejectedOf = (doc: Document): Set<string> => {
+  const uris = new Set<string>()
+  const todo: Element[] = [doc.documentElement!]
+  for (let e = todo.pop(); e; e = todo.pop()) {
+    for (const { name, value } of e.attributes) if (/^xmlns(?::|$)/.test(name) && value && !PLAIN_URI.test(value)) uris.add(value)
+    for (const c of e.children) todo.push(c)
+  }
+  const all = [...uris]
+  const rejected = new Set<string>()
+  const AT_ONCE = MAX_ERRORS / 2
+  for (let i = 0; i < all.length; i += AT_ONCE)
+    try {
+      parse(new TextEncoder().encode(`<a${all.slice(i, i + AT_ONCE).map((uri, k) => ` xmlns:p${k}="${escaped(uri)}"`).join("")}/>`)).dispose()
+    } catch (e) {
+      for (const uri of rejectedIn(e)) rejected.add(uri)
+    }
+  return rejected
+}
 /**
  * Any text can be the name of a namespace, but libxml2 wants a URI. For a document with others, what our
  * own parser read is written anew, with the names that libxml2 rejects as URIs that no schema has.
  */
 const rewritten = (doc: Document, e: unknown): Uint8Array => {
-  const details = e instanceof XmlParseError ? e.details : []
-  const rejected = new Set(details.flatMap((d) => /^xmlns[^']*: '([^]*)' is not a valid URI\s*$/.exec(d.message)?.[1] ?? []))
+  const rejected = detailsOf(e).length >= MAX_ERRORS ? rejectedOf(doc) : new Set(rejectedIn(e))
   if (rejected.size === 0) throw unreadable(e)
-  const isRejected = (uri: string) => rejected.has(uri) || (details.length >= MAX_ERRORS && !PLAIN_URI.test(uri))
-  const escaped = (s: string) => s.replace(/[&<>"\t\n\r]/g, (c) => `&#${c.charCodeAt(0)};`)
   const out: string[] = []
   // Without recursion, for deep documents.
   const todo: Array<Node | string> = [doc.documentElement!]
@@ -94,7 +114,7 @@ const rewritten = (doc: Document, e: unknown): Uint8Array => {
     if (typeof n === "string") out.push(n)
     else if (n.nodeType === 3) out.push(escaped(n.nodeValue!))
     else if (n.nodeType === 1) {
-      const attributes = (n as Element).attributes.map(({ name, value }) => ` ${name}="${escaped(/^xmlns(?::|$)/.test(name) && isRejected(value) ? `urn:x:${encodeURIComponent(value)}` : value)}"`)
+      const attributes = (n as Element).attributes.map(({ name, value }) => ` ${name}="${escaped(/^xmlns(?::|$)/.test(name) && rejected.has(value) ? `urn:x:${encodeURIComponent(value)}` : value)}"`)
       out.push(`<${n.nodeName}${attributes.join("")}>`)
       todo.push(`</${n.nodeName}>`)
       for (let c = n.lastChild; c; c = c.previousSibling) todo.push(c)

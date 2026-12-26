@@ -458,6 +458,19 @@ it("accepts any number of namespaces that are no URIs", async () => {
     expect(findings.map((f) => f.message)).toEqual([expect.stringMatching(/x': This element is not expected/)])
   }
 })
+it("reads all other namespaces as they are beside many that are no URIs", async () => {
+  const extension = (inside: string) =>
+    fixture("en16931.ubl.xml").replace(/<(?:\w+:)?Invoice\b[^>]*>/, (start) => `${start}<e:UBLExtensions xmlns:e="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2"><e:UBLExtension><e:ExtensionContent>${inside}</e:ExtensionContent></e:UBLExtension></e:UBLExtensions>`)
+  const messages = async (item: string, count: number) => {
+    const many = Array.from({ length: count }, (_, i) => ` xmlns:p${i}="a b ${i}"`).join("")
+    return (await createValidator().validate(extension(item).replace(/<(?:\w+:)?Invoice\b/, `$&${many}`))).findings.map((f) => f.message)
+  }
+  for (const item of ['<item xmlns="">data</item>', '<item xmlns="https://example.org/schema?v=1">data</item>', '<item xmlns="a b">data</item>']) {
+    const few = await messages(item, 1)
+    for (const count of [99, 100, 300]) expect(await messages(item, count), item).toEqual(few)
+  }
+  expect(await messages('<item xmlns="">data</item>', 300)).not.toEqual([])
+})
 it.each(["a b", "http://foo#b#c", "%zz", "it&apos;s &quot;&lt;&amp;"])("accepts the namespace %j that is no URI", async (uri) => {
   const v = createValidator()
   const xml = fixture("en16931.ubl.xml").replace(/<(?:\w+:)?Invoice\b/, `$& xmlns:p="${uri}"`)
