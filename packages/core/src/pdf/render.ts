@@ -9,6 +9,7 @@ import { Budget } from "./limits.ts"
 import { Typeface } from "./typeface.ts"
 import type { CreatePdfOptions, InvoicePdf } from "./types.ts"
 import { checkText, type InvoiceView, type LineView, OWN_PDF, type Pairs, type Section, viewOf } from "./view.ts"
+import { type Style, Words } from "./words.ts"
 
 export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): Promise<InvoicePdf> => {
   if (options?.language !== "de" && options?.language !== "en") throw new TypeError('createInvoicePdf needs the option language: "de" or "en".')
@@ -16,8 +17,7 @@ export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): P
   const invoice = await readInvoice(xml, options)
   const view = viewOf(invoice.doc, options.language)
   const fonts = await loadFonts(options.fonts)
-  const canvas = new Canvas(fonts.regular, fonts.bold, view.amounts)
-  draw(canvas, view)
+  const words = new Words(fonts.regular, fonts.bold, view.amounts)
 
   // The references of this small tree are filled in below.
   // What is drawn here is no input, so it may take any work to check.
@@ -26,10 +26,10 @@ export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): P
   doc.add(root)
   const pages = dict({ Type: pdfName("Pages") })
   const parent = doc.add(pages)
-  const contents = canvas.finish(view.title, view.labels.page)
+  const { contents, images } = options.design ? await (await import("./design/draw.ts")).drawDesign(doc, words, view, options.design) : { contents: draw(words, view), images: undefined }
   // Damage in a single glyph only shows now.
   const embed = (name: "regular" | "bold") => fonts[name].embed(doc).catch((e: unknown) => unusable(name, e))
-  const resources = doc.add(dict({ Font: dict({ F1: await embed("regular"), F2: await embed("bold") }) }))
+  const resources = doc.add(dict({ Font: dict({ F1: await embed("regular"), F2: await embed("bold") }), XObject: images }))
   const kids: PdfRef[] = []
   for (const content of contents)
     kids.push(doc.add(dict({ Type: pdfName("Page"), Parent: parent, MediaBox: [0, 0, WIDTH, HEIGHT], Resources: resources, Contents: await doc.addCompressed(new Map(), new TextEncoder().encode(content)) })))
@@ -71,14 +71,6 @@ const RIGHT = WIDTH - 50
 const TOP = 56
 const BOTTOM = HEIGHT - 62
 
-interface Style {
-  readonly size?: number
-  readonly bold?: boolean
-  readonly grey?: boolean
-  readonly align?: "right"
-  /** An amount with its currency: all of it stays on one line. */
-  readonly whole?: boolean
-}
 interface Cell extends Style {
   readonly text: string
   readonly x: number
@@ -87,109 +79,25 @@ interface Cell extends Style {
 /** Each entry is a column: one cell, or several below each other. */
 type Cells = ReadonlyArray<Cell | ReadonlyArray<Cell>>
 
-/** Smaller amounts could not be read on paper. */
-const MIN_SIZE = 5
-
 const largest = (numbers: Iterable<number>) => {
   let max = 0
   for (const n of numbers) if (n > max) max = n
   return max
 }
 
-/** Scripts whose letters change with their neighbours or run from right to left. */
-const COMPLEX = /[\u0590-\u08ff\u0900-\u0dff\u0f00-\u109f\u1780-\u17ff\ufb1d-\ufdff\ufe70-\ufefe]/u
+/** 10,000 lines take up around 500 pages, and with very many details a few thousand. */
+export const MAX_PAGES = 10_000
 
 /** Pages with a position that moves down. y counts from the top. */
-/** 10,000 lines take up around 500 pages, and with very many details a few thousand. */
-const MAX_PAGES = 10_000
-
 class Canvas {
-  readonly regular: Typeface
-  readonly bold: Typeface
+  readonly words: Words
   private readonly pages: string[][] = [[]]
   y = TOP
   /** Drawn again at the top of every page that a table continues on. */
   header: (() => void) | undefined
 
-  /** Numbers that must not break, without a sign. */
-  private readonly amounts: ReadonlySet<string>
-
-  constructor(regular: Typeface, bold: Typeface, amounts: ReadonlySet<string>) {
-    this.regular = regular
-    this.bold = bold
-    this.amounts = amounts
-  }
-
-  /** The amounts in a text, with a sign or bracket next to them. Other long numbers in it, such as in a description, may break. */
-  amountsIn(text: string): string[] {
-    return text.split(/\s+/).filter((word) => {
-      let [from, to] = [0, word.length]
-      while ("(−+".includes(word[from] ?? " ")) from++
-      while (to > from && "%),.".includes(word[to - 1]!)) to--
-      return this.amounts.has(word.slice(from, to))
-    })
-  }
-
-  private readonly missing = new Set<string>()
-
-  /** The text as the font can show it. */
-  private clean(s: string): string {
-    const out = s
-      .normalize("NFC")
-      .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufe00-\ufe0f]/g, "")
-      .replace(/[\t\u2028\u2029]/g, " ")
-      .replace(/[\0-\x09\x0b-\x1f\x7f-\x9f]/g, "")
-    for (const c of out) if (c !== "\n" && (COMPLEX.test(c) || !this.regular.has(c.codePointAt(0)!) || !this.bold.has(c.codePointAt(0)!))) this.missing.add(c)
-    return out
-  }
-
-  /** Lines that are at most `width` wide. */
-  wrap(source: string, width: number, { size = 9, bold }: Style = {}): string[] {
-    const font = bold ? this.bold : this.regular
-    const lines: string[] = []
-    for (const paragraph of this.clean(source.replace(/\r\n?/g, "\n")).split("\n")) {
-      let line = ""
-      // Chinese, Japanese and Korean break after every character.
-      for (const word of paragraph.match(/[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]|[^\s\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]+|\s+/gu) ?? []) {
-        if (font.width(line + word.trimEnd(), size) <= width) {
-          line += word
-          continue
-        }
-        if (line.trim()) lines.push(line.trimEnd())
-        line = word.trimStart()
-        if (font.width(line.trimEnd(), size) <= width) continue
-        // A word that is longer than a line.
-        const characters = Array.from(line)
-        line = ""
-        let used = 0
-        for (const character of characters) {
-          const more = font.width(character, size)
-          if (line && used + more > width) {
-            lines.push(line)
-            line = ""
-            used = 0
-          }
-          line += character
-          used += more
-        }
-      }
-      lines.push(line.trimEnd())
-    }
-    while (lines.length > 1 && !lines.at(-1)) lines.pop()
-    return lines
-  }
-
-  /** The size at which no amount in the text is wider than `width`. */
-  private fit({ text, width, size = 9, bold, whole }: Cell): number {
-    const font = bold ? this.bold : this.regular
-    let fitting = size
-    for (const amount of whole ? [text] : this.amountsIn(text)) {
-      const wide = font.width(amount, size)
-      // Rounded down, as page content has two decimals.
-      if (wide > width) fitting = Math.min(fitting, Math.floor(((size * width) / wide) * 100) / 100)
-      if (fitting < MIN_SIZE) throw new PdfInputError("size", `An amount of the invoice has too many digits to be legible on one line: ${amount.length > 100 ? `${amount.slice(0, 100)}…` : amount}`)
-    }
-    return fitting
+  constructor(words: Words) {
+    this.words = words
   }
 
   private op(s: string) {
@@ -199,7 +107,7 @@ class Canvas {
   /** One line of text with its baseline at y. */
   line(s: string, x: number, y: number, { size = 9, bold, grey, align }: Style = {}) {
     if (!s) return
-    const font = bold ? this.bold : this.regular
+    const font = bold ? this.words.bold : this.words.regular
     const at = align === "right" ? x - font.width(s, size) : x
     this.op(`BT ${grey ? "0.38" : "0"} g /${bold ? "F2" : "F1"} ${size} Tf ${at.toFixed(2)} ${(HEIGHT - y).toFixed(2)} Td ${font.encode(s)} Tj ET`)
   }
@@ -220,27 +128,14 @@ class Canvas {
     if (this.y + height > BOTTOM) this.newPage()
   }
 
-  /** The text, or as much of its beginning as fits. */
-  private cut(s: string, width: number, size: number): string {
-    if (this.regular.width(s, size) <= width) return s
-    let out = ""
-    let left = width - this.regular.width("…", size)
-    for (const c of s) {
-      left -= this.regular.width(c, size)
-      if (left < 0) break
-      out += c
-    }
-    return `${out}…`
-  }
-
   private columns(cells: Cells) {
     return cells.map((column) =>
       (Array.isArray(column) ? (column as ReadonlyArray<Cell>) : [column as Cell]).flatMap((given) => {
         if (given.text === "") return []
         checkText(given.text)
-        const cell = { ...given, size: this.fit(given) }
+        const cell = { ...given, size: this.words.fit(given) }
         const leading = Math.round(cell.size * 1.4 * 100) / 100
-        return this.wrap(cell.text, cell.width, cell).map((s) => ({ s, cell, leading }))
+        return this.words.wrap(cell.text, cell.width, cell).map((s) => ({ s, cell, leading }))
       }),
     )
   }
@@ -281,28 +176,24 @@ class Canvas {
     const count = this.pages.length
     const pages = this.pages.splice(0)
     // More than fits on a line, which `cut` finds out.
-    const heading = this.clean(title).replace(/\s+/g, " ").slice(0, 1000)
+    const heading = this.words.clean(title).replace(/\s+/g, " ").slice(0, 1000)
     const out = pages.map((ops, i) => {
       this.pages.push(ops)
       this.rule(HEIGHT - 44)
       const style = { size: 7.5, grey: true, align: "right" } as const
       const page = ` · ${pageOf(i + 1, count)}`
       // A title that is too long is cut; the first page has it in full.
-      const space = RIGHT - LEFT - this.regular.width(page, 7.5)
-      this.line(`${this.cut(heading, space, 7.5)}${page}`, RIGHT, HEIGHT - 32, style)
+      const space = RIGHT - LEFT - this.words.regular.width(page, 7.5)
+      this.line(`${this.words.cut(heading, space, 7.5)}${page}`, RIGHT, HEIGHT - 32, style)
       return ops.join("\n")
     })
-    if (this.missing.size) {
-      const list = [...this.missing].slice(0, 10).map((c) => `${c} (U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")})`)
-      const complex = [...this.missing].every((c) => COMPLEX.test(c))
-      const problem = `The invoice has characters that the PDF cannot show: ${list.join(", ")}${this.missing.size > 10 ? ", …" : ""}.`
-      throw new PdfInputError("characters", complex ? `${problem} This script is not supported.` : explained(problem, "other-fonts", "Pass fonts that have them, or use embedInvoice with a PDF of your own."))
-    }
+    this.words.check()
     return out
   }
 }
 
-const draw = (c: Canvas, v: InvoiceView) => {
+const draw = (words: Words, v: InvoiceView): string[] => {
+  const c = new Canvas(words)
   const t = v.labels
   const full = RIGHT - LEFT
 
@@ -336,13 +227,14 @@ const draw = (c: Canvas, v: InvoiceView) => {
   drawTotals(c, v)
   drawVat(c, v)
   for (const section of v.sections) drawGroups(c, section)
+  return c.finish(v.title, t.page)
 }
 
 /** How wide a column has to be: like its longest line up to `max`, or like its longest number. */
 const widest = (c: Canvas, label: string, values: ReadonlyArray<string>, max: number, size = 9) => {
-  const width = (s: string) => c.regular.width(s, size)
-  const longest = Math.max(c.bold.width(label, 7.5), largest(values.flatMap((s) => s.split("\n")).map(width)))
-  return Math.max(Math.min(max, longest), largest(values.flatMap((s) => c.amountsIn(s)).map(width))) + 1
+  const width = (s: string) => c.words.regular.width(s, size)
+  const longest = Math.max(c.words.bold.width(label, 7.5), largest(values.flatMap((s) => s.split("\n")).map(width)))
+  return Math.max(Math.min(max, longest), largest(values.flatMap((s) => c.words.amountsIn(s)).map(width))) + 1
 }
 
 const drawLines = (c: Canvas, v: InvoiceView) => {
@@ -396,7 +288,7 @@ const drawLines = (c: Canvas, v: InvoiceView) => {
 
 const drawTotals = (c: Canvas, v: InvoiceView) => {
   const from = LEFT + 215
-  const amounts = Math.min(170, Math.max(120, c.bold.width(v.payable[1], 11), largest([...v.totals, ...v.adjustments].map((x) => c.regular.width(x.at(-1)!, 9)))) + 1)
+  const amounts = Math.min(170, Math.max(120, c.words.bold.width(v.payable[1], 11), largest([...v.totals, ...v.adjustments].map((x) => c.words.regular.width(x.at(-1)!, 9)))) + 1)
   const row = (label: string, value: string, style: Style = {}, details = ""): Cells => [
     [{ text: label, x: from, width: RIGHT - from - amounts - 5, ...style }, { text: details, x: from, width: RIGHT - from - amounts - 5, size: 8, grey: true }],
     { text: value, x: RIGHT - amounts, width: amounts, align: "right", ...style },
@@ -450,7 +342,7 @@ const drawGroups = (c: Canvas, { title: heading, groups, payee }: Section) => {
   /** On further pages, the beginning of a very long name is enough. All of it would leave no space for what follows. */
   const again = (): Cells => {
     const [label, value] = payee!.pair
-    const lines = c.wrap(value, RIGHT - LEFT - 155)
+    const lines = c.words.wrap(value, RIGHT - LEFT - 155)
     return cells([label, lines.length > 4 ? `${lines.slice(0, 3).join("\n")}\n…` : value])
   }
   groups.forEach((pairs, i) => {
