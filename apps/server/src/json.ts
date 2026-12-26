@@ -45,7 +45,7 @@ const inspect = (text: string): { readonly values: number; readonly rounded?: st
       const start = i
       while (isInNumber(text.charCodeAt(i + 1))) i++
       const source = text.slice(start, i + 1)
-      if (rounded === undefined && (source.length > 15 || /e/i.test(source)) && /^\d+(\.\d+)?(e[+-]?\d+)?$/i.test(source) && !isExact(source)) rounded = source
+      if (rounded === undefined && (source.length > 15 || /e/i.test(source)) && /^\d+(\.\d+)?(e[+-]?\d+)?$/i.test(source) && !isExact(source)) rounded = text[start - 1] === "-" ? `-${source}` : source
     }
   }
   return { values, ...(rounded === undefined ? {} : { rounded }) }

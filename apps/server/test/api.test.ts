@@ -170,6 +170,7 @@ describe("/v1/create", () => {
     expect(await due('"1.00499999999999999"')).toBe("1.19")
     for (const price of ["1.00499999999999999", "9007199254740993", "1e999", `1.${"0".repeat(200)}`])
       expect(await failed(await server.post("/v1/create", withPrice(price))), price).toMatchObject({ code: "bad-request", message: expect.stringContaining("as a string") })
+    expect((await failed(await server.post("/v1/create", withPrice("-9007199254740993")))).message).toMatch(/^The number -9007199254740993 has /)
     for (const [price, expected] of [["95", "113.05"], ["95.00", "113.05"], ["9.5e1", "113.05"], ["0.1", "0.12"], ["0.0", "0.00"], ["1000", "1190.00"]]) expect(await due(price!), price).toBe(expected)
     // createInvoice takes no such small numbers, but says so.
     expect(await failed(await server.post("/v1/create", withPrice("1E-7")))).toMatchObject({ code: "invalid-input", issues: [{ path: ["lines", 0, "unitPrice"] }] })

@@ -226,7 +226,7 @@ Schlägt eine Anfrage fehl, ist die Antwort `{ "error": { "code", "message" } }`
 | 422 | `invalid-input`, `rejected` | Die Rechnung lässt sich nicht erstellen; `issues` nennt die Felder. Bei `invalid-input` sind es höchstens 10.000, und `omittedIssues` sagt, wie viele es noch gibt |
 | 422 | `unusable-input` | Aus dieser Datei lässt sich das PDF nicht erstellen; `reason` [nennt den Grund](/de/docs/pdf#fehler) |
 | 422 | `not-pdfa` | Dein PDF kann nicht PDF/A-3 werden; `problems` nennt die Gründe |
-| 422 | `limit-exceeded` | Die Verarbeitung braucht zu viel Zeit oder Speicher, oder die Antwort wäre mehr als fünfmal so groß wie die größte Anfrage |
+| 422 | `limit-exceeded` | Die Verarbeitung braucht zu viel Zeit oder Speicher, oder die Antwort wäre mehr als fünfmal so groß wie die größte Anfrage. Auch JSON mit mehr als 1.000.000 Werten (Listen, Objekte und alles darin), egal wie groß |
 | 431 | `headers-too-large` | Adresse und Header sind größer als 16 KB |
 | 500 | `internal` | Ein Fehler im Server. Bitte [melde ihn](https://github.com/strackfeldt/beleglint/issues). |
 | 503 | `busy` | Zu viele Anfragen auf einmal, oder der Server startet gerade. Versuch es gleich noch einmal. |
