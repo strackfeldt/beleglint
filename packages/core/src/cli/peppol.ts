@@ -1,8 +1,8 @@
 // The option --peppol. The rules are the user's files; they are downloaded only with --download.
 import { createReadStream } from "node:fs"
 import { lstat, mkdir, readdir, stat } from "node:fs/promises"
-import { resolve } from "node:path"
-import { isVersion, loadPeppolFile, MAX_BYTES, peppolRules, PEPPOL_VERSIONS, type LoadPeppolRulesOptions, type PeppolVersion } from "../peppol-rules.ts"
+import { resolve, sep } from "node:path"
+import { isVersion, loadPeppolFiles, MAX_BYTES, peppolRules, PEPPOL_VERSIONS, type LoadPeppolRulesOptions, type PeppolVersion } from "../peppol-rules.ts"
 import type { CustomRuleSet } from "../types.ts"
 import { child, clean, writeTarget } from "./output.ts"
 
@@ -22,8 +22,8 @@ const readRules = async (path: string): Promise<Buffer | undefined> => {
   return all.length > MAX_BYTES ? undefined : all
 }
 
-/** `path` is a symbolic link to something that does not exist. */
-const isDangling = async (path: string) => !(await stat(path).catch(missing)) && (await lstat(path).catch(missing)) !== undefined
+/** `path` is a symbolic link to something that does not exist. With a separator at the end, only the target would be looked at. */
+const isDangling = async (given: string, path = given.replace(sep === "/" ? /(?<=.)\/+$/ : /(?<=.)[\\/]+$/, "")) => !(await stat(path).catch(missing)) && (await lstat(path).catch(missing)) !== undefined
 
 /** Saves OpenPeppol's rules in a directory and says so. Nothing is written before all of them are there with the right checksum. */
 export const savePeppolRules = async (dir: string, versions: ReadonlyArray<PeppolVersion> = PEPPOL_VERSIONS, options: LoadPeppolRulesOptions = {}): Promise<string> => {
@@ -39,9 +39,9 @@ export const savePeppolRules = async (dir: string, versions: ReadonlyArray<Peppo
     else if (!found || !(await isVersion(version, found))) throw new UsageError(`"${path}" is there already, but was changed. Delete it, or use another directory`)
   }
   if (wanted.length === 0) return `The Peppol rules in ${clean(resolve(dir))} are complete, so nothing was downloaded\n`
-  const files = await Promise.all(wanted.map(async ({ path, version }) => ({ path, text: new TextDecoder().decode(await loadPeppolFile(version, options)) })))
+  const files = await loadPeppolFiles(wanted.map(({ version }) => version), options)
   await mkdir(dir, { recursive: true })
-  for (const { path, text } of files) await writeTarget(path, text, false)
+  for (const [i, { path }] of wanted.entries()) await writeTarget(path, new TextDecoder().decode(files[i]), false)
   return `Saved the Peppol rules ${wanted.map(({ version }) => version.version).join(" and ")} of OpenPeppol in ${clean(resolve(dir))}\n`
 }
 
@@ -53,6 +53,8 @@ export const peppolRuleSets = async (path: string): Promise<CustomRuleSet[]> => 
   if (names.length === 0) throw new UsageError(`no PEPPOL-EN16931-UBL.sch in "${path}". Add --download to get the rules from OpenPeppol and save them there`)
   const files: Buffer[] = []
   for (const name of names) {
+    // A pipe might never end.
+    if (!(await stat(name)).isFile()) throw new UsageError(`"${name}" is not a regular file`)
     const file = await readRules(name)
     if (!file) throw new UsageError(`"${name}" is too large to be the Peppol rules`)
     files.push(file)

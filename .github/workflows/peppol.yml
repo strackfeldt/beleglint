@@ -1,7 +1,7 @@
 # beleglint vs. OpenPeppol's unit tests, and vs. its rules run with Saxon (packages/conformance/src/peppol.ts).
 # The rules are not in this repository, so this depends on a download. If that fails, "compare" is shown as
-# skipped and not as passed. It only fails the run where the result matters: on main, and if a pull request
-# changes something about Peppol.
+# skipped and not as passed. It only fails the run where the result matters: on main, when started by hand, and
+# if a pull request changes the engine, the rules, the comparison or this file.
 name: peppol
 on:
   pull_request:
@@ -60,7 +60,7 @@ jobs:
         run: |
           echo "## Peppol: not compared, because a download failed" >> "$GITHUB_STEP_SUMMARY"
           echo "::warning title=Peppol was not compared::A download failed, or its result could not be saved. Run this workflow again."
-          if [ "${{ github.event_name }}" != pull_request ] || git diff --name-only HEAD^1 | grep -qi peppol; then exit 1; fi
+          if [ "${{ github.event_name }}" != pull_request ] || git diff --name-only HEAD^1 | grep -qE '^(packages/(core/src|conformance|rules)/|\.github/workflows/peppol\.yml$)'; then exit 1; fi
   compare:
     needs: download
     if: needs.download.outputs.complete == 'true'

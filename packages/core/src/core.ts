@@ -8,7 +8,7 @@ import { parseInputAsync, UnreadableError } from "./input.ts"
 import { fontoxpath, libxml2, Missing, schematron, withMissing, xmlParser } from "./lazy.ts"
 import { MAX_PROBLEMS, shorten } from "./limited.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
-import { missingOfficial, withOfficialSteps } from "./official-steps.ts"
+import { missingOfficial, ownSteps, withOfficialSteps } from "./official-steps.ts"
 import { isShippedStep } from "./shipped.ts"
 import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet, whyNone, type UnclearMatch } from "./select.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, ValidateOptions } from "./types.ts"
@@ -76,7 +76,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
    */
   const loadRuleSet = async (rs: RuleSet): Promise<CompiledRuleSet> => {
     const needed = missingOfficial(rs)
-    if (needed) throw new Failure("RuleFileError", `${ruleSetKey(rs)} needs the official rule set ${needed}, which is not among the rules of this validator, so nothing was checked. Update beleglint and @beleglint/rules to versions that belong together`, { path: needed })
+    if (needed) throw new Failure("RuleFileError", `${ruleSetKey(rs)} needs the official rule set ${needed}, which the rules of this validator do not have, or not completely, so nothing was checked. Update beleglint and @beleglint/rules to versions that belong together`, { path: needed })
     const shared = await compiledSteps(rs)
     const loading = new Map<string, Promise<Uint8Array>>()
     const loaded = new Map<string, Uint8Array>()
@@ -130,7 +130,14 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
         return f
       },
     }
-    return using(rs, () => compileRuleSet(rs, files, images, shared), () => true)
+    const own = ownSteps(customOf(rs)?.ruleSet ?? rs)
+    return using(rs, () => {
+      const compiled = compileRuleSet(rs, files, images, shared)
+      // A file that is only there for others to include may have no rules.
+      if (!compiled.steps.some((s) => own.includes(s.step) && (s.kind === "xsd" || s.schema.shipped || s.schema.patterns.some((p) => p.rules.some((r) => r.asserts.length > 0)))))
+        throw new SchematronCompileError("it checks nothing, so every document would pass: it has no XML Schema, and no <assert> or <report> that would run")
+      return compiled
+    }, () => true)
   }
 
   /** Run code that compiles parts of a rule set, reporting errors in the rules as such. */

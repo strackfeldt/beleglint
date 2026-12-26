@@ -157,10 +157,7 @@ const until = async <A>(signal: AbortSignal, work: Promise<A>): Promise<A> => {
 
 /** The body of a response, as long as it is not larger than the file can be. */
 const readBody = async (res: globalThis.Response, signal: AbortSignal): Promise<Uint8Array> => {
-  if (Number(res.headers.get("content-length")) > MAX_BYTES) {
-    res.body?.cancel().catch(() => {})
-    throw new Error(TOO_LARGE)
-  }
+  if (Number(res.headers.get("content-length")) > MAX_BYTES) throw new Error(TOO_LARGE)
   if (!res.body) return new Uint8Array()
   const parts: Uint8Array[] = []
   let length = 0
@@ -185,30 +182,49 @@ const readBody = async (res: globalThis.Response, signal: AbortSignal): Promise<
   return bytes
 }
 
-/** Loads one version from OpenPeppol's repository, from a fixed tag. What it returns has the checksum of `version`. */
-export const loadPeppolFile = async (wanted: PeppolVersion, options: LoadPeppolRulesOptions = {}): Promise<Uint8Array> => {
+const TIMEOUT = 30_000
+
+const loadFile = async (wanted: PeppolVersion, signal: AbortSignal, load: NonNullable<LoadPeppolRulesOptions["fetch"]>): Promise<Uint8Array> => {
   const { version } = wanted
   const url = new URL(`https://raw.githubusercontent.com/${REPOSITORY}/${version}/rules/sch/${FILE}`)
-  const timeout = AbortSignal.timeout(30_000)
-  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
-  // The address is fixed and leads to the file itself, so nothing else is asked.
-  const init = { signal, redirect: "error" } as const
   let bytes: Uint8Array
+  let request: Promise<globalThis.Response> | undefined
   try {
-    signal.throwIfAborted()
-    const request = options.fetch ? options.fetch(url, init) : fetch(url, init)
-    // What arrives after that is of no use.
-    request.then((late) => (signal.aborted ? late.body?.cancel() : undefined)).catch(() => {})
+    if (signal.aborted) throw signal.reason
+    // The address is fixed and leads to the file itself, so nothing else is asked.
+    request = load(url, { signal, redirect: "error" })
     const res = await until(signal, request)
     if (res.redirected) throw new Error("the address leads to another one")
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     bytes = await readBody(res, signal)
   } catch (e) {
-    const reason = timeout.aborted ? "no answer within 30 seconds" : e instanceof Error ? (e.cause instanceof Error && e.cause.message ? e.cause.message : e.message) : String(e)
+    // What is still to come is of no use. Not waited for, as it may never end; readBody has ended what it began.
+    request?.then((res) => res.body?.cancel()).catch(() => {})
+    const reason = e instanceof Error ? (e.cause instanceof Error && e.cause.message ? e.cause.message : e.message) : String(e)
     return fail(`could not download the Peppol rules ${version} from ${url.host}: ${reason}. Check the network connection, or get the file ${FILE} from OpenPeppol yourself`, url.href)
   }
   if (!(await isVersion(wanted, bytes))) return fail(`the downloaded Peppol rules ${version} have another checksum than the file that beleglint was tested with, so they are not used. Something on the way may have changed them; if it stays like this, update beleglint`, url.href)
   return bytes
+}
+
+/** Loads versions from OpenPeppol's repository, from fixed tags: all of them with the right checksums, or none. */
+export const loadPeppolFiles = async (versions: ReadonlyArray<PeppolVersion>, options: LoadPeppolRulesOptions = {}): Promise<Uint8Array[]> => {
+  const { signal } = options
+  // Not AbortSignal.any() and timeout(), which not every environment has.
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(new Error(`no answer within ${TIMEOUT / 1000} seconds`)), TIMEOUT)
+  const stop = () => controller.abort(signal?.reason)
+  if (signal?.aborted) stop()
+  else signal?.addEventListener("abort", stop)
+  try {
+    return await Promise.all(versions.map((v) => loadFile(v, controller.signal, options.fetch ?? ((url, init) => fetch(url, init)))))
+  } catch (e) {
+    controller.abort(e) // one that failed ends the others
+    throw e
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener("abort", stop)
+  }
 }
 
 /**
@@ -217,4 +233,4 @@ export const loadPeppolFile = async (wanted: PeppolVersion, options: LoadPeppolR
  * checksums are compared. Rejects with a `RuleFileError` if that fails.
  */
 export const loadPeppolRules = async (options: LoadPeppolRulesOptions = {}): Promise<CustomRuleSet[]> =>
-  peppolRules(await Promise.all(PEPPOL_VERSIONS.map((v) => loadPeppolFile(v, options))))
+  peppolRules(await loadPeppolFiles(PEPPOL_VERSIONS, options))

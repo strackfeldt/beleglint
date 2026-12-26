@@ -2,13 +2,14 @@
 // downloads them and compares the results.
 import { afterAll, describe, expect, it, vi } from "vitest"
 import { createHash } from "node:crypto"
+import { execFileSync } from "node:child_process"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { peppolRuleSets, savePeppolRules } from "../src/cli/peppol.ts"
 import { createValidator, NoMatchingRuleSet, RuleFileError, RuleSetCompileError, validate } from "../src/index.ts"
 import { loadPeppolRules, peppolRules } from "../src/peppol.ts"
-import { loadPeppolFile, PEPPOL_VERSIONS } from "../src/peppol-rules.ts"
+import { loadPeppolFiles, PEPPOL_VERSIONS } from "../src/peppol-rules.ts"
 import { hintFor, PEPPOL_BILLING } from "../src/unsupported.ts"
 import type { Manifest } from "../src/types.ts"
 
@@ -85,13 +86,17 @@ describe("Peppol rules of the user", () => {
   it("are not run with other EN 16931 rules than those that belong to them", async () => {
     const data = (path: string) => readFileSync(new URL(`../../rules/${path}`, import.meta.url))
     const manifest = JSON.parse(data("manifest.json").toString()) as Manifest
-    const without = { ...manifest, ruleSets: manifest.ruleSets.filter((r) => !r.version.startsWith("1.3.16")) }
-    const v = createValidator({ customRuleSets: await peppolRules([rules("3.0.22"), rules("3.1.0")]), rules: { manifest: async () => without, file: async (path) => data(`data/${path}`) } })
-    const error = await v.validate(invoice, { date: "2026-12-01" }).catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(RuleFileError)
-    expect((error as Error).message).toMatch(/3\.0\.22-modified needs the official rule set en16931-ubl-invoice@1\.3\.16/)
-    expect((await v.validate(invoice, { date: "2027-03-01" })).valid).toBe(true)
-    expect((await v.validate(ubl, { date: "2026-12-01" })).valid).toBe(true)
+    const isOld = (r: Manifest["ruleSets"][number]) => r.version.startsWith("1.3.16")
+    const only = (kind: string) => manifest.ruleSets.map((r) => (isOld(r) ? { ...r, steps: r.steps.filter((s) => s.kind === kind) } : r))
+    const customRuleSets = await peppolRules([rules("3.0.22"), rules("3.1.0")])
+    for (const ruleSets of [manifest.ruleSets.filter((r) => !isOld(r)), only("xsd"), only("schematron")]) {
+      const v = createValidator({ customRuleSets, rules: { manifest: async () => ({ ...manifest, ruleSets }), file: async (path) => data(`data/${path}`) } })
+      const error = await v.validate(invoice, { date: "2026-12-01" }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(RuleFileError)
+      expect((error as Error).message).toMatch(/3\.0\.22-modified needs the official rule set en16931-ubl-invoice@1\.3\.16/)
+      expect((await v.validate(invoice, { date: "2027-03-01" })).valid).toBe(true)
+      expect((await v.validate(ubl, { date: "2027-03-01" })).valid).toBe(true)
+    }
   })
 
   it.each([
@@ -120,7 +125,7 @@ describe("Peppol rules of the user", () => {
   it("are chosen by the date of today if the invoice has none that can be read, and the report says so", async () => {
     const v = createValidator({ customRuleSets: await peppolRules([rules("3.0.22"), rules("3.1.0")]) })
     const today = (await v.validate(invoice, { date: new Date().toISOString().slice(0, 10) })).ruleSet!
-    for (const date of ["", "<cbc:IssueDate/>", "<cbc:IssueDate>22.12.2026</cbc:IssueDate>", "<cbc:IssueDate>2027-02-29</cbc:IssueDate>", "<cbc:IssueDate>2026-13-01</cbc:IssueDate>"])
+    for (const date of ["", "<cbc:IssueDate/>", "<cbc:IssueDate>22.12.2026</cbc:IssueDate>", "<cbc:IssueDate>2027-02-29</cbc:IssueDate>", "<cbc:IssueDate>2026-13-01</cbc:IssueDate>", "<cbc:IssueDate>0000-01-01</cbc:IssueDate>"])
       for (const options of [{}, { ruleSet: "peppol-bis-billing-ubl-invoice" }]) {
         const r = await v.validate(invoice.replace(/<cbc:IssueDate>[^<]*<\/cbc:IssueDate>/, date), options)
         expect([r.valid, r.ruleSet?.version, r.document.issueDate]).toEqual([false, today.version, undefined])
@@ -190,7 +195,7 @@ describe("loading the Peppol rules", () => {
     const urls: string[] = []
     const fetch = async (url: URL) => (urls.push(url.href), new Response("abc"))
     const sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    expect(new TextDecoder().decode(await loadPeppolFile({ ...own, sha256 }, { fetch }))).toBe("abc")
+    expect(new TextDecoder().decode((await loadPeppolFiles([{ ...own, sha256 }], { fetch }))[0])).toBe("abc")
     expect(urls).toEqual(["https://raw.githubusercontent.com/OpenPEPPOL/peppol-bis-invoice-3/9.1.0/rules/sch/PEPPOL-EN16931-UBL.sch"])
     // Both versions are loaded at the same time, so either may be the first to fail.
     await expect(loadPeppolRules({ fetch })).rejects.toThrow(/3\.(0\.22|1\.0) have another checksum than the file that beleglint was tested with/)
@@ -218,13 +223,51 @@ describe("loading the Peppol rules", () => {
     const stuck = () => new Response(new ReadableStream({ pull: () => never, cancel: () => never }))
     for (const fetch of [() => never, async () => stuck()]) {
       await expect(loadPeppolRules({ fetch, signal: AbortSignal.timeout(20) })).rejects.toThrow(RuleFileError)
-      const given = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort(new Error("late")))
-      await expect(loadPeppolRules({ fetch })).rejects.toThrow(/no answer within 30 seconds/)
-      given.mockRestore()
+      vi.useFakeTimers()
+      try {
+        const late = expect(loadPeppolRules({ fetch })).rejects.toThrow(/no answer within 30 seconds/)
+        await vi.advanceTimersByTimeAsync(30_000)
+        await late
+        expect(vi.getTimerCount()).toBe(0)
+      } finally {
+        vi.useRealTimers()
+      }
     }
     let asked = 0
     await expect(loadPeppolRules({ fetch: async () => (asked++, new Response("")), signal: AbortSignal.abort() })).rejects.toThrow(RuleFileError)
     expect(asked).toBe(0)
+  })
+
+  it("ends everything that it began if one part fails", async () => {
+    for (const [status, redirected] of [[503, false], [200, true]] as const) {
+      const cancelled: string[] = []
+      const signals: AbortSignal[] = []
+      const open = (name: string) => new ReadableStream({ cancel: () => void cancelled.push(name) })
+      const fetch = async (url: URL, { signal }: { signal: AbortSignal }) => {
+        signals.push(signal)
+        const isFirst = url.pathname.includes(PEPPOL_VERSIONS[0]!.version)
+        const res = new Response(open(isFirst ? "first" : "second"), { status: isFirst ? status : 200 })
+        return Object.defineProperty(res, "redirected", { value: isFirst && redirected })
+      }
+      await expect(loadPeppolRules({ fetch })).rejects.toThrow(redirected ? /leads to another one/ : /HTTP 503/)
+      await vi.waitFor(() => expect(cancelled.sort()).toEqual(["first", "second"]))
+      expect(signals.map((s) => s.aborted)).toEqual([true, true])
+    }
+  })
+
+  it("needs no newer parts of AbortSignal", async () => {
+    const names = [[AbortSignal, "any"], [AbortSignal, "timeout"], [AbortSignal.prototype, "throwIfAborted"]] as const
+    const kept = names.map(([on, name]) => Object.getOwnPropertyDescriptor(on, name)!)
+    for (const [on, name] of names) Reflect.deleteProperty(on, name)
+    try {
+      const controller = new AbortController()
+      const loading = expect(loadPeppolRules({ fetch: () => new Promise<never>(() => {}), signal: controller.signal })).rejects.toThrow(RuleFileError)
+      controller.abort()
+      await loading
+      await expect(loadPeppolRules({ fetch: async () => new Response("abc") })).rejects.toThrow(/another checksum/)
+    } finally {
+      for (const [i, [on, name]] of names.entries()) Object.defineProperty(on, name, kept[i]!)
+    }
   })
 
   it("does not go to another address", async () => {
@@ -300,13 +343,24 @@ describe("saving the Peppol rules", () => {
     rmSync(target, { recursive: true })
   })
 
+  it.skipIf(process.platform === "win32")("does not wait for a pipe, but reads what a link leads to", { timeout: 5000 }, async () => {
+    const target = join(dir, "f")
+    await savePeppolRules(target, versions.slice(0, 1), { fetch: answer })
+    symlinkSync(join(target, names[0]!), join(dir, "PEPPOL-EN16931-UBL.sch"))
+    expect(await peppolRuleSets(join(dir, "PEPPOL-EN16931-UBL.sch"))).toHaveLength(2)
+    execFileSync("mkfifo", [join(target, names[1]!)])
+    for (const path of [target, join(target, names[1]!)]) await expect(peppolRuleSets(path)).rejects.toThrow(/9\.2\.0\.sch" is not a regular file/)
+    rmSync(join(dir, "PEPPOL-EN16931-UBL.sch"))
+    rmSync(target, { recursive: true })
+  })
+
   it.skipIf(process.platform === "win32")("says what to do about a link that leads nowhere", async () => {
     const target = join(dir, "d")
     await savePeppolRules(target, versions, { fetch: answer })
     rmSync(join(target, names[0]!))
     symlinkSync(join(dir, "nowhere"), join(target, names[0]!))
     symlinkSync(join(dir, "nowhere"), join(dir, "e"))
-    for (const to of [target, join(dir, "e")]) await expect(savePeppolRules(to, versions, { fetch: answer })).rejects.toThrow(/is a link that leads nowhere\. Delete it, or use another directory$/)
+    for (const to of [target, join(dir, "e"), `${join(dir, "e")}/`, `${join(dir, "e")}//`]) await expect(savePeppolRules(to, versions, { fetch: answer })).rejects.toThrow(/is a link that leads nowhere\. Delete it, or use another directory$/)
     rmSync(target, { recursive: true })
   })
 })

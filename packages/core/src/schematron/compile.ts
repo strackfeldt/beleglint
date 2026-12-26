@@ -50,6 +50,17 @@ const schChildren = (el: Element, localName?: string) =>
 const UNSUPPORTED = new Set(["extends", "param"])
 /** The only place where each of these is run. */
 const PARENT_OF: Readonly<Record<string, string>> = { rule: "pattern", assert: "rule", report: "rule" }
+/** What has text, in which there may be examples. */
+const TEXTS = new Set(["title", "p", "emph", "dir", "span", "diagnostics", "diagnostic", "properties", "property", "assert", "report"])
+
+/** A misspelled element, like <patterns>, would otherwise be left out, and every document would pass the rules in it. */
+const checkPlaces = (el: Element): void => {
+  for (const child of schChildren(el)) {
+    const place = PARENT_OF[child.localName]
+    if (place && el.localName !== place) throw new SchematronCompileError(`<${child.localName}> is in <${el.localName}> and would not run; it must be in <${place}>`)
+    if (!TEXTS.has(child.localName)) checkPlaces(child)
+  }
+}
 
 /**
  * Expands <include> in place (recursively). Included files are parsed and their document element
@@ -183,16 +194,7 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
     }
     patterns.push({ id, rules })
   }
-  // A misspelled element would otherwise be left out, and every document would pass the rules in it.
-  for (const el of schema.getElementsByTagNameNS(SCH_NS, "*")) {
-    const inside = PARENT_OF[el.localName]
-    const parent = el.parentNode as Element | null
-    if (inside && (parent?.namespaceURI !== SCH_NS || parent.localName !== inside))
-      throw new SchematronCompileError(`<${el.localName}> is in <${parent?.localName ?? ""}> and would not run; it must be in <${inside}>`)
-  }
-  if (!patterns.some((p) => p.rules.some((r) => r.asserts.length > 0)))
-    throw new SchematronCompileError(`no <assert> or <report> that would run${active ? ` in phase "${phaseId}"` : ""}, so every document would pass`)
-
+  checkPlaces(schema)
   const shipped = options.shipped?.() === true
   if (!shipped) functions.register?.()
 
