@@ -5,6 +5,8 @@ const isInvoice = (path: string) => [".xml", ".pdf"].includes(extname(path).toLo
 const MAX_BYTES = 100 * 1024 * 1024
 
 export const readInvoice = (path: string) => read(path, isInvoice, "Only .xml and .pdf files can be checked.")
+const isXml = (path: string) => extname(path).toLowerCase() === ".xml"
+export const readXml = (path: string) => read(path, isXml, "The invoice must be an .xml file.")
 const isPdf = (path: string) => extname(path).toLowerCase() === ".pdf"
 export const readPdf = (path: string) => read(path, isPdf, "The pages must come from a .pdf file.")
 

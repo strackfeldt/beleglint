@@ -214,9 +214,30 @@ describe("create_pdf", () => {
     expect(JSON.parse(refused.text).differences.length).toBeGreaterThan(0)
     expect(JSON.parse(refused.text).paymentWarnings).toEqual([expect.stringContaining("due date")])
     await expect(readFile(saveTo)).rejects.toThrow()
-    const agreed = await call({ path, language: "de", saveTo, acceptDifferences: true })
+    const agreed = await call({ path, language: "de", saveTo, acceptDifferences: JSON.parse(refused.text).approval })
     expect(agreed.isError, agreed.text).toBe(false)
     expect(JSON.parse(agreed.text).differences).toEqual(JSON.parse(refused.text).differences)
+  })
+
+  it("asks again if the invoice has changed since", async () => {
+    const path = await file("changing.xml", await lossy())
+    const saveTo = join(dir, "changing.pdf")
+    const { approval } = JSON.parse((await call({ path, language: "de", saveTo })).text)
+    await writeFile(path, (await lossy()).replace("2026-12-31", "2027-02-27"))
+    const again = await call({ path, language: "de", saveTo, acceptDifferences: approval })
+    expect(again.isError).toBe(true)
+    expect(JSON.stringify(JSON.parse(again.text).differences)).toContain("2027-02-27")
+    expect(JSON.parse(again.text).approval).not.toBe(approval)
+    await expect(readFile(saveTo)).rejects.toThrow()
+  })
+
+  it("leaves more differences than it lists to the app", async () => {
+    const reference = "<cac:AdditionalDocumentReference><cbc:ID>1</cbc:ID><cbc:IssueDate>2026-01-01</cbc:IssueDate></cac:AdditionalDocumentReference>"
+    const path = await file("many.xml", (await lossy()).replace("<cac:AccountingSupplierParty>", `${reference.repeat(201)}$&`))
+    const result = await call({ path, language: "de", saveTo: join(dir, "many.pdf") })
+    expect(result.isError).toBe(true)
+    expect(JSON.parse(result.text)).toMatchObject({ error: expect.stringContaining("Check tab"), omittedDifferences: expect.any(Number) })
+    expect(JSON.parse(result.text).approval).toBeUndefined()
   })
 
   it("refuses invalid invoices, unsuitable PDFs and other paths", async () => {
@@ -224,10 +245,11 @@ describe("create_pdf", () => {
     const bad = await file("bad.xml", broken(await xmlOf("cii")))
     const pages = await file("font.pdf", await fixture("reportlab-helvetica.pdf"))
     const saveTo = join(dir, "none.pdf")
-    expect(JSON.parse((await call({ path: bad, language: "de", saveTo, acceptDifferences: true })).text)).toMatchObject({ valid: false, error: expect.stringContaining("no PDF") })
+    expect(JSON.parse((await call({ path: bad, language: "de", saveTo, acceptDifferences: "x" })).text)).toMatchObject({ valid: false, error: expect.stringContaining("no PDF") })
     expect(JSON.parse((await call({ path, pages, saveTo })).text).problems[0]).toMatchObject({ code: "font-not-embedded" })
     for (const args of [
       { path, saveTo },
+      { path: await file("xml-as.pdf", await xmlOf("cii")), language: "de", saveTo },
       { path, language: "de", pages, saveTo },
       { path, pages: path, saveTo },
       { path, language: "de", saveTo: join(dir, "none.xml") },
