@@ -1,5 +1,39 @@
 # @beleglint/server
 
+## 0.3.0
+
+### Minor Changes
+
+- 98e9178: **Check Peppol invoices with the server.** Get the rules of OpenPeppol once with `npx beleglint --peppol peppol-rules --download`, mount the directory and name it in `BELEGLINT_PEPPOL_RULES`. `/v1/validate` then also checks Peppol BIS Billing 3 invoices in UBL. The server never downloads rules itself, and does not start if it cannot use those it was given. Errors no longer name options of the npm package, but what helps with the server.
+- 3e27ea8: **Read invoices and create ZUGFeRD PDFs over HTTP.** The server can now do what the package can:
+  
+  - `/v1/read` returns the content of a UBL, CII or ZUGFeRD invoice as JSON, with a list of everything that has no field.
+  - `/v1/create` also creates plain EN 16931 invoices, which need fewer fields than an XRechnung (`"profile": "en16931"`), and a ZUGFeRD PDF in German or English together with the invoice (`"zugferd": { "language": "de" }`).
+  - `/v1/create-pdf` turns a CII invoice of any program into a readable ZUGFeRD PDF.
+  - `/v1/embed` puts a CII invoice into your own PDF and makes it PDF/A-3, or says why that is not possible.
+  
+  The description at `/openapi.json` has all of it, with examples for every request, answer and error.
+
+### Patch Changes
+
+- 65fe696: **New address of the website.** Links to the documentation and to the explanations of rules now lead to https://beleglint.tstr.app. The old address keeps working.
+- 6fbcee2: **A request that uses up the memory no longer ends the server.** A malicious or very large request could stop the whole server, also in the Docker image, and requests in progress were lost. Each worker is now a process of its own: when its memory runs out, only its request fails, with `limit-exceeded`. JSON with more than 1,000,000 values is refused before it is read. Allow about 900 MB of memory for each worker, and keep a restart policy: when the container reaches its memory limit, the system can still end the server.
+- Updated dependencies [d2e9093]
+- Updated dependencies [fadb3ca]
+- Updated dependencies [2144fac]
+- Updated dependencies [98e9178]
+- Updated dependencies [0f5dd89]
+- Updated dependencies [2144fac]
+- Updated dependencies [305ab55]
+- Updated dependencies
+- Updated dependencies [65fe696]
+- Updated dependencies [b352371]
+- Updated dependencies [d2e9093]
+- Updated dependencies [fadb3ca]
+- Updated dependencies [98e9178]
+- Updated dependencies [b70bae5]
+  - beleglint@0.7.0
+
 ## 0.2.0
 
 ### Minor Changes
