@@ -10,6 +10,13 @@ export const readXml = (path: string) => read(path, isXml, "The invoice must be 
 const isPdf = (path: string) => extname(path).toLowerCase() === ".pdf"
 export const readPdf = (path: string) => read(path, isPdf, "The pages must come from a .pdf file.")
 
+const isPicture = (path: string) => [".png", ".jpg", ".jpeg"].includes(extname(path).toLowerCase())
+/** As a data URL. Whether it really is a picture is checked when it is drawn. */
+export const readLogo = async (path: string) => {
+  const bytes = await read(path, isPicture, "The logo must be a .png or .jpg file.")
+  return `data:image/${extname(path).toLowerCase() === ".png" ? "png" : "jpeg"};base64,${Buffer.from(bytes).toString("base64")}`
+}
+
 const read = async (path: string, isAllowed: (path: string) => boolean, otherwise: string): Promise<Uint8Array> => {
   if (!isAbsolute(path)) throw new Error("Give an absolute path.")
   if (!isAllowed(path)) throw new Error(otherwise)

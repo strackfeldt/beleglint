@@ -1,5 +1,5 @@
 // Draws a ZUGFeRD PDF from a CII invoice. Whether the invoice follows the rules is checked by the caller.
-import { createInvoicePdf, PdfInputError } from "beleglint/pdf"
+import { createInvoicePdf, type PdfDesign, PdfInputError } from "beleglint/pdf"
 import type { Locale } from "@/lib/i18n"
 
 /** Why there can be no PDF of a readable invoice. */
@@ -8,9 +8,9 @@ export type Refusal =
   | { readonly reason: "size" | "zugferd20" | "profile" }
 export type Drawn = { readonly pdf: Uint8Array } | { readonly refusal: Refusal }
 
-export const drawPdf = async (xml: Uint8Array | string, language: Locale, specificationId: string | undefined): Promise<Drawn> => {
+export const drawPdf = async (xml: Uint8Array | string, language: Locale, specificationId: string | undefined, design?: PdfDesign): Promise<Drawn> => {
   try {
-    return { pdf: (await createInvoicePdf(xml, { language })).pdf }
+    return { pdf: (await createInvoicePdf(xml, { language, ...(design ? { design } : {}) })).pdf }
   } catch (e) {
     if (!(e instanceof PdfInputError)) throw e
     if (e.reason === "size") return { refusal: { reason: "size" } }

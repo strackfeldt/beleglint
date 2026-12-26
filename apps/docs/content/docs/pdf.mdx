@@ -37,7 +37,7 @@ const { pdf } = await createInvoicePdf(xml, { language: "en" }) // or "de"
 
 The pages show what the XML contains, including fields beleglint has no label for; these appear under "Further information" with their technical name. Left out are the identifiers of the format and the business process, which are for programs, and the content of attached files, of which only the name is shown. To add your logo and colour, choose a [layout](#layout-logo-and-colour). For a design of your own, create the PDF yourself and use `embedInvoice`.
 
-To do this without code, open the invoice in the [viewer](/viewer) and choose “Create a ZUGFeRD PDF”. It is drawn in your browser and not uploaded. The [desktop app](/#desktop) can do it from version 0.3.0, also with your own PDF.
+To do this without code, open the invoice in the [viewer](/viewer) and choose “Create a ZUGFeRD PDF”. It is drawn in your browser and not uploaded. The [desktop app](/#desktop) can do it from version 0.3.0, also with your own PDF. From version 0.4.0, it draws the invoices you write there with your logo and colour, and shows a preview.
 
 The built-in font, Noto Sans, has the Latin, Greek and Cyrillic letters of the European languages. For others, such as Vietnamese or Chinese, pass your own TrueType fonts as `fonts: { regular, bold }`. It also lacks some signs, such as `≥`, `→` and emoji. Arabic, Hebrew, Thai and Indian scripts are not supported. A character that cannot be shown is an error, never an empty box.
 

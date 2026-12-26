@@ -1,7 +1,7 @@
 // ZUGFeRD PDFs of a draft or of an invoice someone else wrote. Runs in the engine process.
 // Converting from UBL, and what it may change, is the same code as in the viewer on the website.
 import type { Report } from "beleglint"
-import { embedInvoice, PdfConformanceError, PdfInputError } from "beleglint/pdf"
+import { embedInvoice, PdfConformanceError, type PdfDesign, PdfInputError } from "beleglint/pdf"
 import { readInvoice, type ReadResult } from "beleglint/read"
 import { convertInvoice } from "@beleglint/docs/src/components/viewer/convert.ts"
 import { paymentFacts, type Topic } from "@beleglint/docs/src/components/viewer/payment.ts"
@@ -9,13 +9,13 @@ import { drawPdf } from "@beleglint/docs/src/components/viewer/pdf.ts"
 import { withoutInvisible } from "@beleglint/docs/src/components/viewer/untrusted.ts"
 import type { CheckResult, NoPdf, OpenQuestion, PreparedPdf, WrittenPdf } from "../shared/types.ts"
 
-/** Where the pages come from: drawn in a language, or those of a PDF. */
-export type PageSource = { readonly language: "de" | "en" } | { readonly pdf: Uint8Array }
+/** Where the pages come from: drawn in a language, or those of a PDF. The design is only for invoices of the user. */
+export type PageSource = { readonly language: "de" | "en"; readonly design?: PdfDesign } | { readonly pdf: Uint8Array }
 
-/** The invoice must be CII and follow the rules; that is for the caller to check. */
+/** The invoice must be CII and follow the rules; that is for the caller to check. Throws a `PdfDesignError` if the design cannot be used. */
 export const writePdf = async (xml: Uint8Array | string, pages: PageSource, specificationId?: string): Promise<WrittenPdf | NoPdf> => {
   if ("language" in pages) {
-    const drawn = await drawPdf(xml, pages.language, specificationId)
+    const drawn = await drawPdf(xml, pages.language, specificationId, pages.design)
     return "refusal" in drawn ? { status: "refused", refusal: drawn.refusal } : { status: "written", pdf: drawn.pdf, changes: [], warnings: [] }
   }
   try {

@@ -1,7 +1,7 @@
 // What the window and the main process say to each other.
 import type { Report, RuleSet, ValidateOptions } from "beleglint"
 import type { InvoiceIssue, InvoiceTotals } from "beleglint/create"
-import type { PdfInputError, PdfProblem } from "beleglint/pdf"
+import type { PdfDesign, PdfInputError, PdfProblem } from "beleglint/pdf"
 import type { Difference } from "beleglint/read"
 import type { Topic } from "@beleglint/docs/src/components/viewer/payment.ts"
 import type { Refusal } from "@beleglint/docs/src/components/viewer/pdf.ts"
@@ -38,8 +38,29 @@ export interface Failed {
   readonly message: string
 }
 
+/** How the pages of the user's own invoices look. The logo is a data URL. */
+export interface Design extends PdfDesign {
+  readonly logo?: string
+}
+/** A setting cannot be used, such as a footer text with characters that the font lacks. */
+export interface BadDesign {
+  readonly status: "design"
+  readonly setting: string
+  readonly message: string
+}
+export type LogoResult = { readonly status: "picked"; readonly logo: string } | { readonly status: "cancelled" } | BadDesign | Failed
+
+/** The pages of a draft as they would be saved. Nothing is checked. */
+export type PagesPreview =
+  | { readonly status: "drawn"; readonly pdf: Uint8Array; /** Required details are missing, which the pages show as "…". */ readonly hasGaps: boolean }
+  /** So much is missing or wrong that there are no pages. */
+  | { readonly status: "incomplete" }
+  | { readonly status: "refused"; readonly refusal: Refusal }
+  | BadDesign
+  | Failed
+
 /** How a new invoice is saved. `pages` is the path of a PDF of the user. */
-export type Format = { readonly syntax: Syntax } | { readonly language: Locale } | { readonly pages: string }
+export type Format = { readonly syntax: Syntax } | { readonly language: Locale; readonly design: Design } | { readonly pages: string }
 
 export interface WrittenPdf {
   readonly status: "written"
@@ -97,6 +118,7 @@ export type SaveResult =
   | Exclude<FileResult, { status: "saved" }>
   | Rejected
   | NoPdf
+  | BadDesign
 
 /** Totals of the lines that are complete so far. */
 export interface Preview {
@@ -138,6 +160,12 @@ export interface Api {
   readonly preview: (draft: Draft) => Promise<Preview>
   /** Checks the draft and asks where to save it. */
   readonly save: (draft: Draft, format: Format, locale: Locale) => Promise<SaveResult>
+  /** How drawn pages look, as kept on this computer. */
+  readonly design: () => Promise<Design>
+  readonly setDesign: (design: Design) => Promise<void>
+  /** Asks for a picture and makes sure that it can be the logo. */
+  readonly pickLogo: () => Promise<LogoResult>
+  readonly previewPages: (draft: Draft, language: Locale, design: Design) => Promise<PagesPreview>
   /** Asks for the PDF whose pages an invoice gets. */
   readonly pickPages: () => Promise<string | undefined>
   /** Makes a ZUGFeRD PDF from an XML invoice, without saving it. */
