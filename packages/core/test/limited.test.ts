@@ -1,4 +1,7 @@
 // What a report has room for. xml-odd.test.ts says that it is enough for files made to break it.
+import { readdirSync, readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { dirname, join } from "node:path"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { chunks, jsonOf } from "../src/cli/output.ts"
@@ -6,7 +9,7 @@ import { createInvoice } from "../src/create.ts"
 import * as Beleglint from "../src/effect.ts"
 import { parseDocument, treeOfDocument } from "../src/fast/documents.ts"
 import { createValidator, customRuleSet, InputError, validate } from "../src/index.ts"
-import { Kept, MAX_FINDINGS, MAX_LENGTH, Places, shorten } from "../src/limited.ts"
+import { Kept, MAX_FINDINGS, MAX_LENGTH, MAX_WITH_LIST, Places, shorten } from "../src/limited.ts"
 import { readInvoice } from "../src/read.ts"
 import { minimal } from "./helpers/invoices.ts"
 import { makePdf } from "./helpers/pdf.ts"
@@ -148,6 +151,44 @@ describe("a report", () => {
     const message = async (value: string) => (await validator.validate(inside(`<w xmlns="urn:x">${value}</w>`), { ruleSet: "own" })).findings[0]!.message
     expect(await message("y".repeat(1000))).toBe(`it is ${"y".repeat(1000)}!`)
     expect(await message("y".repeat(5000))).toBe(`it is ${"y".repeat(1000)}…!`)
+  })
+
+  it("never cuts the list of elements that a schema expects", async () => {
+    // libxml2 lists up to 10. Whatever the schemas say about their order, no list is longer than that of the longest names.
+    const dir = join(dirname(createRequire(import.meta.url).resolve("@beleglint/rules/manifest.json")), "data")
+    const names = new Set<string>()
+    for (const f of readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".xsd"))) {
+      const xsd = readFileSync(join(dir, f), "utf8")
+      const namespace = /targetNamespace="([^"]*)"/.exec(xsd)?.[1] ?? ""
+      for (const [, name] of xsd.matchAll(/<(?:\w+:)?element\b[^>]*?\sname="([^"]*)"/g)) names.add(`{${namespace}}${name}`)
+    }
+    expect(names.size).toBeGreaterThan(1000)
+    const longest = [...names].sort((a, b) => b.length - a.length).slice(0, 10)
+    expect(`Element '${longest[0]}': This element is not expected. Expected is one of ( ${longest.join(", ")}, ... ).`.length).toBeLessThan(MAX_WITH_LIST / 1.5)
+
+    const profile = (id: string) => cii.replace(/(<ram:GuidelineSpecifiedDocumentContextParameter>\s*<ram:ID>)[^<]*/, `$1${id}`)
+    const profiles = ["urn:factur-x.eu:1p0:minimum", "urn:factur-x.eu:1p0:basicwl", "urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:basic", "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended"]
+    let most = 0
+    for (const xml of [ubl, cii, ...profiles.map(profile)]) {
+      // Something unexpected before and after each element.
+      const places = [...xml.matchAll(/(?<=>)\s*(?=<\/?\w+:)/g)].map((m) => m.index).slice(1)
+      for (const at of places) {
+        const { findings } = await validate(`${xml.slice(0, at)}<unexpected/>${xml.slice(at)}`).catch(() => ({ findings: [] }))
+        for (const { message } of findings.filter((f) => f.message.includes("Expected is"))) {
+          expect(message).toMatch(/ \)\.$/)
+          most = Math.max(most, message.length)
+        }
+      }
+    }
+    expect(most).toBeGreaterThan(1200)
+  })
+
+  it("accepts a CDATA section without text between elements, and reports one with text once", async () => {
+    for (const [xml, tag] of [[ubl, "cbc:DocumentCurrencyCode"], [cii, "ram:InvoiceCurrencyCode"]] as const) {
+      const errors = async (s: string) => (await validate(xml.replace(`<${tag}`, () => `${s}<${tag}`))).findings.filter((f) => f.severity === "error").length
+      for (const s of ["<![CDATA[]]>", "<![CDATA[ ]]>", "<![CDATA[\n]]>"]) expect(await errors(s), s).toBe(0)
+      for (const s of ["x<![CDATA[]]>", "<![CDATA[ ]]>x", "x<![CDATA[y]]>z"]) expect(await errors(s), s).toBe(1)
+    }
   })
 
   it("has neither field if nothing is left out", async () => {

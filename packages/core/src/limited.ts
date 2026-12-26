@@ -22,6 +22,13 @@ export const shorten = (text: string, max = MAX_TEXT): string => {
   const end = last >= 0xd800 && last <= 0xdbff ? max - 1 : max // no half characters
   return own(text.slice(0, end)) + "…"
 }
+/**
+ * Of a schema error that lists the elements that are expected instead, up to 10. The list comes from the schema and
+ * must stay whole: such a message has at most 1,550 characters with the names in our schemas.
+ */
+export const MAX_WITH_LIST = 3000
+/** @param message an error of the schema check */
+export const shortenError = (message: string) => shorten(message, / Expected is (?:one of )?\( /.test(message) ? MAX_WITH_LIST : MAX_TEXT)
 /** V8 keeps the whole text for a part of it. Joined and cut again, it is a text of its own. */
 const own = (part: string) => ` ${part}`.slice(1)
 

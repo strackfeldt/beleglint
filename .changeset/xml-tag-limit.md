@@ -8,3 +8,4 @@
 - Names may have 10,000 characters, elements may be nested 256 deep and have 50,000 attributes each. An invoice beyond a limit is an `InputError` that says which one.
 - A report has at most 100,000 findings with 50 million characters in all. The new field `omittedFindings` says how many are left out. `valid`, `complete` and `counts` follow from all of them.
 - Unusually long values, names and paths are shortened in messages and locations, with "…" in their place. Findings of ordinary invoices do not change.
+- An empty or blank CDATA section between elements, such as `<![CDATA[]]>`, is accepted, as by the KoSIT validator. Before, the invoice was rejected by mistake. With text beside it, the mistake is reported once, no longer twice.

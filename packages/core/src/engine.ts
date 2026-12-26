@@ -6,7 +6,7 @@ import { keys } from "./fast/xpath.ts"
 import { compileSchema, reachableFiles, schemaFiles, valueOfError, type FastSchema } from "./fast/xsd.ts"
 import { openSchema, openSchematron, type Image } from "./image/image.ts"
 import { libxml2, Missing } from "./lazy.ts"
-import { type Counts, Kept, MAX_PROBLEMS, noCounts, shorten } from "./limited.ts"
+import { type Counts, Kept, MAX_PROBLEMS, noCounts, shorten, shortenError } from "./limited.ts"
 import type { XsdValidator } from "./libxml2.ts"
 import type { EngineProblem, Finding, Flag, RuleSet, SchematronStep, Severity, StepReport, XsdStep } from "./types.ts"
 import { stepKey } from "./checksum.ts"
@@ -191,7 +191,7 @@ export const runRuleSet = (compiled: CompiledRuleSet, bytes: Uint8Array, doc: Do
       let found = 0
       schemaErrors(c, treeOfDocument(doc), bytes, doc, (message, line) => {
         found++
-        kept.add(severity, () => ({ ruleId: "XSD", severity, declared: "error", message: shorten(message), ...(line ? { line } : {}), step: c.step.name }))
+        kept.add(severity, () => ({ ruleId: "XSD", severity, declared: "error", message: shortenError(message), ...(line ? { line } : {}), step: c.step.name }))
       })
       counts[severity] += found
       const failed = found > 0
