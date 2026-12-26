@@ -5,7 +5,7 @@
 [English](README.md) · **Deutsch**
 
 Prüfe XRechnung, ZUGFeRD, Factur-X und andere E-Rechnungen nach EN 16931 in TypeScript, und erstelle
-XRechnungen. beleglint kommt bei allen mehr als 5.000 Testrechnungen für EN 16931 und XRechnung zum selben Ergebnis wie der offizielle
+XRechnungen, die der offizielle KoSIT-Validator akzeptiert, auch als ZUGFeRD-PDF. beleglint kommt bei allen mehr als 5.000 Testrechnungen für EN 16931 und XRechnung zum selben Ergebnis wie der offizielle
 KoSIT-Validator. Läuft in Node, im Browser und in Cloudflare Workers. Ohne Java. MIT.
 
 **[Im Browser ausprobieren](https://beleglint.tstr.app/de)** · [Dokumentation](https://beleglint.tstr.app/de/docs) ·

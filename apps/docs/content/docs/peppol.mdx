@@ -3,7 +3,9 @@ title: Peppol
 description: Check Peppol BIS Billing 3 invoices with the rules of OpenPeppol.
 ---
 
-beleglint checks Peppol BIS Billing 3 invoices and credit notes in UBL. The rules are not part of beleglint: you download them from OpenPeppol, or let beleglint do it. It never does so unless you ask.
+beleglint checks Peppol BIS Billing 3 invoices and credit notes in UBL. The rules are not part of beleglint: you download them from OpenPeppol, or let beleglint do it. It never does so unless you ask. You need beleglint 0.7.0 or later.
+
+This works on the command line and in JavaScript. The checker on this website, the desktop app and the [server](/docs/server) do not use these rules and refuse Peppol invoices.
 
 The rules come from OpenPeppol, and OpenPeppol's terms apply to them. You find them in the [statement of copyright](https://docs.peppol.eu/poacc/billing/3.0/bis/) of the specification.
 
@@ -73,6 +75,8 @@ In EN 16931 version 1.3.17, which belongs to Peppol 3.1.0, two messages do not d
 
 - [UBL-SR-25](/rules/UBL-SR-25) also fires if the delivery party has no name: a `DeliveryParty` needs exactly one.
 - [UBL-SR-59](/rules/UBL-SR-59) is not about the branch of the bank: a `PayeeFinancialAccount` needs exactly one `ID`, for example the IBAN.
+
+beleglint cannot [create](/docs/create) Peppol invoices.
 
 Not checked:
 

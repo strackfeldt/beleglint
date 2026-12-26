@@ -15,7 +15,7 @@ import { HandOverLink } from "@/components/hand-over-link"
 import { handOver, takeOver } from "@/lib/hand-over"
 import { localize, type Locale } from "@/lib/i18n"
 import { invoiceCheck } from "./check-invoice"
-import { Convert } from "./convert-panel"
+import { checkErrorText, Convert } from "./convert-panel"
 import { InvoiceView } from "./invoice-view"
 import { paymentFacts } from "./payment"
 import { readFile } from "./read-file"
@@ -65,7 +65,7 @@ export function Viewer({ locale }: { locale: Locale }) {
       const r = await validator.current!.check(opened.bytes, signal)
       if (!r || signal.aborted) return
       if (r === "stalled") return setCheck({ error: t.checkStalled })
-      setCheck(r.ok && "report" in r ? { report: r.report } : { error: !r.ok && r.error.kind === "NoMatchingRuleSet" ? t.noRuleSet : checkerText[locale].error(r.ok ? { kind: "other", message: "Unexpected answer" } : r.error) })
+      setCheck(r.ok && "report" in r ? { report: r.report } : { error: checkErrorText(r.ok ? { kind: "other", message: "Unexpected answer" } : r.error, locale) })
     },
     [locale, t],
   )

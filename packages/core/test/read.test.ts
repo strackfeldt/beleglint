@@ -134,6 +134,35 @@ const marked = (xml: string, index: number) => {
   return xml.replace(/>([^<>]*[^<>\s][^<>]*)<\/|(\s(?!xmlns|xsi:|version|encoding|standalone)[\w:]+=")([^"]*)"/g, (all, text, attribute) => (i++ !== index ? all : text !== undefined ? ">MARK</" : `${attribute}MARK"`))
 }
 
+describe("several prices in a line of EXTENDED", () => {
+  const price = (name: string, amount: string, type = "") => `<ram:${name}>${type && `<ram:TypeCode>${type}</ram:TypeCode>`}<ram:ChargeAmount>${amount}</ram:ChargeAmount></ram:${name}>`
+  const [net, gross] = ["NetPriceProductTradePrice", "GrossPriceProductTradePrice"]
+  const applied = new RegExp(`<ram:${net}>[^]*?</ram:${net}>`)
+
+  it("reads the one without a type, wherever it is, and reports the others", async () => {
+    const xml = await write(minimal, "cii")
+    const { invoice } = await readInvoice(xml)
+    const others = price(gross, "150.00", "AAL") + price(net, "120.00", "AAK")
+    for (const to of [`${others}$&`, `$&${others}`]) {
+      const result = await readInvoice(xml.replace(applied, to))
+      expect(result.invoice).toEqual(invoice)
+      expect(result.unmapped.map((u) => [u.value, u.reason]).sort()).toEqual([["120.00", "no-field"], ["150.00", "no-field"], ["AAK", "no-field"], ["AAL", "no-field"]])
+    }
+  })
+
+  it("does not take one with a type for the price", async () => {
+    const { invoice, unmapped } = await readInvoice((await write(minimal, "cii")).replace(applied, price(net, "120.00", "AAK")))
+    expect(invoice.lines[0]).not.toHaveProperty("unitPrice")
+    expect(unmapped.map((u) => u.value)).toEqual(["AAK", "120.00"])
+  })
+
+  it("does not choose between two without a type", async () => {
+    const { invoice, unmapped } = await readInvoice((await write(minimal, "cii")).replace(applied, `$&${price(net, "120.00")}`))
+    expect(invoice.lines[0]).not.toHaveProperty("unitPrice")
+    expect(unmapped.map((u) => u.reason)).toEqual(expect.arrayContaining(["repeated", "repeated"]))
+  })
+})
+
 describe("unmapped content", () => {
   it("lets no value of a document disappear, wherever it is", async () => {
     const documents = [fixture("en16931.ubl.xml"), fixture("xrechnung.cii.xml"), ...(await Promise.all([full, directDebit, card, cash, { ...full, typeCode: "381" }].flatMap((i) => SYNTAXES.map((s) => write(i, s)))))]

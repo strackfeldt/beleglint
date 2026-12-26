@@ -4,7 +4,8 @@
 //   node scripts/sync.ts --verify   offline: check every file in data/ against manifest.json
 //   node scripts/sync.ts --check    exit 10 if upstream has releases the manifest does not cover
 //   node scripts/sync.ts --news     print upstream releases that a sync does not handle, as title<TAB>text
-//   node scripts/sync.ts --corpus   download only the conformance corpus, at the versions in manifest.json
+//   node scripts/sync.ts --corpus   check the conformance corpus against its checksum in packages/conformance/corpus.json,
+//                                   and download it if it differs, at the versions in manifest.json
 //
 // Sources (all GitHub releases, verified against GitHub's SHA-256 asset digests):
 //   itplr-kosit/validator-configuration-xrechnung  → scenarios.xml + XSDs (+ LICENSE, NOTICE)
@@ -31,6 +32,8 @@ import { parseXmlDocument, type Element } from "slimdom"
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
 const DATA = join(ROOT, "data")
 const CORPUS = join(ROOT, "../conformance/corpus")
+/** The checksum of the corpus, apart from the manifest because that is published. */
+const CORPUS_CHECKSUM = join(ROOT, "../conformance/corpus.json")
 const MANIFEST = join(ROOT, "manifest.json")
 const POLICY = JSON.parse(readFileSync(join(ROOT, "policy.json"), "utf8")) as Policy
 
@@ -160,6 +163,18 @@ const writeCorpus = (relPath: string, bytes: Uint8Array) => {
   const abs = join(CORPUS, relPath)
   mkdirSync(dirname(abs), { recursive: true })
   writeFileSync(abs, bytes)
+}
+
+/** One checksum for the names and the content of all files. Some file systems store an ü as two characters. */
+const checksumOfCorpus = (): { readonly files: number; readonly sha256: string } => {
+  const files = existsSync(CORPUS)
+    ? readdirSync(CORPUS, { recursive: true, withFileTypes: true })
+        .filter((e) => !e.isDirectory())
+        .map((e) => join(e.parentPath, e.name))
+        .map((file) => `${relative(CORPUS, file).replaceAll("\\", "/").normalize("NFC")}\t${sha256(readFileSync(file))}\n`)
+        .sort()
+    : []
+  return { files: files.length, sha256: sha256(new TextEncoder().encode(files.join(""))) }
 }
 
 const text = (b: Uint8Array) => new TextDecoder().decode(b)
@@ -521,8 +536,11 @@ const syncCorpus = async (ts: Release, en: Release, samples: Source): Promise<So
   ]
 }
 
-/** --corpus: download only the test corpora, at the versions pinned in manifest.json (for CI). */
+/** --corpus: download only the test corpora, at the versions pinned in manifest.json, unless they are there (for CI). */
 const corpusOnly = async () => {
+  const expected = (JSON.parse(readFileSync(CORPUS_CHECKSUM, "utf8")) as { sha256: string }).sha256
+  const before = checksumOfCorpus()
+  if (before.sha256 === expected) return console.log(`corpus: ${before.files} files match corpus.json`)
   const manifest = JSON.parse(readFileSync(MANIFEST, "utf8")) as { sources: Source[] }
   const pinned = (repo: string) => manifest.sources.filter((s) => s.repo === repo).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))[0]
   const ts = pinned(REPOS.testsuite)
@@ -531,6 +549,8 @@ const corpusOnly = async () => {
   if (!ts || !en || !samples) throw new Error("manifest.json lacks test suite / EN 16931 / Mustang sources")
   const [a, b] = await Promise.all([ts, en].map((s) => gh<Release>(`repos/${s.repo}/releases/tags/${s.tag}`)))
   await syncCorpus(a!, b!, samples)
+  const now = checksumOfCorpus()
+  if (now.sha256 !== expected) throw new Error(`corpus: the ${now.files} downloaded files do not match corpus.json: expected ${expected}, got ${now.sha256}`)
   console.log(`corpus: ${[ts, en, samples].map((s) => `${s.repo}@${s.tag}`).join(", ")}`)
 }
 
@@ -673,6 +693,7 @@ const main = async () => {
 
   // Test corpora for packages/conformance (not part of the npm package).
   sources.push(...(await syncCorpus(tsReleases[0]!, enReleases[0]!, await zugferdSamplesCommit(zugferd.version))))
+  writeFileSync(CORPUS_CHECKSUM, JSON.stringify(checksumOfCorpus(), null, 2) + "\n")
 
   // Stable ordering for reviewable diffs.
   ruleSets.sort((a, b) => a.id.localeCompare(b.id) || b.validFrom.localeCompare(a.validFrom) || b.releasedAt.localeCompare(a.releasedAt))

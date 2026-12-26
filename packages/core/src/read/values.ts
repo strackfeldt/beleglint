@@ -179,8 +179,13 @@ export const adjustment = (at: { readonly amount: At; readonly percent: At; read
 }
 
 const HAS_RATE = (category: string) => !isCategory(category) || CATEGORIES[category] === "rate"
+/** The VAT of an entry, with any code that the document states. */
+interface StatedVat {
+  readonly category?: string | undefined
+  readonly rate?: string | undefined
+}
 /** What a VAT entry is about; undefined if the document does not say. */
-const kindOfVat = ({ category, rate }: { readonly category?: string; readonly rate?: string }): string | undefined => {
+const kindOfVat = ({ category, rate }: StatedVat): string | undefined => {
   if (category === undefined) return undefined
   if (!HAS_RATE(category)) return category
   return rate === undefined || rate.length > MAX_DIGITS ? undefined : `${category} ${normalise(rate)}`
@@ -194,7 +199,7 @@ const kindOfVat = ({ category, rate }: { readonly category?: string; readonly ra
  * Without split payment, the categories must say that there is none. The stated amount is in the
  * totals in any case.
  */
-export const prepaidAmount = ({ prepaid, vat: total, gross, rounding, due }: Omit<StatedTotals, "lines" | "vatBreakdown">, breakdown: StatedTotals["vatBreakdown"], parts: ReadonlyArray<{ readonly vat?: ReceivedVat | undefined }>): string | undefined => {
+export const prepaidAmount = ({ prepaid, vat: total, gross, rounding, due }: Omit<StatedTotals, "lines" | "vatBreakdown">, breakdown: StatedTotals["vatBreakdown"], parts: ReadonlyArray<{ readonly vat?: StatedVat | undefined }>): string | undefined => {
   if (prepaid === undefined) return undefined
   const split = breakdown.filter((entry) => entry.category === "B")
   if (!split.length) {
