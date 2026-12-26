@@ -1,7 +1,7 @@
 {
   "name": "@beleglint/desktop",
   "productName": "beleglint",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Check and create e-invoices on your own computer, by hand or with an AI assistant.",
   "homepage": "https://beleglint.tstr.app",

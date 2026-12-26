@@ -1,6 +1,6 @@
 {
   "name": "@beleglint/server",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Check and create e-invoices over HTTP, on your own server.",
   "homepage": "https://beleglint.tstr.app/docs/server",
