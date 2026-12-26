@@ -499,8 +499,12 @@ export const compileSchema = (source: SchemaSource): FastSchema => {
   const isKnownLocation = (t: Tree): boolean => {
     for (let a = 2; a < 2 + t.attrs[1]!; a++) {
       if (t.name[a] !== XSI_LOCATION) continue
-      const parts = t.value(a).split(/[ \t\n]+/).filter((p) => p !== "")
-      if (parts.length % 2 !== 0 || parts.some((p, i) => i % 2 === 0 && !source.knows(p))) return false
+      let isNamespace = true
+      for (const [part] of t.value(a).matchAll(/[^ \t\n]+/g)) {
+        if (isNamespace && !source.knows(part)) return false
+        isNamespace = !isNamespace
+      }
+      if (!isNamespace) return false
     }
     return true
   }

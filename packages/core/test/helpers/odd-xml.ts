@@ -90,6 +90,41 @@ export const crowded: Readonly<Record<string, () => string>> = {
   "very many different wrong dates": () => references(100_000, (i) => `<cbc:ID>1</cbc:ID><cbc:IssueDate> 2026-02-30${i} </cbc:IssueDate>`),
 }
 
+/** As much as may be in a PDF, of the same few characters. */
+const fill = (unit: string) => unit.repeat(Math.floor(99_000_000 / Buffer.byteLength(unit)))
+const note = (text: string) => ubl.replace("<cbc:DocumentCurrencyCode", (tag) => `<cbc:Note>${text}</cbc:Note>${tag}`)
+const attribute = (value: string) => ubl.replace("<cbc:ID>", `<cbc:ID schemeURI="${value}">`)
+/** "é" is left to the full parser, and a namespace that is no URI makes libxml2 read the document written anew. */
+const full = (xml: string) => xml.replace("<cbc:DocumentCurrencyCode", (tag) => `<é/>${tag}`)
+const rewritten = (xml: string) => xml.replace(/<(?:\w+:)?Invoice\b/, (tag) => `${tag} xmlns:odd="a b ["`)
+const category = (id: string) => ubl.replace(/(<cac:TaxCategory>\s*<cbc:ID>)[^<]*/, (_, tag: string) => tag + id)
+
+/** One value of 100 MB in which something has to be done at every character. The memory may only depend on its size. */
+export const monotonous: Readonly<Record<string, () => string | Uint8Array>> = {
+  "a text of line breaks": () => note(fill("\r\n")),
+  "a text of old line breaks": () => note(fill("\r")),
+  "a CDATA section of line breaks": () => note(`<![CDATA[${fill("\r\n")}]]>`),
+  "a comment of line breaks": () => note(`<!--${fill("\r\n")}-->`),
+  "an attribute of line breaks": () => attribute(fill("\r\n")),
+  "an attribute of tabs": () => attribute(fill("\t")),
+  "white space between elements": () => ubl.replace("<cbc:DocumentCurrencyCode", (tag) => fill("\r\n") + tag),
+  "an XML declaration of line breaks": () => ubl.replace(/^<\?xml[^>]*>/, () => `<?xml version="1.0"${fill("\r\n")}encoding="ISO-8859-1"?>`),
+  "control characters in ISO-8859-1": () => Buffer.from(note("\u0085".repeat(99_000_000)).replace(/^<\?xml[^>]*>/, '<?xml version="1.0" encoding="ISO-8859-1"?>'), "latin1"),
+  "a code of spaces": () => category(`S${fill("a  ")}`),
+  "a code with spaces behind it": () => category(`S${fill(" ")}`),
+  "a code of accented letters": () => category(fill("é ")),
+  "a code of emoji": () => category(fill("😀")),
+  "an IBAN of spaces": () => cii.replace(/(<ram:IBANID>)[^<]*/, (_, tag: string) => `${tag}DE${fill("a ")}`),
+  "payment terms of empty lines": () => cii.replace(/(<ram:Description>)[^<]*/, (_, tag: string) => tag + fill("\n")),
+  "schema locations": () => ubl.replace(/<(?:\w+:)?Invoice\b/, (tag) => `${tag} xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="${fill("urn:oasis:names:specification:ubl:schema:xsd:Invoice-2 x ")}"`),
+  "a text of line breaks, for the full parser": () => full(note(fill("\r\n"))),
+  "an attribute of line breaks, for the full parser": () => full(ubl).replace("<é", () => `<é a="${fill("\n")}"`),
+  "a text of line breaks in a file that is cut off": () => note(fill("\r\n")).slice(0, -20),
+  "a text of characters that XML writes differently, written anew": () => rewritten(note(`<![CDATA[${fill("<&")}]]>`)),
+  "a text of line breaks, written anew": () => rewritten(note(fill("\r\n"))),
+  "an attribute of quotes, written anew": () => rewritten(ubl.replace("<cbc:ID>", () => `<cbc:ID schemeURI='${fill('"')}'>`)),
+}
+
 /** Random XML from the same parts. The same seed gives the same one. */
 export const oddXml = (seed: number): string => {
   let state = seed

@@ -111,7 +111,7 @@ const checkPieces = (xml: string) => {
 }
 
 /** Behind the tag that begins here; 0 if it never ends. */
-const tagEnd = (xml: string, at: number): number => {
+export const tagEnd = (xml: string, at: number): number => {
   for (; at < xml.length; at++) {
     const c = xml.charCodeAt(at)
     if (c === 62 /* > */) return at + 1

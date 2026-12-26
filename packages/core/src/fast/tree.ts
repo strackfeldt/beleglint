@@ -5,6 +5,7 @@
 // parseTree reads the XML that invoices consist of. It never reports an error: whatever it does not
 // read with certainty (malformed input, DOCTYPE, unusual names) yields undefined
 // and is left to the full parser in xml.ts, whose result treeOf turns into the same table.
+import { lineBreaks, withSpaces } from "./text.ts"
 import type { Attr, Document, Element, Node } from "../dom.ts"
 import { checkAttributes, checkName, checkTags, countInText } from "../xml-limits.ts"
 
@@ -240,7 +241,7 @@ export const decodeText = (s: string) =>
     : s.replace(/&(?:#x([0-9a-fA-F]+)|#([0-9]+)|([a-z]+));/g, (_, hex, dec, name) => (name ? ENTITIES[name]! : String.fromCodePoint(hex ? parseInt(hex, 16) : parseInt(dec, 10))))
 
 /** An attribute's value: white space becomes spaces, unless it is written as a reference. */
-export const attributeValue = (s: string) => decodeText(s.replace(/[\t\n]/g, " "))
+export const attributeValue = (s: string) => decodeText(withSpaces(s))
 
 const REFERENCE = /&(?:#x([0-9a-fA-F]{1,6})|#([0-9]{1,7})|lt|gt|amp|quot|apos);/y
 const checkReferences = (s: string, at: number, end: number): boolean => {
@@ -338,7 +339,7 @@ const namespaceOf = (scope: Scope | undefined, prefix: string): string | undefin
 export const parseTree = (xml: string, maxTags = Infinity): Tree | undefined => {
   let s = xml
   if (INVALID.test(s) || (SURROGATE.test(s) && LONE_SURROGATE.test(s))) return undefined
-  if (s.indexOf("\r") >= 0) s = s.replace(/\r\n?/g, "\n")
+  s = lineBreaks(s)
   const length = s.length
   let encoding: string | undefined
   let i = 0

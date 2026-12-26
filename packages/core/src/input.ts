@@ -1,6 +1,7 @@
 // Turning user input (string / bytes; XML or PDF) into bytes + a parsed document. Pure.
 import type { Document } from "./dom.ts"
 import { parseDocument } from "./fast/documents.ts"
+import { lineBreaks } from "./fast/text.ts"
 import { declaredEncoding, decodeXml, isUtf8 } from "./encoding.ts"
 import { Missing, xmlParser } from "./lazy.ts"
 import { shorten } from "./limited.ts"
@@ -33,7 +34,7 @@ export class UnreadableError extends Error {
 const VALUE = (v: string) => `[ \\t\\r\\n]*=[ \\t\\r\\n]*(?:"(?:${v})"|'(?:${v})')`
 const DECLARATION = new RegExp(`^<\\?xml[ \\t\\r\\n]+version${VALUE("1\\.0")}(?:[ \\t\\r\\n]+encoding${VALUE("[A-Za-z][A-Za-z0-9._-]*")})?(?:[ \\t\\r\\n]+standalone${VALUE("yes|no")})?[ \\t\\r\\n]*\\?>`)
 /** The document as UTF-8, for libxml2. Every line stays where it is; a wrong declaration is left for the parser to report. */
-const plain = (xml: string): string => xml.replace(DECLARATION, (d) => `<?xml version="1.0" encoding="UTF-8"?>${"\n".repeat(d.split(/\r\n?|\n/).length - 1)}`)
+const plain = (xml: string): string => xml.replace(DECLARATION, (d) => `<?xml version="1.0" encoding="UTF-8"?>${"\n".repeat(lineBreaks(d).match(/\n+/g)?.reduce((n, all) => n + all.length, 0) ?? 0)}`)
 
 /** What begins like XML is XML, even if it mentions "%PDF-" where a PDF may have it. */
 export const isPdfInput = (bytes: Uint8Array): boolean => {

@@ -24,7 +24,7 @@ const read = (file: Uint8Array | string) =>
     for (const _ of jsonOf(result));
     return "ok"
   }, refused)
-const run = { pdf, xml, small: xml, read }[process.argv[2]!] as (file: Uint8Array | string) => Promise<string>
+const run = { pdf, xml, small: xml, read, full: xml, fullRead: read }[process.argv[2]!] as (file: Uint8Array | string) => Promise<string>
 
 process.on("message", (file: Uint8Array | string) => {
   // What earlier files left behind does not count for this one.
