@@ -36,14 +36,20 @@ export const inParts = (s: string, change: (part: string) => string, mayEnd: (s:
 }
 
 /** Not between the two halves of a character. */
-const isWhole = (s: string, at: number) => (s.charCodeAt(at) & 0xfc00) !== 0xdc00
+export const isWhole = (s: string, at: number) => (s.charCodeAt(at) & 0xfc00) !== 0xdc00
 
 /** With spaces instead of tabs and line breaks. */
 export const withSpaces = (s: string): string => (/[\t\n]/.test(s) ? inParts(s, (part) => part.split("\t").join(" ").split("\n").join(" ")) : s)
 
-/** Characters of a text that is being changed, and room for each to become three. */
-const codes = new Uint16Array(3 * PART + 3)
-const ascii = new Uint8Array(codes.length)
+/** Characters of a text that is being changed. */
+let codes = new Uint16Array(0)
+let ascii = new Uint8Array(0)
+/** Only as large as needed, which is little for most invoices. */
+const makeRoom = (length: number) => {
+  if (length <= codes.length) return
+  codes = new Uint16Array(Math.max(1000, 2 * length))
+  ascii = new Uint8Array(codes.length)
+}
 const decoder = new TextDecoder()
 /** At most about 10,000 at once. `...` would take far longer. */
 export const fromCodes = (codes: Uint8Array | Uint16Array): string => String.fromCharCode.apply(null, codes as unknown as number[])
@@ -61,6 +67,8 @@ const textOf = (length: number): string => {
 export const lineBreaks = (s: string): string => (s.indexOf("\r") < 0 ? s : inParts(s, (part) => part.split("\r\n").join("\n").split("\r").join("\n"), (s, at) => s.charCodeAt(at) !== 10))
 
 const singleSpaces = (s: string): string => {
+  // A part may be longer, but only by white space, of which one is left.
+  makeRoom(Math.min(s.length, PART + 1))
   let length = 0
   let wasBlank = false
   for (let i = 0; i < s.length; i++) {
@@ -189,13 +197,15 @@ export const isXmlName = (name: string): boolean => {
   return xmlName.test(name)
 }
 
+const OTHER = 1
 /** Only ASCII is left to JavaScript, whose tables change with its version. */
 const mapping = (runs: string, longer: string, change: (s: string) => string) => {
-  /** What becomes of a character; 0 if that, or the character itself, takes more than one place. */
+  /** What becomes of a character: 0 if it stays, and OTHER if that takes more than one place. */
   let single: Uint16Array | undefined
   const others = new Map<number, string>()
   const read = () => {
-    const out = Uint16Array.from({ length: 0x10000 }, (_, c) => (c < 128 ? change(String.fromCharCode(c)).charCodeAt(0) : c >= 0xd800 && c < 0xdc00 ? 0 : c))
+    const out = new Uint16Array(0x10000)
+    for (let c = 0; c < 128; c++) out[c] = change(String.fromCharCode(c)).charCodeAt(0)
     const numbers = (s: string) => s.split(" ").filter(Boolean).map((r) => r.split(",").map((n) => parseInt(n, 36)))
     let from = 0
     for (const [gap, count, step, by] of numbers(runs)) {
@@ -204,22 +214,24 @@ const mapping = (runs: string, longer: string, change: (s: string) => string) =>
         if (c < 128) continue
         if (c < 0x10000 && c + by! < 0x10000) out[c] = c + by!
         else others.set(c, String.fromCodePoint(c + by!))
-        if (others.has(c) && c < 0x10000) out[c] = 0
+        if (others.has(c) && c < 0x10000) out[c] = OTHER
       }
     }
     for (const [c, ...to] of numbers(longer)) {
       others.set(c!, String.fromCodePoint(...to))
-      if (c! < 0x10000) out[c!] = 0
+      if (c! < 0x10000) out[c!] = OTHER
     }
     return out
   }
   const changed = (part: string): string => {
+    // A character becomes up to three.
+    makeRoom(3 * part.length)
     let length = 0
     for (let i = 0; i < part.length; i++) {
       const c = part.charCodeAt(i)
       const to = single![c]!
-      if (to !== 0 || c === 0) {
-        codes[length++] = to
+      if (to !== OTHER && (c & 0xfc00) !== 0xd800) {
+        codes[length++] = to || c
         continue
       }
       const whole = part.codePointAt(i)!
@@ -316,7 +328,8 @@ export const split = (s: string, pattern: RegExp): string[] => {
   const out: string[] = []
   let at = 0
   for (const m of s.matchAll(pattern)) {
-    if (out.length >= MAX_PARTS) throw new TooManyPartsError()
+    // This one and the last.
+    if (out.length + 2 > MAX_PARTS) throw new TooManyPartsError()
     out.push(s.slice(at, m.index))
     at = m.index + m[0].length
   }

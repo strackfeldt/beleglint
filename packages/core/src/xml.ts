@@ -29,7 +29,8 @@ const withoutLongLines = (s: string): string => {
   let done = 0
   for (let at = s.indexOf("<"); at >= 0; at = s.indexOf("<", at)) {
     const close = s.startsWith("<!--", at) ? "-->" : s.startsWith("<![CDATA[", at) ? "]]>" : s.startsWith("<?", at) ? "?>" : undefined
-    const end = close ? s.indexOf(close, at + 2) + close.length : tagEnd(s, at)
+    // In a tag that never ends, Effect still reads the attributes.
+    const end = close ? s.indexOf(close, at + 2) + close.length : tagEnd(s, at) || s.length
     // Not well-formed.
     if (end <= at) break
     if (!close && end - at > LONG)

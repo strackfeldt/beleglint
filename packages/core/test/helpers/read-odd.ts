@@ -1,5 +1,6 @@
 // Runs in a process of its own: reads the PDFs it is sent, or validates or reads XML, and says how each one went.
-import { jsonOf } from "../../src/cli/output.ts"
+import { toJson } from "../../src/cli/commands.ts"
+import { chunks } from "../../src/cli/output.ts"
 import { InputError, NoMatchingRuleSet, validate } from "../../src/index.ts"
 import { extractInvoiceFromPdf } from "../../src/pdf/extract.ts"
 import { readInvoice } from "../../src/read.ts"
@@ -20,8 +21,8 @@ const xml = (file: Uint8Array | string) =>
   }, refused)
 const read = (file: Uint8Array | string) =>
   readInvoice(file).then((result) => {
-    // Everything is in it, so it can be too long for one text.
-    for (const _ of jsonOf(result));
+    // Everything is in it, so it can be too long for one text. The command line writes it like this.
+    for (const _ of chunks(toJson(result)));
     return "ok"
   }, refused)
 const run = { pdf, xml, small: xml, read, full: xml, fullRead: read }[process.argv[2]!] as (file: Uint8Array | string) => Promise<string>

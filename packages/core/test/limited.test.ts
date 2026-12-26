@@ -278,7 +278,7 @@ describe("readInvoice", () => {
 describe("JSON in pieces", () => {
   it("is what JSON.stringify writes", () => {
     const values = [1, null, "a\n\"", [], {}, [[]], { a: undefined }, [undefined, 1], { a: [], b: {}, c: [1, { d: "x", e: undefined, f: [2] }], "g\"": true }]
-    for (const value of [...values, values]) expect([...jsonOf(value)].join("")).toBe(JSON.stringify(value, null, 2))
+    for (const value of [...values, values, "a😀\n\"".repeat(500_001), { a: `x${"😀".repeat(1_000_001)}` }]) expect([...jsonOf(value)].join("")).toBe(JSON.stringify(value, null, 2))
   })
 
   it("comes in pieces of a useful size", () => {

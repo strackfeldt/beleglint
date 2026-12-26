@@ -34,7 +34,13 @@ export class UnreadableError extends Error {
 const VALUE = (v: string) => `[ \\t\\r\\n]*=[ \\t\\r\\n]*(?:"(?:${v})"|'(?:${v})')`
 const DECLARATION = new RegExp(`^<\\?xml[ \\t\\r\\n]+version${VALUE("1\\.0")}(?:[ \\t\\r\\n]+encoding${VALUE("[A-Za-z][A-Za-z0-9._-]*")})?(?:[ \\t\\r\\n]+standalone${VALUE("yes|no")})?[ \\t\\r\\n]*\\?>`)
 /** The document as UTF-8, for libxml2. Every line stays where it is; a wrong declaration is left for the parser to report. */
-const plain = (xml: string): string => xml.replace(DECLARATION, (d) => `<?xml version="1.0" encoding="UTF-8"?>${"\n".repeat(lineBreaks(d).match(/\n+/g)?.reduce((n, all) => n + all.length, 0) ?? 0)}`)
+const plain = (xml: string): string =>
+  xml.replace(DECLARATION, (d) => {
+    const s = lineBreaks(d)
+    let lines = 0
+    for (let at = s.indexOf("\n"); at >= 0; at = s.indexOf("\n", at + 1)) lines++
+    return `<?xml version="1.0" encoding="UTF-8"?>${"\n".repeat(lines)}`
+  })
 
 /** What begins like XML is XML, even if it mentions "%PDF-" where a PDF may have it. */
 export const isPdfInput = (bytes: Uint8Array): boolean => {

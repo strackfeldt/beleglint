@@ -63,6 +63,7 @@ describe("long texts", () => {
       for (const count of [10, 1_100_000]) {
         const error = (tail: string) => parseInput(`<a>${eol}<b c='1' d="${eol.repeat(count)}xy"${tail}`)
         expect(error("e='1'/></a>")).toEqual({ ok: false, error: `not well-formed XML: expected whitespace, ">" or "/>" at line ${count + 2}, column 4` })
+        expect(error("")).toEqual({ ok: false, error: `not well-formed XML: unterminated start tag at line 2, column 1` })
         expect(error(`/>${eol}${eol} </c>`)).toEqual({ ok: false, error: `not well-formed XML: end tag </c> does not match <a> at line ${count + 4}, column 2` })
       }
   })
@@ -93,8 +94,8 @@ describe("long texts", () => {
 
   it("of too many lines are not checked by the rule for payment terms, and the report says so", async () => {
     const terms = (lines: number) => fixture("xrechnung.cii.xml").replace(/(<ram:Description>)[^<]*/, (_, tag: string) => `${tag}${"\n".repeat(lines)}`)
-    expect((await validate(terms(999_000))).problems).toEqual([])
-    const report = await validate(terms(1_000_001))
+    expect((await validate(terms(999_999))).problems).toEqual([])
+    const report = await validate(terms(1_000_000))
     expect(report).toMatchObject({ valid: false, complete: false })
     expect(report.problems).toMatchObject([{ ruleId: "BR-DE-18", error: "the text has more than 1,000,000 lines or other parts that the rule looks at one by one" }])
   })

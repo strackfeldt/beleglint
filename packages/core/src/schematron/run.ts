@@ -201,12 +201,13 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks, severityOf
   /** The result of an assert's test; undefined if it raised an error. */
   function test(compiled: RuleProgram, i: number, rule: CompiledRule, row: Context): boolean | undefined {
     const result = attempt(compiled.test(i), row)
+    if (result !== undefined && !(result instanceof TooManyPartsError)) return result
+    // Not before: a rule makes its asserts when they are first asked for, which takes time.
     const a = rule.asserts[i]!
-    if (result instanceof TooManyPartsError) {
+    if (result) {
       problem({ expr: a.test, id: a.id, error: message(result) })
       return undefined
     }
-    if (result !== undefined) return result
     const { evaluateXPathToBoolean } = engine()
     try {
       return evaluateXPathToBoolean(a.expr, nodeOf(row), null, null, options)
