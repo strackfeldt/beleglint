@@ -981,6 +981,35 @@ describe("createInvoicePdf()", () => {
     expect(viewOf(parseXmlDocument(taxes), "en").lines[0]!.vat).toBe(`${expected.vat}\n7 %`)
   })
 
+  it("keeps other taxes apart from VAT", async () => {
+    const xml = await cii()
+    const tax = (type: string, rate: string, amounts = "", name = "ApplicableTradeTax") => `<ram:${name}>${amounts && `<ram:CalculatedAmount>7.00</ram:CalculatedAmount>`}<ram:TypeCode>${type}</ram:TypeCode>${amounts}<ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>${rate}</ram:RateApplicablePercent></ram:${name}>`
+    const basis = "<ram:BasisAmount>100.00</ram:BasisAmount>"
+    // The first tax of the first line, and the first one of the breakdown.
+    const inLine = (taxes: string) => xml.replace(/(<ram:SpecifiedLineTradeSettlement>)[^]*?(<ram:SpecifiedTradeSettlementLineMonetarySummation>)/, (_, start: string, end: string) => start + taxes + end)
+    const inHead = (taxes: string) => xml.replace(/(<ram:ApplicableHeaderTradeSettlement>(?:(?!<ram:ApplicableTradeTax>)[^])*)/, (start) => start + taxes)
+    for (const [language, name, rest] of [["en", "Other tax (ENV)", "Taxable amount: 100.00, Tax amount: 7.00"], ["de", "Andere Steuer (ENV)", "Nettobetrag: 100,00, Steuerbetrag: 7,00"]] as const) {
+      const view = (changed: string) => viewOf(parseXmlDocument(changed), language)
+      const plain = view(inLine(tax("VAT", "19"))).lines[0]!
+      expect(plain.vat).toBe("19 %")
+      for (const taxes of [[tax("VAT", "19"), tax("ENV", "7")], [tax("ENV", "7"), tax("vat", "19")]]) {
+        const line = view(inLine(taxes.join(""))).lines[0]!
+        expect(line.vat).toBe("19 %")
+        expect(line.details.filter((d) => !plain.details.includes(d))).toEqual([`${name}: 7 %`])
+      }
+      expect(view(inLine(tax("ENV", "7", basis))).lines[0]!.details).toContain(`${name}: 7 %, ${rest}`)
+
+      const before = view(xml)
+      const after = view(inHead(tax("ENV", "7", basis)))
+      const money = (s: string) => (language === "de" ? s.replace(".", ",") : s)
+      expect(after.vat).toEqual([{ rate: "7 %", taxable: money("100.00"), tax: money("7.00"), reason: name }, ...before.vat])
+      expect(after.sections).toEqual(before.sections)
+
+      const charge = `<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>true</udt:Indicator></ram:ChargeIndicator><ram:ActualAmount>5.00</ram:ActualAmount>${tax("ENV", "7", "", "CategoryTradeTax")}${tax("VAT", "19", "", "CategoryTradeTax")}</ram:SpecifiedTradeAllowanceCharge>`
+      expect(view(inHead(charge)).adjustments.map((a) => a[1])).toContain(`${name}: 7 %, 19 %`)
+    }
+  })
+
   it("shows what a price is for, unless it is one of what is billed", async () => {
     const xml = await cii()
     const line = (basis: string, language: "de" | "en" = "en") => {

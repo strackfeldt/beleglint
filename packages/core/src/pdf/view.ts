@@ -4,7 +4,7 @@
 import { INVOICE_CODES, isCreditNote } from "../create/codes.ts"
 import { exact, format, minus } from "../create/decimal.ts"
 import type { Document, Element } from "../dom.ts"
-import { prepaidAmount } from "../read/values.ts"
+import { isVat as isVatCode, prepaidAmount } from "../read/values.ts"
 import { FACTORED, WITHOUT_CLAIM } from "./claims.ts"
 import { PdfInputError } from "./errors.ts"
 import { LABELS, type Labels, type Language } from "./labels.ts"
@@ -99,7 +99,7 @@ class Reader {
   rest(e: Element | undefined): Array<[string, string]> {
     const out: Array<[string, string]> = []
     const visit = (x: Element, trail: string[]) => {
-      if (TECHNICAL.has(x.localName) || (x.localName === "TypeCode" && x.textContent === "VAT")) return
+      if (TECHNICAL.has(x.localName) || (x.localName === "TypeCode" && /^\s*VAT\s*$/i.test(x.textContent ?? ""))) return
       const label = trail.slice(-2).map(words).join(" – ")
       const attributes = x.attributes
         .filter((a) => a.name !== "xmlns" && a.prefix !== "xmlns" && a.prefix !== "xsi")
@@ -264,6 +264,10 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     const [code, rate] = [r.text(e, "CategoryCode"), r.text(e, "RateApplicablePercent")]
     return rate && (code === "S" || !code) ? `${short(rate)} %` : rate && !/^0*(\.0*)?$/.test(rate) ? `${short(rate)} % (${code})` : code === "O" || code === "S" || !code ? code : `0 % (${code})`
   }
+  /** EXTENDED can state other taxes as well, each with its type, such as ENV. readInvoice tells them apart in the same way. */
+  const isVat = (e: Element) => isVatCode(r.text(e, "TypeCode") || "VAT")
+  /** The name of a tax other than VAT. */
+  const otherTax = (e: Element) => (isVat(e) ? "" : `${t.otherTax} (${r.text(e, "TypeCode")})`)
   /** The VAT of a line or an adjustment, for calculations. */
   const vatOf = (e: Element | undefined) => {
     const [code, rate] = [r.text(e, "CategoryCode"), decimal(r.text(e, "RateApplicablePercent"))]
@@ -322,12 +326,16 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
         prices.filter(isOther).flatMap((e) => labelled(`${label} (${r.text(e, "TypeCode")})`, [money(r.text(e, "ChargeAmount")), per(e)].filter(Boolean).join(" "))),
       ),
       ...discounts.map((d) => `${d.label}: ${[d.calculation, d.amount].filter(Boolean).join(", ")}`),
+      ...r.all(settled, "ApplicableTradeTax").filter((e) => !isVat(e)).map((e) => {
+        const [taxable, tax] = [money(r.text(e, "BasisAmount")), money(r.text(e, "CalculatedAmount"))]
+        return [otherTax(e), [category(e), ...labelled(t.taxable, taxable), ...labelled(t.taxAmount, tax)].filter(Boolean).join(", ")].filter(Boolean).join(": ")
+      }),
       ...r.all(settled, "SpecifiedTradeAllowanceCharge").map((e) => adjustment(e)).map((a) => `${a.label}: ${[a.calculation, a.amount].filter(Boolean).join(", ")}`),
       ...labelled(t.accounting, r.texts(settled, "ReceivableSpecifiedTradeAccountingAccount/ID").join(", ")),
       ...r.all(line, "AssociatedDocumentLineDocument/IncludedNote").map(note).filter(Boolean),
     ]
     const position = r.text(line, "AssociatedDocumentLineDocument/LineID")
-    const vat = r.all(settled, "ApplicableTradeTax").map(category).filter(Boolean).join("\n")
+    const vat = r.all(settled, "ApplicableTradeTax").filter(isVat).map(category).filter(Boolean).join("\n")
     const amount = money(r.text(settled, "SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount"))
     const name = r.text(product, "Name")
     const billed = counted(r.value(quantity), billedCode)
@@ -347,7 +355,8 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
   const sum = (name: string) => money(r.text(sums, name))
   const adjustments = r.all(settlement, "SpecifiedTradeAllowanceCharge").map((e) => {
     const a = adjustment(e)
-    return [a.label, [a.calculation, category(r.first(e, "CategoryTradeTax"))].filter(Boolean).join(", "), a.amount] as const
+    const taxes = r.all(e, "CategoryTradeTax").map((x) => [otherTax(x), category(x)].filter(Boolean).join(": "))
+    return [a.label, [a.calculation, ...taxes].filter(Boolean).join(", "), a.amount] as const
   })
   const optional = (label: string, value: string): Array<readonly [string, string]> => (isZero(value) ? [] : [[label, value]])
   const taxes = r.all(sums, "TaxTotalAmount").map((e): readonly [string, string] => {
@@ -363,11 +372,12 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     const codes = [code === "S" ? "" : code, r.text(e, "ExemptionReasonCode")].filter(Boolean).join(", ")
     const point = date(e, "TaxPointDate")
     const pointCode = r.text(e, "DueDateTypeCode")
+    const other = otherTax(e)
     return {
       rate: rate ? `${short(rate)} %` : "",
       taxable: money(r.text(e, "BasisAmount")),
       tax: money(r.text(e, "CalculatedAmount")),
-      reason: [reason || (t.categories[code] ?? ""), codes && `(${codes})`, (point || pointCode) && `${t.taxPoint}: ${point || pointCode}`].filter(Boolean).join(" "),
+      reason: [other && (reason ? `${other}:` : other), reason || (other ? "" : (t.categories[code] ?? "")), codes && `(${codes})`, (point || pointCode) && `${t.taxPoint}: ${point || pointCode}`].filter(Boolean).join(" "),
     }
   })
   /**
@@ -378,11 +388,11 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     const stated = r.text(sums, "TotalPrepaidAmount")
     const shown = money(stated)
     if (isZero(shown)) return []
-    const groups = r.all(settlement, "ApplicableTradeTax")
+    const groups = r.all(settlement, "ApplicableTradeTax").filter(isVat)
     const parts = [
       ...r.all(trade, "IncludedSupplyChainTradeLineItem/SpecifiedLineTradeSettlement/ApplicableTradeTax"),
       ...r.all(settlement, "SpecifiedTradeAllowanceCharge/CategoryTradeTax"),
-    ].map((e) => ({ vat: vatOf(e) }))
+    ].filter(isVat).map((e) => ({ vat: vatOf(e) }))
     const breakdown = groups.map((e) => {
       const [taxable, tax] = [decimal(r.text(e, "BasisAmount")), decimal(r.text(e, "CalculatedAmount"))]
       return { ...vatOf(e), ...(taxable === undefined ? {} : { taxable }), ...(tax === undefined ? {} : { tax }) }
