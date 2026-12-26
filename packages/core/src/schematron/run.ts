@@ -8,6 +8,7 @@ import { NumberError } from "../exact.ts"
 import { useFloats } from "../fast/decimal.ts"
 import { nodeAt, rowOf, treeOfDocument } from "../fast/documents.ts"
 import type { Tree } from "../fast/tree.ts"
+import { TooManyPartsError } from "../fast/text.ts"
 import { BAIL, begin, enterRule, finish } from "../fast/xpath.ts"
 import { fontoxpath } from "../lazy.ts"
 import { type Counts, Kept, MAX_PROBLEMS, Places, shorten } from "../limited.ts"
@@ -81,11 +82,13 @@ export const runSchematron = (schema: CompiledSchematron, doc: Document, hooks: 
 type Context = number | Node
 
 /** Run compiled code; undefined if fontoxpath has to do it. */
-const attempt = <A>(fast: ((row: number) => A) | undefined, row: Context): A | undefined => {
+const attempt = <A>(fast: ((row: number) => A) | undefined, row: Context): A | TooManyPartsError | undefined => {
   if (!fast || typeof row !== "number") return undefined
   try {
     return fast(row)
   } catch (e) {
+    // fontoxpath would run out of memory.
+    if (e instanceof TooManyPartsError) return e
     if (e !== BAIL && !(e instanceof NumberError)) throw e
     return undefined
   }
@@ -128,7 +131,7 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks, severityOf
     patternNumber++
     for (const rule of pattern.rules) {
       const compiled = program(rule)
-      let rows: ReadonlyArray<Context> = attempt(compiled.select, 0) ?? select(rule)
+      let rows = select(rule, attempt(compiled.select, 0))
       if (hooks.fault === "first-node-only") rows = rows.slice(0, 1)
       for (const row of rows) {
         if (typeof row !== "number") {
@@ -147,7 +150,12 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks, severityOf
   const findings = kept.items().sort((x, y) => x.row - y.row)
   return { findings: findings.map(({ row: _, ...f }) => f), counts: kept.counts, problems, omittedProblems }
 
-  function select(rule: CompiledRule): ReadonlyArray<Context> {
+  function select(rule: CompiledRule, result: ReadonlyArray<Context> | TooManyPartsError | undefined): ReadonlyArray<Context> {
+    if (result instanceof TooManyPartsError) {
+      problem({ expr: rule.context, id: undefined, error: message(result) })
+      return []
+    }
+    if (result !== undefined) return result
     const { evaluateXPathToNodes } = engine()
     try {
       return (evaluateXPathToNodes(rule.select, nodeAt(tree, 0), null, null, options) as Node[]).map((n) => rowOf(tree, n) ?? n)
@@ -193,9 +201,14 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks, severityOf
   /** The result of an assert's test; undefined if it raised an error. */
   function test(compiled: RuleProgram, i: number, rule: CompiledRule, row: Context): boolean | undefined {
     const result = attempt(compiled.test(i), row)
-    if (result !== undefined) return result
-    const { evaluateXPathToBoolean } = engine()
+    if (result !== undefined && !(result instanceof TooManyPartsError)) return result
+    // Not before: a rule makes its asserts when they are first asked for, which takes time.
     const a = rule.asserts[i]!
+    if (result) {
+      problem({ expr: a.test, id: a.id, error: message(result) })
+      return undefined
+    }
+    const { evaluateXPathToBoolean } = engine()
     try {
       return evaluateXPathToBoolean(a.expr, nodeOf(row), null, null, options)
     } catch (e) {
@@ -207,6 +220,10 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks, severityOf
   function renderMessage(compiled: RuleProgram, i: number, a: CompiledAssert, row: Context): string {
     const evaluate = (part: number, expr: () => string, onError: string) => {
       const result = attempt(compiled.message(i, part), row)
+      if (result instanceof TooManyPartsError) {
+        problem({ expr: expr(), id: a.id, error: message(result) })
+        return onError
+      }
       if (result !== undefined) return result
       const { evaluateXPathToString } = engine()
       try {

@@ -12,7 +12,7 @@
 import type { Element, Node } from "../dom.ts"
 import type { UserFunction } from "../fast/xpath.ts"
 import { fontoxpath } from "../lazy.ts"
-import { isBlank } from "../fast/text.ts"
+import { inParts, isBlank } from "../fast/text.ts"
 import { Scope, letPrefix, stringLiteral, type Let } from "./lets.ts"
 import { SchematronCompileError } from "./errors.ts"
 
@@ -78,7 +78,7 @@ export const NATIVE: Readonly<Record<string, NativeFunction>> = {
     global: "XR-IBAN-REGEX",
     call: (iban, regex, matches) => {
       // normalize-space(replace($iban, '([\s])', ''))  — XPath \s is [ \t\n\r]
-      const normalized = iban.replace(/[ \t\n\r]/g, "")
+      const normalized = inParts(iban, (part) => part.split(/[ \t\n\r]+/).join(""))
       if (!matches(normalized, regex)) return false
       const rearranged = normalized.slice(4) + normalized.slice(0, 2).toUpperCase() + normalized.slice(2, 4)
       let digits = ""

@@ -60,7 +60,7 @@ const oneOf = (name: string, value: unknown, allowed: ReadonlyArray<string>) =>
   value === undefined || allowed.includes(String(value)) ? undefined : `--${name} must be ${allowed.join(" or ")}, not "${String(value)}"`
 
 /** JSON has no bytes, so files in an invoice are Base64. */
-function* toJson(value: unknown): Generator<string> {
+export function* toJson(value: unknown): Generator<string> {
   for (const piece of jsonOf(value, (v) => (v instanceof Uint8Array ? toBase64(v) : v))) yield escape(piece, (hex) => `\\u${hex}`)
   yield "\n"
 }

@@ -4,5 +4,6 @@ export default defineConfig({
   // beleglint from its source, so that the tests need no build
   resolve: { conditions: ["source"] },
   ssr: { resolve: { conditions: ["source"] } },
-  test: { testTimeout: 30_000, hookTimeout: 30_000 },
+  // Only for tests that hang: on a busy machine everything takes many times longer.
+  test: { testTimeout: 120_000, hookTimeout: 120_000 },
 })

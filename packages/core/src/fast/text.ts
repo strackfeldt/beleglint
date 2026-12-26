@@ -9,19 +9,86 @@ const isBlankCode = (c: number) => c === 32 || c === 10 || c === 13 || c === 9
 export const trim = (s: string): string => {
   // Not /\s+$/, which looks at all white space inside again and again.
   let end = s.length
+  // The pattern takes a third of the time.
+  while (end > 4096 && isBlank(s.slice(end - 4096, end))) end -= 4096
   while (end > 0 && isBlankCode(s.charCodeAt(end - 1))) end--
   let start = 0
   while (start < end && isBlankCode(s.charCodeAt(start))) start++
   return s.slice(start, end)
 }
 
+const PART = 65_536
+/**
+ * Changes a text part by part, which end where they may. For replacements that can be needed at every character:
+ * V8 keeps the result of replace() with a pattern as a chain, with 27 bytes for each match, until it is read. A text
+ * of 100 MB would take gigabytes. The result of split() and join() is one text.
+ */
+export const inParts = (s: string, change: (part: string) => string, mayEnd: (s: string, at: number) => boolean = () => true): string => {
+  if (s.length <= PART) return change(s)
+  const out: string[] = []
+  for (let at = 0; at < s.length; ) {
+    let end = Math.min(at + PART, s.length)
+    while (end < s.length && !mayEnd(s, end)) end++
+    out.push(change(s.slice(at, end)))
+    at = end
+  }
+  return out.join("")
+}
+
+/** Not between the two halves of a character. */
+export const isWhole = (s: string, at: number) => (s.charCodeAt(at) & 0xfc00) !== 0xdc00
+
+/** With spaces instead of tabs and line breaks. */
+export const withSpaces = (s: string): string => (/[\t\n]/.test(s) ? inParts(s, (part) => part.split("\t").join(" ").split("\n").join(" ")) : s)
+
+/** Characters of a text that is being changed. */
+let codes = new Uint16Array(0)
+let ascii = new Uint8Array(0)
+/** Only as large as needed, which is little for most invoices. */
+const makeRoom = (length: number) => {
+  if (length <= codes.length) return
+  codes = new Uint16Array(Math.max(1000, 2 * length))
+  ascii = new Uint8Array(codes.length)
+}
+const decoder = new TextDecoder()
+/** At most about 10,000 at once. `...` would take far longer. */
+export const fromCodes = (codes: Uint8Array | Uint16Array): string => String.fromCharCode.apply(null, codes as unknown as number[])
+const textOf = (length: number): string => {
+  if (length < 100) return fromCodes(codes.subarray(0, length))
+  let all = 0
+  for (let i = 0; i < length; i++) all |= ascii[i] = codes[i]!
+  if (all < 128) return decoder.decode(ascii.subarray(0, length))
+  const out: string[] = []
+  for (let i = 0; i < length; i += 8192) out.push(fromCodes(codes.subarray(i, Math.min(i + 8192, length))))
+  return out.join("")
+}
+
+/** Every line break as "\n", as XML wants it. */
+export const lineBreaks = (s: string): string => (s.indexOf("\r") < 0 ? s : inParts(s, (part) => part.split("\r\n").join("\n").split("\r").join("\n"), (s, at) => s.charCodeAt(at) !== 10))
+
+const singleSpaces = (s: string): string => {
+  // A part may be longer, but only by white space, of which one is left.
+  makeRoom(Math.min(s.length, PART + 1))
+  let length = 0
+  let wasBlank = false
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    const blank = isBlankCode(c)
+    if (!blank || !wasBlank) codes[length++] = blank ? 32 : c
+    wasBlank = blank
+  }
+  return textOf(length)
+}
+
 export const normalizeSpace = (s: string): string => {
+  // In a long text, each search takes far less time than a look at every character.
+  if (s.length > 1000 && s.indexOf("  ") < 0 && s.indexOf("\n") < 0 && s.indexOf("\t") < 0 && s.indexOf("\r") < 0) return s.slice(s.startsWith(" ") ? 1 : 0, s.endsWith(" ") ? -1 : undefined)
   // Nothing to do for a value without white space other than single inner spaces.
   let previous = 32
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i)
     if (c < 32 || (c === 32 && previous === 32)) {
-      const words = s.replace(/[ \t\n\r]+/g, " ")
+      const words = inParts(s.length > 1000 ? trim(s) : s, singleSpaces, (s, at) => !isBlankCode(s.charCodeAt(at)))
       const start = words.startsWith(" ") ? 1 : 0
       return words.slice(start, words.length > start && words.endsWith(" ") ? -1 : undefined)
     }
@@ -51,7 +118,15 @@ export const substring = (s: string, from: number, length?: number): string => {
   if (!(end > 1)) return ""
   const start = Math.max(from - 1, 0)
   if (!(start < s.length)) return ""
-  return /[\ud800-\udfff]/.test(s) ? [...s].slice(start, end - 1).join("") : s.slice(start, end - 1)
+  if (!/[\ud800-\udfff]/.test(s)) return s.slice(start, end - 1)
+  // Positions count characters, of which some have two halves.
+  let at = 0
+  let position = 0
+  const move = (to: number) => {
+    for (; position < to && at < s.length; position++) at += (s.charCodeAt(at) & 0xfc00) === 0xd800 && !isWhole(s, at + 1) ? 2 : 1
+    return at
+  }
+  return s.slice(move(start), move(end - 1))
 }
 
 /** A double as text: plain from 0.000001 up to a million, and with an exponent otherwise. */
@@ -122,24 +197,58 @@ export const isXmlName = (name: string): boolean => {
   return xmlName.test(name)
 }
 
+const OTHER = 1
 /** Only ASCII is left to JavaScript, whose tables change with its version. */
-const mapping = (runs: string, longer: string, ascii: (s: string) => string) => {
-  let characters: Map<string, string> | undefined
+const mapping = (runs: string, longer: string, change: (s: string) => string) => {
+  /** What becomes of a character: 0 if it stays, and OTHER if that takes more than one place. */
+  let single: Uint16Array | undefined
+  const others = new Map<number, string>()
   const read = () => {
-    const out = new Map<string, string>()
+    const out = new Uint16Array(0x10000)
+    for (let c = 0; c < 128; c++) out[c] = change(String.fromCharCode(c)).charCodeAt(0)
     const numbers = (s: string) => s.split(" ").filter(Boolean).map((r) => r.split(",").map((n) => parseInt(n, 36)))
     let from = 0
     for (const [gap, count, step, by] of numbers(runs)) {
       from += gap!
-      for (let i = 0, c = from; i < count!; i++, c += step!) out.set(String.fromCodePoint(c), String.fromCodePoint(c + by!))
+      for (let i = 0, c = from; i < count!; i++, c += step!) {
+        if (c < 128) continue
+        if (c < 0x10000 && c + by! < 0x10000) out[c] = c + by!
+        else others.set(c, String.fromCodePoint(c + by!))
+        if (others.has(c) && c < 0x10000) out[c] = OTHER
+      }
     }
-    for (const [c, ...to] of numbers(longer)) out.set(String.fromCodePoint(c!), String.fromCodePoint(...to))
+    for (const [c, ...to] of numbers(longer)) {
+      others.set(c!, String.fromCodePoint(...to))
+      if (c! < 0x10000) out[c!] = OTHER
+    }
     return out
   }
+  const changed = (part: string): string => {
+    // A character becomes up to three.
+    makeRoom(3 * part.length)
+    let length = 0
+    for (let i = 0; i < part.length; i++) {
+      const c = part.charCodeAt(i)
+      const to = single![c]!
+      if (to !== OTHER && (c & 0xfc00) !== 0xd800) {
+        codes[length++] = to || c
+        continue
+      }
+      const whole = part.codePointAt(i)!
+      const other = others.get(whole)
+      if (other !== undefined) for (let k = 0; k < other.length; k++) codes[length++] = other.charCodeAt(k)
+      else {
+        codes[length++] = c
+        if (whole > 0xffff) codes[length++] = part.charCodeAt(i + 1)
+      }
+      if (whole > 0xffff) i++
+    }
+    return textOf(length)
+  }
   return (s: string): string => {
-    if (/^[\0-\x7f]*$/.test(s)) return ascii(s)
-    const known = (characters ??= read())
-    return s.replace(/[\0-\x7f]+|[^\0-\x7f]/gu, (c) => (c <= "\x7f" ? ascii(c) : (known.get(c) ?? c)))
+    if (/^[\0-\x7f]*$/.test(s)) return change(s)
+    single ??= read()
+    return inParts(s, changed, isWhole)
   }
 }
 export const upperCase = mapping(TO_UPPER, TO_UPPER_LONGER, (s) => s.toUpperCase())
@@ -206,11 +315,21 @@ export const globalPattern = (pattern: string): RegExp | undefined => {
   return compiled.get(pattern)
 }
 
+/** Payment terms, the only text that official rules split, have a few lines. A list of 100 million would take gigabytes. */
+const MAX_PARTS = 1_000_000
+export class TooManyPartsError extends Error {
+  constructor() {
+    super(`the text has more than ${MAX_PARTS.toLocaleString("en")} lines or other parts that the rule looks at one by one`)
+  }
+}
+
 /** The parts of a text between the matches of a pattern that does not match nothing. */
 export const split = (s: string, pattern: RegExp): string[] => {
   const out: string[] = []
   let at = 0
   for (const m of s.matchAll(pattern)) {
+    // This one and the last.
+    if (out.length + 2 > MAX_PARTS) throw new TooManyPartsError()
     out.push(s.slice(at, m.index))
     at = m.index + m[0].length
   }

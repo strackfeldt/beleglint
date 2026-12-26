@@ -1,5 +1,6 @@
 // Whether two documents state the same invoice. Used after a conversion: createInvoice calculates the
 // totals itself and has defaults for some missing fields, so an empty `unmapped` is not enough.
+import { inParts } from "../fast/text.ts"
 import { normalise } from "../create/decimal.ts"
 import type { ReadResult } from "./types.ts"
 
@@ -21,7 +22,7 @@ const IBANS = new Set(["iban", "debtorIban"])
 /** The same text for values that mean the same. */
 const meaning = (key: string | number | undefined, value: unknown): unknown => {
   if (value !== undefined && typeof value !== "string") return value
-  if (IBANS.has(String(key))) return value?.replace(/\s+/g, "")
+  if (IBANS.has(String(key))) return value === undefined ? undefined : inParts(value, (part) => part.split(/\s+/).join(""))
   if (!DECIMALS.has(String(key))) return value
   if (value === undefined && !ZERO_IF_MISSING.has(String(key))) return undefined
   const text = normalise(value ?? "0")

@@ -10,9 +10,10 @@ const MAX_WAIT = 150_000
 export const FILE_TIMEOUT = MAX_WAIT + 30_000
 /**
  * `heap` is that of JavaScript, `mb` all memory of the process. An invoice within the limits needs more than reading
- * a PDF. "write" adds an invoice to a PDF, "small" validates and "read" reads with the heap of a small server.
+ * a PDF. "write" adds an invoice to a PDF, "small" validates and "read" reads with the heap of a small server, "full"
+ * and "fullRead" XML of 100 MB, for which libxml2 needs several times as much outside of it.
  */
-const LIMITS = { pdf: { heap: 600, mb: 700 }, write: { heap: 600, mb: 700 }, xml: { heap: 1600, mb: 1700 }, small: { heap: 600, mb: 900 }, read: { heap: 600, mb: 900 } }
+const LIMITS = { pdf: { heap: 600, mb: 700 }, write: { heap: 600, mb: 700 }, xml: { heap: 1600, mb: 1700 }, small: { heap: 600, mb: 900 }, read: { heap: 600, mb: 900 }, full: { heap: 600, mb: 1600 }, fullRead: { heap: 600, mb: 1600 } }
 export type Mode = keyof typeof LIMITS
 
 interface Outcome {

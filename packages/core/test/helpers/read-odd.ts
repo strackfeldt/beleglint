@@ -1,6 +1,7 @@
 // Runs in a process of its own: reads the PDFs it is sent or adds an invoice to them, or validates or reads XML, and says how each one went.
 import { readFileSync } from "node:fs"
-import { jsonOf } from "../../src/cli/output.ts"
+import { toJson } from "../../src/cli/commands.ts"
+import { chunks } from "../../src/cli/output.ts"
 import { InputError, NoMatchingRuleSet, validate } from "../../src/index.ts"
 import { embedInvoice, PdfInputError } from "../../src/pdf.ts"
 import { extractInvoiceFromPdf } from "../../src/pdf/extract.ts"
@@ -31,11 +32,11 @@ const xml = (file: Uint8Array | string) =>
   }, refused)
 const read = (file: Uint8Array | string) =>
   readInvoice(file).then((result) => {
-    // Everything is in it, so it can be too long for one text.
-    for (const _ of jsonOf(result));
+    // Everything is in it, so it can be too long for one text. The command line writes it like this.
+    for (const _ of chunks(toJson(result)));
     return "ok"
   }, refused)
-const run = { pdf, write, xml, small: xml, read }[process.argv[2]!] as (file: Uint8Array | string) => Promise<string>
+const run = { pdf, write, xml, small: xml, read, full: xml, fullRead: read }[process.argv[2]!] as (file: Uint8Array | string) => Promise<string>
 
 process.on("message", (file: Uint8Array | string) => {
   // What earlier files left behind does not count for this one.
