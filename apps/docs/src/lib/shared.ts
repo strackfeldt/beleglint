@@ -7,6 +7,12 @@ export const description: Localized = {
   de: "E-Rechnungen nach EN 16931, XRechnung, ZUGFeRD und Factur-X in TypeScript prüfen, mit den offiziellen Regeln und ohne Java, und XRechnungen erstellen.",
 }
 
+/** FeRD's terms of use require a notice like this that users can see. The desktop app has it, too. */
+export const zugferdNotice: Localized = {
+  en: "beleglint is an application of the ZUGFeRD publication by FeRD. Content of EN 16931 in it is reproduced with the permission of CEN and DIN, the owners of the copyright.",
+  de: "beleglint ist eine Anwendung der ZUGFeRD-Veröffentlichung des FeRD. Inhalte der EN 16931 darin werden mit Genehmigung von CEN und DIN, den Inhabern des Urheberrechts, wiedergegeben.",
+}
+
 export const gitConfig = { user: "strackfeldt", repo: "beleglint", branch: "main" }
 export const repoUrl = `https://github.com/${gitConfig.user}/${gitConfig.repo}`
 

@@ -19,9 +19,11 @@ const onlyHas = (value: object, fields: object | undefined) => fields !== undefi
 /**
  * A page that is still open gets the manifest of a newer deployment. beleglint ignores fields it does not know,
  * but they could change what a rule set checks.
+ * The file has the rule sets of the ZUGFeRD publishers in a list of their own; the type only knows the joined list.
  */
-const isUnderstood = ({ ruleSets }: Manifest) =>
-  ruleSets.every((r) => onlyHas(r, ruleSetFields) && onlyHas(r.match, matchFields) && r.steps.every((step) => onlyHas(step, Object.hasOwn(stepFields, step.kind) ? stepFields[step.kind] : undefined)))
+const isUnderstood = ({ ruleSets, publisherRuleSets = [] }: Manifest & { readonly publisherRuleSets?: Manifest["ruleSets"] }) =>
+  Array.isArray(publisherRuleSets) &&
+  [...ruleSets, ...publisherRuleSets].every((r: RuleSet) => onlyHas(r, ruleSetFields) && onlyHas(r.match, matchFields) && r.steps.every((step) => onlyHas(step, Object.hasOwn(stepFields, step.kind) ? stepFields[step.kind] : undefined)))
 
 /** Browsers only offer checksums on pages with a secure connection (HTTPS or localhost). */
 export const canVerify = () => globalThis.crypto?.subtle !== undefined

@@ -70,6 +70,19 @@ for (const [name, change] of Object.entries(newer)) {
   const source = changed(change)
   await assert.rejects(createValidator({ rules: verifiedRules(source, source.file) }).validate(invalid), (e) => e instanceof RuleFileError && e.message === OUTDATED, name)
 }
+// The same for the rule sets of the ZUGFeRD publishers, which have a list of their own.
+type Raw = { publisherRuleSets: Array<Record<string, any>> }
+assert.ok((manifest as unknown as Raw).publisherRuleSets.length, "the manifest no longer has publisherRuleSets, so nothing here is checked")
+const minimum = await readFile(join(import.meta.dirname, "../../../packages/conformance/mutated-zugferd/zugferd-minimum-02-value-none.cii.xml"), "utf8")
+const minimumWith = (change: (raw: Raw) => void) => {
+  const raw = structuredClone(manifest) as unknown as Raw
+  change(raw)
+  return createValidator({ rules: verifiedRules({ ...shipped, manifest: async () => raw as unknown as Manifest }, shipped.file) }).validate(minimum)
+}
+assert.equal((await minimumWith(() => {})).ruleSet?.id, "zugferd-minimum")
+for (const [name, change] of Object.entries(newer))
+  await assert.rejects(minimumWith((raw) => change(raw.publisherRuleSets.find((r) => r.id === "zugferd-minimum")!)), (e) => e instanceof RuleFileError && e.message === OUTDATED, `publisher: ${name}`)
+await assert.rejects(minimumWith((raw) => (raw.publisherRuleSets = {} as never)), RuleFileError)
 // The validator itself also refuses a kind it does not know.
 await assert.rejects(createValidator({ rules: changed(newer["unknown step kind"]) }).validate(invalid), RuleFileError)
 // More rule sets, sources or files are no problem.

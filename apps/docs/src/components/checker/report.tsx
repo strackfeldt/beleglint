@@ -17,7 +17,7 @@ export function Verdict({ kind, title, text }: { kind: "valid" | "invalid" | "in
 }
 
 /** Rules with a page in the rule reference; XML Schema errors have none. */
-const ruleUrl = (id: string, locale: Locale) => (/^(BR|PEPPOL|CII|UBL)-/.test(id) ? localize(locale, `/rules/${id}`) : undefined)
+export const ruleUrl = (id: string, locale: Locale) => (/^(BR|PEPPOL|CII|UBL|FX-SCH)-/.test(id) ? localize(locale, `/rules/${id}`) : undefined)
 /** Most messages repeat the rule ID, as "[BR-01]-An Invoice shall …". */
 export const textOf = (f: Finding) => f.message.replace(/^\[[^\]]+\]\s*-?\s*/, "")
 

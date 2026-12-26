@@ -92,8 +92,8 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
 
   if (!items.length)
     return (
-      <div className="flex h-full flex-col items-center justify-center p-8">
-        <Empty className="max-h-80 w-full max-w-2xl border border-input bg-card">
+      <div className="flex h-full flex-col items-center gap-6 p-8">
+        <Empty className="my-auto max-h-80 w-full max-w-2xl border border-input bg-card">
           <EmptyHeader>
             <EmptyMedia>
               <FileInputIcon className="size-5 text-muted-foreground" />
@@ -105,6 +105,7 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
             <Button onClick={() => void pick()}>{t.check.choose}</Button>
           </EmptyContent>
         </Empty>
+        <p className="max-w-xl text-center text-xs text-muted-foreground">{t.check.zugferd}</p>
       </div>
     )
 
