@@ -9,6 +9,7 @@ const { outputFiles } = await build({
       import { renderToStaticMarkup } from "react-dom/server"
       import { InvoiceView } from "./src/components/viewer/invoice-view"
       export * from "./src/components/viewer/text"
+      export { ruleUrl } from "./src/components/checker/report"
       export const render = (props) => renderToStaticMarkup(<InvoiceView {...props} />)`,
     loader: "tsx",
     resolveDir: join(import.meta.dirname, ".."),
@@ -20,9 +21,9 @@ const { outputFiles } = await build({
   jsx: "automatic",
   logLevel: "error",
 })
-const module = { exports: {} as typeof import("../src/components/viewer/text.ts") & { render: (props: Parameters<typeof InvoiceView>[0]) => string } }
+const module = { exports: {} as typeof import("../src/components/viewer/text.ts") & Pick<typeof import("../src/components/checker/report.tsx"), "ruleUrl"> & { render: (props: Parameters<typeof InvoiceView>[0]) => string } }
 new Function("module", "exports", "require", outputFiles[0]!.text)(module, module.exports, process.getBuiltinModule("module").createRequire(import.meta.url))
-export const { render, text, kindOf, unitOf, termOf } = module.exports
+export const { render, ruleUrl, text, kindOf, unitOf, termOf } = module.exports
 
 /** What a person reads, with a mark between elements. */
 export const textOf = (html: string) =>

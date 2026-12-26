@@ -8,7 +8,7 @@ import { CREDIT_NOTE_CODES as CREATED_CREDIT_NOTES, INVOICE_CODES as CREATED_INV
 import { formats, iban, percentage, sameNumber } from "../src/components/viewer/format.ts"
 import { safeFileName, webAddress, withoutInvisible } from "../src/components/viewer/untrusted.ts"
 import { CREDIT_NOTE_CODES, INVOICE_CODES, paymentFacts } from "../src/components/viewer/payment.ts"
-import { kindOf, render, termOf, text, textOf, unitOf } from "./render-viewer.ts"
+import { kindOf, render, ruleUrl, termOf, text, textOf, unitOf } from "./render-viewer.ts"
 
 const root = join(import.meta.dirname, "..")
 /** Values that are shown as a word, by the name of their field. */
@@ -66,6 +66,10 @@ for (const file of files) {
   count++
 }
 assert.ok(count > 100)
+// Every rule has a page, and the report links to it. XML Schema errors have none.
+const { rules } = JSON.parse(readFileSync(join(root, "src/generated/rules.json"), "utf8")) as { rules: ReadonlyArray<{ readonly id: string }> }
+assert.deepEqual(rules.filter(({ id }) => ruleUrl(id, "en") !== `/rules/${id}` || ruleUrl(id, "de") !== `/de/rules/${id}`), [])
+assert.equal(ruleUrl("cvc-elt.1", "en"), undefined)
 assert.deepEqual([CREDIT_NOTE_CODES, INVOICE_CODES], [CREATED_CREDIT_NOTES, CREATED_INVOICES])
 
 // Values nobody expects, in a file someone wrote to do harm.

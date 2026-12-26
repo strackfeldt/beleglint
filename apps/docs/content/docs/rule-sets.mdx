@@ -56,6 +56,8 @@ The profile is in the specification identifier, so beleglint selects it by itsel
 - MINIMUM and BASIC WL have no invoice lines. Their publishers call them accounting information, not invoices, so a valid file is not yet a full e-invoice.
 - KoSIT has no rules for these profiles. [How they were checked instead](/docs/conformance#zugferd-profiles).
 
+beleglint is an application of the ZUGFeRD publication by FeRD. Content of EN 16931 in it is reproduced with the permission of CEN and DIN, the owners of the copyright.
+
 ## Updates
 
 The rules are in the npm package `@beleglint/rules`. When KoSIT, CEN or the publishers of ZUGFeRD release new rules, they are imported, [compared](/docs/conformance) and released. Update both packages to get it: `npm update beleglint @beleglint/rules`.

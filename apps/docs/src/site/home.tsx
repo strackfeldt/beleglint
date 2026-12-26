@@ -58,13 +58,13 @@ const en = {
   create: "Create an XRechnung, with totals calculated",
   terminal: "Check files from the command line",
   trust: "The same verdict as the official validator",
-  trustText: "beleglint does not rewrite the rules. It runs the published EN 16931 and XRechnung rule files. Every change is compared with the official KoSIT validator on more than 1,000 invoices before release, and a single difference fails the check. KoSIT has no rules for the ZUGFeRD profiles MINIMUM to BASIC and EXTENDED; these are compared with what their publishers deliver.",
+  trustText: "beleglint does not rewrite the rules. It runs the published rule files for EN 16931, XRechnung and ZUGFeRD. Every change is compared with the official KoSIT validator on more than 5,000 invoices, and a single difference stops it. KoSIT does not cover the ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED. For them, the rules that ZUGFeRD’s publishers deliver ready to run are the benchmark.",
   conformance: "How the comparison works",
   checkedTitle: "Checked",
   checked: [
     ["XRechnung 3.0", "UBL and CII, including the extension"],
     ["EN 16931", "Invoices and credit notes"],
-    ["ZUGFeRD and Factur-X", "PDF and XML, from MINIMUM to EXTENDED and XRECHNUNG"],
+    ["ZUGFeRD and Factur-X", "PDF and XML, in every profile from MINIMUM to EXTENDED"],
   ] as ReadonlyArray<readonly [name: string, detail: string]>,
   notCheckedTitle: "Not checked",
   notChecked: [
@@ -105,13 +105,13 @@ const text: Localized<typeof en> = {
     terminal: "Dateien auf der Kommandozeile prüfen",
     trust: "Dasselbe Ergebnis wie der offizielle Validator",
     trustText:
-      "beleglint schreibt die Regeln nicht neu. Es führt die veröffentlichten Regeldateien zu EN 16931 und XRechnung aus. Jede Änderung wird vor der Veröffentlichung an mehr als 1.000 Rechnungen mit dem offiziellen KoSIT-Validator verglichen, und schon eine einzige Abweichung gilt als Fehler. Für die ZUGFeRD-Profile MINIMUM bis BASIC und EXTENDED hat KoSIT keine Regeln; hier wird mit dem verglichen, was die Herausgeber mitliefern.",
+      "beleglint schreibt die Regeln nicht neu. Es führt die veröffentlichten Regeldateien zu EN 16931, XRechnung und ZUGFeRD aus. Jede Änderung wird an mehr als 5.000 Rechnungen mit dem offiziellen KoSIT-Validator verglichen, und schon eine einzige Abweichung hält sie auf. Die ZUGFeRD-Profile MINIMUM, BASIC WL, BASIC und EXTENDED deckt KoSIT nicht ab. Dort sind die fertig ausführbaren Regeln der ZUGFeRD-Herausgeber der Maßstab.",
     conformance: "So funktioniert der Vergleich",
     checkedTitle: "Geprüft",
     checked: [
       ["XRechnung 3.0", "UBL und CII, auch mit Extension"],
       ["EN 16931", "Rechnungen und Gutschriften"],
-      ["ZUGFeRD und Factur-X", "PDF und XML, von MINIMUM bis EXTENDED und XRECHNUNG"],
+      ["ZUGFeRD und Factur-X", "PDF und XML, in allen Profilen von MINIMUM bis EXTENDED"],
     ],
     notCheckedTitle: "Nicht geprüft",
     notChecked: [
