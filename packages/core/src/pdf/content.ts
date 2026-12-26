@@ -452,7 +452,11 @@ export class ContentReader {
           else if (subtype === "Form") await this.form(ref!, resources, text)
           else if (ref !== undefined) this.problem("content", "The page content contains an object of an unknown type.")
         } else if ((op === "BDC" || op === "DP") && nameOf(last) !== undefined) resource("Properties", last)
-        else if (op === "BI") await this.inlineImage(parser, resources)
+        else if (op === "BI") {
+          // Its values follow. veraPDF stops at others before it.
+          if (operands.length) this.problem("content", "The page content has values before an image that belong to nothing.")
+          await this.inlineImage(parser, resources)
+        }
         // Only then: a page can have a million of these operators.
         if (typeof pending === "object") await pending
         pending = undefined

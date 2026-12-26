@@ -143,6 +143,8 @@ exports[`embedInvoice() > never claims PDF/A-3 when it is not true > small PDFs 
   "image with an unknown intent": "image",
   "image without a colour space": "color",
   "inline image": "PDF/A-3b",
+  "inline image after a stray value": "content",
+  "inline image before a stray value": "PDF/A-3b",
   "inline image whose end is not clear": "image",
   "inline image with 3 bits": "image",
   "inline image with LZW": "image",

@@ -122,6 +122,8 @@ export const CASES: Readonly<Record<string, Uint8Array>> = {
 
   // Images in page content
   "inline image": pdfOf("BI /W 1 /H 1 /BPC 8 /CS /G ID x EI"),
+  "inline image after a stray value": pdfOf("1 BI /W 1 /H 1 /BPC 8 /CS /G ID x EI"),
+  "inline image before a stray value": pdfOf("BI /W 1 /H 1 /BPC 8 /CS /G ID x EI 1"),
   "inline image without bits": pdfOf("BI /W 1 /H 1 /CS /G ID x EI"),
   "inline image without a size": pdfOf("BI /BPC 8 /CS /G ID x EI"),
   "inline image without a colour space": pdfOf("BI /W 1 /H 1 /BPC 8 ID x EI"),
