@@ -279,8 +279,10 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     const product = r.first(line, "SpecifiedTradeProduct")
     const terms = r.first(line, "SpecifiedLineTradeAgreement")
     const settled = r.first(line, "SpecifiedLineTradeSettlement")
-    const net = r.first(terms, "NetPriceProductTradePrice")
-    const gross = r.first(terms, "GrossPriceProductTradePrice")
+    // EXTENDED can state other prices as well, each with a type. Only the one without applies (BR-FXEXT-13 and 14).
+    const [nets, grosses] = [r.all(terms, "NetPriceProductTradePrice"), r.all(terms, "GrossPriceProductTradePrice")]
+    const isOther = (e: Element) => r.first(e, "TypeCode") !== undefined
+    const [net, gross] = [nets.find((e) => !isOther(e)), grosses.find((e) => !isOther(e))]
     const quantity = r.first(line, "SpecifiedLineTradeDelivery/BilledQuantity")
     const per = (e: Element | undefined) => {
       const basis = r.first(e, "BasisQuantity")
@@ -311,13 +313,16 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
       ...labelled(t.object, r.all(settled, "AdditionalReferencedDocument").map(lineObject).join(", ")),
       ...labelled(t.linePeriod, period(settled, "BillingSpecifiedPeriod")),
       ...(discounts.length || (grossAmount && [money(grossAmount), grossPer].filter(Boolean).join("\n") !== price) ? labelled(t.grossPrice, [money(grossAmount), grossPer].filter(Boolean).join(" ")) : []),
+      ...([[t.price, nets], [t.grossPrice, grosses]] as const).flatMap(([label, prices]) =>
+        prices.filter(isOther).flatMap((e) => labelled(`${label} (${r.text(e, "TypeCode")})`, [money(r.text(e, "ChargeAmount")), per(e)].filter(Boolean).join(" "))),
+      ),
       ...discounts.map((d) => `${d.label}: ${[d.calculation, d.amount].filter(Boolean).join(", ")}`),
       ...r.all(settled, "SpecifiedTradeAllowanceCharge").map((e) => adjustment(e)).map((a) => `${a.label}: ${[a.calculation, a.amount].filter(Boolean).join(", ")}`),
       ...labelled(t.accounting, r.texts(settled, "ReceivableSpecifiedTradeAccountingAccount/ID").join(", ")),
       ...r.all(line, "AssociatedDocumentLineDocument/IncludedNote").map(note).filter(Boolean),
     ]
     const position = r.text(line, "AssociatedDocumentLineDocument/LineID")
-    const vat = category(r.first(settled, "ApplicableTradeTax"))
+    const vat = r.all(settled, "ApplicableTradeTax").map(category).filter(Boolean).join("\n")
     const amount = money(r.text(settled, "SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount"))
     const name = r.text(product, "Name")
     const billed = [short(r.value(quantity)), unit(r.attribute(quantity, "unitCode"))].filter(Boolean).join(" ")

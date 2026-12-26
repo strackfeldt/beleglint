@@ -964,6 +964,23 @@ describe("createInvoicePdf()", () => {
     expect(await fail(embedInvoice(pdf, attachment))).toMatchObject({ reason: "size", message: "The invoice is too large for a PDF: its XML has more than 100 MB." })
   })
 
+  it("shows the price that applies, whatever other prices and VAT rates a line has", async () => {
+    const xml = await cii()
+    const tag = "NetPriceProductTradePrice"
+    const price = (name: string, amount: string, type = "") => `<ram:${name}>${type && `<ram:TypeCode>${type}</ram:TypeCode>`}<ram:ChargeAmount>${amount}</ram:ChargeAmount><ram:BasisQuantity unitCode="C62">1</ram:BasisQuantity></ram:${name}>`
+    const applied = new RegExp(`<ram:${tag}>[^]*?</ram:${tag}>`).exec(xml)![0]
+    const gross = "GrossPriceProductTradePrice"
+    const others = [price(tag, "120.00", "AAK"), price(gross, "150.00", "AAL")]
+    const expected = viewOf(parseXmlDocument(xml), "en").lines[0]!
+    for (const prices of [[...others, applied], [applied, ...others]]) {
+      const line = viewOf(parseXmlDocument(xml.replace(applied, prices.join(""))), "en").lines[0]!
+      expect(line).toEqual({ ...expected, details: expect.anything() })
+      expect(line.details).toEqual([...expected.details, "Unit price (AAK): 120.00", "Gross price (AAL): 150.00"])
+    }
+    const taxes = xml.replace(/<ram:ApplicableTradeTax>(?=(?:(?!<ram:ApplicableTradeTax>)[^])*?<ram:SpecifiedTradeSettlementLineMonetarySummation>)[^]*?<\/ram:ApplicableTradeTax>/, "$&<ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>7</ram:RateApplicablePercent></ram:ApplicableTradeTax>")
+    expect(viewOf(parseXmlDocument(taxes), "en").lines[0]!.vat).toBe(`${expected.vat}\n7 %`)
+  })
+
   it("shows only the names of files that are attached to a line", async () => {
     const xml = await cii()
     const file = (length: number) => `<ram:AdditionalReferencedDocument><ram:IssuerAssignedID>A1</ram:IssuerAssignedID><ram:AttachmentBinaryObject mimeCode="application/pdf" filename="plan.pdf">${"QUFB".repeat(length)}</ram:AttachmentBinaryObject></ram:AdditionalReferencedDocument>`
