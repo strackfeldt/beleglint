@@ -9,7 +9,7 @@ import { build } from "esbuild"
 import { validate } from "beleglint"
 import { readInvoice, type Difference, type ReadResult } from "beleglint/read"
 import { convertInvoice, type Converted, type Target } from "../src/components/viewer/convert.ts"
-import type { convertInSteps as ConvertInSteps, refusalText as RefusalText, Result } from "../src/components/viewer/convert-panel.tsx"
+import type { checkErrorText as CheckErrorText, convertInSteps as ConvertInSteps, refusalText as RefusalText, Result } from "../src/components/viewer/convert-panel.tsx"
 import { drawPdf } from "../src/components/viewer/pdf.ts"
 
 const root = join(import.meta.dirname, "..")
@@ -17,8 +17,8 @@ const { outputFiles } = await build({
   stdin: {
     contents: `
       import { renderToStaticMarkup } from "react-dom/server"
-      import { convertInSteps, refusalText, Result } from "./src/components/viewer/convert-panel"
-      export { convertInSteps, refusalText }
+      import { checkErrorText, convertInSteps, refusalText, Result } from "./src/components/viewer/convert-panel"
+      export { checkErrorText, convertInSteps, refusalText }
       export * from "./src/components/viewer/fields"
       export { text } from "./src/components/viewer/text"
       export const render = (props) => renderToStaticMarkup(<Result heading={(title) => <h3>{title}</h3>} name="x.xml" to="cii" {...props} />)`,
@@ -33,9 +33,9 @@ const { outputFiles } = await build({
   define: { "import.meta.url": '"file:///x"' },
   logLevel: "error",
 })
-const module = { exports: {} as typeof import("../src/components/viewer/fields.ts") & Pick<typeof import("../src/components/viewer/text.ts"), "text"> & { convertInSteps: typeof ConvertInSteps; refusalText: typeof RefusalText; render: (props: Pick<Parameters<typeof Result>[0], "converted" | "report" | "locale" | "original"> & Partial<Pick<Parameters<typeof Result>[0], "pdf" | "to" | "isUnchanged">>) => string } }
+const module = { exports: {} as typeof import("../src/components/viewer/fields.ts") & Pick<typeof import("../src/components/viewer/text.ts"), "text"> & { checkErrorText: typeof CheckErrorText; convertInSteps: typeof ConvertInSteps; refusalText: typeof RefusalText; render: (props: Pick<Parameters<typeof Result>[0], "converted" | "report" | "locale" | "original"> & Partial<Pick<Parameters<typeof Result>[0], "pdf" | "to" | "isUnchanged">>) => string } }
 new Function("module", "exports", "require", outputFiles[0]!.text)(module, module.exports, process.getBuiltinModule("module").createRequire(import.meta.url))
-const { render, text, fieldOf, refusalText, convertInSteps } = module.exports
+const { render, text, fieldOf, checkErrorText, refusalText, convertInSteps } = module.exports
 
 const cli = join(root, "../../packages/core/src/cli.ts")
 /** What the command says: its messages are JSON in standard error. */
@@ -320,4 +320,7 @@ assert.equal(fieldOf([], "en"), "Invoice")
   const [fromUbl, fromCii] = [await run("pdf", sampleXml, false), await run("pdf", cii, true)]
   assert.ok(fromUbl.pdf && !fromUbl.isUnchanged && fromCii.pdf && fromCii.isUnchanged)
 }
+// Nobody is told to choose rules, which only the checker offers.
+for (const locale of ["en", "de"] as const)
+  assert.equal(checkErrorText({ kind: "NoMatchingRuleSet", message: "" } as Parameters<typeof CheckErrorText>[0], locale), text[locale].noRuleSet)
 console.log("ZUGFeRD PDF: ok")

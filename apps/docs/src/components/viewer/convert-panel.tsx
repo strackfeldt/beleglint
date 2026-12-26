@@ -9,6 +9,7 @@ import { ProfileNote } from "@/components/checker/profile-note"
 import { countsOf, FindingList, useTitles, verdictOf } from "@/components/checker/report"
 import { startValidator } from "@/components/checker/start-validator"
 import { text as checkerText } from "@/components/checker/text"
+import type { CheckError } from "@/components/checker/validator.worker"
 import type { Locale } from "@/lib/i18n"
 import { invoiceCheck } from "./check-invoice"
 import type { Converted, Target } from "./convert"
@@ -102,7 +103,8 @@ export function Convert({ bytes, original, name, locale }: { bytes: Uint8Array; 
           const r = await validator.check(content, signal)
           if (!r) return { stop: undefined }
           if (r === "stalled") return failed(failures.timeout)
-          return r.ok && "report" in r ? r.report : failed(r.ok ? failures.crash : checkerText[locale].error(r.error))
+          if (r.ok) return "report" in r ? r.report : failed(failures.crash)
+          return failed(checkErrorText(r.error, locale), r.error.kind === "NoMatchingRuleSet")
         } finally {
           validator.stop()
         }
@@ -187,6 +189,10 @@ export function Convert({ bytes, original, name, locale }: { bytes: Uint8Array; 
     </section>
   )
 }
+
+/** Unlike in the checker, there are no rules to choose here. */
+export const checkErrorText = (error: CheckError, locale: Locale): string =>
+  error.kind === "NoMatchingRuleSet" ? text[locale].noRuleSet : checkerText[locale].error(error)
 
 export const refusalText = (refusal: Refusal, locale: Locale): string => {
   const t = text[locale].convert.pdf.refused
