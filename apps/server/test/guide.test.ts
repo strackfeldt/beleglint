@@ -1,6 +1,6 @@
 // Runs the examples of the guide, in both languages, as a reader would.
 import { spawnSync } from "node:child_process"
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -50,13 +50,16 @@ describe.each([
 
   it("curl", async () => {
     save("invoice.json")
-    const commands = [...guide.matchAll(/^curl (.*&&\n)*.*$/gm)].map(([command]) => here(command!).replace("curl", "curl -sS"))
+    const commands = [...guide.matchAll(/^(?:answer=\$\()?curl (.*&&\n)*.*$/gm)].map(([command]) => here(command!).replace("curl", "curl -sS"))
     const createPdf = commands.pop()!
     const [report, read, created] = commands.map((command) => JSON.parse(run("bash", "-c", command)))
     expect(report).toMatchObject({ valid: false, complete: true })
     expect(read).toMatchObject({ document: { source: "xml" }, unmapped: [] })
     if (!has("jq")) return void console.warn("jq is not installed: the PDF was not created")
+    rmSync(join(dir, "zugferd.pdf"), { force: true })
+    const before = readdirSync(dir)
     expect(start("sh", "-c", createPdf)).toMatchObject({ status: 0, stderr: "" })
+    expect(readdirSync(dir).filter((name) => !before.includes(name))).toEqual(["zugferd.pdf"])
     expect((await readInvoice(readFileSync(join(dir, "zugferd.pdf")))).invoice).toEqual((await readInvoice(cii)).invoice)
     // An error is reported as one, and leaves an existing PDF alone.
     writeFileSync(join(dir, "zugferd.pdf"), "before")

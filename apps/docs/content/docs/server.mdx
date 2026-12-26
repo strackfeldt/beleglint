@@ -154,9 +154,9 @@ The answer of `/v1/create` then also has `zugferd.pdf`: a plain A4 invoice in Ge
 **From a CII file** of another program, with [jq](https://jqlang.org) to take the PDF out of the answer:
 
 ```sh
-curl --data-binary @invoice.xml "http://127.0.0.1:8080/v1/create-pdf?language=en" > answer.json &&
-  jq -r '.pdf // error(.error.message)' answer.json > answer.txt &&
-  base64 --decode answer.txt > zugferd.pdf
+answer=$(curl --data-binary @invoice.xml "http://127.0.0.1:8080/v1/create-pdf?language=en") &&
+  pdf=$(printf %s "$answer" | jq -r '.pdf // error(.error.message)') &&
+  printf %s "$pdf" | base64 --decode > zugferd.pdf
 ```
 
 **With your own PDF**, for example with your logo. Send it as Base64 and the CII invoice as text:
