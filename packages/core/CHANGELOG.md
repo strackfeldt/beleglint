@@ -1,5 +1,50 @@
 # beleglint
 
+## 0.6.0
+
+### Minor Changes
+
+- 8469cbc: **Read, create and convert on the command line.** `beleglint read <file>` prints an invoice as JSON, `beleglint create --syntax ubl <input.json>` writes one from JSON, and `beleglint convert --to cii <file>` turns UBL into CII or back. A conversion lists everything that would be lost and then writes nothing, unless you allow it. Existing files are only replaced with `--force`. `beleglint <file>` checks invoices as before; a file or directory named `read`, `create` or `convert` is now checked as `./read`.
+- add69a9: **Unusual values are checked like by the KoSIT validator.** In rare cases, beleglint accepted an invoice that the official validator rejects, or the other way around:
+  
+  - Numbers with more than about 15 digits are now calculated and compared exactly. Before, `19.0000000000000001` counted as `19`, and a difference of a cent in very large amounts could go unnoticed, while correct totals from about 10 trillion on were rejected. The report is no longer incomplete for integers above 2<sup>53</sup>.
+  - Only spaces, tabs and line breaks count as white space, as XML says. A field with nothing but a no-break space was treated as empty.
+  - Emoji and other rare characters count as one character, and texts with them are sorted and searched correctly. Digits and letters that are new in Unicode are treated like by the official validator, whatever browser or version of Node you use.
+  - Files with XML 1.1 worked before and are no longer supported. Any version other than 1.0 is rejected with a clear message, however they are encoded and also if they are passed as text.
+  - Files whose bytes do not fit the encoding that they declare are rejected, and UTF-16 is also read without a byte order mark.
+  - Names of elements, attributes and processing instructions follow the official validator, also in extensions with Czech, Greek or Cyrillic names.
+  - XML that is passed as text is read correctly if it declares another encoding than UTF-8.
+  - If the match of a custom rule set cannot be evaluated, the report is no longer complete and says so. Before, another rule set was used without a word.
+  - The XML Schema check of the official rule sets now treats white space around dates, unusual web addresses, and invalid characters in embedded files like the official validator.
+  - Rules that look at more than about 100,000 values at once no longer fail.
+- c7615c8: **Read invoices.** `readInvoice` from `beleglint/read` turns a UBL or CII invoice or a ZUGFeRD/Factur-X PDF into a plain object with all fields of `createInvoice`, plus the totals and VAT breakdown as the document states them. It also reads invoices that are invalid or incomplete, and lists everything that has no place in the object. What the document does not say clearly is not guessed. After a conversion with `createInvoice`, `compareInvoices` shows whether both documents state the same invoice. It loads no rules and works in Node, browsers and Cloudflare Workers.
+- 07927f2: **Limits for unusual invoices.** beleglint now limits the number of tags and attributes, the length of names, how deep elements are nested, and the size of a report. XML far beyond that used up all memory or took minutes. Update if you check invoices from others. A file within the limits can still take many seconds and more than 1 GB of memory, so check files from strangers [in a separate process with limits for memory and time](https://beleglint.vercel.app/docs/errors#files-from-strangers). Real invoices still work without a change, also with 10,000 lines and many details.
+  
+  - An invoice may have up to 1.5 million tags and attributes, as XML or in a PDF. For larger ones, raise the limit with the option `maxTags` of `validate` and `readInvoice`, or with `--max-tags` on the command line. A `maxTags` that is not a whole number is a `TypeError`.
+  - Names may have 10,000 characters, elements may be nested 256 deep and have 50,000 attributes each. An invoice beyond a limit is an `InputError` that says which one.
+  - A report has at most 100,000 findings with 50 million characters in all. The new field `omittedFindings` says how many are left out. `valid`, `complete` and `counts` follow from all of them. In the same way, `problems` has at most 10,000 entries, and the new field `omittedProblems` has the number of the others.
+  - Unusually long values, names and paths are shortened in messages and locations, with "…" in their place. Findings of ordinary invoices do not change.
+  - An empty or blank CDATA section between elements, such as `<![CDATA[]]>`, is accepted, as by the KoSIT validator. Before, the invoice was rejected by mistake. With text beside it, the mistake is reported once, no longer twice.
+- af89830: **All ZUGFeRD and Factur-X profiles.** Invoices in the profiles MINIMUM, BASIC WL, BASIC and EXTENDED are now checked with the official schemas and rules of ZUGFeRD 2.6 / Factur-X 1.10, as XML or inside a PDF. Before, they were rejected with `NoMatchingRuleSet`. beleglint picks the profile from the invoice; to choose it yourself, use `zugferd-minimum`, `zugferd-basic-wl`, `zugferd-basic` or `zugferd-extended`. Results for XRechnung and EN 16931 invoices stay the same.
+  
+  - An invoice whose specification identifier is divided by a comment or processing instruction is no longer checked with the rules for only a part of it. Before, `urn:cen.eu:en16931:2017<!-- -->#something` counted as EN 16931.
+  - If the identifier has spaces around it, the error now says so.
+  - If you serve the rule files yourself, for a browser or a Worker, deploy `beleglint` and `@beleglint/rules` of the same release. beleglint 0.5.0 can read the new rules, but does not see the new profiles.
+  - TypeScript: `RuleSet["origin"]` has the new kind `"publisher"`. In `manifest.json` itself, these rule sets are in the new list `publisherRuleSets`; `validator.manifest()` returns all of them in `ruleSets`.
+
+### Patch Changes
+
+- add69a9: **A custom rule set cannot replace an official one any more.** If a custom rule set had the same id and version as an official one, a validator could check other invoices with the custom rules as well, or your invoices with the official ones, depending on which came first. Both now stay apart: your rule set applies to the invoices it matches and when you ask for its id, the official one to all others.
+- 07927f2: **Invoices with large attachments are validated.** An attachment of more than about 7 MB could end in the error "XML limit exceeded", although the invoice was fine. Now the XML may have 250 MB, or 100 MB in a PDF, and a larger invoice is an `InputError` that names the limit. Messages about a wrong attachment no longer repeat all of it.
+- 7d1c2c2: **Large invoices need less memory.** Invoices with more than 8 MB of XML are now validated two to three times as fast, with around half the memory.
+- 4f377ca: **The right invoice in a ZUGFeRD PDF is found.** beleglint now recognises an invoice by its root element, whatever its namespace prefix, encoding, or the length of the comments before it. Some valid PDFs, among them official ZUGFeRD samples, were rejected before, or another attachment was checked instead. If `factur-x.xml`, `xrechnung.xml` or `ZUGFeRD-invoice.xml` is in the PDF but is not an invoice, beleglint now says so with an `InputError` and does not check another file in its place. The same goes for a PDF with two different files of that name, and for one with several different invoices of which none has such a name. Files that the PDF contains but does not list as attachments are only used if it lists none.
+- 9d95667: **Limits for PDFs.** From a ZUGFeRD or Factur-X PDF, beleglint now unpacks at most 100 MB for one file and 200 MB in all, and it limits attached files, objects and the work of reading them. A PDF beyond a limit is an `InputError` that says which one. Update if you check PDFs from others. These limits are for the PDF itself: the invoice in it can still take many seconds and more than 1 GB of memory to check. An invoice that is cut off inside its PDF is now reported as such.
+- 080b3a9: **Invoices with very many discount lines, attachments, document references or payment means are validated much faster.** A 4 KB PDF whose payment terms had 20,000 lines about a cash discount (`#SKONTO#…`) took 22 seconds, and now takes a fraction of a second. An invoice with 20,000 attachments took 18 seconds, and now takes less than one. Results do not change.
+- f681ad5: **Texts of nothing but line breaks no longer use up the memory.** A PDF of 4 KB could end the process with "JavaScript heap out of memory", because its XML had millions of line breaks in one text. The memory now depends on the size of the XML, not on what characters are in it. The same goes for texts of white space, for accented letters, for other encodings than UTF-8, and for namespaces that are not valid addresses. `beleglint read` also writes such texts, however long they become as JSON. If the payment terms have more than a million lines, the report is incomplete and names the rule that was not checked.
+- 0616573: **XML that mentions a PDF.** An XML invoice with the text "%PDF-" near its beginning, for example in a note, is no longer mistaken for a PDF and rejected.
+- Updated dependencies [af89830]
+  - @beleglint/rules@0.2.0
+
 ## 0.5.0
 
 ### Minor Changes
