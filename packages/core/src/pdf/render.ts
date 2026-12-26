@@ -26,7 +26,9 @@ export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): P
   const pages = dict({ Type: pdfName("Pages") })
   const parent = doc.add(pages)
   const contents = canvas.finish(view.title, view.labels.page)
-  const resources = doc.add(dict({ Font: dict({ F1: await fonts.regular.embed(doc), F2: await fonts.bold.embed(doc) }) }))
+  // Damage in a single glyph only shows now.
+  const embed = (name: "regular" | "bold") => fonts[name].embed(doc).catch((e: unknown) => unusable(name, e))
+  const resources = doc.add(dict({ Font: dict({ F1: await embed("regular"), F2: await embed("bold") }) }))
   const kids: PdfRef[] = []
   for (const content of contents)
     kids.push(doc.add(dict({ Type: pdfName("Page"), Parent: parent, MediaBox: [0, 0, WIDTH, HEIGHT], Resources: resources, Contents: await doc.addCompressed(new Map(), new TextEncoder().encode(content)) })))
@@ -37,13 +39,17 @@ export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): P
   return finish(doc, invoice, { date }, { title: [view.seller.name, view.title].filter(Boolean).join(": "), author: view.seller.name, producer: "beleglint", creator: "beleglint", created: now })
 }
 
+const unusable = (name: string, e: unknown): never => {
+  throw new TypeError(`fonts.${name.toLowerCase()} is not a TrueType font that can be embedded: ${(e as Error).message}`)
+}
+
 const loadFonts = async (own: CreatePdfOptions["fonts"]): Promise<{ regular: Typeface; bold: Typeface }> => {
   if (own) {
     const open = (bytes: Uint8Array, name: string) => {
       try {
         return new Typeface(bytes, name)
       } catch (e) {
-        throw new TypeError(`fonts.${name.toLowerCase()} is not a TrueType font that can be embedded: ${(e as Error).message}`)
+        return unusable(name, e)
       }
     }
     return { regular: open(own.regular, "Regular"), bold: open(own.bold, "Bold") }

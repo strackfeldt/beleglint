@@ -120,7 +120,11 @@ export const readTrueType = (bytes: Uint8Array): TrueType => {
 
 /** Throws if the glyphs cannot be found, so that a damaged font does not pass as an embedded one. */
 export const checkTrueType = ({ view, tables, glyphs }: TrueType) => {
-  for (const name of ["glyf", "loca", "head", "hhea", "hmtx", "maxp"]) if (!tables.has(name)) throw new Error(`no ${name} table`)
+  for (const [name, least] of [["glyf", 0], ["loca", 0], ["head", 54], ["hhea", 36], ["hmtx", 0], ["maxp", 6]] as const) {
+    const table = tables.get(name)
+    if (!table) throw new Error(`no ${name} table`)
+    if (table.length < least) throw new Error(`the ${name} table is too short`)
+  }
   const [head, loca, glyf, hmtx] = ["head", "loca", "glyf", "hmtx"].map((name) => tables.get(name)!) as [Table, Table, Table, Table]
   if (view.getUint32(head.offset + 12) !== 0x5f0f3cf5) throw new Error("the head table is damaged")
   const long = view.getInt16(head.offset + 50) === 1

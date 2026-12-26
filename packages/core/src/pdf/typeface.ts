@@ -27,7 +27,11 @@ export class Typeface {
     const known = new Map<number, number>()
     this.glyph = (code) => {
       let g = known.get(code)
-      if (g === undefined) known.set(code, (g = cmap.glyph(code)))
+      if (g === undefined) {
+        g = cmap.glyph(code)
+        if (g >= this.font.glyphs) g = 0
+        known.set(code, g)
+      }
       return g
     }
   }
@@ -67,7 +71,7 @@ export class Typeface {
     const tag = Array.from({ length: 6 }, (_, i) => String.fromCharCode(65 + (Math.floor(hash / 26 ** i) % 26))).join("")
     const name = pdfName(`${tag}+${this.name}`)
     const os2 = font.tables.get("OS/2")
-    const capHeight = os2 && font.view.getUint16(os2.offset) >= 2 ? metric("OS/2", 88) : metric("hhea", 4)
+    const capHeight = os2 && os2.length >= 90 && font.view.getUint16(os2.offset) >= 2 ? metric("OS/2", 88) : metric("hhea", 4)
     const descriptor = doc.add(
       dict({
         Type: pdfName("FontDescriptor"),
@@ -127,6 +131,7 @@ export class Typeface {
       for (let o = 10, more = true; more; ) {
         const flags = view.getUint16(o)
         const part = view.getUint16(o + 2)
+        if (part >= font.glyphs) throw new Error("a glyph has a part that is missing")
         if (!parts.has(part)) parts.set(part, list.push(part) - 1)
         view.setUint16(o + 2, parts.get(part)!)
         o += 4 + (flags & 1 ? 4 : 2) + (flags & 8 ? 2 : flags & 64 ? 4 : flags & 128 ? 8 : 0)

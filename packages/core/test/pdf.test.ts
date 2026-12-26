@@ -957,6 +957,35 @@ describe("createInvoicePdf()", () => {
     expect(open).toThrow("loca")
   })
 
+  it("names a font that is damaged", async () => {
+    const good = new Uint8Array(inflateSync(Buffer.from(REGULAR, "base64")))
+    const xml = await cii()
+    const change = (edit: (view: DataView, table: (name: string) => { offset: number; entry: number }) => void) => {
+      const font = Uint8Array.from(good)
+      const view = new DataView(font.buffer)
+      edit(view, (name) => {
+        const entry = Buffer.from(font).indexOf(name)
+        return { entry, offset: view.getUint32(entry + 8) }
+      })
+      return font
+    }
+    const { tables, view, cmaps } = readTrueType(good)
+    const e = cmaps[0]!.glyph("e".charCodeAt(0))
+    const long = view.getInt16(tables.get("head")!.offset + 50) === 1
+    const place = tables.get("glyf")!.offset + (long ? view.getUint32(tables.get("loca")!.offset + e * 4) : view.getUint16(tables.get("loca")!.offset + e * 2) * 2)
+    const damaged = {
+      ...Object.fromEntries(["head", "hhea", "maxp"].map((name) => [`short ${name}`, change((v, table) => v.setUint32(table(name).entry + 12, 1))])),
+      "part that is missing": change((v) => (v.setInt16(place, -1), v.setUint16(place + 10, 0), v.setUint16(place + 12, 0xffff))),
+      "parts without end": change((v) => { for (let o = 0; o < 400; o += 2) v.setUint16(place + o, 0xffe0) }), // prettier-ignore
+    }
+    for (const [name, font] of Object.entries(damaged)) {
+      const error = await fail(createInvoicePdf(xml, { language: "de", fonts: { regular: font, bold: good } }))
+      expect(error, name).toBeInstanceOf(TypeError)
+      expect((error as Error).message, name).toContain("fonts.regular is not a TrueType font")
+      expect(((await fail(createInvoicePdf(xml, { language: "de", fonts: { regular: good, bold: font } }))) as Error).message, name).toContain("fonts.bold is not")
+    }
+  })
+
   it("needs a language and usable fonts", async () => {
     const xml = await cii()
     await expect(createInvoicePdf(xml, {} as never)).rejects.toThrow('"de" or "en"')
