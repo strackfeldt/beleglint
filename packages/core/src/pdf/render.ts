@@ -12,7 +12,7 @@ import { type InvoiceView, type LineView, type Pairs, type Section, viewOf } fro
 export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): Promise<InvoicePdf> => {
   if (options?.language !== "de" && options?.language !== "en") throw new TypeError('createInvoicePdf needs the option language: "de" or "en".')
   const date = options.date ?? new Date()
-  const invoice = await readInvoice(xml)
+  const invoice = await readInvoice(xml, options)
   const view = viewOf(invoice.doc, options.language)
   const fonts = await loadFonts(options.fonts)
   const canvas = new Canvas(fonts.regular, fonts.bold, view.amounts)
@@ -93,6 +93,11 @@ const largest = (numbers: Iterable<number>) => {
 const COMPLEX = /[\u0590-\u08ff\u0900-\u0dff\u0f00-\u109f\u1780-\u17ff\ufb1d-\ufdff\ufe70-\ufefe]/u
 
 /** Pages with a position that moves down. y counts from the top. */
+/** 10,000 lines take up around 500 pages, and with very many details a few thousand. */
+const MAX_PAGES = 10_000
+/** Of one text, which is taken apart as a whole. It fills more than 500 pages. */
+const MAX_TEXT = 5_000_000
+
 class Canvas {
   readonly regular: Typeface
   readonly bold: Typeface
@@ -199,6 +204,7 @@ class Canvas {
   }
 
   newPage() {
+    if (this.pages.length >= MAX_PAGES) throw new PdfInputError("size", `The invoice would have more than ${MAX_PAGES.toLocaleString("en")} pages. Use embedInvoice with a PDF of your own.`)
     this.pages.push([])
     this.y = TOP
     this.header?.()
@@ -226,6 +232,7 @@ class Canvas {
     return cells.map((column) =>
       (Array.isArray(column) ? (column as ReadonlyArray<Cell>) : [column as Cell]).flatMap((given) => {
         if (given.text === "") return []
+        if (given.text.length > MAX_TEXT) throw new PdfInputError("size", `A text of the invoice has more than ${MAX_TEXT.toLocaleString("en")} characters. Use embedInvoice with a PDF of your own.`)
         const cell = { ...given, size: this.fit(given) }
         const leading = Math.round(cell.size * 1.4 * 100) / 100
         return this.wrap(cell.text, cell.width, cell).map((s) => ({ s, cell, leading }))
@@ -268,6 +275,8 @@ class Canvas {
   finish(title: string, pageOf: (page: number, count: number) => string): string[] {
     const count = this.pages.length
     const pages = this.pages.splice(0)
+    // More than fits on a line, which `cut` finds out.
+    const heading = this.clean(title).replace(/\s+/g, " ").slice(0, 1000)
     const out = pages.map((ops, i) => {
       this.pages.push(ops)
       this.rule(HEIGHT - 44)
@@ -275,7 +284,7 @@ class Canvas {
       const page = ` · ${pageOf(i + 1, count)}`
       // A title that is too long is cut; the first page has it in full.
       const space = RIGHT - LEFT - this.regular.width(page, 7.5)
-      this.line(`${this.cut(this.clean(title).replace(/\s+/g, " "), space, 7.5)}${page}`, RIGHT, HEIGHT - 32, style)
+      this.line(`${this.cut(heading, space, 7.5)}${page}`, RIGHT, HEIGHT - 32, style)
       return ops.join("\n")
     })
     if (this.missing.size) {

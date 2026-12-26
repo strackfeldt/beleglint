@@ -928,6 +928,26 @@ describe("createInvoicePdf()", () => {
     expect(fonts.regular.equals(copy)).toBe(true)
   })
 
+  it("limits the size of the invoice, unless told otherwise", async () => {
+    const pdf = await makePdf([])
+    const xml = await cii()
+    const large = xml.replace("</rsm:CrossIndustryInvoice>", `${"<a/>".repeat(1_500_000)}$&`)
+    const both = (input: string, maxTags?: number) => [embedInvoice(pdf, input, { ...(maxTags === undefined ? {} : { maxTags }), date }), createInvoicePdf(input, { language: "de", ...(maxTags === undefined ? {} : { maxTags }), date })]
+    for (const result of both(large)) expect(await fail(result)).toMatchObject({ name: "PdfInputError", reason: "size", message: expect.stringContaining("raise the limit with the option maxTags") })
+    for (const result of both(xml, 10)) expect(await fail(result)).toMatchObject({ reason: "size", message: expect.stringContaining("more than 10 tags") })
+    for (const result of both(xml, 0.5)) expect(await fail(result)).toBeInstanceOf(TypeError)
+    for (const result of both(xml, 100_000)) expect((await result).pdfa).toBe("PDF/A-3b")
+    const attachment = xml.replace("</rsm:CrossIndustryInvoice>", `<!--${"x".repeat(100 * 1024 * 1024)}-->$&`)
+    expect(await fail(embedInvoice(pdf, attachment))).toMatchObject({ reason: "size", message: "The invoice is too large for a PDF: its XML has more than 100 MB." })
+  })
+
+  it("does not draw without end", { timeout: 60_000 }, async () => {
+    const xml = await cii()
+    const more = (content: string) => createInvoicePdf(xml.replace("</rsm:CrossIndustryInvoice>", `${content}$&`), { language: "de", date })
+    expect(await fail(more("<a>1</a>".repeat(700_000)))).toMatchObject({ name: "PdfInputError", reason: "size", message: expect.stringContaining("more than 10,000 pages") })
+    expect(await fail(more(`<a>${"a ".repeat(2_600_000)}</a>`))).toMatchObject({ name: "PdfInputError", reason: "size", message: expect.stringContaining("more than 5,000,000 characters") })
+  })
+
   it("does not take a damaged font for an embedded one", () => {
     const font = new Uint8Array(inflateSync(Buffer.from(REGULAR, "base64")))
     const open = () => checkTrueType(readTrueType(font))

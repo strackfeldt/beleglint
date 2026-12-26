@@ -36,6 +36,8 @@ export interface EmbedOptions {
   readonly outputProfile?: Uint8Array
   /** Time of the change, default now. Set it to get the same bytes for the same input. */
   readonly date?: Date
+  /** How many tags and attributes the invoice may have, default 1,500,000. More need more memory, around 1 GB for each million. */
+  readonly maxTags?: number
 }
 
 export interface InvoicePdf {
@@ -60,4 +62,6 @@ export interface CreatePdfOptions {
   readonly fonts?: { readonly regular: Uint8Array; readonly bold: Uint8Array }
   /** Time of creation, default now. Set it to get the same bytes for the same input. */
   readonly date?: Date
+  /** How many tags and attributes the invoice may have, default 1,500,000. More need more memory, around 1 GB for each million. */
+  readonly maxTags?: number
 }

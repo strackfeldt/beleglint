@@ -8,7 +8,7 @@ import { conform, conformObjects, filesOf, replaceLzw } from "./conform.ts"
 import { dict, isDict, latin1, openPdf, pdfName, type PdfDict, type PdfDocument, PdfRef, PdfString, type Stream, text, type Value } from "./document.ts"
 import { PdfConformanceError, PdfInputError } from "./errors.ts"
 import { decodeText, extractInvoice, INVOICE_NAMES, isInvoice, isPdf, type PdfValue } from "./extract.ts"
-import { MAX_FILES, PdfLimitError } from "./limits.ts"
+import { MAX_FILES, MAX_STREAM, PdfLimitError } from "./limits.ts"
 import { guidelineOf, profileOf, type ProfileInfo } from "./profile.ts"
 import type { EmbedOptions, InvoicePdf, PdfProblem } from "./types.ts"
 import { type Description, writeXmp } from "./xmp.ts"
@@ -21,12 +21,12 @@ export interface Invoice {
 }
 
 /** Read the XML and find out its profile. */
-export const readInvoice = async (xml: Input): Promise<Invoice> => {
+export const readInvoice = async (xml: Input, { maxTags }: Pick<EmbedOptions, "maxTags">): Promise<Invoice> => {
   // A string is written as UTF-8, whatever its declaration says. Bytes are copied before anything is awaited, as
   // the caller may reuse the buffer.
   const source = typeof xml === "string" ? xml.replace(/^(\ufeff?<\?xml\s[^>]*encoding\s*=\s*["'])[^"']+/, "$1UTF-8") : Uint8Array.from(toBytes(xml))
-  const parsed = await withMissing(() => parseInput(source))
-  if (!parsed.ok) throw new PdfInputError("xml", `The invoice could not be read: ${parsed.error}`)
+  const parsed = await withMissing(() => parseInput(source, { maxTags }))
+  if (!parsed.ok) throw new PdfInputError(parsed.tooLarge ? "size" : "xml", `The invoice could not be read: ${parsed.error}`)
   const found = guidelineOf(parsed.value.doc)
   if ("root" in found) {
     const ubl = found.root === "Invoice" || found.root === "CreditNote"
@@ -36,19 +36,25 @@ export const readInvoice = async (xml: Input): Promise<Invoice> => {
   if (!info) throw new PdfInputError("xml", `The guideline identifier of the invoice (BT-24) is not a ZUGFeRD or Factur-X profile: ${found.guideline || "it is missing"}`)
   // Bytes as they were given, also in another encoding.
   const bytes = typeof source === "string" ? parsed.value.bytes : source
+  if (bytes.length > MAX_STREAM) throw new PdfInputError("size", `The invoice is too large for a PDF: its XML has more than ${MAX_STREAM / 1024 / 1024} MB.`)
   return { bytes, doc: parsed.value.doc, info }
 }
 
 export const embedInvoice = async (pdf: Uint8Array | ArrayBuffer, xml: Input, options: EmbedOptions = {}): Promise<InvoicePdf> => {
   const bytes = pdf instanceof Uint8Array ? pdf : new Uint8Array(pdf)
   if (!isPdf(bytes)) throw new PdfInputError("pdf", "The file is not a PDF.")
-  const invoice = await readInvoice(xml)
+  const invoice = await readInvoice(xml, options)
   const opened = await openPdf(bytes).catch((e: unknown) => tooLarge(e instanceof PdfLimitError ? e : undefined))
   if (opened?.encrypted) throw new PdfInputError("encrypted", "The PDF is encrypted. Remove the encryption first; PDF/A does not allow it.")
   if (!opened) throw new PdfInputError("pdf", "The PDF is damaged and could not be read.")
   if (opened.unreadable !== undefined) throw new PdfInputError("pdf", `The PDF is damaged: a part of it (${opened.unreadable}) could not be read, and its content would be lost.`)
+  return finish(opened.doc, invoice, options)
+}
+
+/** Add everything that makes a document a hybrid invoice, and write it. */
+export const finish = async (...document: Parameters<typeof complete>): Promise<InvoicePdf> => {
   try {
-    return await finish(opened.doc, invoice, options)
+    return await complete(...document)
   } catch (e) {
     if (e instanceof PdfLimitError) tooLarge(e)
     // What the runtime throws for something that is too long or nested too deeply.
@@ -61,8 +67,7 @@ const tooLarge = (e: PdfLimitError | undefined): undefined => {
   if (e) throw new PdfInputError("size", `${e.message[0]!.toUpperCase()}${e.message.slice(1)}.`)
 }
 
-/** Add everything that makes a document a hybrid invoice, and write it. */
-export const finish = async (doc: PdfDocument, invoice: Invoice, options: EmbedOptions, description: Partial<Description> = {}): Promise<InvoicePdf> => {
+const complete = async (doc: PdfDocument, invoice: Invoice, options: EmbedOptions, description: Partial<Description> = {}): Promise<InvoicePdf> => {
   if (isSigned(doc)) throw new PdfInputError("signed", "The PDF is signed, and adding the invoice would break the signature. Add the invoice first and sign afterwards.")
   await replaceLzw(doc)
   const { info } = invoice

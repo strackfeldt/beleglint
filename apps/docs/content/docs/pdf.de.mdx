@@ -98,7 +98,7 @@ Die Dateien folgen ZUGFeRD 2.6 / Factur-X 1.10, gültig ab 4. Januar 2027. Die V
 | `pdf` | Kein PDF, oder ein Teil davon ist beschädigt und ginge verloren. Speichere es mit dem Programm, das es geschrieben hat, neu |
 | `encrypted` | Das PDF ist verschlüsselt, was PDF/A nicht erlaubt |
 | `signed` | Das PDF ist signiert, und eine Änderung würde die Signatur ungültig machen. Signiere erst nach dem Einbetten |
-| `size` | Das PDF braucht zu viel Speicher oder Rechenzeit: mehr als 100 MB für einen Teil, entpackt mehr als 200 MB, zu viele Objekte oder mehr als 1.000 angehängte Dateien. Oder ein Betrag der Rechnung hat zu viele Stellen, um auf einer Zeile lesbar zu sein |
+| `size` | Das PDF braucht zu viel Speicher oder Rechenzeit: mehr als 100 MB für einen Teil, entpackt mehr als 200 MB, zu viele Objekte oder mehr als 1.000 angehängte Dateien. Oder die Rechnung ist [zu groß](/de/docs/errors#große-rechnungen); erwartest du solche Rechnungen, erhöhe die Grenze mit `maxTags`. Oder sie ergäbe gezeichnet mehr als 10.000 Seiten, oder sie enthält einen Text mit mehr als 5 Millionen Zeichen oder einen Betrag mit zu vielen Stellen, um auf einer Zeile lesbar zu sein |
 | `xml` | Keine CII-Rechnung oder kein ZUGFeRD-Profil |
 | `characters` | Der Schrift fehlen Zeichen der Rechnung |
 

@@ -450,6 +450,33 @@ it("reads a long declaration", async () => {
   expect(decodeXml(bytes)).toContain("<cbc:Note>ä</cbc:Note>")
 })
 
+it("accepts any number of namespaces that are no URIs", async () => {
+  const many = (count: number) => Array.from({ length: count }, (_, i) => `xmlns:p${i}="a b ${i}"`).join(" ")
+  const v = createValidator()
+  for (const count of [100, 101, 5000]) {
+    const { findings } = await v.validate(fixture("en16931.ubl.xml").replace(/<\/(\w+:)?Invoice>\s*$/, (end) => `<x ${many(count)}/>${end}`))
+    expect(findings.map((f) => f.message)).toEqual([expect.stringMatching(/x': This element is not expected/)])
+  }
+})
+it("reads all other namespaces as they are beside many that are no URIs", async () => {
+  const extension = (inside: string) =>
+    fixture("en16931.ubl.xml").replace(/<(?:\w+:)?Invoice\b[^>]*>/, (start) => `${start}<e:UBLExtensions xmlns:e="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2"><e:UBLExtension><e:ExtensionContent>${inside}</e:ExtensionContent></e:UBLExtension></e:UBLExtensions>`)
+  const messages = async (item: string, count: number) => {
+    const many = Array.from({ length: count }, (_, i) => ` xmlns:p${i}="a b ${i}"`).join("")
+    return (await createValidator().validate(extension(item).replace(/<(?:\w+:)?Invoice\b/, `$&${many}`))).findings.map((f) => f.message)
+  }
+  for (const item of ['<item xmlns="">data</item>', '<item xmlns="https://example.org/schema?v=1">data</item>', '<item xmlns="a b">data</item>']) {
+    const few = await messages(item, 1)
+    for (const count of [99, 100, 300]) expect(await messages(item, count), item).toEqual(few)
+  }
+  expect(await messages('<item xmlns="">data</item>', 300)).not.toEqual([])
+})
+it("accepts one that is no URI for libxml2 however often it is there", async () => {
+  for (const count of [99, 100, 300]) {
+    const many = Array.from({ length: count }, (_, i) => ` xmlns:p${i}="http://example.org:abc"`).join("")
+    for (const other of ["", ' xmlns:q="http://example.org:abcd"']) expect((await createValidator().validate(fixture("en16931.ubl.xml").replace(/<(?:\w+:)?Invoice\b/, `$&${many}${other}`))).valid).toBe(true)
+  }
+})
 it.each(["a b", "http://foo#b#c", "%zz", "it&apos;s &quot;&lt;&amp;"])("accepts the namespace %j that is no URI", async (uri) => {
   const v = createValidator()
   const xml = fixture("en16931.ubl.xml").replace(/<(?:\w+:)?Invoice\b/, `$& xmlns:p="${uri}"`)

@@ -98,7 +98,7 @@ The files follow ZUGFeRD 2.6 / Factur-X 1.10, in force from 4 January 2027. The 
 | `pdf` | Not a PDF, or a part of it is damaged and would be lost. Save it again with the program that wrote it |
 | `encrypted` | The PDF is encrypted, which PDF/A does not allow |
 | `signed` | The PDF is signed, and a change would break the signature. Sign after adding the invoice |
-| `size` | The PDF takes up too much memory or work: more than 100 MB for one part, 200 MB unpacked, too many objects or more than 1,000 attached files. Or an amount in the invoice has too many digits to be legible on one line |
+| `size` | The PDF takes up too much memory or work: more than 100 MB for one part, 200 MB unpacked, too many objects or more than 1,000 attached files. Or the invoice is [too large](/docs/errors#large-invoices); if you expect such invoices, raise the limit with `maxTags`. Or drawn, it would have more than 10,000 pages, a text of more than 5 million characters, or an amount with too many digits to be legible on one line |
 | `xml` | Not a CII invoice, or not a ZUGFeRD profile |
 | `characters` | The font lacks characters of the invoice |
 

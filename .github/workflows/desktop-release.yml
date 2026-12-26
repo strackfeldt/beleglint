@@ -1,8 +1,8 @@
 # The desktop app: when its version on main has no GitHub release yet, build the installers and publish
 # them as desktop-v<version>. The version changes when the "Version packages" PR is merged (release.yml).
 # Installed apps look for these releases (apps/desktop/src/main/releases.ts), so publishing one updates them.
-# Pull requests that change the packaging build the installers without publishing. If a release fails, run
-# the workflow again; it does nothing once the release exists.
+# Pull requests that change the packaging or the main process build the installers without publishing. If a
+# release fails, run the workflow again; it does nothing once the release exists.
 name: desktop-release
 on:
   push:
@@ -12,6 +12,8 @@ on:
       - .github/workflows/desktop-release.yml
       - apps/desktop/electron-builder.yml
       - apps/desktop/package.json
+      - apps/desktop/scripts/**
+      - apps/desktop/src/main/**
   workflow_dispatch:
 permissions:
   contents: read
@@ -56,6 +58,14 @@ jobs:
       - run: pnpm --filter @beleglint/desktop test
       - run: pnpm --filter @beleglint/desktop package
         env: { GH_TOKEN: "${{ github.token }}" } # electron-builder downloads its tools from GitHub
+      - name: Check which servers the app contacts
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux) xvfb-run -a node apps/desktop/scripts/check-requests.mjs apps/desktop/release/linux-unpacked/beleglint ;;
+            Windows) node apps/desktop/scripts/check-requests.mjs apps/desktop/release/win-unpacked/beleglint.exe ;;
+            macOS) node apps/desktop/scripts/check-requests.mjs apps/desktop/release/mac-arm64/beleglint.app/Contents/MacOS/beleglint ;;
+          esac
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ runner.os }}

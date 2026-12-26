@@ -26,6 +26,9 @@ export const createUpdates = (onChange: (update: Update) => void) => {
       return offer({ version: release.version, action: "download" })
     }
     const { autoUpdater } = electronUpdater
+    // electron-updater sends a random number that stays the same, to offer an update to some users first. Every
+    // update here is for everyone, so nobody needs to be recognised.
+    autoUpdater.requestHeaders = { "x-user-staging-id": "" }
     // GitHub serves only one range per request; with that set, just the changed parts are downloaded.
     autoUpdater.setFeedURL({ provider: "generic", url: release.files, useMultipleRangeRequest: false })
     const result = await autoUpdater.checkForUpdates()

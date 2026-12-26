@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import type { ValidationError } from "../errors.ts"
 import { Validator } from "../validator.ts"
-import { build } from "./build.ts"
+import { build, NO_LIMIT } from "./build.ts"
 import { InvoiceInputError, InvoiceRejectedError } from "./errors.ts"
 import type { CreatedInvoice, CreateOptions, InputFor, Profile, ProfileOption } from "./types.ts"
 
@@ -24,6 +24,6 @@ export const createInvoice = <P extends Profile = "xrechnung">(
   Effect.gen(function* () {
     const built = yield* attempt(() => build(input, options))
     const validator = yield* Validator.Service
-    const report = yield* validator.validate(built.xml)
+    const report = yield* validator.validate(built.xml, NO_LIMIT)
     return yield* attempt(() => built.finish(report))
   })
