@@ -3,7 +3,7 @@ title: Quick start
 description: Install beleglint and validate your first e-invoice.
 ---
 
-beleglint checks an e-invoice against the official EN 16931, XRechnung and ZUGFeRD rules and tells you which rule failed, where, and how severe it is. It needs no Java and sends nothing over the network. It also [creates invoices](/docs/create), from version 0.7.0 also as [ZUGFeRD PDFs](/docs/pdf).
+beleglint checks an e-invoice against the official EN 16931, XRechnung and ZUGFeRD rules and tells you which rule failed, where, and how severe it is. It needs no Java and sends nothing over the network. It also [creates invoices](/docs/create), also as [ZUGFeRD PDFs](/docs/pdf).
 
 ## Install
 
@@ -44,7 +44,7 @@ The sample has three mistakes: an amount due that does not match the totals ([BR
 | UBL invoice or credit note | XML Schema, EN 16931 and XRechnung rules |
 | UN/CEFACT Cross Industry Invoice (CII) | XML Schema, EN 16931 and XRechnung rules, or those of the ZUGFeRD profile |
 | ZUGFeRD or Factur-X PDF | The embedded XML, in every ZUGFeRD 2 and Factur-X profile |
-| Peppol BIS Billing 3 in UBL | XML Schema, EN 16931 and Peppol rules, from version 0.7.0. Not with `validate` alone: [download the rules and pass them to `createValidator`](/docs/peppol#javascript) |
+| Peppol BIS Billing 3 in UBL | XML Schema, EN 16931 and Peppol rules. Not with `validate` alone: [download the rules and pass them to `createValidator`](/docs/peppol#javascript) |
 
 ## Validate many files
 
