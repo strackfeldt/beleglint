@@ -29,10 +29,10 @@ jobs:
         env:
           SEED: ${{ inputs.seed }}
           GITHUB_TOKEN: ${{ github.token }}
-      - name: Odd PDFs
+      - name: Odd PDFs and XML
         if: "!cancelled()"
         working-directory: packages/core
-        run: FUZZ_SEED="${SEED:-$(date +%G%V)}00000" pnpm vitest run test/pdf-odd.test.ts
+        run: FUZZ_SEED="${SEED:-$(date +%G%V)}00000" pnpm vitest run test/pdf-odd.test.ts test/xml-odd.test.ts
         env:
           SEED: ${{ inputs.seed }}
           FUZZ_SECONDS: 600

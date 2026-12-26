@@ -46,6 +46,7 @@ A file that cannot be checked does not stop the others.
 | `--json` | Print the full reports as [JSON](#json) |
 | `--rule-set <id[@version]>` | Use this [rule set](/docs/rule-sets) for all files instead of choosing by invoice |
 | `--date <YYYY-MM-DD>` | Use the rules in force on this day instead of the invoice's issue date |
+| `--max-tags <number>` | Check [invoices with more tags and attributes](/docs/errors#large-invoices) than 1,500,000 |
 | `-h`, `--help` | Show the help |
 | `-v`, `--version` | Show the version |
 
@@ -111,6 +112,10 @@ A command is only recognised as the first word. To check a file or directory tha
 
 Prints what [`readInvoice`](/docs/read) returns: `document`, `invoice`, `totals` and `unmapped`. Files in the invoice are Base64. The invoice is not checked.
 
+| Option | Effect |
+| --- | --- |
+| `--max-tags <number>` | Read [invoices with more tags and attributes](/docs/errors#large-invoices) than 1,500,000 |
+
 | Exit code | Meaning |
 | --- | --- |
 | `0` | Everything in the invoice is in the result |
@@ -147,6 +152,7 @@ Reads an invoice, creates it in the other format, and compares the two with [`co
 | `--to <ubl\|cii>` | Format of the result. Required |
 | `--profile <name>` | `xrechnung` or `en16931`. Default: `xrechnung` for an XRechnung, `en16931` for all others |
 | `--allow-differences` | Write the result even if it differs |
+| `--max-tags <number>` | Read [invoices with more tags and attributes](/docs/errors#large-invoices) than 1,500,000 |
 
 | Exit code | Meaning |
 | --- | --- |

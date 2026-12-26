@@ -40,6 +40,9 @@ export interface Built {
   readonly finish: (report: Report) => CreatedInvoice
 }
 
+/** What we wrote ourselves is no attack, however long. */
+export const NO_LIMIT = { maxTags: Infinity } as const
+
 export const build = (input: CoreInvoiceInput, options: { readonly syntax: CreateOptions["syntax"]; readonly profile?: Profile } | undefined): Built => {
   const syntax = options?.syntax
   if (syntax !== "ubl" && syntax !== "cii") throw new TypeError('createInvoice needs the option syntax: "ubl" or "cii".')

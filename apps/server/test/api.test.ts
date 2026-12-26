@@ -71,6 +71,12 @@ describe("/v1/validate", () => {
     expect(await body(await server.validate(ubl.replace("<cbc:ID>", "<cbc:Bogus/><cbc:ID>")))).toMatchObject({ valid: false, complete: false })
   })
 
+  it("says how many findings are missing if there are too many for a report", async () => {
+    const report = await body(await server.validate(ubl.replace(/<cac:InvoiceLine>[^]*<\/cac:InvoiceLine>/, "<cac:InvoiceLine/>".repeat(150_000))))
+    expect(report.findings.length).toBe(100_000)
+    expect(report.omittedFindings).toBe(report.counts.error - 100_000)
+  })
+
   it("reads the XML in a PDF, whatever type the client gives", async () => {
     const pdf = await makePdf([{ name: "factur-x.xml", bytes: new TextEncoder().encode(fixture("xrechnung.cii.xml")) }], { compress: true })
     for (const type of ["application/pdf", "application/x-www-form-urlencoded", "text/plain"]) {

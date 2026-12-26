@@ -534,12 +534,12 @@ describe("custom rule sets", () => {
       return new Uint8Array(readFileSync(new URL(`data/${p}`, rules)))
     }
     const v = createValidator({ rules: { manifest: async () => JSON.parse(readFileSync(new URL("manifest.json", rules), "utf8")) as Manifest, file } })
-    // Only libxml2 needs that file, and only it reads files that are very long.
-    const long = new TextDecoder().decode(en) + " ".repeat(9_000_000)
+    // Only libxml2 needs that file, and only it can say what is wrong.
+    const wrong = new TextDecoder().decode(en).replace("</cbc:ID>", "</cbc:ID><x/>")
     await v.validate(en)
-    await expect(v.validate(long)).rejects.toThrow("down")
+    await expect(v.validate(wrong)).rejects.toThrow("down")
     down = false
-    expect((await v.validate(long)).valid).toBe(true)
+    expect((await v.validate(wrong)).findings.map((f) => f.ruleId)).toEqual(["XSD"])
   })
 
   it("runs on request and renders messages", async () => {

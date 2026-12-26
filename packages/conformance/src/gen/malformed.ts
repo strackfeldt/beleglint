@@ -32,6 +32,23 @@ export const nationalVariants = (ubl: string, cii: string): CorpusItem[] => [
   }),
 ]
 
+/** CDATA sections between elements, where only white space may be, and beside text. */
+export const cdataVariants = (ubl: string, cii: string): CorpusItem[] =>
+  Object.entries({ ubl: [ubl, "cbc:DocumentCurrencyCode", "cac:PostalAddress", "cbc:IssueDate"], cii: [cii, "ram:InvoiceCurrencyCode", "ram:PostalTradeAddress", "ram:TypeCode"] } as const).flatMap(([syntax, [xml, top, nested, simple]]) => {
+    const before = (tag: string, s: string) => xml.replace(`<${tag}`, () => `${s}<${tag}`)
+    const inside = (change: (v: string) => string) => xml.replace(new RegExp(`(<${simple}(?: [^>]*)?>)([^<]*)`), (_, tag: string, v: string) => tag + change(v))
+    const between = { empty: "<![CDATA[]]>", blank: "<![CDATA[ ]]>", line: "<![CDATA[\n]]>", lines: "<![CDATA[\r\n\t]]>", several: "<![CDATA[]]> <![CDATA[ ]]><!-- --><![CDATA[]]>", text: "<![CDATA[x]]>", "text-before": "x<![CDATA[]]>", "text-after": "<![CDATA[ ]]>x", "text-around": "x<![CDATA[ ]]>y", reference: "<![CDATA[&#32;]]>" }
+    const files = {
+      ...Object.fromEntries(Object.entries(between).flatMap(([label, s]) => [[label, before(top, s)], [`nested-${label}`, before(nested, s)]])),
+      "value-empty-before": inside((v) => `<![CDATA[]]>${v}`),
+      "value-empty-after": inside((v) => `${v}<![CDATA[]]>`),
+      "value-blank-after": inside((v) => `${v}<![CDATA[ ]]>`),
+      "value-parts": inside((v) => `${v.slice(0, 1)}<![CDATA[${v.slice(1)}]]>`),
+      "value-only-empty": inside(() => "<![CDATA[]]>"),
+    }
+    return Object.entries(files).map(([name, s]) => ({ name: `malformed/cdata-${syntax}-${name}`, origin: "malformed" as const, bytes: enc(s) }))
+  })
+
 /** @param xml an accepted UBL invoice in UTF-8 that begins with an XML declaration */
 export const malformedVariants = (xml: string): CorpusItem[] => {
   const before = (s: string) => xml.replace("<cbc:DocumentCurrencyCode", () => `${s}<cbc:DocumentCurrencyCode`)

@@ -252,3 +252,6 @@ const isBracketed = (authority: string): boolean => {
 }
 /** Zeros in front are fine, up to three digits. */
 const isIPv4 = (s: string): boolean => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(s) && s.split(".").every((n) => Number(n) < 256)
+
+/** Whether an error of libxml2 can be about a value. The patterns for that take long if a message is, and most are not. */
+export const isAboutValue = (message: string): boolean => message.includes("' is not a valid value of ")

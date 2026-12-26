@@ -88,7 +88,7 @@ The object has a field for every term of EN 16931. An invoice can still say more
 | `unsupported-value` | The field cannot hold the value: a malformed date or number, a mistyped IBAN, an account number that could be one, or an unknown VAT category |
 | `conflict` | It contradicts a value next to it, for example an amount in another currency, a price for another unit than the billed one, a bank account on a cash payment, or a credit note with the type code of an invoice |
 
-`location` is an XPath like that of a finding. `attributes` has the attributes of the element, if there are any. `term` is the EN 16931 term, if it is one whose content does not always fit. Comments, processing instructions, empty elements and the attributes `xsi:schemaLocation` and `xsi:noNamespaceSchemaLocation`, which only say where a schema file is, are not reported.
+`location` is an XPath like that of a finding. If it is unusually long, or there are hundreds of thousands of entries, "…" stands for its outer elements; no entry is left out. `attributes` has the attributes of the element, if there are any. `term` is the EN 16931 term, if it is one whose content does not always fit. Comments, processing instructions, empty elements and the attributes `xsi:schemaLocation` and `xsi:noNamespaceSchemaLocation`, which only say where a schema file is, are not reported.
 
 The most common cases in valid invoices:
 
@@ -118,7 +118,7 @@ An empty list means that both documents state the same invoice: every field, lin
 
 ## Errors
 
-`readInvoice` rejects only with an `InputError`, if the input is not well-formed XML, not a UBL or CII invoice, or a PDF without one. The class is exported from `beleglint/read`, too.
+`readInvoice` rejects only with an `InputError`, if the input is not well-formed XML, not a UBL or CII invoice, or a PDF without one, or [too large](/docs/errors#large-invoices). For larger invoices, raise the limit with `readInvoice(bytes, { maxTags: 5_000_000 })`. The class is exported from `beleglint/read`, too.
 
 ## Browsers and Workers
 

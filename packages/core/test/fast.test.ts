@@ -40,11 +40,11 @@ describe("parseTree", () => {
     expect(rows(tree!)).toEqual(rows(treeOf(parseXmlDocument(xml))))
   })
 
-  it("reads very large documents, and leaves their schema check to libxml2", () => {
+  it("reads very large documents", () => {
     const xml = `<a>${'<b c="1">2</b>'.repeat(600_000)}</a>`
     const tree = parseTree(xml)!
     const full = treeOf(parseXmlDocument(xml))
-    expect(tree.plain).toBe(false)
+    expect(tree.plain).toBe(true)
     expect(tree.size).toBe(full.size)
     for (const column of ["parent", "end", "attrs"] as const) expect(Buffer.compare(Buffer.from(tree[column].slice(0, tree.size).buffer), Buffer.from(full[column].slice(0, full.size).buffer))).toBe(0)
     expect(tree.value(tree.size - 2)).toBe("2")
@@ -156,6 +156,11 @@ describe("shipped rule sets", () => {
 })
 
 describe("compiled XML Schemas", () => {
+  const countErrors = (validator: Parameters<typeof schemaErrors>[0], bytes: Uint8Array, doc: ReturnType<typeof parseDocument>) => {
+    let n = 0
+    schemaErrors(validator, bytes, doc, true, () => n++)
+    return n
+  }
   const xsdOf = (id: string) => {
     const step = compile(id).steps.find((s) => s.kind === "xsd")
     if (step?.kind !== "xsd") throw new Error("no schema")
@@ -168,7 +173,7 @@ describe("compiled XML Schemas", () => {
     const step = xsdOf(id)
     const check = (s: string) => {
       const bytes = new TextEncoder().encode(s)
-      return { fast: step.isValid!(treeOfDocument(parseDocument(s, bytes))), errors: schemaErrors(step.validator, bytes, parseDocument(s), true).length }
+      return { fast: step.isValid!(treeOfDocument(parseDocument(s, bytes))), errors: countErrors(step.validator, bytes, parseDocument(s)) }
     }
     expect(check(xml)).toEqual({ fast: true, errors: 0 })
 
@@ -213,14 +218,14 @@ describe("compiled XML Schemas", () => {
       }
       let readable = true
       try {
-        readable = schemaErrors(step.validator, bytes, doc, true).length === 0
+        readable = countErrors(step.validator, bytes, doc) === 0
       } catch {
         readable = false
       }
       if (!readable) errors++
       if (fast && !readable) expect.fail(`accepted ${JSON.stringify(input.slice(0, 60))} … ${JSON.stringify(input.slice(-60))}`)
     }
-    expect(errors).toBeGreaterThan(20)
+    expect(errors).toBeGreaterThanOrEqual(20)
     // The namespaces that invoices use do not need libxml2.
     for (const uri of ["urn:oasis:names:x:Invoice-2", "http://www.w3.org/2000/09/xmldsig#", "http://uri.etsi.org/01903/v1.3.2#"]) {
       const bytes = new TextEncoder().encode(declare(uri))

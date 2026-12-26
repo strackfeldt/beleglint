@@ -199,6 +199,33 @@ describe("--json", () => {
 })
 
 describe("options", () => {
+  it("writes reports of any size, and says what they leave out", { timeout: 120_000 }, async () => {
+    save("many.xml", ubl.replace(/<cac:InvoiceLine>[^]*<\/cac:InvoiceLine>/, "<cac:InvoiceLine/>".repeat(150_000)))
+    const small = (args: string[]) =>
+      new Promise<{ code: number | null; stdout: string }>((resolve) => {
+        const child = spawn(process.execPath, ["--conditions=source", "--max-old-space-size=600", cli, ...args], { cwd: dir })
+        let stdout = ""
+        child.stdout.setEncoding("utf8").on("data", (d) => (stdout += d))
+        child.on("close", (code) => resolve({ code, stdout }))
+      })
+    const [json, text] = await Promise.all([small(["--json", "many.xml", "many.xml", "many.xml", "many.xml", "valid.xml"]), small(["many.xml"])])
+    expect([json.code, text.code]).toEqual([1, 1])
+    const output = JSON.parse(json.stdout) as Output
+    expect(json.stdout === `${JSON.stringify(output, null, 2)}\n`).toBe(true)
+    expect(output.summary).toEqual({ valid: 1, invalid: 0, incomplete: 4, error: 0 })
+    const { findings, omittedFindings, counts } = output.files[0]!.report!
+    expect(findings.length).toBe(100_000)
+    expect(omittedFindings).toBe(counts.error - 100_000)
+    expect(text.stdout).toContain(`\n\n  ${omittedFindings} more findings are not listed\n\n`)
+  })
+
+  it("--max-tags changes how large an invoice may be", async () => {
+    const small = await run(["--max-tags", "10", "valid.xml"])
+    expect(small.stdout).toContain("the invoice is too large: it has more than 10 tags and attributes")
+    expect(small.code).toBe(2)
+    expect((await run(["--max-tags", "2000000", "valid.xml"])).code).toBe(0)
+  })
+
   it("--rule-set and --date choose the rules", async () => {
     const { stdout } = await run(["--json", "--rule-set", "en16931-ubl-invoice@1.3.17", "valid.xml"])
     expect((JSON.parse(stdout) as Output).files[0]!.report!.ruleSet).toMatchObject({ version: "1.3.17", selection: "manual" })
@@ -216,6 +243,7 @@ describe("options", () => {
     [[], "no files given"],
     [["--fast", "valid.xml"], "Unknown option '--fast'"],
     [["--date", "2026-02-31", "valid.xml"], '"2026-02-31" is not a date'],
+    [["--max-tags", "1e6", "valid.xml"], '"1e6" is not a number'],
     [["--rule-set", "nope", "valid.xml"], 'unknown rule set "nope". Available: en16931-cii@'],
     [["--rule-set", "", "valid.xml"], 'unknown rule set ""'],
   ])("%j is a usage error", async (args, message) => {
