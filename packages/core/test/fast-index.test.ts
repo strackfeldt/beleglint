@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest"
 import { createInvoice } from "../src/create.ts"
 import { parseDocument, treeOfDocument } from "../src/fast/documents.ts"
+import { NumberError } from "../src/exact.ts"
 import { BAIL, begin, compileXPath, enterRule, finish } from "../src/fast/xpath.ts"
 import type { Tree } from "../src/fast/tree.ts"
 import { validate } from "../src/index.ts"
@@ -39,7 +40,8 @@ const run = (expr: string, xml: string): { result: unknown; work: number } | und
   try {
     return { result: e.all(1).map(String), work: work.count }
   } catch (error) {
-    if (error !== BAIL) throw error
+    // Numbers too long for a calculation are an error of their own, which is reported like the others.
+    if (error !== BAIL && !(error instanceof NumberError)) throw error
     return { result: "left to fontoxpath", work: work.count }
   } finally {
     finish()
@@ -119,6 +121,8 @@ describe("a search among many elements, again and again", () => {
     ["count(//l[not(x) and (c = ('S', 'T') or c = 'Z') and normalize-space(p) = $k])", "string"],
     ["count(/r[l]/l[@n = $k]/v)", "string"],
     ["exists(/r/l/p[. = $k])", "string"],
+    ["sum(/r/l[xs:decimal(p) = $k]/xs:decimal(v[1]))", "xs:decimal"],
+    ["(for $c in 'S', $none in '' return sum(/r/l[not(x) and xs:decimal(p) = $k and c = $c and normalize-space(x) = $none]/xs:decimal(v)))", "xs:decimal"],
   ])("looks at each node only once: %s", (search, type) => {
     const { together, alone, work, workAlone } = compare(search, document(lines(200, WANTED), WANTED), 12, type)!
     expect(together).toEqual(alone)
@@ -170,8 +174,13 @@ describe("a search among many elements, again and again", () => {
   const ODD_KEY = ["../l/@n", "../l/p", "(p, p)", "(p, c)", "*", ".//p", "p[1]", "p[last()]", "following-sibling::l/p", "/r/l/p", "..", "concat(p, c)", "string(position())"]
   const TEST = ["c = 'S'", "not(x)", "v", "xs:decimal(v) > 3", "c = ('S', 'T')", "true()", "normalize-space(c) = 'S'"]
   const ODD_TEST = ["position() > 2", "last()", "2", "../l/c = 'S'", "substring('x', xs:decimal(p))", "count(../l) > 3", "xs:decimal(c) = 1", "$k = '7'", "$k != '2'", "p = $k"]
-  const REST = ["", "", "/v", "/p", "/@n", "/string(.)", "/xs:decimal(v)", "/v/xs:decimal(.)", "/g/p"]
-  const ODD_REST = ["/..", "/../l", "/../../r/l", "/ancestor::r/l", "/following-sibling::l", "/preceding-sibling::l/v", "/.//p", "//v", "[1]", "[last()]", "[xs:decimal(p) > 1]", "[substring('x', xs:decimal(.))]", "/(v, v)", "/v[1]", "/string-length(c)"]
+  const REST = ["", "", "/v", "/p", "/@n", "/string(.)", "/xs:decimal(v)", "/v/xs:decimal(.)", "/g/p", "/xs:decimal(v[1])", "/xs:decimal(v[2])", "/xs:decimal(p[1])"]
+  const ODD_REST = ["/..", "/../l", "/../../r/l", "/ancestor::r/l", "/following-sibling::l", "/preceding-sibling::l/v", "/.//p", "//v", "[1]", "[last()]", "[xs:decimal(p) > 1]", "[substring('x', xs:decimal(.))]", "/(v, v)", "/v[1]", "/xs:decimal(v[last()])", "/xs:decimal((../l/v)[1])", "/xs:decimal(v[1][. > 3])", "/xs:decimal(g/p[1])", "/xs:decimal(v[1.5])", "/xs:decimal(v[0])", "/string-length(c)"]
+  /** A second value that has to be equal, of a variable `$c` that is one text, a missing one, several or an error. */
+  const SECOND = ["c = $c", "$c = c", "normalize-space(c) = $c", "normalize-space(x) = $c", "v = $c", "@n = $c", "x = $c", "normalize-space(p) = $c"]
+  const ODD_SECOND = ["(c, p) = $c", "xs:decimal(p) = $c", "xs:decimal(c) = $c", "../l/c = $c", "c != $c", "c = ($c, 'Z')", "string(position()) = $c", "p[1] = $c"]
+  const OF = ["'S'", "'S'", "'Z'", "''", "/r/k[2]/string(.)", "/r/k[3]", "'1\u0000S'"]
+  const ODD_OF = ["/r/k[99]/string(.)", "('S', 'Z')", "/r/k[position() < 4]/string(.)", "xs:decimal('1')", "xs:decimal(/r/l[1]/c)", "xs:decimal(/r/k[2])"]
   const WRAP = [(s: string) => `count(${s})`, (s: string) => `exists(${s})`, (s: string) => `empty(${s})`, (s: string) => `sum(${s})`, (s: string) => s, (s: string) => `${s} ! string(.)`, (s: string) => `boolean(${s})`, (s: string) => `not(${s})`]
   const VALUE = ["19", "7", "19.00", " 7 ", "0", "S", "", "3"]
 
@@ -192,13 +201,16 @@ describe("a search among many elements, again and again", () => {
       ...[...KEY, ...ODD_KEY].flatMap((key) => ["/r/l", "//l"].map((start) => [start, "", key, "", ""])),
       ...[...TEST, ...ODD_TEST].flatMap((test) => [[`/r/g[${test}]/l`, "", "p", "", ""], [`//l[${test}]`, "", "p", "", ""], ["//l", `${test} and `, "p", "", ""], ["//l", "", "p", `[${test}]`, ""]]),
       ...ODD_REST.map((rest) => ["//l", "", "p", "", rest]),
+      ...["'S'", ...ODD_OF].flatMap((of) => [...SECOND, ...ODD_SECOND].map((second) => ["//l", "", "p", "", "/v", second, of])),
+      ...OF.map((of) => ["//l", "", "p", "", "/v", "normalize-space(c) = $c", of]),
     ]
     let compared = 0
     for (const xml of documents)
       for (const type of ["string", "xs:decimal"] as const)
-        for (const [start, before, key, after, rest] of searches)
+        for (const [start, before, key, after, rest, second, of] of searches)
           for (const make of [(s: string) => `count(${s})`, (s: string) => `${s} ! string(.)`]) {
-            const search = make(`${start}[${before}${type === "string" ? key : `xs:decimal(${key})`} = $k]${after}${rest}`)
+            const plain = make(`${start}[${before}${type === "string" ? key : `xs:decimal(${key})`} = $k${second ? ` and ${second}` : ""}]${after}${rest}`)
+            const search = of ? `(for $c in ${of} return (${plain}))` : plain
             const c = compare(search, xml, wanted.length, type)
             if (!c) continue
             const about = `${search} (${type}) in document ${documents.indexOf(xml)}`
@@ -238,11 +250,14 @@ describe("a search among many elements, again and again", () => {
         const read = type === "string" ? key : `xs:decimal(${key})`
         const equal = random() < 0.8 ? `${read} = $k` : `$k = ${read}`
         const test = () => often(TEST, ODD_TEST, odd)
-        const search = `${often(START, ODD_START, odd)}${random() < 0.3 ? `[${test()}]` : ""}[${random() < 0.5 ? `${test()} and ` : ""}${equal}]${random() < odd ? `[${test()}]` : ""}${often(REST, ODD_REST, odd)}`
+        const second = random() < 0.3 ? ` and ${often(SECOND, ODD_SECOND, odd)}` : ""
+        const both = random() < 0.5 ? equal + second : second ? `${second.slice(5)} and ${equal}` : equal
+        const search = `${often(START, ODD_START, odd)}${random() < 0.3 ? `[${test()}]` : ""}[${random() < 0.5 ? `${test()} and ` : ""}${both}]${random() < odd ? `[${test()}]` : ""}${often(REST, ODD_REST, odd)}`
         const wrap = random() < odd / 4 ? (s: string) => `'A' ! (${s})` : undefined
-        const c = compare(pick(WRAP)(search), xml, wanted.length, type, wrap)
+        const whole = pick(WRAP)(search)
+        const c = compare(second ? `(for $c in ${often(OF, ODD_OF, odd)} return (${whole}))` : whole, xml, wanted.length, type, wrap)
         if (!c) continue
-        const about = `${search} (${type}${wrap ? ", 'A'" : ""}) in document ${i}`
+        const about = `${whole} (${type}${wrap ? ", 'A'" : ""}) in document ${i}`
         expect(c.together, about).toEqual(c.alone)
         // Building the index looks at each node a few times, once.
         expect(c.work, about).toBeLessThanOrEqual(c.workAlone * 1.05 + 20 * size)
@@ -257,12 +272,16 @@ describe("a search among many elements, again and again", () => {
     expect(faster).toBeGreaterThan(200)
   })
 
-  it.each(["ubl", "cii"] as const)("takes no longer per line with thousands of VAT rates: %s", { timeout: 60_000 }, async (syntax) => {
+  it.each(["ubl", "cii", "extended"])("takes no longer per line or allowance with thousands of VAT rates: %s", { timeout: 60_000 }, async (kind) => {
     const party = { name: "A", vatId: "DE123456789", address: { line1: "B 1", postalCode: "10115", city: "Berlin", country: "DE" }, electronicAddress: { scheme: "EM", value: "a@example.com" }, contact: { name: "C", phone: "+49 30 1234567", email: "a@example.com" } }
-    const items = Array.from({ length: 4000 }, (_, i) => ({ name: "D", quantity: 1, unit: "HUR", unitPrice: "10.00", vat: { category: "S" as const, rate: (i + 1) / 100 } }))
-    const { xml } = await createInvoice({ number: "1", issueDate: "2026-12-22", dueDate: "2027-01-05", buyerReference: "1", seller: party, buyer: party, payment: { method: "transfer", iban: "DE02120300000000202051" }, lines: items }, { syntax, validate: false })
+    const vat = (i: number) => ({ category: "S" as const, rate: (i + 1) / 100 })
+    const items = Array.from({ length: 3000 }, (_, i) => ({ name: "D", quantity: 1, unit: "HUR", unitPrice: "10.00", vat: vat(i) }))
+    const allowances = Array.from({ length: 3000 }, (_, i) => ({ amount: "1.00", reason: "E", vat: vat(i) }))
+    const { xml } = await createInvoice({ number: "1", issueDate: "2026-12-22", dueDate: "2027-01-05", buyerReference: "1", seller: party, buyer: party, payment: { method: "transfer", iban: "DE02120300000000202051" }, lines: items, allowances }, { syntax: kind === "ubl" ? "ubl" : "cii", validate: false })
+    const invoice = kind === "extended" ? xml.replace(/urn:cen\.eu:en16931:2017#compliant#[^<]*/, "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended") : xml
     const start = performance.now()
-    expect((await validate(xml)).valid).toBe(true)
+    const { valid, ruleSet } = await validate(invoice)
+    expect([valid, ruleSet?.id === "zugferd-extended"]).toEqual([true, kind === "extended"])
     // Around half a second. If every rate looked at every line, it would be 10 to 40.
     expect(performance.now() - start).toBeLessThan(5000)
   })

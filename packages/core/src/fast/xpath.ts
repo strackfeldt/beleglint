@@ -1163,15 +1163,17 @@ interface Search {
   readonly up: number | undefined
   /** Lead to the nodes, with all predicates but the one that searches. */
   readonly nodes: ReadonlyArray<Step>
-  /** What has to hold before the key is even read. */
+  /** What has to hold before any key is even read. */
   readonly before: ReadonlyArray<Ast>
-  readonly key: Ast
-  readonly value: Ast
+  /** All of them have to be equal, as in `[xs:decimal(Percent) = $rate and normalize-space(Reason) = $reason]`. */
+  readonly pairs: ReadonlyArray<{ readonly key: Ast; readonly value: Ast }>
   readonly rest: ReadonlyArray<Step>
   /** Only the last step can yield something else than nodes. */
   readonly last: Step | undefined
 }
 const isDown = (s: Step) => s.kind === "axis" && (s.axis === "child" || s.axis === "attribute") && s.test.kind === "name" && s.predicates.length === 0
+/** The same for one of them by its number, as in `Amount[1]`. */
+const isNumbered = (s: Step) => s.predicates.length === 1 && s.predicates[0]!.kind === "number" && isDown({ ...s, predicates: [] })
 const isBelow = (e: Ast) => e.kind === "context" || (e.kind === "path" && e.steps.every(isDown))
 /** Reads what is directly below, for example `a/b`, `a/xs:decimal(b)` or `normalize-space(a)`. */
 const isRead = (e: Ast): boolean => {
@@ -1183,6 +1185,19 @@ const isRead = (e: Ast): boolean => {
   return e.kind === "context"
 }
 const isReadStep = (s: Step) => s.kind === "expr" && s.predicates.length === 0 && isRead(s.expr)
+/** `xs:decimal(Amount[1])` as well, which only says something about what is below one node. */
+const isLastRead = (s: Step) => {
+  if (isReadStep(s)) return true
+  if (s.kind !== "expr" || s.predicates.length > 0 || s.expr.kind !== "call" || s.expr.prefix !== "xs" || s.expr.local !== "decimal") return false
+  const [read] = s.expr.args
+  return s.expr.args.length === 1 && read!.kind === "path" && read!.steps.length === 1 && isNumbered(read!.steps[0]!)
+}
+/** `key = $variable`, either way round. */
+const pairIn = (e: Ast) => {
+  if (e.kind !== "compare" || !e.general || e.op !== "=") return undefined
+  const [key, value] = e.right.kind === "var" ? [e.left, e.right] : [e.right, e.left]
+  return value.kind === "var" && isRead(key) ? { key, value } : undefined
+}
 const isTruth = (e: Ast) => e.kind === "call" && e.prefix === "" && (e.local === "true" || e.local === "false")
 const isLiteral = (e: Ast): boolean => e.kind === "string" || e.kind === "number" || isTruth(e) || (e.kind === "sequence" && e.items.every(isLiteral))
 const isTest = (e: Ast): boolean => {
@@ -1208,15 +1223,15 @@ const searchIn = (steps: ReadonlyArray<Step>): Search | undefined => {
   const predicates = step.predicates.slice(0, -1)
   const searched = step.predicates[step.predicates.length - 1]!
   const parts = searched.kind === "and" ? searched.items : [searched]
-  const before = parts.slice(0, -1)
-  const last = parts[parts.length - 1]!
-  if (last.kind !== "compare" || !last.general || last.op !== "=") return undefined
-  const [key, value] = last.right.kind === "var" ? [last.left, last.right] : [last.right, last.left]
-  if (value.kind !== "var" || !isRead(key) || ![...predicates, ...before].every(isTest)) return undefined
+  let tests = parts.length
+  while (tests > 0 && pairIn(parts[tests - 1]!)) tests--
+  const before = parts.slice(0, tests)
+  const pairs = parts.slice(tests).map((e) => pairIn(e)!)
+  if (pairs.length === 0 || ![...predicates, ...before].every(isTest)) return undefined
   const rest = steps.slice(at + 1)
   const end = rest.length > 0 && !isDown(rest[rest.length - 1]!) ? rest.pop() : undefined
-  if (!rest.every(isDown) || (end && !isReadStep(end))) return undefined
-  return { up, nodes: [...steps.slice(up ?? 0, at), { ...step, predicates }], before, key, value, rest, last: end }
+  if (!rest.every(isDown) || (end && !isLastRead(end))) return undefined
+  return { up, nodes: [...steps.slice(up ?? 0, at), { ...step, predicates }], before, pairs, rest, last: end }
 }
 
 /**
@@ -1232,7 +1247,7 @@ class Indexed extends Base {
   private at = -1
   private searches = 0
   private index: ReadonlyMap<Item, ReadonlyArray<number>> | undefined
-  private value: Expr | undefined
+  private values: ReadonlyArray<Expr> = []
   private rest: Expr | undefined
   private last: Expr | undefined
   constructor(plain: Expr, env: Env, search: Search) {
@@ -1289,8 +1304,8 @@ class Indexed extends Base {
     if (this.searches < SEARCHES && ++this.searches === SEARCHES) this.index = quietly(() => this.sorted(at))
     const { index } = this
     if (!index) return undefined
-    const v = quietly(() => this.value!.one(n))
-    return v === undefined || isLong(v) ? undefined : (index.get(v) ?? [])
+    const v = quietly(() => together(this.values.map((e) => e.one(n))))
+    return v === undefined ? undefined : (index.get(v) ?? [])
   }
   /** At most one entry for each node. */
   private sorted(at: number) {
@@ -1298,28 +1313,42 @@ class Indexed extends Base {
     const inner: Env = { ...this.env, focus: focusOn("node") }
     const nodes = path(search.nodes, inner)
     const before = search.before.map((e) => compile(e, inner))
-    const key = atomize(compile(search.key, inner))
-    this.value = atomize(compile(search.value, inner))
+    const keys = search.pairs.map(({ key }) => atomize(compile(key, inner)))
+    const values = search.pairs.map(({ value }) => atomize(compile(value, inner)))
+    this.values = values
     this.rest = search.rest.length > 0 ? path(search.rest, inner) : undefined
     this.last = search.last && path([search.last], inner)
-    const comparable = (isDecimal(key.type) && isDecimal(this.value.type)) || (isText(key.type) && isText(this.value.type))
-    if (!comparable || !this.value.single || (this.last ?? nodes).type !== type) return undefined
+    const comparable = keys.every((key, i) => (isDecimal(key.type) && isDecimal(values[i]!.type)) || (isText(key.type) && isText(values[i]!.type)))
+    if (!comparable || !values.every((e) => e.single) || (this.last ?? nodes).type !== type) return undefined
     const rows = nodes.all(at) as ReadonlyArray<number>
     if (rows.length < MANY) return undefined
     const index = new Map<Item, number[]>()
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]!
       if (!before.every((e) => e.test(row))) continue
-      const values = key.all(row)
-      if (values.length === 0) continue
-      const v = values[0]!
-      if (values.length > 1 || isLong(v) || (typeof v === "string" && v.length > PART)) return undefined
+      const own: Item[] = []
+      for (const key of keys) {
+        const items = key.all(row)
+        if (items.length > 1) return undefined
+        if (items.length === 0) break
+        own.push(items[0]!)
+      }
+      // Without a value, nothing is equal to it.
+      if (own.length < keys.length) continue
+      const v = together(own)
+      if (v === undefined) return undefined
       const same = index.get(v)
       if (same) same.push(row)
       else index.set(v, [row])
     }
     return index
   }
+}
+/** One key for values that all have to be equal; undefined if one is missing or long. No text of a document has a U+0000. */
+const together = (values: ReadonlyArray<Item | undefined>): Item | undefined => {
+  if (values.some((v) => v === undefined || isLong(v))) return undefined
+  const v = values.length === 1 ? values[0]! : values.map(String).join("\0")
+  return typeof v === "string" && v.length > PART ? undefined : v
 }
 const each = (rows: ReadonlyArray<number>, e: Expr): Item[] => {
   const items: Item[] = []

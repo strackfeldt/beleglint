@@ -135,6 +135,32 @@ const nth = (xml: string, pattern: RegExp, n: number, by: string) => {
   let i = 0
   return xml.replace(pattern, (match) => (++i === n ? match.replace(new RegExp(pattern.source), by) : match))
 }
+/** What can be wrong with one of many exemption reasons, which only the profile EXTENDED compares as well. */
+const REASON_FAULTS: Readonly<Record<string, (xml: string) => string>> = {
+  valid: (xml) => xml,
+  "reason-differs": (xml) => nth(xml, /(<ram:ExemptionReason>)[^<]*/g, 30, "$1Other"),
+  "reason-missing": (xml) => nth(xml, /<ram:ExemptionReason>[^<]*<\/ram:ExemptionReason>/g, 30, ""),
+  "reason-written-differently": (xml) => nth(xml, /(<ram:ExemptionReason>)Reason/g, 30, "$1  Reason \n"),
+  "code-differs": (xml) => nth(xml, /(<ram:ExemptionReasonCode>)[^<]*/g, 20, "$1VATEX-EU-O"),
+  "code-missing": (xml) => nth(xml, /<ram:ExemptionReasonCode>[^<]*<\/ram:ExemptionReasonCode>/g, 20, ""),
+  "standard-rated": (xml) => xml.replaceAll("<ram:CategoryCode>E<", "<ram:CategoryCode>S<"),
+}
+/** One rate for all, 0 %, but a VAT breakdown for each exemption reason. */
+const withReasons = (cii: string) =>
+  cii.replace(/<ram:(ApplicableTradeTax|CategoryTradeTax)>[^]*?<\/ram:\1>/g, (tax) => {
+    const rate = Number(/<ram:RateApplicablePercent>([^<]*)/.exec(tax)?.[1] ?? 0)
+    return tax
+      .replace(/(<ram:CalculatedAmount>)[^<]*/, "$10.00")
+      .replace(/<\/ram:TypeCode>/, `$&<ram:ExemptionReason>Reason ${rate >> 1}</ram:ExemptionReason>`)
+      .replace(/<ram:CategoryCode>[^<]*<\/ram:CategoryCode>/, `<ram:CategoryCode>E</ram:CategoryCode>${rate % 2 ? "<ram:ExemptionReasonCode>VATEX-EU-132</ram:ExemptionReasonCode>" : ""}`)
+      .replace(/(<ram:RateApplicablePercent>)[^<]*/, "$10")
+  })
+const changesOf = (group: string, syntax: string, xml: string, faults: typeof RATE_FAULTS): CorpusItem[] =>
+  Object.entries(faults).map(([name, change]) => {
+    const changed = change(xml)
+    if (changed === xml && name !== "valid") throw new Error(`${name} changes nothing in ${syntax}`)
+    return { name: `${group}/${name}.${syntax}.xml`, origin: "targeted", bytes: enc.encode(changed) }
+  })
 /** Invoices with so many lines and VAT rates that the lines of a rate are no longer searched one by one. */
 export const manyRates = async (): Promise<CorpusItem[]> => {
   const items: CorpusItem[] = []
@@ -156,11 +182,8 @@ export const manyRates = async (): Promise<CorpusItem[]> => {
       },
       { syntax, validate: false },
     )
-    for (const [name, change] of Object.entries(RATE_FAULTS)) {
-      const changed = change(xml)
-      if (changed === xml && name !== "valid") throw new Error(`${name} changes nothing in ${syntax}`)
-      items.push({ name: `many-rates/${name}.${syntax}.xml`, origin: "targeted", bytes: enc.encode(changed) })
-    }
+    items.push(...changesOf("many-rates", syntax, xml, RATE_FAULTS))
+    if (syntax === "cii") items.push(...changesOf("many-reasons", syntax, withReasons(xml), REASON_FAULTS))
   }
   return items
 }
