@@ -223,7 +223,7 @@ If a request fails, the answer is `{ "error": { "code", "message" } }`. Use `cod
 | 408 | `request-timeout` | Sending the request took too long |
 | 413 | `too-large` | The file is larger than allowed |
 | 422 | `not-an-invoice`, `no-matching-rules` | The file cannot be checked, see [errors](/docs/errors) |
-| 422 | `invalid-input`, `rejected` | The invoice cannot be created; `issues` names the fields, at most 10,000; `omittedIssues` says how many more there are |
+| 422 | `invalid-input`, `rejected` | The invoice cannot be created; `issues` names the fields. `invalid-input` lists at most 10,000, and `omittedIssues` says how many more there are |
 | 422 | `unusable-input` | The PDF cannot be created from this file; `reason` [says why](/docs/pdf#errors) |
 | 422 | `not-pdfa` | Your PDF cannot become PDF/A-3; `problems` says why |
 | 422 | `limit-exceeded` | Processing takes too much time or memory, or the answer would be more than five times as large as the largest request |

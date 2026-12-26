@@ -17,6 +17,7 @@ const canonical = (text: string) => {
 const isExact = (source: string) => source.length <= 100 && Number.isFinite(Number(source)) && canonical(source) === canonical(String(Number(source)))
 
 const isDigit = (c: number) => c >= 48 && c <= 57
+const isSpace = (c: number) => c === 32 || c === 9 || c === 10 || c === 13
 /** Of a number: digits, and `+`, `-`, `.`, `e`, `E`. */
 const isInNumber = (c: number) => isDigit(c) || c === 43 || c === 45 || c === 46 || c === 69 || c === 101
 
@@ -35,7 +36,11 @@ const inspect = (text: string): { readonly values: number; readonly rounded?: st
         while (text.charCodeAt(i - 1 - slashes) === 92) slashes++
         if (slashes % 2 === 0) break
       }
-    } else if (c === 44 /* , */ || c === 91 /* [ */ || c === 123 /* { */) values++
+    } else if (c === 44 /* , */) values++
+    else if (c === 91 /* [ */ || c === 123 /* { */) {
+      while (isSpace(text.charCodeAt(i + 1))) i++
+      if (text.charCodeAt(i + 1) !== c + 2 /* ] or } */) values++ // the first one in it
+    }
     else if (isDigit(c)) {
       const start = i
       while (isInNumber(text.charCodeAt(i + 1))) i++

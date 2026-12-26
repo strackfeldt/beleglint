@@ -1,6 +1,7 @@
 // Requests that take up time, connections or memory, and many at once.
 import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
+import { readFileSync } from "node:fs"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { fileURLToPath } from "node:url"
@@ -198,7 +199,8 @@ describe("the process of a worker", () => {
   const workersOf = (pid: number) => spawnSync("ps", ["-o", "pid=", "--ppid", String(pid)], { encoding: "utf8" }).stdout.trim().split(/\s+/).filter(Boolean).map(Number)
   const isRunning = (pid: number) => {
     try {
-      return process.kill(pid, 0)
+      // One that has ended stays as "Z" until its parent, or whoever took its place, asks for it.
+      return !/^State:\s+[ZX]/m.test(readFileSync(`/proc/${pid}/status`, "utf8"))
     } catch {
       return false
     }

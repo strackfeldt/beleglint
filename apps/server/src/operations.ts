@@ -59,18 +59,23 @@ const fromBase64 = (value: unknown): Buffer | undefined => {
   return bytes?.toString("base64") === value ? bytes : undefined
 }
 
+/** As many as createInvoice lists. */
+const MAX_ISSUES = 10_000
+
 /** Anything but the files is left for createInvoice to report. */
 const withAttachments = (invoice: unknown): unknown => {
   if (!isObject(invoice) || !Array.isArray(invoice.attachments)) return invoice
   const issues: InvoiceIssue[] = []
+  let omitted = 0
   const attachments = invoice.attachments.map((attachment: unknown, i) => {
     if (!isObject(attachment) || attachment.content === undefined) return attachment
     const content = fromBase64(attachment.content)
     if (content) return { ...attachment, content }
-    issues.push({ path: ["attachments", i, "content"], exact: true, source: "input", severity: "error", message: "Expected the file as Base64, with padding and without line breaks." })
+    if (issues.length === MAX_ISSUES) omitted++
+    else issues.push({ path: ["attachments", i, "content"], exact: true, source: "input", severity: "error", message: "Expected the file as Base64, with padding and without line breaks." })
     return attachment
   })
-  if (issues.length) throw new InvoiceInputError(issues)
+  if (issues.length) throw new InvoiceInputError(issues, omitted)
   return { ...invoice, attachments }
 }
 

@@ -179,6 +179,22 @@ describe("JSON with very many values", () => {
     expect(error.message).toMatch(/\n {2}… and 49\d,\d{3} more$/)
   })
 
+  it("lists only so many files that are not Base64", async () => {
+    const response = await server.create({ syntax: "cii", invoice: { attachments: Array(10_001).fill({ content: "!" }) } })
+    const { error } = await response.json()
+    expect([response.status, error.code, error.issues.length, error.omittedIssues]).toEqual([422, "invalid-input", 10_000, 1])
+  })
+
+  it.each(["{}", "[]", "{ \n}", "1"])("counts %s once", async (value) => {
+    // With the request, its syntax, the invoice and the list
+    const request = (count: number) => withLines(Array(count).fill(value).join())
+    const other = await start({ ...enoughTime, BELEGLINT_WORKERS: "1", BELEGLINT_WORKER_MEMORY_MB: "512" })
+    const code = async (count: number) => (await (await other.post("/v1/create", request(count))).json()).error.code
+    expect(await code(1_000_000 - 4)).toBe("invalid-input")
+    expect(await code(1_000_000 - 3)).toBe("limit-exceeded")
+    await other.stop()
+  })
+
   it("counts only values, not what is in texts", async () => {
     const request = { syntax: "cii", invoice: { ...invoice, notes: [`${"[{,".repeat(400_000)}\\`, '"'] } }
     expect((await server.create(request)).status).toBe(200)

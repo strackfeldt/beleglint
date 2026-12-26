@@ -146,6 +146,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
       return await pool.run({ path, query, body }, gone.signal)
     } finally {
       received -= length
+      body.buffer.transfer(0) // the connection still refers to it, for as long as it is open
     }
   }
 
