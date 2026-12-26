@@ -11,7 +11,7 @@ import { type Attachment, extractInvoiceFromPdf, listAttachments } from "../pdf/
 import { isPdfInput } from "../input.ts"
 import { compareInvoices, type Difference, readInvoice, type ReadResult, type UnmappedContent } from "../read.ts"
 import type { Report } from "../types.ts"
-import { checkTarget, chunks, clean, colorsFor, errorOf, escape, isSameFile, isTerminal, jsonOf, maxTagsError, print, usageError, writeTarget } from "./output.ts"
+import { checkTarget, chunks, clean, colorsFor, errorOf, escape, isSameFile, isTerminal, jsonOf, maxTagsError, optionError, print, usageError, writeTarget } from "./output.ts"
 
 const PROFILES: ReadonlyArray<string> = ["xrechnung", "en16931"] satisfies Profile[]
 const FORMATS: ReadonlyArray<string> = ["ubl", "cii", "pdf"]
@@ -296,7 +296,12 @@ const wrap = async (input: Uint8Array, before: ReadResult, values: Values, pages
     return { code: 2, title, error: { name: "UsageError", message: `A CII invoice goes into the PDF as it is, so --profile cannot be used. To change it, first use "beleglint convert --to cii --profile ${String(profile)}".` } }
   const found = isPdfInput(input) ? await extractInvoiceFromPdf(input) : undefined
   const xml = found?.ok ? found.value.bytes : input
-  const report = await (await import("../index.ts")).validate(xml, readOptions(values))
+  const { NoMatchingRuleSet, validate } = await import("../index.ts")
+  const report = await validate(xml, readOptions(values)).catch((e: unknown) => {
+    if (!(e instanceof NoMatchingRuleSet)) throw e
+    // For example Peppol in CII, which is no profile of ZUGFeRD either.
+    throw Object.assign(new Error(`${e.message} For a PDF, first use "beleglint convert --to cii --profile en16931".`), { _tag: e._tag })
+  })
   const issues = report.findings.map((f): Issue => ({ path: [], exact: false, source: "rule", severity: f.severity, ruleId: f.ruleId, message: f.message, ...(f.location === undefined ? {} : { location: f.location }), ...(f.line === undefined ? {} : { line: f.line }) }))
   const remarks = issues.length ? { issues } : {}
   if (!report.valid) return { code: 1, title, error: { name: "InvoiceRejectedError", message: rejection(report) }, ...remarks }
@@ -397,7 +402,7 @@ export const runCommand = async (name: CommandName, args: ReadonlyArray<string>)
   try {
     parsed = parseArgs({ args: [...args], allowPositionals: true, options: { ...command.options, ...shared } })
   } catch (e) {
-    return usageError((e as Error).message, name)
+    return usageError(optionError(e, name), name)
   }
   const values = parsed.values as Values & { readonly output?: string; readonly pages?: string; readonly force?: boolean; readonly json?: boolean }
   const { output = "-", pages, force = false, json } = values

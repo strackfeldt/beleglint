@@ -4,7 +4,7 @@
 import { readdir, readFile, stat } from "node:fs/promises"
 import { buffer } from "node:stream/consumers"
 import { parseArgs } from "node:util"
-import { child, clean, colorsFor, errorOf, jsonOf, maxTagsError, print, usageError } from "./cli/output.ts"
+import { child, clean, colorsFor, errorOf, jsonOf, maxTagsError, optionError, print, usageError } from "./cli/output.ts"
 import type { BeleglintValidator } from "./index.ts"
 import { isDate } from "./dates.ts"
 import type { CustomRuleSet, Report, Severity, ValidateOptions } from "./types.ts"
@@ -153,7 +153,7 @@ const main = async (): Promise<number> => {
       },
     })
   } catch (e) {
-    return usageError((e as Error).message)
+    return usageError(optionError(e))
   }
   const { json, "rule-set": ruleSet, date, "max-tags": maxTags, peppol, download = false, help: showHelp, version } = args.values
   if (showHelp) {

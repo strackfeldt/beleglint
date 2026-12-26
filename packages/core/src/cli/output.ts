@@ -75,6 +75,17 @@ export const usageError = (message: string, command = "") => {
   return 2
 }
 
+const CHECKING = ["rule-set", "date", "peppol", "download"]
+const COMMANDS: Readonly<Record<string, string>> = { output: "read, create and convert", o: "read, create and convert", force: "read, create and convert", syntax: "create", to: "convert", "allow-differences": "convert", profile: "create and convert", language: "create and convert", pages: "create and convert" }
+/** What parseArgs found wrong. An option that exists elsewhere gets a hint. @param command if there is one */
+export const optionError = (e: unknown, command?: string): string => {
+  const { message } = e as Error
+  const [, option, name = ""] = /^Unknown option '(--?([\w-]+))'/.exec(message) ?? []
+  if (command !== undefined && CHECKING.includes(name)) return `${option} is only for checking, not for "${command}"; use it without a command: beleglint ${option} … <file>`
+  if (command === undefined && Object.hasOwn(COMMANDS, name)) return `${option} is only for ${COMMANDS[name]}; the command must be the first word: beleglint ${COMMANDS[name]!.split(/,? /)[0]} … <file>`
+  return message
+}
+
 export const maxTagsError = (value: unknown) => (value === undefined || /^[1-9]\d*$/.test(String(value)) ? undefined : `"${String(value)}" is not a number like 3000000`)
 
 /** @param fileError what to call an error of the file system */

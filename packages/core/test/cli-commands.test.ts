@@ -425,6 +425,15 @@ describe("PDF", () => {
     expect(await run([...args, "--force", "--profile", "en16931"], xml)).toMatchObject({ code: 2, stderr: expect.stringContaining('first use "beleglint convert --to cii --profile en16931".') })
   })
 
+  it("says how to make one of a Peppol invoice in CII, which has no rules here", async () => {
+    const peppol = "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0"
+    save("a.xml", (await write(minimal, "cii")).replace(/(<ram:GuidelineSpecifiedDocumentContextParameter>\s*<ram:ID>)[^<]*/, `$1${peppol}`))
+    const pdf = (from: string) => run(["convert", "--to", "pdf", "--language", "de", from, "-o", "a.pdf"])
+    expect(await pdf("a.xml")).toMatchObject({ code: 2, stderr: expect.stringContaining('For a PDF, first use "beleglint convert --to cii --profile en16931".') })
+    expect((await run(["convert", "--to", "cii", "--profile", "en16931", "a.xml", "-o", "b.xml"])).code).toBe(0)
+    expect(await pdf("b.xml")).toEqual(quiet)
+  })
+
   it("says what to do if the pages cannot be used", async () => {
     save("a.xml", await write(minimal, "cii"))
     save("own.pdf", pdfFile("reportlab-helvetica.pdf"))
@@ -542,6 +551,9 @@ describe("usage", () => {
     [["create", "--syntax", "ubl", "--language", "de", "a.json"], "--language is only for a PDF; use it with --syntax pdf"],
     [["convert", "--to", "cii", "--pages", "a.pdf", "a.xml"], "--pages is only for a PDF; use it with --to pdf"],
     [["convert", "--to", "pdf", "--pages", "a.pdf", "--language", "de", "a.xml"], "use either --language to have the pages drawn or --pages to use those of a PDF, not both"],
+    [["convert", "--to", "pdf", "--language", "de", "--peppol", "rules", "a.xml"], '--peppol is only for checking, not for "convert"; use it without a command: beleglint --peppol … <file>'],
+    [["create", "--download", "--syntax", "cii", "a.json"], '--download is only for checking, not for "create"'],
+    [["read", "--unknown", "a.xml"], "Unknown option '--unknown'"],
     [["convert", "--to", "pdf", "--pages", "-", "a.xml"], "--pages must be a PDF file"],
     [["create", "--syntax", "ubl", "--profile", "basic", "a.json"], '--profile must be xrechnung or en16931, not "basic"'],
     [["convert", "a.xml"], "--to is missing; use ubl, cii, or pdf"],
@@ -551,6 +563,14 @@ describe("usage", () => {
     expect(r).toMatchObject({ code: 2, stdout: "" })
     expect(r.stderr).toContain(`beleglint: ${message}`)
     expect(r.stderr).toContain(`Run "beleglint ${args[0]} --help" for usage.`)
+  })
+
+  it("says which command an option belongs to if there is none", async () => {
+    const of = async (...args: string[]) => (await run(args)).stderr.split("\n")[0]
+    expect(await of("--peppol", "rules", "--pages", "a.pdf", "a.xml")).toBe("beleglint: --pages is only for create and convert; the command must be the first word: beleglint create … <file>")
+    expect(await of("--json", "convert", "--to", "pdf", "a.xml")).toBe("beleglint: --to is only for convert; the command must be the first word: beleglint convert … <file>")
+    expect(await of("-o", "a.json", "a.xml")).toMatch(/^beleglint: -o is only for read, create and convert; .* beleglint read … <file>$/)
+    expect(await of("--unknown", "a.xml")).toMatch(/^beleglint: Unknown option '--unknown'/)
   })
 
   it("has help for each command", async () => {
