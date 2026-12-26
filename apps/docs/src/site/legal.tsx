@@ -9,7 +9,7 @@
 //   Referrer-Policy in next.config.mjs
 // - search: app/api/search
 // - storage: "theme" (next-themes in Fumadocs) and "package-manager" (lib/package-managers.ts)
-// - checking, reading and converting: components/checker, components/batch, components/viewer; lib/hand-over.ts passes files between
+// - checking, reading, converting and creating PDFs: components/checker, components/batch, components/viewer; lib/hand-over.ts passes files between
 //   the pages in memory
 // - "Open in …": ViewOptionsPopover in site/docs.tsx
 // - links from a result to the page of a rule: components/checker/report.tsx, apps/desktop/src/renderer/check-tab.tsx
@@ -148,14 +148,14 @@ function PrivacyEn() {
 
       <h2>Checking and reading invoices</h2>
       <p>
-        When you check invoices, or open one in the viewer and convert it there, your browser does all of this in this tab. Neither the files nor their names, contents or results are sent to us or anyone else. They are not stored, and they are gone when you close or reload the page. What you save
-        there, for example a CSV file, an attachment or a converted invoice, comes from your browser and is saved only on your device.
+        When you check invoices, or open one in the viewer and convert it or create a PDF from it there, your browser does all of this in this tab. Neither the files nor their names, contents or results are sent to us or anyone else. They are not stored, and they are gone when you close or reload the page. What you save
+        there, for example a CSV file, an attachment, a converted invoice or a PDF, comes from your browser and is saved only on your device.
       </p>
       <p>
         An invoice can contain links to other websites. The viewer does not load anything from them. Only if you open such a link does your browser connect to that website, which then receives your IP address, among other things. We have no influence on what it does with your data.
       </p>
       <p>
-        For the check, which also runs when you open or convert an invoice in the viewer, your browser loads the rule files it needs from this website. These requests contain nothing from your invoice, but they show which set of rules is used, for example the one for XRechnung 3.0. If you follow the link from
+        For the check, which also runs when you open or convert an invoice in the viewer or create a PDF from it, your browser loads the rule files it needs from this website. These requests contain nothing from your invoice, but they show which set of rules is used, for example the one for XRechnung 3.0. If you follow the link from
         a result to the page of a rule, your browser requests that page like any other. Its address contains the ID of the rule, for example BR-DE-15.
       </p>
 
@@ -293,14 +293,14 @@ function PrivacyDe() {
 
       <h2>Rechnungen prüfen und lesen</h2>
       <p>
-        Wenn du Rechnungen prüfst oder eine zum Lesen öffnest und dort umwandelst, macht dein Browser das alles in diesem Tab. Weder die Dateien noch ihre Namen, Inhalte oder Ergebnisse werden an uns oder andere gesendet. Sie werden nicht gespeichert und sind weg, sobald du die Seite schließt
-        oder neu lädst. Was du dort sicherst, zum Beispiel eine CSV-Datei, einen Anhang oder eine umgewandelte Rechnung, kommt aus deinem Browser und wird nur auf deinem Gerät gespeichert.
+        Wenn du Rechnungen prüfst oder eine zum Lesen öffnest und dort umwandelst oder ein PDF daraus erstellst, macht dein Browser das alles in diesem Tab. Weder die Dateien noch ihre Namen, Inhalte oder Ergebnisse werden an uns oder andere gesendet. Sie werden nicht gespeichert und sind weg, sobald du die Seite schließt
+        oder neu lädst. Was du dort sicherst, zum Beispiel eine CSV-Datei, einen Anhang, eine umgewandelte Rechnung oder ein PDF, kommt aus deinem Browser und wird nur auf deinem Gerät gespeichert.
       </p>
       <p>
         Eine Rechnung kann Links zu anderen Websites enthalten. Beim Anzeigen wird von dort nichts geladen. Erst wenn du einen solchen Link öffnest, verbindet sich dein Browser mit dieser Website, die dann unter anderem deine IP-Adresse erhält. Darauf, was sie mit deinen Daten macht, haben wir keinen Einfluss.
       </p>
       <p>
-        Für die Prüfung, die auch beim Anzeigen und Umwandeln einer Rechnung läuft, lädt dein Browser die nötigen Regeldateien von dieser Website. Diese Anfragen enthalten nichts aus deiner Rechnung, zeigen aber, welcher Regelsatz verwendet wird, zum Beispiel der für XRechnung 3.0. Wenn du in einem Ergebnis dem Link zur
+        Für die Prüfung, die auch beim Anzeigen und Umwandeln einer Rechnung und beim Erstellen eines PDFs läuft, lädt dein Browser die nötigen Regeldateien von dieser Website. Diese Anfragen enthalten nichts aus deiner Rechnung, zeigen aber, welcher Regelsatz verwendet wird, zum Beispiel der für XRechnung 3.0. Wenn du in einem Ergebnis dem Link zur
         Seite einer Regel folgst, ruft dein Browser diese Seite wie jede andere auf. Ihre Adresse enthält die Kennung der Regel, zum Beispiel BR-DE-15.
       </p>
 
