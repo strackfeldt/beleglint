@@ -1,7 +1,8 @@
 // The expressions of a compiled schema as closures (fast/xpath.ts), each made on first use.
 import { compileXPath, globalVariable, joined, matches, mentionId, ruleVariable, selectionOf, testOf, type Expr, type Names, type UserFunction } from "../fast/xpath.ts"
+import type { NameTest } from "../fast/parse.ts"
 import type { Tree } from "../fast/tree.ts"
-import { scopeOf, type CompiledRule, type CompiledSchematron } from "./compile.ts"
+import { scopeOf, type CompiledRule, type CompiledSchematron, type Scoped } from "./schema.ts"
 import type { Let } from "./lets.ts"
 
 export interface RuleProgram {
@@ -53,8 +54,11 @@ export const namesOf = (namespaces: Readonly<Record<string, string>>, functions:
   shared: new Map(),
 })
 
-/** @param needs ids of the names without which an assert holds */
-const relevantAsserts = (count: number, needs: (assert: number) => ReadonlyArray<number>) => {
+/**
+ * The asserts of an image that may not hold for a document. For each it is known which names a document
+ * must have for that, so all others need not even be read.
+ */
+const relevantAsserts = ({ count, needs }: NonNullable<Scoped["tests"]>, names: Names) => {
   /** Per assert: where its names end in `ids`. */
   const ends = new Int32Array(count)
   let ids: Int32Array | undefined
@@ -64,8 +68,9 @@ const relevantAsserts = (count: number, needs: (assert: number) => ReadonlyArray
     if (tree.serial === known) return relevant
     if (!ids) {
       const all: number[] = []
+      const add = (test: NameTest, attribute: boolean) => void all.push(mentionId(test, attribute, names))
       for (let i = 0; i < count; i++) {
-        all.push(...needs(i))
+        needs(i, add)
         ends[i] = all.length
       }
       ids = Int32Array.from(all)
@@ -98,19 +103,20 @@ const compileProgram = (schema: CompiledSchematron) => {
     return i < 0 ? undefined : globalAt(lets)(i)
   }
 
+  /** Functions that are not in `functions` yet, which only the first rule has to look at. */
+  let missing = [...(schema.functions.definitions ?? [])]
   return once((rule: CompiledRule): RuleProgram => {
     const scope = scopeOf(rule)
     const expected = (i: number) => rule.asserts[i]!.kind === "assert"
     if (!scope) return { select: undefined, count: rule.asserts.length, expected, relevant: undefined, test: () => undefined, message: () => undefined }
     const { globals, locals, tests } = scope
-    for (const [key, f] of schema.functions.definitions ?? []) {
-      if (functions.has(key)) continue
-      if (!("call" in f)) functions.set(key, f)
-      else {
-        const value = globalNamed(globals, f.global, globals.length)
-        if (value?.constant) functions.set(key, (arg) => f.call(arg, value.one(0) as string, matches))
-      }
-    }
+    if (missing.length > 0)
+      missing = missing.filter(([key, f]) => {
+        const value = "call" in f ? globalNamed(globals, f.global, globals.length) : undefined
+        if (!("call" in f)) functions.set(key, f)
+        else if (value?.constant) functions.set(key, (arg) => f.call(arg, value.one(0) as string, matches))
+        return !functions.has(key)
+      })
     const localAt = once((i: number): Expr | undefined => {
       const e = compileXPath(locals[i]!.ast?.() ?? locals[i]!.value, names, (name) => variable(name, i))
       return e && ruleVariable(e)
@@ -123,7 +129,7 @@ const compileProgram = (schema: CompiledSchematron) => {
     const global = (name: string) => globalNamed(globals, name, globals.length)
     const select = scope.ast ? undefined : compileXPath(scope.expr, names, global)
     return {
-      relevant: tests && relevantAsserts(tests.count, (i) => tests.needs(i).map((m) => mentionId(m, names))),
+      relevant: tests && relevantAsserts(tests, names),
       select: scope.ast ? selectionOf(scope.ast(), names, global) : select?.type === "node" ? () => select.all(0) as number[] : undefined,
       count: tests?.count ?? rule.asserts.length,
       expected: tests ? (i) => !tests.isReport(i) : expected,

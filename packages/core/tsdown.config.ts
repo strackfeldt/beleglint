@@ -12,6 +12,7 @@ import { libxml2Workerd } from "./scripts/libxml2-workerd.ts"
 //   dist/read.js           Reads invoices into objects. Loads neither rules nor engine.
 //   dist/pdf.js            Writes ZUGFeRD PDFs. Loads neither the rules nor the engine,
 //                          so Cloudflare Workers use the same file.
+//   dist/peppol.js         Rule sets from OpenPeppol's files, for createValidator.
 //   dist/cli.js            The `beleglint` command. Loads index.js only to validate.
 //   dist/effect.js         Effect API. Imports the caller's own `effect` (optional peer dependency):
 //                          services, layers and errors must come from the caller's copy.
@@ -31,7 +32,10 @@ const shared = (name: string) => ({
   plugins: [inlineShipped()],
   clean: false, // the builds run in parallel into one directory; the build script empties it first
   // The builds may split off chunks of the same name, so each uses its own prefix.
-  outputOptions: { comments: { legal: true, annotation: true, jsdoc: false }, chunkFileNames: `${name}-[name].js` },
+  outputOptions: { comments: { legal: true, annotation: true, jsdoc: false }, chunkFileNames: `${name}-[name].js`,
+    // What the entries share goes into one file: each more costs the first validation about half a millisecond.
+    // Not so the types, whose chunks tsdown names itself, nor what only some validations load.
+    codeSplitting: { groups: [{ name: "shared", test: /[\\/]core[\\/]src[\\/](?!create|read[\\/.]|cli|pdf[\\/](?!is-pdf)|.*\.d\.ts)/, minShareCount: 2 }] } },
 }) satisfies UserConfig
 
 /** Resolved through package.json "imports" at run time, not at build time. */
@@ -42,7 +46,7 @@ const libxml2 = /^libxml2-wasm(\/|$)/
 export default defineConfig([
   {
     ...shared("promise"),
-    entry: ["src/index.ts", "src/create.ts", "src/pdf.ts", "src/read.ts", "src/cli.ts", "src/default-rules-node.ts", "src/default-rules-browser.ts"],
+    entry: ["src/index.ts", "src/create.ts", "src/pdf.ts", "src/read.ts", "src/peppol.ts", "src/cli.ts", "src/default-rules-node.ts", "src/default-rules-browser.ts"],
     deps: { neverBundle: [internal, /^node:/], alwaysBundle: [/^effect(\/|$)/, libxml2], onlyBundle: ["effect", "libxml2-wasm"], onlyImport: [internal, /^node:/, libxml2] },
     dts: true,
     plugins: [inlineShipped(), libxml2Bundled()],
@@ -55,7 +59,7 @@ export default defineConfig([
   },
   {
     ...shared("workerd"),
-    entry: ["src/index.ts", "src/create.ts", "src/read.ts"],
+    entry: ["src/index.ts", "src/create.ts", "src/read.ts", "src/peppol.ts"],
     outDir: "dist/workerd",
     deps: { neverBundle: [internal, /\.wasm$/], alwaysBundle: [/^effect(\/|$)/, libxml2], onlyBundle: ["effect", "libxml2-wasm"], onlyImport: [internal, /\.wasm$/] },
     dts: false,

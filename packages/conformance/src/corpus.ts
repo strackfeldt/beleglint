@@ -113,11 +113,87 @@ export const createdInvoices = async (count: number): Promise<CorpusItem[]> => {
   return items
 }
 
+const party = (name: string) => ({
+  name,
+  vatId: "DE123456789",
+  address: { line1: "Hauptstraße 1", postalCode: "10115", city: "Berlin", country: "DE" },
+  electronicAddress: { scheme: "EM", value: "rechnung@example.com" },
+  contact: { name: "Erika Musterfrau", phone: "+49 30 1234567", email: "rechnung@example.com" },
+})
+/** What can be wrong with one of many VAT rates or lines. */
+const RATE_FAULTS: Readonly<Record<string, (xml: string) => string>> = {
+  valid: (xml) => xml,
+  "taxable-amount": (xml) => nth(xml, /(<(?:cbc:TaxableAmount|ram:BasisAmount)\b[^>]*>)[^<]*/g, 7, "$11.00"),
+  "line-amount": (xml) => nth(xml, /(<(?:cbc:LineExtensionAmount|ram:LineTotalAmount)\b[^>]*>)[^<]*/g, 20, "$11.00"),
+  "rate-differs": (xml) => nth(xml, /(<(?:cbc:Percent|ram:RateApplicablePercent)>)[^<]*/g, 30, "$199"),
+  "rate-missing": (xml) => nth(xml, /<(cbc:Percent|ram:RateApplicablePercent)>[^<]*<\/\1>/g, 30, ""),
+  "rate-unreadable": (xml) => nth(xml, /(<(?:cbc:Percent|ram:RateApplicablePercent)>)[^<]*/g, 30, "$1x"),
+  "rate-very-long": (xml) => nth(xml, /(<(?:cbc:Percent|ram:RateApplicablePercent)>[^<]*)/g, 30, "$1.0000000000000000000000001"),
+  "rates-written-differently": (xml) => xml.replace(/(<(?:cbc:Percent|ram:RateApplicablePercent)>)(\d+)(?=<)/g, (_, tag: string, rate: string) => `${tag}${+rate % 2 ? ` 0${rate}.00 ` : `+${rate}.`}`),
+}
+const nth = (xml: string, pattern: RegExp, n: number, by: string) => {
+  let i = 0
+  return xml.replace(pattern, (match) => (++i === n ? match.replace(new RegExp(pattern.source), by) : match))
+}
+/** What can be wrong with one of many exemption reasons, which only the profile EXTENDED compares as well. */
+const REASON_FAULTS: Readonly<Record<string, (xml: string) => string>> = {
+  valid: (xml) => xml,
+  "reason-differs": (xml) => nth(xml, /(<ram:ExemptionReason>)[^<]*/g, 30, "$1Other"),
+  "reason-missing": (xml) => nth(xml, /<ram:ExemptionReason>[^<]*<\/ram:ExemptionReason>/g, 30, ""),
+  "reason-written-differently": (xml) => nth(xml, /(<ram:ExemptionReason>)Reason/g, 30, "$1  Reason \n"),
+  "code-differs": (xml) => nth(xml, /(<ram:ExemptionReasonCode>)[^<]*/g, 20, "$1VATEX-EU-O"),
+  "code-missing": (xml) => nth(xml, /<ram:ExemptionReasonCode>[^<]*<\/ram:ExemptionReasonCode>/g, 20, ""),
+  "standard-rated": (xml) => xml.replaceAll("<ram:CategoryCode>E<", "<ram:CategoryCode>S<"),
+}
+/** One rate for all, 0 %, but a VAT breakdown for each exemption reason. */
+const withReasons = (cii: string) => {
+  const net = /<ram:TaxBasisTotalAmount>([^<]*)/.exec(cii)![1]!
+  return cii.replace(/(<ram:TaxTotalAmount\b[^>]*>)[^<]*/, "$10.00").replace(/(<ram:(?:GrandTotalAmount|DuePayableAmount)>)[^<]*/g, `$1${net}`).replace(/<ram:(ApplicableTradeTax|CategoryTradeTax)>[^]*?<\/ram:\1>/g, (tax) => {
+    const rate = Number(/<ram:RateApplicablePercent>([^<]*)/.exec(tax)?.[1] ?? 0)
+    return tax
+      .replace(/(<ram:CalculatedAmount>)[^<]*/, "$10.00")
+      .replace(/<\/ram:TypeCode>/, `$&<ram:ExemptionReason>Reason ${rate >> 1}</ram:ExemptionReason>`)
+      .replace(/<ram:CategoryCode>[^<]*<\/ram:CategoryCode>/, `<ram:CategoryCode>E</ram:CategoryCode>${rate % 2 ? "<ram:ExemptionReasonCode>VATEX-EU-132</ram:ExemptionReasonCode>" : ""}`)
+      .replace(/(<ram:RateApplicablePercent>)[^<]*/, "$10")
+  })
+}
+const changesOf = (group: string, syntax: string, xml: string, faults: typeof RATE_FAULTS): CorpusItem[] =>
+  Object.entries(faults).map(([name, change]) => {
+    const changed = change(xml)
+    if (changed === xml && name !== "valid") throw new Error(`${name} changes nothing in ${syntax}`)
+    return { name: `${group}/${name}.${syntax}.xml`, origin: "targeted", bytes: enc.encode(changed) }
+  })
+/** Invoices with so many lines and VAT rates that the lines of a rate are no longer searched one by one. */
+export const manyRates = async (): Promise<CorpusItem[]> => {
+  const items: CorpusItem[] = []
+  for (const syntax of ["ubl", "cii"] as const) {
+    const vat = (i: number) => (i % 13 === 12 ? { category: "Z" as const } : { category: "S" as const, rate: (i % 13) + 1 })
+    const extra = (count: number) => Array.from({ length: count }, (_, i) => ({ amount: "1.50", reason: "Pauschale", vat: vat(i) }))
+    const { xml } = await createInvoice(
+      {
+        number: "RE-1",
+        issueDate: "2026-12-22",
+        dueDate: "2027-01-05",
+        buyerReference: "04011000-12345-34",
+        seller: party("Muster GmbH"),
+        buyer: party("Beispiel AG"),
+        payment: { method: "transfer", iban: "DE02120300000000202051" },
+        allowances: extra(40),
+        charges: extra(45),
+        lines: Array.from({ length: 65 }, (_, i) => ({ name: `Leistung ${i + 1}`, quantity: (i % 4) + 1, unit: "HUR", unitPrice: "95.55", vat: vat(i) })),
+      },
+      { syntax, validate: false },
+    )
+    items.push(...changesOf("many-rates", syntax, xml, RATE_FAULTS))
+    if (syntax === "cii") items.push(...changesOf("many-reasons", syntax, withReasons(xml), REASON_FAULTS))
+  }
+  return items
+}
+
 const DISCOUNT = "#SKONTO#TAGE=14#PROZENT=2.00#"
 /** Many lines about a cash discount, attachments and payments, of which one is wrong, or as another one. */
 export const manyOfAKind = async (): Promise<CorpusItem[]> => {
   const items: CorpusItem[] = []
-  const party = (name: string) => ({ name, vatId: "DE123456789", address: { line1: "Hauptstraße 1", postalCode: "10115", city: "Berlin", country: "DE" }, electronicAddress: { scheme: "EM", value: "rechnung@example.com" }, contact: { name: "Kontakt", phone: "+49 30 1234567", email: "rechnung@example.com" } })
   const lines = Array.from({ length: 12 }, () => DISCOUNT)
   const terms: Readonly<Record<string, string>> = {
     valid: `${lines.join("\n")}\n`,

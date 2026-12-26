@@ -2,12 +2,14 @@
 import type { Document } from "./dom.ts"
 import { treeOfDocument } from "./fast/documents.ts"
 import { matchKey } from "./checksum.ts"
+import { isDate } from "./dates.ts"
 import { BAIL, begin, compileXPath, finish, joined, type Expr } from "./fast/xpath.ts"
 import { fontoxpath, Missing } from "./lazy.ts"
 import { shorten } from "./limited.ts"
 import { trim } from "./fast/text.ts"
-import { isShippedMatch } from "./shipped.ts"
+import { isShippedForSyntax, isShippedMatch } from "./shipped.ts"
 import { namesOf } from "./schematron/program.ts"
+import { hintFor } from "./unsupported.ts"
 import type { DocumentInfo, RuleSet, Syntax } from "./types.ts"
 
 const NS = {
@@ -83,21 +85,22 @@ export const PROFILES: Readonly<Record<string, string>> = {
   "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0": "XRechnung 3.0 (ZUGFeRD XRECHNUNG)",
 }
 
-export const inspect = (doc: Document): Omit<DocumentInfo, "source" | "attachment"> => {
+const syntaxOf = (doc: Document): Syntax | undefined => {
   const tree = treeOfDocument(doc)
   const root = tree.size > 1 ? tree.nameOf(tree.name[1]!) : undefined
-  let syntax: Syntax | undefined
-  if (root?.namespace === NS.ubl && root.local === "Invoice") syntax = "ubl-invoice"
-  else if (root?.namespace === NS.cn && root.local === "CreditNote") syntax = "ubl-creditnote"
-  else if (root?.namespace === NS.rsm && root.local === "CrossIndustryInvoice") syntax = "cii"
+  if (root?.namespace === NS.ubl && root.local === "Invoice") return "ubl-invoice"
+  if (root?.namespace === NS.cn && root.local === "CreditNote") return "ubl-creditnote"
+  if (root?.namespace === NS.rsm && root.local === "CrossIndustryInvoice") return "cii"
+  return undefined
+}
+
+export const inspect = (doc: Document): Omit<DocumentInfo, "source" | "attachment"> => {
+  const syntax = syntaxOf(doc)
   if (!syntax) return {}
   const specificationId = trim(str(IDENTIFIER[syntax], doc))
   const rawDate = trim(str(syntax === "cii" ? "/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:IssueDateTime/udt:DateTimeString" : "/*/cbc:IssueDate", doc))
-  const issueDate = /^\d{8}$/.test(rawDate)
-    ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}`
-    : /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
-      ? rawDate
-      : undefined
+  const written = /^\d{8}$/.test(rawDate) ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}` : rawDate
+  const issueDate = isDate(written) ? written : undefined
   const profile = PROFILES[specificationId]
   return { syntax, ...(specificationId ? { specificationId } : {}), ...(issueDate ? { issueDate } : {}), ...(profile ? { profile } : {}) }
 }
@@ -106,11 +109,12 @@ export const inspect = (doc: Document): Omit<DocumentInfo, "source" | "attachmen
 export const whyNone = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, { syntax, specificationId, profile }: Omit<DocumentInfo, "source" | "attachment">): string => {
   if (!syntax) return "The root element is not a UBL Invoice/CreditNote or a CII CrossIndustryInvoice."
   if (specificationId === undefined) return ""
-  const isKnown = ruleSets.some((rs) => rs.syntax === syntax && identifiersOf(rs).includes(specificationId))
+  // Peppol's may go on after `#` or `::`.
+  const isKnown = ruleSets.some((rs) => rs.syntax === syntax && identifiersOf(rs).some((id) => id === specificationId || (/(?:#|::)$/.test(id) && specificationId.startsWith(id))))
   const written = str(IDENTIFIER[syntax], doc)
   if (isKnown && written !== specificationId) return `The specification identifier ${JSON.stringify(shorten(written))} has white space around it, which is not allowed. Without it, it would be ${profile ?? "known"}.`
   if (isKnown) return `The specification identifier ${specificationId} is known, but the document does not have it in one piece: a comment or processing instruction divides it, or there is more than one.`
-  return profile ? `Detected profile: ${profile}; no shipped rule set covers it.` : `Specification identifier: ${specificationId}.`
+  return profile ? `Detected profile: ${profile}; no shipped rule set covers it.` : (hintFor(specificationId, syntax) ?? `Specification identifier: ${specificationId}.`)
 }
 
 export const ruleSetKey = (rs: Pick<RuleSet, "id" | "version">) => `${rs.id}@${rs.version}`
@@ -135,8 +139,9 @@ export const pickVersion = (versions: ReadonlyArray<RuleSet>, date: string): { r
   if (versions.length === 0) return undefined
   // Within a spec version, releases checked against KoSIT win over newer unchecked ones
   // (e.g. EN 16931 1.3.16 as bundled by KoSIT before a standalone 1.3.17); request others explicitly.
-  const newestFirst = (a: RuleSet, b: RuleSet) =>
-    b.validFrom.localeCompare(a.validFrom) || Number(b.kositComparable) - Number(a.kositComparable) || b.releasedAt.localeCompare(a.releasedAt)
+  // Not localeCompare, which first has to load the rules of a language: 5 ms, a tenth of the first validation.
+  const later = (a: string, b: string) => Number(b > a) - Number(b < a)
+  const newestFirst = (a: RuleSet, b: RuleSet) => later(a.validFrom, b.validFrom) || Number(b.kositComparable) - Number(a.kositComparable) || later(a.releasedAt, b.releasedAt)
   const sorted = [...versions].sort(newestFirst)
   const valid = sorted.find((v) => v.validFrom <= date && (v.validUntil === undefined || date < v.validUntil))
   if (valid) return { ruleSet: valid, note: `(${valid.spec}, valid on ${date}; newest release)` }
@@ -163,7 +168,10 @@ export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, d
   const matching = new Map<string, RuleSet[]>()
   const cache = new Map<string, boolean | string>()
   const unclear: UnclearMatch[] = []
+  const syntax = syntaxOf(doc)
   for (const rs of ruleSets) {
+    // Every shipped expression begins with the document element of its syntax. A custom rule set may say otherwise.
+    if (rs.syntax !== syntax && isShippedForSyntax(rs)) continue
     let key = keys.get(rs.match)
     if (!key) keys.set(rs.match, (key = matchKey(rs.match)))
     let ok = cache.get(key)

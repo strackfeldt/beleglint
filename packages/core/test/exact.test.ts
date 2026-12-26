@@ -7,7 +7,7 @@ import { BAIL, begin, compileXPath, finish, joined } from "../src/fast/xpath.ts"
 import { namesOf } from "../src/schematron/program.ts"
 import { createValidator, customRuleSet } from "../src/index.ts"
 import { decodeXml } from "../src/input.ts"
-import { isAnyURI, lowerCase, upperCase } from "../src/fast/text.ts"
+import { isAnyURI, lowerCase, translatePattern, upperCase } from "../src/fast/text.ts"
 import { evaluateXPathToString } from "../src/xpath.ts"
 
 const NBSP = "\u00a0"
@@ -490,4 +490,14 @@ it.each(["UTF-16", "ISO-8859-1"])("says in which line of %s a mistake is", async
   const xml = declares(`<?xml\nversion="1.0"\r\nencoding="${encoding}"?>`).replace(/<cbc:IssueDate>[^<]*/, "<cbc:IssueDate>x")
   const bytes = encoding === "UTF-16" ? new Uint8Array(Buffer.from("\ufeff" + xml, "utf16le")) : latin1(xml.replace(/[^\0-\xff]/g, "?"))
   expect((await createValidator().validate(bytes)).findings.find((f) => f.ruleId === "XSD")?.line).toBe(xml.slice(0, xml.indexOf("<cbc:IssueDate>")).split("\n").length)
+})
+
+describe("patterns for texts in ASCII", () => {
+  const ascii = Array.from({ length: 128 }, (_, c) => String.fromCharCode(c))
+  it.each([..."sdwicSDWIC"])("have the same characters in \\%s as those for all texts", (set) => {
+    for (const pattern of [`^\\${set}$`, `^[^\\${set}]$`, `^[x\\${set}]$`]) {
+      const [fast, full] = [translatePattern(pattern, "", true)!, translatePattern(pattern)!]
+      expect(ascii.filter((c) => fast.test(c))).toEqual(ascii.filter((c) => full.test(c)))
+    }
+  })
 })

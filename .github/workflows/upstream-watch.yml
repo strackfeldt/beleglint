@@ -1,5 +1,6 @@
 # Nightly: new KoSIT / EN 16931 / XRechnung releases → sync → conformance → PR to the owner.
 # Auto-merges only data-only updates with 0 differences and full rule reach (all gates green).
+# Releases that need more than new files, such as XRechnung 4.0, become an issue instead.
 name: upstream-watch
 on:
   schedule: [{ cron: "17 3 * * *" }]
@@ -8,6 +9,28 @@ permissions:
   contents: write
   pull-requests: write
 jobs:
+  news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Open an issue for each release that a person must look at
+        run: |
+          node packages/rules/scripts/sync.ts --news > news.txt
+          gh issue list --state all --limit 1000 --json title --jq '.[].title' > known.txt
+          while IFS=$'\t' read -r title body; do
+            if grep -Fxq -- "$title" known.txt; then echo "known: $title"; else gh issue create --title "$title" --body "$body" --assignee "$OWNER"; fi
+          done < news.txt
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
   watch:
     runs-on: ubuntu-latest
     timeout-minutes: 90

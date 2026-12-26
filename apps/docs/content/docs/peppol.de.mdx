@@ -1,0 +1,85 @@
+---
+title: Peppol
+description: Rechnungen nach Peppol BIS Billing 3 mit den Regeln von OpenPeppol prüfen.
+---
+
+beleglint prüft Rechnungen und Gutschriften nach Peppol BIS Billing 3 in UBL. Die Regeln sind nicht Teil von beleglint: Du lädst sie bei OpenPeppol herunter oder überlässt das beleglint. Von selbst lädt es sie nie.
+
+Die Regeln stammen von OpenPeppol, und für sie gelten dessen Bedingungen. Du findest sie im [Urheberrechtshinweis](https://docs.peppol.eu/poacc/billing/3.0/bis/) der Spezifikation (auf Englisch).
+
+## Kommandozeile
+
+Lade die Regeln einmal in ein Verzeichnis:
+
+```sh
+npx beleglint --peppol peppol-rules --download
+```
+
+Danach prüfst du damit, ganz ohne Netzwerk:
+
+```sh
+npx beleglint --peppol peppol-rules invoice.xml
+```
+
+Der Prüfbericht nennt die Version, zum Beispiel `peppol-bis-billing-ubl-invoice@3.0.22`. Vorhandene Dateien behält `--download`. Andere Rechnungen werden wie gewohnt geprüft.
+
+## JavaScript
+
+```js title="check-peppol.mjs"
+import { readFile } from "node:fs/promises"
+import { createValidator } from "beleglint"
+import { loadPeppolRules } from "beleglint/peppol"
+
+const validator = createValidator({ customRuleSets: await loadPeppolRules() })
+const report = await validator.validate(await readFile(process.argv[2]))
+
+console.log(report.ruleSet.version, report.valid, report.findings)
+```
+
+`loadPeppolRules` lädt die Dateien bei jedem Aufruf herunter. Ruf es also einmal auf und behalte den Validator. Ohne Netzwerk nimmst du gespeicherte Dateien:
+
+```js
+import { peppolRules } from "beleglint/peppol"
+
+const customRuleSets = await peppolRules([
+  await readFile("peppol-rules/PEPPOL-EN16931-UBL-3.0.22.sch"),
+  await readFile("peppol-rules/PEPPOL-EN16931-UBL-3.1.0.sch"),
+])
+```
+
+Wenn du selbst herunterlädst, brauchst du nur `PEPPOL-EN16931-UBL.sch` aus den [Veröffentlichungen von OpenPeppol](https://github.com/OpenPEPPOL/peppol-bis-invoice-3/releases). Die zugehörigen Regeln der EN 16931 bringt beleglint mit.
+
+## Versionen
+
+| Version | Für Rechnungen mit Datum |
+| --- | --- |
+| 3.0.22 | bis 21. Februar 2027 |
+| 3.1.0 | ab 22. Februar 2027 |
+
+Mit beiden Dateien entscheidet das Rechnungsdatum. Fehlt es oder ist es nicht lesbar, zählt das heutige Datum, und `ruleSet.reason` im Prüfbericht sagt das. Eine einzelne Datei gilt für jedes Datum.
+
+- Heruntergeladene Dateien werden mit den Prüfsummen der Dateien verglichen, mit denen beleglint getestet wurde. Alles andere wird abgelehnt.
+- Wurde eine Datei geändert, endet ihre Version im Prüfbericht auf `-modified`, zum Beispiel `3.1.0-modified`.
+- Eine Datei, die beleglint nicht kennt, zum Beispiel eine neuere Version, kannst du trotzdem übergeben, aber nur allein. Ihre Version endet auf `-unverified`. Teste das Ergebnis, bevor du dich darauf verlässt.
+- In beiden Fällen sagen der Titel des Regelsatzes und die Kommandozeile, dass es nicht die offiziellen Regeln sind.
+
+## Was geprüft wird
+
+Das XML-Schema, die Regeln der EN 16931 und die Peppol-Regeln, auch die nationalen aus derselben Datei. Die Ergebnisse werden [mit zwei Referenzen verglichen](/de/docs/conformance#peppol).
+
+Sie gelten, wenn `CustomizationID` den Wert `urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0` hat, oder diesen Wert und danach `#` oder `::`, ohne Leerzeichen davor oder dahinter. Ob der Zusatz erlaubt ist, entscheidet die Regel R004 von OpenPeppol. Nennt er eine weitere Spezifikation, zum Beispiel EHF in Norwegen, werden deren Regeln nicht geprüft, und `ruleSet.reason` im Prüfbericht sagt das.
+
+In Version 1.3.17 der EN 16931, die zu Peppol 3.1.0 gehört, beschreiben zwei Meldungen ihre Regel nicht gut:
+
+- [UBL-SR-25](/de/rules/UBL-SR-25) schlägt auch an, wenn der Name des Lieferempfängers fehlt: `DeliveryParty` braucht genau einen.
+- [UBL-SR-59](/de/rules/UBL-SR-59) betrifft nicht die Bankfiliale: `PayeeFinancialAccount` braucht genau eine `ID`, zum Beispiel die IBAN.
+
+Nicht geprüft werden:
+
+- Peppol-Rechnungen in CII
+- Self-Billing, PINT und alle anderen Peppol-Dokumente
+- ob der Empfänger im Peppol-Netzwerk registriert ist
+
+Ohne die Regeln wird eine Peppol-Rechnung mit [`NoMatchingRuleSet`](/de/docs/errors) abgelehnt.
+
+XRechnungen, die über Peppol verschickt werden, tragen die Kennung der XRechnung. Sie werden immer als XRechnung geprüft, ob mit oder ohne diese Regeln.

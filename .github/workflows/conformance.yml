@@ -27,7 +27,14 @@ jobs:
       # The Worker example is type-checked against the published types, which need a build.
       - run: pnpm --filter beleglint build
       - run: pnpm typecheck
+      # GitHub does not always deliver all of the many files, and they only change with the manifest.
+      - uses: actions/cache@v4
+        id: corpus
+        with:
+          path: packages/conformance/corpus
+          key: corpus-${{ hashFiles('packages/rules/scripts/sync.ts', 'packages/rules/manifest.json') }}
       - name: Download test corpus (pinned by manifest)
+        if: steps.corpus.outputs.cache-hit != 'true'
         run: node packages/rules/scripts/sync.ts --corpus
         env: { GITHUB_TOKEN: "${{ github.token }}" }
       - run: pnpm --filter beleglint test
