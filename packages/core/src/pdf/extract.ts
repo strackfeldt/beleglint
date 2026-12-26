@@ -746,16 +746,21 @@ class PdfObjects {
   /** What may be the trailer, the most likely one first. */
   private *trailers(): Generator<unknown> {
     const { text, header, budget } = this
-    const valueAt = (offset: number): unknown => {
+    /** `named`: the file says that its newest trailer is here. The word alone can also stand in a text. */
+    const valueAt = (offset: number, named = false): unknown => {
       // Each attempt costs something, even if there is nothing to read. A file has few.
       budget.visit(1000)
+      const parser = new Parser(this.b, budget, offset)
+      let value: unknown
       try {
-        return new Parser(this.b, budget, offset).value()
+        parser.skipWs() // and comments
+        offset = parser.pos
+        value = parser.value()
       } catch (e) {
         passLimit(e)
-        if (/\s*<</y.test(text.slice(offset, offset + 100))) this.skipped ??= "the trailer"
-        return undefined
       }
+      if (!(value instanceof Map) && (named || text.startsWith("<<", offset))) this.skipped ??= "the trailer"
+      return value
     }
     // Anything may follow the end of the document.
     const number = /startxref\s+(\d+)/y
@@ -765,10 +770,10 @@ class PdfObjects {
       if (text.startsWith("xref", offset)) {
         const trailer = text.indexOf("trailer", offset)
         budget.visit((trailer < 0 ? text.length : trailer) - offset)
-        if (trailer >= 0) yield valueAt(trailer + 7)
+        if (trailer >= 0) yield valueAt(trailer + 7, true)
       } else {
         const object = this.startAt(offset)
-        if (object) yield valueAt(object.end)
+        if (object) yield valueAt(object.end, true)
       }
     }
     for (let i = text.lastIndexOf("trailer"); i >= 0; i = i ? text.lastIndexOf("trailer", i - 1) : -1) yield valueAt(i + 7)
