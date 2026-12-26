@@ -946,6 +946,21 @@ describe("createInvoicePdf()", () => {
     const more = (content: string) => createInvoicePdf(xml.replace("</rsm:CrossIndustryInvoice>", `${content}$&`), { language: "de", date })
     expect(await fail(more("<a>1</a>".repeat(700_000)))).toMatchObject({ name: "PdfInputError", reason: "size", message: expect.stringContaining("more than 10,000 pages") })
     expect(await fail(more(`<a>${"a ".repeat(2_600_000)}</a>`))).toMatchObject({ name: "PdfInputError", reason: "size", message: expect.stringContaining("more than 5,000,000 characters") })
+    // An attachment is not drawn.
+    const attached = xml.replace("</ram:ApplicableHeaderTradeAgreement>", `<ram:AdditionalReferencedDocument><ram:IssuerAssignedID>A1</ram:IssuerAssignedID><ram:TypeCode>916</ram:TypeCode><ram:AttachmentBinaryObject mimeCode="application/pdf" filename="a.pdf">${"QUFB".repeat(1_500_000)}</ram:AttachmentBinaryObject></ram:AdditionalReferencedDocument>$&`)
+    expect(attached.length).toBeGreaterThan(6_000_000)
+    expect((await createInvoicePdf(attached, { language: "de", date })).pdf.length).toBeGreaterThan(0)
+    // Before anything is changed in it, which can take many times as much memory.
+    const terms = (count: number, length: number) => `<ram:Description>${"#SKONTO#TAGE=14#PROZENT=2.00#".repeat(length / 29)}</ram:Description>`.repeat(count)
+    const long = {
+      iban: xml.replace(/(<ram:IBANID>)[^<]*/, (_, tag: string) => tag + "a ".repeat(45_000_000)),
+      terms: xml.replace(/<ram:SpecifiedTradePaymentTerms>/, (tag) => tag + terms(1, 90_000_000)),
+      "terms in parts": xml.replace(/<ram:SpecifiedTradePaymentTerms>/, (tag) => tag + terms(20, 4_500_000)),
+    }
+    for (const [name, invoice] of Object.entries(long)) {
+      expect(invoice.length, name).toBeGreaterThan(80_000_000)
+      expect(await fail(createInvoicePdf(invoice, { language: "de", date })), name).toMatchObject({ name: "PdfInputError", reason: "size", message: expect.stringContaining("more than 5,000,000 characters") })
+    }
   })
 
   it("does not take a damaged font for an embedded one", () => {

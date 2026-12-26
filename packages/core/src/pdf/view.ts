@@ -6,6 +6,7 @@ import { exact, format, minus } from "../create/decimal.ts"
 import type { Document, Element } from "../dom.ts"
 import { prepaidAmount } from "../read/values.ts"
 import { FACTORED, WITHOUT_CLAIM } from "./claims.ts"
+import { PdfInputError } from "./errors.ts"
 import { LABELS, type Labels, type Language } from "./labels.ts"
 
 export type Pairs = ReadonlyArray<readonly [label: string, value: string]>
@@ -55,8 +56,15 @@ const TECHNICAL = new Set(["GuidelineSpecifiedDocumentContextParameter", "Busine
 /** How a value is written, not what it says. */
 const NOTATION = new Set(["format", "mimeCode"])
 
+/** Of one text, which is changed and taken apart as a whole. It fills more than 500 pages. */
+const MAX_TEXT = 5_000_000
+export const checkText = (s: string): string => {
+  if (s.length > MAX_TEXT) throw new PdfInputError("size", `A text of the invoice has more than ${MAX_TEXT.toLocaleString("en")} characters. Use embedInvoice with a PDF of your own.`)
+  return s
+}
+
 class Reader {
-  private readonly read = new Set<Element>()
+  readonly read = new Set<Element>()
   private readonly attributes = new Map<Element, Set<string>>()
   /** Amounts in it need no currency of their own. */
   currency = ""
@@ -71,10 +79,10 @@ class Reader {
   }
   value(e: Element | undefined): string {
     if (e) this.read.add(e)
-    return e?.textContent?.trim() ?? ""
+    return checkText(e?.textContent?.trim() ?? "")
   }
   attribute(e: Element | undefined, name: string): string {
-    const value = e?.getAttribute(name)?.trim() ?? ""
+    const value = checkText(e?.getAttribute(name)?.trim() ?? "")
     if (e && value) this.mark(e, name)
     return value
   }
@@ -399,7 +407,7 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
   // --- Payment -----------------------------------------------------------------------------------
   const iban = (s: string) => s.replace(/\s/g, "").replace(/(.{4})(?=.)/g, "$1 ")
   const discount = (s: string) =>
-    s.replace(/#(SKONTO|VERZUG)#TAGE=(\d+)#PROZENT=(\d+(?:\.\d+)?)(?:#BASISBETRAG=(-?\d+(?:\.\d+)?))?#/g, (_, kind: string, days: string, percent: string, base?: string) =>
+    checkText(s).replace(/#(SKONTO|VERZUG)#TAGE=(\d+)#PROZENT=(\d+(?:\.\d+)?)(?:#BASISBETRAG=(-?\d+(?:\.\d+)?))?#/g, (_, kind: string, days: string, percent: string, base?: string) =>
       (kind === "SKONTO" ? t.skonto : t.interest)(short(percent), days, base && `${money(base)} ${currency}`),
     )
   const terms = r.all(settlement, "SpecifiedTradePaymentTerms")
@@ -455,7 +463,8 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
   // --- References --------------------------------------------------------------------------------
   const documents = r.all(agreement, "AdditionalReferencedDocument").map((e) => {
     const file = r.first(e, "AttachmentBinaryObject")
-    r.value(file)
+    // Its content is not shown, and may be long.
+    if (file) r.read.add(file)
     return { kind: r.text(e, "TypeCode"), scheme: r.text(e, "ReferenceTypeCode"), text: [reference(e), r.text(e, "URIID"), r.attribute(file, "filename")].filter(Boolean).join(", ") }
   })
   const documentText = (d: (typeof documents)[number]) => {

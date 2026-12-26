@@ -7,7 +7,7 @@ import { decodeStream, type PdfValue } from "./extract.ts"
 import { Budget } from "./limits.ts"
 import { Typeface } from "./typeface.ts"
 import type { CreatePdfOptions, InvoicePdf } from "./types.ts"
-import { type InvoiceView, type LineView, type Pairs, type Section, viewOf } from "./view.ts"
+import { checkText, type InvoiceView, type LineView, type Pairs, type Section, viewOf } from "./view.ts"
 
 export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): Promise<InvoicePdf> => {
   if (options?.language !== "de" && options?.language !== "en") throw new TypeError('createInvoicePdf needs the option language: "de" or "en".')
@@ -101,8 +101,6 @@ const COMPLEX = /[\u0590-\u08ff\u0900-\u0dff\u0f00-\u109f\u1780-\u17ff\ufb1d-\uf
 /** Pages with a position that moves down. y counts from the top. */
 /** 10,000 lines take up around 500 pages, and with very many details a few thousand. */
 const MAX_PAGES = 10_000
-/** Of one text, which is taken apart as a whole. It fills more than 500 pages. */
-const MAX_TEXT = 5_000_000
 
 class Canvas {
   readonly regular: Typeface
@@ -238,7 +236,7 @@ class Canvas {
     return cells.map((column) =>
       (Array.isArray(column) ? (column as ReadonlyArray<Cell>) : [column as Cell]).flatMap((given) => {
         if (given.text === "") return []
-        if (given.text.length > MAX_TEXT) throw new PdfInputError("size", `A text of the invoice has more than ${MAX_TEXT.toLocaleString("en")} characters. Use embedInvoice with a PDF of your own.`)
+        checkText(given.text)
         const cell = { ...given, size: this.fit(given) }
         const leading = Math.round(cell.size * 1.4 * 100) / 100
         return this.wrap(cell.text, cell.width, cell).map((s) => ({ s, cell, leading }))
