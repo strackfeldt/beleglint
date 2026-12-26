@@ -67,19 +67,21 @@ const en = {
   createPdf: "Make it a ZUGFeRD PDF (version 0.7.0 or later)",
   terminal: "Check files from the command line",
   trust: "The same verdict as the official validator",
-  trustText: "beleglint does not rewrite the rules. It runs the published rule files for EN 16931, XRechnung and ZUGFeRD. Every change is compared with the official KoSIT validator on more than 5,000 invoices, and a single difference stops it. KoSIT does not cover the ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED. For them, the rules that ZUGFeRD’s publishers deliver ready to run are the benchmark.",
+  trustText: "beleglint does not rewrite the rules. It runs the published rule files for EN 16931, XRechnung and ZUGFeRD. Every change is compared with the official KoSIT validator on more than 5,000 invoices, and a single difference stops it. KoSIT does not cover the ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED. For them, the rules that ZUGFeRD’s publishers deliver ready to run are the benchmark. Nor does it cover Peppol: there, OpenPeppol’s own tests are.",
   conformance: "How the comparison works",
   checkedTitle: "Checked",
   checked: [
     ["XRechnung 3.0", "UBL and CII, including the extension"],
     ["EN 16931", "Invoices and credit notes"],
     ["ZUGFeRD and Factur-X", "PDF and XML, in every profile from MINIMUM to EXTENDED"],
-  ] as ReadonlyArray<readonly [name: string, detail: string]>,
+    ["Peppol BIS Billing 3", "UBL, from version 0.7.0, on the command line and in code: one command downloads the rules of OpenPeppol. Not on this website or in the desktop app.", "/docs/peppol"],
+  ] as ReadonlyArray<readonly [name: string, detail: string, url?: string]>,
   notCheckedTitle: "Not checked",
   notChecked: [
     ["PDF/A-3", "Whether a PDF you check follows the standard"],
     ["The visible PDF", "Whether its amounts match the XML"],
-  ] as ReadonlyArray<readonly [name: string, detail: string]>,
+    ["Other Peppol documents", "Peppol invoices in CII, self-billing and PINT"],
+  ] as ReadonlyArray<readonly [name: string, detail: string, url?: string]>,
   rules: "Every rule has a page",
   rulesText: (n: number) => `What the rule means, where it looks in the XML, and for common mistakes how to fix them. ${n} business rules in all.`,
   allRules: "All rules",
@@ -115,18 +117,20 @@ const text: Localized<typeof en> = {
     terminal: "Dateien auf der Kommandozeile prüfen",
     trust: "Dasselbe Ergebnis wie der offizielle Validator",
     trustText:
-      "beleglint schreibt die Regeln nicht neu. Es führt die veröffentlichten Regeldateien zu EN 16931, XRechnung und ZUGFeRD aus. Jede Änderung wird an mehr als 5.000 Rechnungen mit dem offiziellen KoSIT-Validator verglichen, und schon eine einzige Abweichung hält sie auf. Die ZUGFeRD-Profile MINIMUM, BASIC WL, BASIC und EXTENDED deckt KoSIT nicht ab. Dort sind die fertig ausführbaren Regeln der ZUGFeRD-Herausgeber der Maßstab.",
+      "beleglint schreibt die Regeln nicht neu. Es führt die veröffentlichten Regeldateien zu EN 16931, XRechnung und ZUGFeRD aus. Jede Änderung wird an mehr als 5.000 Rechnungen mit dem offiziellen KoSIT-Validator verglichen, und schon eine einzige Abweichung hält sie auf. Die ZUGFeRD-Profile MINIMUM, BASIC WL, BASIC und EXTENDED deckt KoSIT nicht ab. Dort sind die fertig ausführbaren Regeln der ZUGFeRD-Herausgeber der Maßstab. Auch Peppol deckt KoSIT nicht ab, dort sind es die Tests von OpenPeppol.",
     conformance: "So funktioniert der Vergleich",
     checkedTitle: "Geprüft",
     checked: [
       ["XRechnung 3.0", "UBL und CII, auch mit Extension"],
       ["EN 16931", "Rechnungen und Gutschriften"],
       ["ZUGFeRD und Factur-X", "PDF und XML, in allen Profilen von MINIMUM bis EXTENDED"],
+      ["Peppol BIS Billing 3", "UBL, ab Version 0.7.0, auf der Kommandozeile und im Code: Ein Befehl lädt die Regeln von OpenPeppol. Nicht auf dieser Website und nicht in der Desktop-App.", "/docs/peppol"],
     ],
     notCheckedTitle: "Nicht geprüft",
     notChecked: [
       ["PDF/A-3", "Ob ein PDF, das du prüfst, den Standard einhält"],
       ["Das sichtbare PDF", "Ob es dieselben Beträge zeigt wie das XML"],
+      ["Andere Peppol-Dokumente", "Peppol-Rechnungen in CII, Self-Billing und PINT"],
     ],
     rules: "Jede Regel hat eine Seite",
     rulesText: (n) => `Was die Regel bedeutet, wo sie im XML nachsieht und wie du häufige Fehler behebst. Insgesamt ${n} Geschäftsregeln.`,
@@ -252,13 +256,21 @@ export function Home({ locale }: { locale: Locale }) {
             <div key={title}>
               <h3 className="pb-3 font-medium">{title}</h3>
               <ul>
-                {items.map(([name, detail]) => (
+                {items.map(([name, detail, url]) => (
                   <li key={name} className="flex gap-3 border-t py-3 text-[15px]">
                     <svg aria-hidden="true" viewBox="0 0 16 16" className={`mt-1 size-4 shrink-0 ${yes ? "text-fd-primary" : "text-fd-muted-foreground"}`} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                       <path d={yes ? "m3 8.5 3.2 3.2L13 4.8" : "M4 8h8"} />
                     </svg>
                     <div>
-                      <p>{name}</p>
+                      <p>
+                        {url ? (
+                          <Link href={localize(locale, url)} className={link}>
+                            {name}
+                          </Link>
+                        ) : (
+                          name
+                        )}
+                      </p>
                       <p className="text-sm text-fd-muted-foreground">{detail}</p>
                     </div>
                   </li>

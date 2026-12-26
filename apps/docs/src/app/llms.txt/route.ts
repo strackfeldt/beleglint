@@ -14,7 +14,7 @@ export async function GET() {
     .trim()
   const text = `# beleglint
 
-> ${description.en} Install with \`npm install beleglint\`; call \`await validate(xmlOrPdfBytes)\`, \`createInvoice\` from \`beleglint/create\`, or, from version 0.7.0, \`embedInvoice\` and \`createInvoicePdf\` from \`beleglint/pdf\`.
+> ${description.en} Install with \`npm install beleglint\`; call \`await validate(xmlOrPdfBytes)\`, \`createInvoice\` from \`beleglint/create\`, or, from version 0.7.0, \`embedInvoice\` and \`createInvoicePdf\` from \`beleglint/pdf\`. From version 0.7.0, it also checks Peppol BIS Billing 3 in UBL, with the rules of OpenPeppol, which you download once: \`npx beleglint --peppol peppol-rules --download\`.
 
 ## Guides
 
