@@ -45,7 +45,7 @@ The files come from [a public copy](https://github.com/LandrixSoftware/validator
 
 ## What it does not check
 
-- **PDF/A-3.** From a PDF, only the embedded XML is validated. Use [veraPDF](https://verapdf.org) for the file itself.
+- **PDF/A-3.** From a PDF that you check, only the embedded XML is validated. Use [veraPDF](https://verapdf.org) for the file itself. PDFs that beleglint creates are [checked while they are made](/docs/pdf#what-the-label-rests-on).
 - **Visible content.** beleglint does not compare the PDF pages with the XML.
 - **Extra Factur-X rules for the profile EN 16931.** Such invoices are checked with the EN 16931 rules that KoSIT uses.
 - **ZUGFeRD 1.0.** Such files are rejected with [`NoMatchingRuleSet`](/docs/errors).

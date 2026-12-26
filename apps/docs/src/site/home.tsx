@@ -25,8 +25,16 @@ const create = `import { createInvoice } from "beleglint/create"
 
 const { xml, totals } = await createInvoice(
   { number: "2026-0042", lines: [/* … */], /* … */ },
-  { syntax: "ubl" },
+  { syntax: "cii" }, // or "ubl"
 )`
+
+const createPdf = `import { createInvoicePdf, embedInvoice } from "beleglint/pdf"
+
+// Put the XML (CII) into your own PDF …
+const { pdf } = await embedInvoice(yourPdf, xml)
+
+// … or have the pages drawn
+const { pdf: drawn } = await createInvoicePdf(xml, { language: "de" })`
 
 const { broken, cli } = samples as unknown as Samples
 /** The first finding is enough to show what the command prints. */
@@ -53,9 +61,10 @@ const en = {
   ] satisfies ReadonlyArray<Stop>,
   code: "In your software",
   codeText: "A TypeScript library for Node, browsers and Cloudflare Workers. No Java, no server to run.",
-  codeLinks: [["Quick start", "/docs"], ["Node.js", "/docs/node"], ["Create invoices", "/docs/create"], ["Command line", "/docs/cli"], ["Cloudflare Workers", "/docs/cloudflare-workers"]] as ReadonlyArray<readonly [label: string, url: string]>,
+  codeLinks: [["Quick start", "/docs"], ["Node.js", "/docs/node"], ["Create invoices", "/docs/create"], ["Create ZUGFeRD PDFs", "/docs/pdf"], ["Command line", "/docs/cli"], ["Cloudflare Workers", "/docs/cloudflare-workers"]] as ReadonlyArray<readonly [label: string, url: string]>,
   validate: "Check an invoice",
   create: "Create an XRechnung, with totals calculated",
+  createPdf: "Make it a ZUGFeRD PDF (version 0.7.0 or later)",
   terminal: "Check files from the command line",
   trust: "The same verdict as the official validator",
   trustText: "beleglint does not rewrite the rules. It runs the published rule files for EN 16931, XRechnung and ZUGFeRD. Every change is compared with the official KoSIT validator on more than 5,000 invoices, and a single difference stops it. KoSIT does not cover the ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED. For them, the rules that ZUGFeRD’s publishers deliver ready to run are the benchmark.",
@@ -68,7 +77,7 @@ const en = {
   ] as ReadonlyArray<readonly [name: string, detail: string]>,
   notCheckedTitle: "Not checked",
   notChecked: [
-    ["PDF/A-3", "Whether the PDF file follows the standard"],
+    ["PDF/A-3", "Whether a PDF you check follows the standard"],
     ["The visible PDF", "Whether its amounts match the XML"],
   ] as ReadonlyArray<readonly [name: string, detail: string]>,
   rules: "Every rule has a page",
@@ -99,9 +108,10 @@ const text: Localized<typeof en> = {
     ],
     code: "In deiner Software",
     codeText: "Eine TypeScript-Bibliothek für Node, Browser und Cloudflare Workers. Ohne Java und ohne eigenen Server.",
-    codeLinks: [["Schnellstart", "/docs"], ["Node.js", "/docs/node"], ["Rechnungen erstellen", "/docs/create"], ["Kommandozeile", "/docs/cli"], ["Cloudflare Workers", "/docs/cloudflare-workers"]],
+    codeLinks: [["Schnellstart", "/docs"], ["Node.js", "/docs/node"], ["Rechnungen erstellen", "/docs/create"], ["ZUGFeRD-PDFs erstellen", "/docs/pdf"], ["Kommandozeile", "/docs/cli"], ["Cloudflare Workers", "/docs/cloudflare-workers"]],
     validate: "Eine Rechnung prüfen",
     create: "Eine XRechnung erstellen, Summen inklusive",
+    createPdf: "Daraus ein ZUGFeRD-PDF machen (ab Version 0.7.0)",
     terminal: "Dateien auf der Kommandozeile prüfen",
     trust: "Dasselbe Ergebnis wie der offizielle Validator",
     trustText:
@@ -115,7 +125,7 @@ const text: Localized<typeof en> = {
     ],
     notCheckedTitle: "Nicht geprüft",
     notChecked: [
-      ["PDF/A-3", "Ob die PDF-Datei den Standard einhält"],
+      ["PDF/A-3", "Ob ein PDF, das du prüfst, den Standard einhält"],
       ["Das sichtbare PDF", "Ob es dieselben Beträge zeigt wie das XML"],
     ],
     rules: "Jede Regel hat eine Seite",
@@ -205,6 +215,7 @@ export function Home({ locale }: { locale: Locale }) {
               [
                 [t.validate, "ts", validate],
                 [t.create, "ts", create],
+                [t.createPdf, "ts", createPdf],
                 [t.terminal, "text", terminal],
               ] as const
             ).map(([title, lang, code]) => (
