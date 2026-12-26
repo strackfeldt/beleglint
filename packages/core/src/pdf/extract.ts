@@ -743,6 +743,19 @@ class PdfObjects {
     return undefined
   }
 
+  /** Where a word stands outside of comments, or -1. */
+  private keywordAfter(word: string, from: number): number {
+    const { text } = this
+    const lineEnd = /[\r\n]/g
+    let at = text.indexOf(word, from)
+    for (let comment = text.indexOf("%", from); at >= 0 && comment >= 0 && comment < at; comment = text.indexOf("%", lineEnd.lastIndex)) {
+      lineEnd.lastIndex = comment
+      if (!lineEnd.test(text)) return -1
+      if (at < lineEnd.lastIndex) at = text.indexOf(word, lineEnd.lastIndex)
+    }
+    return at
+  }
+
   /** What may be the trailer, the most likely one first. */
   private *trailers(): Generator<unknown> {
     const { text, header, budget } = this
@@ -768,7 +781,7 @@ class PdfObjects {
     const start = Number(number.exec(text)?.[1] ?? 0)
     for (const offset of new Set([start, start + header])) {
       if (text.startsWith("xref", offset)) {
-        const trailer = text.indexOf("trailer", offset)
+        const trailer = this.keywordAfter("trailer", offset)
         budget.visit((trailer < 0 ? text.length : trailer) - offset)
         if (trailer >= 0) yield valueAt(trailer + 7, true)
       } else {

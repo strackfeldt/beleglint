@@ -109,15 +109,15 @@ describe("embedInvoice()", () => {
   it("rejects an update whose catalog or trailer is damaged, instead of going back to the version before it", async () => {
     const old = Buffer.from(await makePdf([])).toString("latin1")
     const start = /startxref\n(\d+)/.exec(old)![1]!
-    const update = (catalog: string, trailer: string, root = "4 0 R", before = "") => {
+    const update = (catalog: string, trailer: string, root = "4 0 R", before = "", above = "") => {
       const objects = [`4 0 obj\n<< /Type /Catalog /Pages 5 0 R ${catalog} >>\nendobj\n`, "5 0 obj\n<< /Type /Pages /Kids [6 0 R] /Count 1 >>\nendobj\n", "6 0 obj\n<< /Type /Page /Parent 5 0 R /MediaBox [0 0 400 600] >>\nendobj\n"]
       let at = old.length
       const table = objects.map((o) => `${String((at += o.length) - o.length).padStart(10, "0")} 00000 n \n`).join("")
-      return Buffer.from(`${old}${objects.join("")}xref\n4 3\n${table}trailer\n${before}<< /Size 9 /Root ${root} /Prev ${start} ${trailer} >>\nstartxref\n${at}\n%%EOF\n`, "latin1")
+      return Buffer.from(`${old}${objects.join("")}xref\n4 3\n${table}${above}trailer\n${before}<< /Size 9 /Root ${root} /Prev ${start} ${trailer} >>\nstartxref\n${at}\n%%EOF\n`, "latin1")
     }
     const xml = await cii()
-    for (const before of ["", "% revision 2\n"]) expect(Buffer.from((await embedInvoice(update("", "", undefined, before), xml)).pdf).toString("latin1")).toContain("[0 0 400 600]")
-    for (const [pdf, part] of [[update("/Bad 1 2", ""), "object 4"], [update("", "/Bad 1 2"), "the trailer"], [update("", "/Bad 1 2", undefined, "% revision 2\n"), "the trailer"], [update("", "/Bad 1 2", undefined, `${" ".repeat(500)}% <<\n`), "the trailer"], [update("", "", undefined, "("), "the trailer"], [update("", "", "99 0 R"), "object 99"]] as const)
+    for (const [before, above] of [["", ""], ["% revision 2\n", ""], ["", "% trailer follows\n"], ["", "% trailer trailer\r% trailer << /Bad 1 2 >>\n"]] as const) expect(Buffer.from((await embedInvoice(update("", "", undefined, before, above), xml)).pdf).toString("latin1")).toContain("[0 0 400 600]")
+    for (const [pdf, part] of [[update("/Bad 1 2", ""), "object 4"], [update("", "/Bad 1 2"), "the trailer"], [update("", "/Bad 1 2", undefined, "% revision 2\n"), "the trailer"], [update("", "/Bad 1 2", undefined, `${" ".repeat(500)}% <<\n`), "the trailer"], [update("", "", undefined, "("), "the trailer"], [update("", "/Bad 1 2", undefined, "", "% trailer << >>\n"), "the trailer"], [update("", "", "99 0 R"), "object 99"]] as const)
       for (const allowNonConformant of [true, false]) expect(await fail(embedInvoice(pdf, xml, { allowNonConformant })), part).toMatchObject({ name: "PdfInputError", reason: "pdf", message: expect.stringContaining(part) })
   })
 
