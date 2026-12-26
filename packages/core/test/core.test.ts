@@ -357,6 +357,19 @@ describe("manifest.json", () => {
     }
   })
 
+  // selectRuleSet does not even evaluate the expressions of another syntax.
+  it("has only expressions that begin with the document element of their syntax", () => {
+    const roots: Record<string, [string, string]> = {
+      "ubl-invoice": ["urn:oasis:names:specification:ubl:schema:xsd:Invoice-2", "Invoice"],
+      "ubl-creditnote": ["urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2", "CreditNote"],
+      cii: ["urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100", "CrossIndustryInvoice"],
+    }
+    for (const { syntax, match } of readManifest(read())!.ruleSets) {
+      const [, prefix, local] = /^exists\(\/(\w+):(\w+)[[/][^|]*\)$/.exec(match.xpath) ?? []
+      expect([match.namespaces[prefix!], local]).toEqual(roots[syntax])
+    }
+  })
+
   it("has a JSON Schema that says as much", () => {
     const { schema, definitions } = Schema.toJsonSchemaDocument(ManifestSchema)
     const text = JSON.stringify([schema, definitions])

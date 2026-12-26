@@ -4,7 +4,7 @@ import { parseDocument } from "./fast/documents.ts"
 import { declaredEncoding, decodeXml, isUtf8 } from "./encoding.ts"
 import { Missing, xmlParser } from "./lazy.ts"
 import type { Input } from "./types.ts"
-import { extractInvoiceFromPdf, isPdf } from "./pdf/extract.ts"
+import { isPdf } from "./pdf/is-pdf.ts"
 
 export { decodeXml } from "./encoding.ts"
 export type { Input } from "./types.ts"
@@ -39,6 +39,7 @@ export const isPdfInput = (bytes: Uint8Array): boolean => {
 export const parseInputAsync = async (input: Input): Promise<ParseResult> => {
   const bytes = toBytes(input)
   if (!isPdfInput(bytes)) return parseXml(bytes, "xml", undefined, typeof input === "string" ? input : undefined)
+  const { extractInvoiceFromPdf } = await import("./pdf/extract.ts")
   const r = await extractInvoiceFromPdf(bytes)
   if (!r.ok) return r
   return parseXml(r.value.bytes, "pdf", r.value.name)

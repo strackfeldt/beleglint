@@ -95,14 +95,18 @@ const others = (ranges: ReadonlyArray<Range>): Range[] => {
 const NAME_START: ReadonlyArray<Range> = [[0x3a, 0x3a], [0x41, 0x5a], [0x5f, 0x5f], [0x61, 0x7a], [0xc0, 0xd6], [0xd8, 0xf6], [0xf8, 0x2ff], [0x370, 0x37d], [0x37f, 0x1fff], [0x200c, 0x200d], [0x2070, 0x218f], [0x2c00, 0x2fef], [0x3001, 0xd7ff], [0xf900, 0xfdcf], [0xfdf0, 0xfffd], [0x10000, 0xeffff]]
 const NAME: ReadonlyArray<Range> = [...NAME_START, [0x2d, 0x2e] as const, [0x30, 0x39] as const, [0xb7, 0xb7] as const, [0x300, 0x36f] as const, [0x203f, 0x2040] as const].sort((a, b) => a[0] - b[0])
 const SETS: Readonly<Record<string, () => ReadonlyArray<Range>>> = { s: () => [[9, 10], [13, 13], [32, 32]], d: () => rangesOf(DIGITS), w: () => rangesOf(WORDS), i: () => NAME_START, c: () => NAME }
+/** The same as far as ASCII goes, for the sets that take time to read. */
+const ASCII_SETS: Readonly<Record<string, ReadonlyArray<Range>>> = { d: [[48, 57]], w: [[36, 36], [43, 43], [48, 57], [60, 62], [65, 90], [94, 94], [96, 122], [124, 124], [126, 126]] }
 const sets = new Map<string, string>()
 /** The characters of \s, \d, \w, \i and \c, and with a capital letter all others, to be put in brackets. */
-const setOf = (letter: string): string | undefined => {
-  let set = sets.get(letter)
+const setOf = (letter: string, ascii: boolean): string | undefined => {
+  const key = ascii ? `ascii ${letter}` : letter
+  let set = sets.get(key)
   if (set === undefined) {
-    const ranges = SETS[letter.toLowerCase()]?.()
+    const lower = letter.toLowerCase()
+    const ranges = (ascii ? ASCII_SETS[lower] : undefined) ?? SETS[lower]?.()
     if (!ranges) return undefined
-    sets.set(letter, (set = inside(letter === letter.toLowerCase() ? ranges : others(ranges))))
+    sets.set(key, (set = inside(letter === letter.toLowerCase() ? ranges : others(ranges))))
   }
   return set
 }
@@ -145,8 +149,11 @@ const mapping = (runs: string, longer: string, ascii: (s: string) => string) => 
 export const upperCase = mapping(TO_UPPER, TO_UPPER_LONGER, (s) => s.toUpperCase())
 export const lowerCase = mapping(TO_LOWER, TO_LOWER_LONGER, (s) => s.toLowerCase())
 
-/** Undefined if it is not certain that JavaScript understands the pattern as XPath does. */
-export const translatePattern = (pattern: string, flags = ""): RegExp | undefined => {
+/**
+ * Undefined if it is not certain that JavaScript understands the pattern as XPath does. With `ascii`, the
+ * result is only for texts in ASCII, and much faster to make if the pattern has a \d or \w.
+ */
+export const translatePattern = (pattern: string, flags = "", ascii = false): RegExp | undefined => {
   let out = ""
   let inClass = false
   /** Where the characters of the class begin. */
@@ -163,7 +170,7 @@ export const translatePattern = (pattern: string, flags = ""): RegExp | undefine
     if (c === "\\") {
       const e = pattern[++i]
       if (e === undefined) return undefined
-      const set = setOf(e)
+      const set = setOf(e, ascii)
       if (set) {
         single = false
         out += inClass ? set : `[${set}]`

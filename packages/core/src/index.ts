@@ -5,7 +5,7 @@
 // quickly because it imports neither Effect nor fontoxpath nor libxml2; see lazy.ts.
 import { defaultImage, defaultRuleSource } from "#default-rules"
 import { createCore, Failure } from "./core.ts"
-import { fontoxpath, libxml2, xmlParser } from "./lazy.ts"
+import { fontoxpath, libxml2, schematron, xmlParser } from "./lazy.ts"
 import { readManifest } from "./manifest.ts"
 import { toPublicError } from "./public-errors.ts"
 import type { RuleSource } from "./rule-source.ts"
@@ -19,6 +19,7 @@ export { fromUrl as rulesFromUrl, fromMemory as rulesFromMemory, type RuleSource
 xmlParser.loadWith(() => import("./xml.ts"))
 fontoxpath.loadWith(() => import("./xpath.ts"))
 libxml2.loadWith(() => import("./libxml2.ts"))
+schematron.loadWith(() => import("./schematron/compile.ts"))
 
 export interface ValidatorOptions {
   /** Where rule files come from. Default: the installed @beleglint/rules package (Node only). */

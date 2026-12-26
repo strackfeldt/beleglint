@@ -173,13 +173,13 @@ export class AstReader {
     for (let n = this.next() * 2; n > 0; n--) this.next()
     return this.ast()
   }
-  /** The names without which the test holds. */
-  needs(at: number): Mention[] {
+  /** Calls `f` with each of the names without which the test holds. */
+  needs(at: number, f: (test: NameTest, attribute: boolean) => void): void {
     this.i = at
-    return Array.from({ length: this.next() }, () => {
+    for (let n = this.next(); n > 0; n--) {
       const attribute = this.next() === 1
-      return { test: this.name(attribute ? 1 : 0), attribute }
-    })
+      f(this.name(attribute ? 1 : 0), attribute)
+    }
   }
   private digit(): number {
     return fromChar(this.code.charCodeAt(this.i++))
