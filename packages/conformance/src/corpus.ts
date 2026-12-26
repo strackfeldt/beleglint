@@ -146,8 +146,9 @@ const REASON_FAULTS: Readonly<Record<string, (xml: string) => string>> = {
   "standard-rated": (xml) => xml.replaceAll("<ram:CategoryCode>E<", "<ram:CategoryCode>S<"),
 }
 /** One rate for all, 0 %, but a VAT breakdown for each exemption reason. */
-const withReasons = (cii: string) =>
-  cii.replace(/<ram:(ApplicableTradeTax|CategoryTradeTax)>[^]*?<\/ram:\1>/g, (tax) => {
+const withReasons = (cii: string) => {
+  const net = /<ram:TaxBasisTotalAmount>([^<]*)/.exec(cii)![1]!
+  return cii.replace(/(<ram:TaxTotalAmount\b[^>]*>)[^<]*/, "$10.00").replace(/(<ram:(?:GrandTotalAmount|DuePayableAmount)>)[^<]*/g, `$1${net}`).replace(/<ram:(ApplicableTradeTax|CategoryTradeTax)>[^]*?<\/ram:\1>/g, (tax) => {
     const rate = Number(/<ram:RateApplicablePercent>([^<]*)/.exec(tax)?.[1] ?? 0)
     return tax
       .replace(/(<ram:CalculatedAmount>)[^<]*/, "$10.00")
@@ -155,6 +156,7 @@ const withReasons = (cii: string) =>
       .replace(/<ram:CategoryCode>[^<]*<\/ram:CategoryCode>/, `<ram:CategoryCode>E</ram:CategoryCode>${rate % 2 ? "<ram:ExemptionReasonCode>VATEX-EU-132</ram:ExemptionReasonCode>" : ""}`)
       .replace(/(<ram:RateApplicablePercent>)[^<]*/, "$10")
   })
+}
 const changesOf = (group: string, syntax: string, xml: string, faults: typeof RATE_FAULTS): CorpusItem[] =>
   Object.entries(faults).map(([name, change]) => {
     const changed = change(xml)

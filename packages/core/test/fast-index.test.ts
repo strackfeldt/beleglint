@@ -1,5 +1,6 @@
 // A search among many elements that is made again and again: after a few times, the fast engine sorts the elements once
 // (`Indexed` in fast/xpath.ts). That may change neither a result nor an error, and may never take more work.
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { createInvoice } from "../src/create.ts"
 import { parseDocument, treeOfDocument } from "../src/fast/documents.ts"
@@ -7,7 +8,9 @@ import { NumberError } from "../src/exact.ts"
 import { BAIL, begin, compileXPath, enterRule, finish } from "../src/fast/xpath.ts"
 import type { Tree } from "../src/fast/tree.ts"
 import { validate } from "../src/index.ts"
+import { compileSchematron } from "../src/schematron/compile.ts"
 import { namesOf } from "../src/schematron/program.ts"
+import { runSchematron } from "../src/schematron/run.ts"
 import { evaluateXPath } from "../src/xpath.ts"
 
 const XS = "http://www.w3.org/2001/XMLSchema"
@@ -52,11 +55,17 @@ const line = (n: number, inside: string) => `<l n="${n}"><c>${n % 3 ? "S" : "Z"}
 const lines = (count: number, rates: ReadonlyArray<string>) => Array.from({ length: count }, (_, n) => line(n, `<p>${rates[n % rates.length]}</p>`)).join("")
 const document = (inside: string, wanted: ReadonlyArray<string>) => `<r>${inside}${wanted.map((k) => `<k>${k}</k>`).join("")}</r>`
 
-/** What `for $k in <each of the document's k> return …` yields must be what each search yields that is alone in its run. */
+/**
+ * What `for $k in <each of the document's k> return …` yields must be what each search yields that has the value itself
+ * in the place of `$k`. An index is only made for a variable, so these are certainly evaluated as usual.
+ */
 const compare = (search: string, xml: string, wanted: number, type: "string" | "xs:decimal", wrap = (s: string) => s) => {
   const together = run(wrap(`for $k in /r/k/${type}(.) return ${search}`), xml)
   if (!together) return undefined
-  const alone = Array.from({ length: wanted }, (_, i) => run(wrap(`for $k in /r/k[${i + 1}]/${type}(.) return ${search}`), xml)!)
+  const values = [...xml.matchAll(/<k>([^<]*)<\/k>/g)].map(([, v]) => (type === "string" ? `'${v}'` : `xs:decimal('${v}')`))
+  expect(values).toHaveLength(wanted)
+  const alone = values.map((v) => run(wrap(search.replaceAll("$k", v)), xml)!)
+  if (alone.some((a) => !a)) return undefined
   const failed = alone.some((a) => a.result === "left to fontoxpath")
   return {
     together: together.result,
@@ -120,7 +129,7 @@ describe("a search among many elements, again and again", () => {
     ["sum(/r/l[c = 'S'][p/xs:decimal(.) = $k]/v/xs:decimal(.))", "xs:decimal"],
     ["count(//l[not(x) and (c = ('S', 'T') or c = 'Z') and normalize-space(p) = $k])", "string"],
     ["count(/r[l]/l[@n = $k]/v)", "string"],
-    ["exists(/r/l/p[. = $k])", "string"],
+    ["exists(/r/l/p[xs:decimal(.) = $k])", "xs:decimal"],
     ["sum(/r/l[xs:decimal(p) = $k]/xs:decimal(v[1]))", "xs:decimal"],
     ["(for $c in 'S', $none in '' return sum(/r/l[not(x) and xs:decimal(p) = $k and c = $c and normalize-space(x) = $none]/xs:decimal(v)))", "xs:decimal"],
   ])("looks at each node only once: %s", (search, type) => {
@@ -151,6 +160,10 @@ describe("a search among many elements, again and again", () => {
     ["several strings as the focus", "('x', 'y') ! count((if (. = 'x') then () else /r/l)/p[. = $k])", lines(32, ["1"]), ["1", "1", "1", "1", "1", "1", "1", "1"], usual],
     ["an error in a later predicate", "count(l[. = $k][substring('x', xs:decimal(.))])", "<l>9007199254740993</l>".repeat(32), same, usual],
     ["steps back up", "count(l[. = $k]/../l)", "<l/>".repeat(300), same, usual],
+    ["a last step in parentheses", "exists(/r/l[. = $k]/(v))", "<l/>", same, usual],
+    ["a last step in parentheses, of nodes inside each other", "(//l[@n = $k]/(v)) ! string(.)", '<l n="1"><l n="1"><v>1</v></l><v>2</v></l>', ["1", "1", "1", "1", "1", "1", "1", "1"], usual],
+    ["a comparison of all pairs in a predicate, behind an earlier match", "exists(/r/l[p != q and @n = $k])", `<l n="1">${"<p>1</p>".repeat(100)}<q>2</q>${"<q>1</q>".repeat(100)}</l>`, ["1", "1", "1", "1", "1", "1", "1", "1"], usual],
+    ["a condition that the first of many nodes fulfils", "count(/r/l[../l/@n = '1'][@n = $k])", lines(100, ["1"]).replaceAll(/n="\d+"/g, 'n="1"'), ["1", "1", "1", "1", "1", "1", "1", "1"], usual],
     ["a key that reads the neighbours", "exists(l[../l/@n = $k])", lines(300, ["1"]), ["0", "0", "0", "0", "0", "0"], usual],
   ])("is as usual for %s", (_, search, inside, wanted, wrap) => {
     for (const from of ["", "/r/"]) {
@@ -158,9 +171,32 @@ describe("a search among many elements, again and again", () => {
       const c = compare(absolute, document(inside, wanted), wanted.length, "string", wrap)
       if (!c) continue
       expect(c.together).toEqual(c.alone)
-      expect(c.work).toBeLessThanOrEqual(c.workAlone * 1.05)
+      expect(c.work).toBeLessThanOrEqual(c.workAlone * 1.2 + 3 * treeOfDocument(parseDocument(document(inside, wanted))).size)
     }
     expect(compare(search, document(inside, wanted), wanted.length, "string", wrap)).toBeDefined()
+  })
+
+  it("leaves an error to be found that is behind a match", async () => {
+    // `exists` in BR-S-08 of UBL finds an allowance with the rate, and behind it one whose rate has 5,001 digits.
+    const xml = readFileSync(new URL("./fixtures/unreadable-behind-match.ubl.xml", import.meta.url), "utf8")
+    const { valid, complete, problems } = await validate(xml)
+    expect([valid, complete, problems.map((p) => p.ruleId)]).toEqual([false, false, ["BR-S-08"]])
+    // Here, the line with the rate `x` is in an element that UBL does not know, so only the rules themselves get to see it.
+    const rules = compileSchematron(readFileSync(new URL("../../rules/data/en16931/1.3.17/ubl/EN16931-UBL-validation-preprocessed.sch", import.meta.url), "utf8"))
+    const doc = parseDocument(readFileSync(new URL("./fixtures/unreadable-elsewhere.ubl.xml", import.meta.url), "utf8"))
+    expect(runSchematron(rules, doc).problems.map((p) => p.ruleId)).toContain("BR-S-08")
+    for (const [rows, result] of [["<l>1</l>", ["true"]], ["<l>1</l><l>x</l>", "left to fontoxpath"]] as const)
+      for (const times of [1, 9]) expect(run(`every $k in (${Array(times).fill(1).join(", ")}) satisfies exists(/r/l[xs:decimal(.) = $k])`, `<r>${rows}</r>`)?.result).toEqual(result)
+  })
+
+  it("takes no more work if the place changes all the time, or if nothing needs what is looked for", () => {
+    // The same search from as many places as there are groups, each by turns with another.
+    const groups = (n: number) => `<r>${`<g>${lines(n, ["1"])}<k>1</k></g>`.repeat(2)}</r>`
+    const work = (search: string, n: number) => run(search, groups(n))!.work
+    const loop = (times: number) => `for $k in (${Array(times).fill("'1'").join(", ")}) return /r/g/k/count(../l[p = $k])`
+    expect(work(loop(20), 200)).toBeLessThanOrEqual(work(loop(1), 200) * 20 * 1.05)
+    const missing = (key: string) => `count(/r/g/l[(for $k in count(../l) return count(../missing[xs:decimal(.) = ${key}])) = 0])`
+    expect(work(missing("$k"), 100)).toBeLessThanOrEqual(work(missing("1"), 100) * 1.05)
   })
 
   it("does not take a long value as a key, of which many would be compared with each other", () => {
@@ -181,7 +217,7 @@ describe("a search among many elements, again and again", () => {
   const TEST = ["c = 'S'", "not(x)", "v", "xs:decimal(v) > 3", "c = ('S', 'T')", "true()", "normalize-space(c) = 'S'"]
   const ODD_TEST = ["position() > 2", "last()", "2", "../l/c = 'S'", "substring('x', xs:decimal(p))", "count(../l) > 3", "xs:decimal(c) = 1", "$k = '7'", "$k != '2'", "p = $k"]
   const REST = ["", "", "/v", "/p", "/@n", "/string(.)", "/xs:decimal(v)", "/v/xs:decimal(.)", "/g/p", "/xs:decimal(v[1])", "/xs:decimal(v[2])", "/xs:decimal(p[1])"]
-  const ODD_REST = ["/..", "/../l", "/../../r/l", "/ancestor::r/l", "/following-sibling::l", "/preceding-sibling::l/v", "/.//p", "//v", "[1]", "[last()]", "[xs:decimal(p) > 1]", "[substring('x', xs:decimal(.))]", "/(v, v)", "/v[1]", "/xs:decimal(v[last()])", "/xs:decimal((../l/v)[1])", "/xs:decimal(v[1][. > 3])", "/xs:decimal(g/p[1])", "/xs:decimal(v[1.5])", "/xs:decimal(v[0])", "/string-length(c)"]
+  const ODD_REST = ["/(v)", "/(v, p)", "/(.)", "/(p)/..", "/..", "/../l", "/../../r/l", "/ancestor::r/l", "/following-sibling::l", "/preceding-sibling::l/v", "/.//p", "//v", "[1]", "[last()]", "[xs:decimal(p) > 1]", "[substring('x', xs:decimal(.))]", "/(v, v)", "/v[1]", "/xs:decimal(v[last()])", "/xs:decimal((../l/v)[1])", "/xs:decimal(v[1][. > 3])", "/xs:decimal(g/p[1])", "/xs:decimal(v[1.5])", "/xs:decimal(v[0])", "/string-length(c)"]
   /** A second value that has to be equal, of a variable `$c` that is one text, a missing one, several or an error. */
   const SECOND = ["c = $c", "$c = c", "normalize-space(c) = $c", "normalize-space(x) = $c", "v = $c", "@n = $c", "x = $c", "normalize-space(p) = $c"]
   const ODD_SECOND = ["(c, p) = $c", "xs:decimal(p) = $c", "xs:decimal(c) = $c", "../l/c = $c", "c != $c", "c = ($c, 'Z')", "string(position()) = $c", "p[1] = $c"]
@@ -211,7 +247,8 @@ describe("a search among many elements, again and again", () => {
       ...[...OF, ...ODD_OF].map((of) => ["//l", "", "p", "", "/v", "normalize-space(c) = $c", of]),
     ]
     let compared = 0
-    for (const xml of documents)
+    for (const xml of documents) {
+      const { size } = treeOfDocument(parseDocument(xml))
       for (const type of ["string", "xs:decimal"] as const)
         for (const [start, before, key, after, rest, second, of] of searches)
           for (const make of [(s: string) => `count(${s})`, (s: string) => `${s} ! string(.)`]) {
@@ -221,9 +258,10 @@ describe("a search among many elements, again and again", () => {
             if (!c) continue
             const about = `${search} (${type}) in document ${documents.indexOf(xml)}`
             expect(c.together, about).toEqual(c.alone)
-            expect(c.work, about).toBeLessThanOrEqual(c.workAlone * 1.05 + 5000)
+            expect(c.work, about).toBeLessThanOrEqual(c.workAlone * 1.2 + 3 * size)
             compared++
           }
+    }
     expect(compared).toBeGreaterThan(400)
   })
 
@@ -265,8 +303,8 @@ describe("a search among many elements, again and again", () => {
         if (!c) continue
         const about = `${whole} (${type}${wrap ? ", 'A'" : ""}) in document ${i}`
         expect(c.together, about).toEqual(c.alone)
-        // Building the index looks at each node a few times, once.
-        expect(c.work, about).toBeLessThanOrEqual(c.workAlone * 1.05 + 20 * size)
+        // The index is made after six searches that looked at every node, with the work of one more.
+        expect(c.work, about).toBeLessThanOrEqual(c.workAlone * 1.2 + 3 * size)
         compared++
         if (c.alone === "left to fontoxpath") failed++
         if (c.work < c.workAlone * 0.85) faster++
