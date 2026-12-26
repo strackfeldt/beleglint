@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
 import { once } from "node:events"
-import { readdirSync, readFileSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createValidator } from "beleglint"
 import { ruleFixes } from "../src/lib/rule-fixes.ts"
@@ -39,6 +39,30 @@ for (const file of ["create.mdx", "create.de.mdx"]) {
   assert.ok(example, `no example in ${file}`)
   const output = execFileSync(process.execPath, ["--conditions=source", "--input-type=module", "-e", example], { cwd: join(import.meta.dirname, ".."), encoding: "utf8" })
   assert.equal(output.trim(), /console\.log\(.*\/\/ (.+)/.exec(example)?.[1])
+  console.log(`${file}: ok`)
+}
+
+// The two files of the guide on errors check an invoice in a process of its own.
+for (const file of ["errors.mdx", "errors.de.mdx"]) {
+  const text = readFileSync(join(docs, file), "utf8")
+  const dir = mkdtempSync(join(import.meta.dirname, "../node_modules/.example-"))
+  try {
+    for (const name of ["worker", "check"]) {
+      const code = new RegExp(`\`\`\`js title="${name}\\.mjs"\n([^]*?)\`\`\``).exec(text)?.[1]
+      assert.ok(code, `no ${name}.mjs in ${file}`)
+      // The packages are not built.
+      writeFileSync(join(dir, `${name}.mjs`), code.replace("execArgv: [", 'execArgv: ["--conditions=source", '))
+    }
+    const { check } = (await import(join(dir, "check.mjs"))) as { check: (file: string) => Promise<{ report?: typeof broken.report; error?: string }> }
+    assert.equal((await check(sample("broken.xml"))).report?.valid, false)
+    assert.match((await check("not an invoice")).error ?? "", /not well-formed/)
+    const code = readFileSync(join(dir, "check.mjs"), "utf8")
+    writeFileSync(join(dir, "slow.mjs"), code.replace("60_000", "1"))
+    const slow = (await import(join(dir, "slow.mjs"))) as { check: typeof check }
+    await assert.rejects(slow.check(valid), /The check was stopped: SIGKILL/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
   console.log(`${file}: ok`)
 }
 

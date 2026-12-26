@@ -5,6 +5,7 @@ import { once } from "node:events"
 import { rmSync } from "node:fs"
 import { access, chmod, constants, link, lstat, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, join, sep } from "node:path"
+import { isWhole } from "../fast/text.ts"
 
 /** Invoices and file names are untrusted: keep them on one line, without terminal control or bidi characters. */
 export const clean = (text: string) => text.replace(/[\t\n\r\u2028\u2029]\s*/g, " ").replace(/[\p{Cc}\p{Bidi_Control}]/gu, "")
@@ -13,12 +14,22 @@ export const clean = (text: string) => text.replace(/[\t\n\r\u2028\u2029]\s*/g, 
 export const escape = (text: string, reference: (hex: string) => string) =>
   text.replace(/[\x7f-\x9f\u2028\u2029\p{Bidi_Control}]/gu, (c) => reference(c.charCodeAt(0).toString(16).padStart(4, "0")))
 
+const LONG = 1_000_000
 /**
  * What JSON.stringify(value, null, 2) gives, in pieces: one text of everything can be too long for JavaScript.
  * @param leaf turns what is not an array or object of its own into something that JSON has
  */
 export function* jsonOf(value: unknown, leaf = (v: unknown): unknown => v, indent = ""): Generator<string> {
   const v = leaf(value)
+  if (typeof v === "string" && v.length > LONG) {
+    // JSON and `escape` can make it six times as long, which can be too long as well.
+    yield '"'
+    for (let at = 0, end = LONG; at < v.length; at = end, end += LONG) {
+      while (end < v.length && !isWhole(v, end)) end++
+      yield JSON.stringify(v.slice(at, end)).slice(1, -1)
+    }
+    return yield '"'
+  }
   if (typeof v !== "object" || v === null) return yield JSON.stringify(v) ?? "null"
   const inner = `${indent}  `
   const isArray = Array.isArray(v)

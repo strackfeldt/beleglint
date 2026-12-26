@@ -1,4 +1,5 @@
 // What both syntaxes have in common: values and the parts of an invoice that need more than copying.
+import { inParts } from "../fast/text.ts"
 import { TRANSFER_CODES } from "../create/codes.ts"
 import { cents, exact, format, formatCents, fromCents, minus, normalise } from "../create/decimal.ts"
 import type { Adjustment, TaxCurrency, Vat } from "../create/types.ts"
@@ -263,7 +264,7 @@ const IBAN_LENGTHS: ReadonlyMap<string, number> = new Map(
 
 /** An IBAN of the right length with correct check digits (ISO 13616), as written. */
 export const iban = (value: string): string | undefined => {
-  const compact = value.replace(/\s+/g, "")
+  const compact = inParts(value, (part) => part.split(/\s+/).join(""))
   if (!/^[A-Z]{2}(?:0[2-9]|[1-8]\d|9[0-8])[A-Z0-9]{11,30}$/.test(compact) || compact.length !== IBAN_LENGTHS.get(compact.slice(0, 2))) return undefined
   let rest = 0
   for (const c of compact.slice(4) + compact.slice(0, 4)) {

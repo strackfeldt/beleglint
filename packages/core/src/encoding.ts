@@ -1,4 +1,5 @@
 // The encoding of XML, and its root element without parsing it all.
+import { fromCodes } from "./fast/text.ts"
 
 /** The encoding in the XML declaration, not in <?xml-stylesheet …?>, which may have one of its own. */
 export const declaredEncoding = (xml: string) => /^<\?xml\s[^>]*\sencoding\s*=\s*["']([A-Za-z0-9._:-]+)["']/.exec(xml)?.[1]
@@ -40,7 +41,11 @@ export const decodeXml = (bytes: Uint8Array): string => {
   // To browsers, ASCII and ISO-8859-1 are other names of windows-1252.
   if (encoding === "windows-1252" && !/1252/.test(declared)) {
     if (/ascii|x3\.4|646/i.test(declared) && bytes.subarray(start).some((b) => b > 0x7f)) throw new TypeError(`The encoded data was not valid for encoding ${declared}`)
-    if (bytes.some((b) => b >= 0x80 && b < 0xa0)) text = text.replace(/[^\0-\x7f\xa0-\xff]/g, (_, i: number) => String.fromCharCode(bytes[start + i]!))
+    if (bytes.some((b) => b >= 0x80 && b < 0xa0)) {
+      const parts: string[] = []
+      for (let at = start; at < bytes.length; at += 8192) parts.push(fromCodes(bytes.subarray(at, at + 8192)))
+      text = parts.join("")
+    }
   }
   return start ? read("utf-8") : text
 }
@@ -72,7 +77,8 @@ export const rootOf = (bytes: Uint8Array): Root | undefined => {
 
 const ENTITIES: Readonly<Record<string, string>> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'" }
 const unescape = (s: string) =>
-  s.replace(/&(?:#(\d{1,7})|#x([\da-fA-F]{1,6})|amp|lt|gt|quot|apos);/g, (all, decimal?: string, hex?: string) => {
+  // Parsers reject longer names.
+  s.length > 100_000 ? s : s.replace(/&(?:#(\d{1,7})|#x([\da-fA-F]{1,6})|amp|lt|gt|quot|apos);/g, (all, decimal?: string, hex?: string) => {
     const code = decimal ? Number(decimal) : hex ? parseInt(hex, 16) : undefined
     return code === undefined ? ENTITIES[all]! : code <= 0x10ffff ? String.fromCodePoint(code) : all
   })

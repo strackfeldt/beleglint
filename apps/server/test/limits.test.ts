@@ -1,11 +1,12 @@
 // Requests that are too large, broken, or meant to get an invoice into the logs.
-import { deflateSync } from "node:zlib"
+import { promisify } from "node:util"
+import { deflate } from "node:zlib"
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
-import { code, head, invoice, MB, smallLimits, start, ubl, until, type Running } from "./helpers/server.ts"
+import { code, head, invoice, MB, sendForever, smallSizes, start, ubl, until, type Running } from "./helpers/server.ts"
 
 let server: Running
 beforeAll(async () => {
-  server = await start(smallLimits)
+  server = await start(smallSizes)
 })
 afterAll(() => server.stop())
 
@@ -33,15 +34,12 @@ describe("size", () => {
     small.socket.destroy()
   })
 
-  it("ends a body without an end", async () => {
-    const { socket, answer } = server.raw(head("/v1/validate", "Transfer-Encoding: chunked"))
-    const chunk = `10000\r\n${"a".repeat(65536)}\r\n`
-    const send = () => {
-      while (!socket.destroyed && socket.write(chunk));
-      if (!socket.destroyed) socket.once("drain", send)
-    }
-    send()
-    expect(await answer).toMatch(/^HTTP\/1\.1 413 /)
+  it("refuses a body without an end", async () => {
+    const { socket, received } = server.raw(head("/v1/validate", "Transfer-Encoding: chunked"))
+    sendForever(socket)
+    await until("an answer", () => received().includes("too-large"))
+    expect(received()).toMatch(/^HTTP\/1\.1 413 /)
+    socket.destroy()
   })
 
   it("takes a body in single bytes", async () => {
@@ -52,9 +50,9 @@ describe("size", () => {
   })
 
   /** A PDF whose attachments, the invoice among them, unpack to these sizes. */
-  const pdfOf = (...sizes: number[]) => {
-    const files = sizes.map((size, i) => {
-      const data = deflateSync(Buffer.alloc(size, 32))
+  const pdfOf = async (...sizes: number[]) => {
+    // Not deflateSync(): meanwhile this process would not notice that the server closes an idle connection, and use it.
+    const files = (await Promise.all(sizes.map((size) => promisify(deflate)(Buffer.alloc(size, 32))))).map((data, i) => {
       const name = i ? `${i}.bin` : "factur-x.xml"
       const spec = `${2 * i + 3} 0 obj\n<< /Type /Filespec /F (${name}) /EF << /F ${2 * i + 4} 0 R >> >>\nendobj\n`
       return Buffer.concat([Buffer.from(`${spec}${2 * i + 4} 0 obj\n<< /Type /EmbeddedFile /Length ${data.length} /Filter /FlateDecode >>\nstream\n`), data, Buffer.from("\nendstream\nendobj\n")])
@@ -65,13 +63,13 @@ describe("size", () => {
   }
 
   it("survives a PDF that unpacks to a gigabyte", async () => {
-    const answer = await server.validate(pdfOf(1000 * MB))
+    const answer = await server.validate(await pdfOf(1000 * MB))
     expect(answer.status).toBe(422)
     expect((await answer.json()).error).toMatchObject({ code: "not-an-invoice", message: expect.stringContaining("too large") })
   })
 
   it("stops a PDF that beleglint would read, but that needs more memory than allowed", async () => {
-    const answer = await server.validate(pdfOf(95 * MB, 95 * MB))
+    const answer = await server.validate(await pdfOf(95 * MB, 95 * MB))
     expect(answer.status).toBe(422)
     expect((await answer.json()).error).toMatchObject({ code: "limit-exceeded", message: expect.stringContaining("memory") })
   })

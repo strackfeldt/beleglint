@@ -80,3 +80,37 @@ Eine Rechnung kann auch mehr Fehler haben, als in einen Prüfbericht passen. Dan
 Anhänge im XML dürfen groß sein. Das XML darf insgesamt 250 MB haben. Das reicht für Anhänge von etwa 180 MB, denn im XML brauchen sie ein Drittel mehr Platz. In einem PDF darf das XML 100 MB haben. Eine größere Rechnung ist ein `InputError`, der die Grenze nennt.
 
 Node braucht insgesamt 200 bis 300 MB Speicher für einen Anhang von 10 MB, 300 bis 550 MB bei 25 MB und 550 bis 950 MB bei 50 MB. Am wenigsten braucht fehlerfreies XML in UTF-8.
+
+## Dateien von Fremden
+
+Die Grenzen oben halten die meisten bösartigen Dateien ab, aber nicht alle: Auch eine Datei innerhalb der Grenzen kann viele Sekunden und mehr als 1 GB Speicher brauchen, selbst wenn sie als PDF klein ist. Geht Node der Speicher aus, endet der ganze Prozess, und kein `catch` hilft. Können dir Fremde Dateien schicken, zum Beispiel über einen Upload, führe beleglint in einem eigenen Prozess mit Grenzen für Speicher und Zeit aus:
+
+```js title="worker.mjs"
+import { validate } from "beleglint"
+
+process.once("message", async (file) => {
+  process.send(await validate(file).then((report) => ({ report }), (error) => ({ error: error.message })))
+})
+```
+
+```js title="check.mjs"
+import { fork } from "node:child_process"
+
+export const check = (file) =>
+  new Promise((resolve, reject) => {
+    const worker = fork(new URL("worker.mjs", import.meta.url), {
+      execArgv: ["--max-old-space-size=1000"], // MB
+      timeout: 60_000,
+      killSignal: "SIGKILL",
+      serialization: "advanced",
+    })
+    worker.once("message", resolve)
+    worker.once("error", reject)
+    worker.once("exit", (code, signal) => reject(new Error(`The check was stopped: ${signal ?? code}`)))
+    worker.send(file)
+  })
+```
+
+`check` liefert den Prüfbericht oder die Fehlermeldung. Braucht die Datei zu viel, endet nur der Worker, und `check` schlägt fehl.
+
+`--max-old-space-size` begrenzt nur den Speicher von JavaScript. Die Prüfung gegen das XML-Schema hat eigenen, bis zu 2 GB. Begrenze deshalb auch den Speicher des Containers oder Dienstes und wie viele Dateien gleichzeitig geprüft werden. Der [Server](/de/docs/server) nimmt dir das alles ab.
