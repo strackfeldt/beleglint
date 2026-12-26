@@ -1,5 +1,30 @@
 # @beleglint/desktop
 
+## 0.3.0
+
+### Minor Changes
+
+- 740eb54: **ZUGFeRD PDFs.** In the Create tab, save an invoice as a ZUGFeRD PDF, with plain pages in German or English or with those of your own PDF. If yours cannot become PDF/A-3, the app says why and offers the plain pages. In the Check tab, save a valid XML invoice as a ZUGFeRD PDF; if converting it from UBL changes something, you see that first. Assistants can do the same with the new tool `create_pdf`. On Linux, the app now always asks before it replaces a file.
+
+### Patch Changes
+
+- 65fe696: **New address of the website.** Links to the documentation and to the explanations of rules now lead to https://beleglint.tstr.app. The old address keeps working.
+- Updated dependencies [d2e9093]
+- Updated dependencies [fadb3ca]
+- Updated dependencies [2144fac]
+- Updated dependencies [98e9178]
+- Updated dependencies [0f5dd89]
+- Updated dependencies [2144fac]
+- Updated dependencies [305ab55]
+- Updated dependencies
+- Updated dependencies [65fe696]
+- Updated dependencies [b352371]
+- Updated dependencies [d2e9093]
+- Updated dependencies [fadb3ca]
+- Updated dependencies [98e9178]
+- Updated dependencies [b70bae5]
+  - beleglint@0.7.0
+
 ## 0.2.0
 
 ### Minor Changes
