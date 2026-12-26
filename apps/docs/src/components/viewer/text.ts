@@ -205,7 +205,25 @@ const en = {
   syntaxes: { "ubl-invoice": "UBL invoice", "ubl-creditnote": "UBL credit note", cii: "UN/CEFACT CII" } as Readonly<Record<string, string>>,
 
   convert: {
-    names: { ubl: "UBL", cii: "CII" },
+    names: { ubl: "UBL", cii: "CII", pdf: "ZUGFeRD PDF" },
+    pdf: {
+      start: "Create a ZUGFeRD PDF",
+      working: "Checking the invoice with the official rules, and drawing the PDF…",
+      failed: "The PDF was not created",
+      crash: "Creating the PDF stopped unexpectedly. The file may be too large for this browser.",
+      checked: "Invoice:",
+      impossible: "No PDF of an invoice with errors",
+      invalidText: "This invoice breaks official rules. A PDF would look fine and not show that, so you cannot save one. Ask the seller for a correct invoice.",
+      incompleteText: "This invoice could not be checked completely. A PDF would not show that, so you cannot save one.",
+      pages: "The pages are plain and in English. They are drawn from the invoice, so they look different from a PDF of the seller.",
+      attachments: "They name the attached files, but do not show them. The files are in the XML inside the PDF.",
+      refused: {
+        characters: (list: ReadonlyArray<string>) => `The invoice has characters that the font of the PDF does not have${list.length ? `: ${list.join(" ")}` : ""}.`,
+        size: "The invoice is too large for a PDF: it would have more than 10,000 pages, one of its texts is too long, or an amount has too many digits for one line.",
+        zugferd20: "The invoice follows ZUGFeRD 2.0 from 2019. PDFs can only be created for the current version. Ask the seller for an invoice in the current version.",
+        profile: "The invoice follows a standard that is not a ZUGFeRD profile, so it cannot be in a ZUGFeRD PDF.",
+      },
+    },
     start: (format: string) => `Convert to ${format}`,
     working: "Converting, and checking the result with the official rules…",
     cancel: "Cancel",
@@ -458,7 +476,25 @@ export const text: Localized<ViewerText> = {
     syntaxes: { "ubl-invoice": "UBL-Rechnung", "ubl-creditnote": "UBL-Gutschrift", cii: "UN/CEFACT CII" },
 
     convert: {
-      names: { ubl: "UBL", cii: "CII" },
+      names: { ubl: "UBL", cii: "CII", pdf: "ZUGFeRD-PDF" },
+      pdf: {
+        start: "ZUGFeRD-PDF erstellen",
+        working: "Die Rechnung wird mit den offiziellen Regeln geprüft und das PDF gezeichnet …",
+        failed: "Das PDF wurde nicht erstellt",
+        crash: "Das Erstellen des PDFs wurde unerwartet beendet. Vielleicht ist die Datei zu groß für diesen Browser.",
+        checked: "Rechnung:",
+        impossible: "Kein PDF aus einer fehlerhaften Rechnung",
+        invalidText: "Diese Rechnung verstößt gegen offizielle Regeln. Einem PDF sähe man das nicht an, deshalb kannst du keins sichern. Bitte den Verkäufer um eine richtige Rechnung.",
+        incompleteText: "Diese Rechnung konnte nicht vollständig geprüft werden. Einem PDF sähe man das nicht an, deshalb kannst du keins sichern.",
+        pages: "Die Seiten sind schlicht und auf Deutsch. Sie werden aus der Rechnung gezeichnet und sehen deshalb anders aus als ein PDF des Verkäufers.",
+        attachments: "Angehängte Dateien werden darauf genannt, aber nicht gezeigt. Sie stecken im XML im PDF.",
+        refused: {
+          characters: (list) => `Die Rechnung enthält Zeichen, die es in der Schrift des PDFs nicht gibt${list.length ? `: ${list.join(" ")}` : ""}.`,
+          size: "Die Rechnung ist zu groß für ein PDF: Es hätte mehr als 10.000 Seiten, ein Text ist zu lang, oder ein Betrag hat zu viele Stellen für eine Zeile.",
+          zugferd20: "Die Rechnung folgt ZUGFeRD 2.0 von 2019. PDFs lassen sich nur für die aktuelle Version erstellen. Bitte den Verkäufer um eine Rechnung in der aktuellen Version.",
+          profile: "Die Rechnung folgt einem Standard, der kein ZUGFeRD-Profil ist. Sie kann deshalb nicht in einem ZUGFeRD-PDF stehen.",
+        },
+      },
       start: (format) => `In ${format} umwandeln`,
       working: "Wird umgewandelt und mit den offiziellen Regeln geprüft …",
       cancel: "Abbrechen",
