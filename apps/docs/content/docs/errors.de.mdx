@@ -62,7 +62,7 @@ Erwartest du größere Rechnungen, erhöhe die Grenze:
 await validate(invoice, { maxTags: 5_000_000 })
 ```
 
-[`readInvoice`](/de/docs/read) hat dieselbe Option, die Kommandozeile hat `--max-tags 5000000`. Rechne mit etwa 1 GB Speicher je Million, und starte Node bei Bedarf mit mehr Speicher, zum Beispiel `node --max-old-space-size=8000`. Ein Prozess, der weiterläuft, behält einen Teil des Speichers: Nach einer sehr großen Datei bleibt der Verbrauch höher als vorher. Erhöhe die Grenze nicht für Dateien von Fremden: Eine kleine Datei mit sehr vielen Tags könnte dann den Speicher aufbrauchen.
+[`readInvoice`](/de/docs/read), [`embedInvoice` und `createInvoicePdf`](/de/docs/pdf) haben dieselbe Option, die Kommandozeile hat `--max-tags 5000000`. Rechne mit etwa 1 GB Speicher je Million, und starte Node bei Bedarf mit mehr Speicher, zum Beispiel `node --max-old-space-size=8000`. Ein Prozess, der weiterläuft, behält einen Teil des Speichers: Nach einer sehr großen Datei bleibt der Verbrauch höher als vorher. Erhöhe die Grenze nicht für Dateien von Fremden: Eine kleine Datei mit sehr vielen Tags könnte dann den Speicher aufbrauchen.
 
 Weitere Grenzen sind fest und liegen weit über dem, was Rechnungen brauchen:
 
