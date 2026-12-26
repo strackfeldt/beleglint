@@ -9,17 +9,19 @@ import { build } from "esbuild"
 import { validate } from "beleglint"
 import { readInvoice, type Difference, type ReadResult } from "beleglint/read"
 import { convertInvoice, type Converted, type Target } from "../src/components/viewer/convert.ts"
-import type { Result } from "../src/components/viewer/convert-panel.tsx"
+import type { refusalText as RefusalText, Result } from "../src/components/viewer/convert-panel.tsx"
+import { drawPdf } from "../src/components/viewer/pdf.ts"
 
 const root = join(import.meta.dirname, "..")
 const { outputFiles } = await build({
   stdin: {
     contents: `
       import { renderToStaticMarkup } from "react-dom/server"
-      import { Result } from "./src/components/viewer/convert-panel"
+      import { refusalText, Result } from "./src/components/viewer/convert-panel"
+      export { refusalText }
       export * from "./src/components/viewer/fields"
       export { text } from "./src/components/viewer/text"
-      export const render = (props) => renderToStaticMarkup(<Result heading={(title) => <h3>{title}</h3>} name="x.xml" format="CII" {...props} />)`,
+      export const render = (props) => renderToStaticMarkup(<Result heading={(title) => <h3>{title}</h3>} name="x.xml" to="cii" {...props} />)`,
     loader: "tsx",
     resolveDir: root,
   },
@@ -31,9 +33,9 @@ const { outputFiles } = await build({
   define: { "import.meta.url": '"file:///x"' },
   logLevel: "error",
 })
-const module = { exports: {} as typeof import("../src/components/viewer/fields.ts") & Pick<typeof import("../src/components/viewer/text.ts"), "text"> & { render: (props: Pick<Parameters<typeof Result>[0], "converted" | "report" | "locale" | "original">) => string } }
+const module = { exports: {} as typeof import("../src/components/viewer/fields.ts") & Pick<typeof import("../src/components/viewer/text.ts"), "text"> & { refusalText: typeof RefusalText; render: (props: Pick<Parameters<typeof Result>[0], "converted" | "report" | "locale" | "original"> & Partial<Pick<Parameters<typeof Result>[0], "pdf" | "to">>) => string } }
 new Function("module", "exports", "require", outputFiles[0]!.text)(module, module.exports, process.getBuiltinModule("module").createRequire(import.meta.url))
-const { render, text, fieldOf } = module.exports
+const { render, text, fieldOf, refusalText } = module.exports
 
 const cli = join(root, "../../packages/core/src/cli.ts")
 /** What the command says: its messages are JSON in standard error. */
@@ -251,3 +253,49 @@ assert.ok(!render({ converted: one, original, locale: "en" }).includes("<button"
 assert.equal(fieldOf(["invoice", "lines", 1, "unitPrice"], "en"), "Line 2, Unit price")
 assert.equal(fieldOf(["totals", "net"], "de"), "Gesamt ohne Umsatzsteuer")
 assert.equal(fieldOf([], "en"), "Invoice")
+
+// The PDF: the invoice inside is valid and says the same, and an invoice with errors never becomes one.
+{
+  const unchanged: Converted = { xml: "", changed: [], differences: [] }
+  const invoice = await convertInvoice(Buffer.from(everything), "cii")
+  assert.ok(invoice.xml !== undefined && !invoice.differences.length)
+  const cii = Buffer.from(invoice.xml)
+  const original = await readInvoice(cii)
+  const id = original.document.specificationId!
+  for (const locale of ["en", "de"] as const) {
+    const t = text[locale].convert
+    const drawn = await drawPdf(cii, locale, id)
+    assert.ok("pdf" in drawn)
+    const checked = await validate(drawn.pdf)
+    assert.ok(checked.valid && checked.complete)
+    const inside = await readInvoice(drawn.pdf)
+    assert.equal(inside.document.source, "pdf")
+    assert.deepEqual([inside.invoice, inside.totals, inside.unmapped], [original.invoice, original.totals, original.unmapped])
+
+    const report = await validate(cii)
+    const page = render({ converted: unchanged, original, report, pdf: drawn.pdf, to: "pdf", locale })
+    assert.ok(page.includes(t.save(t.names.pdf)) && page.includes(t.pdf.attachments) && page.includes(t.pdf.pages))
+    // Not without the PDF, with errors, or if it was not fully checked.
+    for (const props of [{ report }, { report: { ...report, valid: false } }, { report: { ...report, complete: false, valid: false } }]) assert.ok(!render({ converted: unchanged, original, ...props, to: "pdf", locale }).includes("<button"))
+    assert.ok(render({ converted: unchanged, original, report: { ...report, valid: false }, to: "pdf", locale }).includes(t.pdf.invalidText))
+    // From UBL, what is lost is said before saving.
+    const typo = change(sampleXml, [/(<cbc:ID>DE02120300000000202051<\/cbc:ID>)/, "$1<cac:FinancialInstitutionBranch><cbc:ID>[BIC]</cbc:ID></cac:FinancialInstitutionBranch>"])
+    const lossy = render({ converted: await convertInvoice(Buffer.from(typo), "cii"), original: await readInvoice(typo), report, pdf: drawn.pdf, to: "pdf", locale })
+    assert.ok(lossy.includes("[BIC]") && lossy.includes(t.saveDifferent))
+
+    const refusals: Readonly<Record<string, string>> = {
+      characters: change(invoice.xml, ["<ram:Name>Factoring AG", "<ram:Name>Factoring \u2265 \u6f22 AG"]),
+      size: change(invoice.xml, ["<ram:Name>Factoring AG", `<ram:Name>${"a".repeat(5_000_001)}`]),
+      zugferd20: change(invoice.xml, [id, "urn:cen.eu:en16931:2017#compliant#urn:zugferd.de:2p0:basic"]),
+      profile: change(invoice.xml, [id, "urn:cen.eu:en16931:2017#compliant#urn:example.com:other"]),
+    }
+    for (const [reason, xml] of Object.entries(refusals)) {
+      const refused = await drawPdf(xml, locale, /<ram:GuidelineSpecified[^]*?<ram:ID>(.*?)</.exec(xml)?.[1])
+      assert.ok("refusal" in refused, reason)
+      assert.equal(refused.refusal.reason, reason)
+      if (refused.refusal.reason === "characters") assert.deepEqual(refused.refusal.characters, ["\u2265", "\u6f22"])
+      assert.ok(refusalText(refused.refusal, locale).length > 40)
+    }
+  }
+}
+console.log("ZUGFeRD PDF: ok")

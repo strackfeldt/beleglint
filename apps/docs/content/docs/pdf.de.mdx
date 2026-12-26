@@ -35,6 +35,8 @@ const { pdf } = await createInvoicePdf(xml, { language: "de" }) // oder "en"
 
 Die Seiten zeigen, was im XML steht, auch Felder, für die beleglint keine Beschriftung hat; sie stehen mit ihrem technischen Namen unter „Weitere Angaben“. Es fehlen nur die Kennungen des Formats und des Geschäftsprozesses, die für Programme gedacht sind, und der Inhalt angehängter Dateien, von denen nur der Name erscheint. Ein Logo oder Vorlagen gibt es nicht. Für ein eigenes Design erzeuge das PDF selbst und nimm `embedInvoice`.
 
+Ohne Code geht es im [Viewer](/de/viewer): Öffne dort die Rechnung und wähl „ZUGFeRD-PDF erstellen“. Das PDF entsteht in deinem Browser, die Rechnung wird nicht hochgeladen.
+
 Die eingebaute Schrift Noto Sans enthält die lateinischen, griechischen und kyrillischen Buchstaben der europäischen Sprachen. Für andere, etwa vietnamesische oder chinesische, übergib eigene TrueType-Schriften als `fonts: { regular, bold }`. Auch manche Zeichen wie `≥`, `→` und Emojis fehlen ihr. Arabische, hebräische, thailändische und indische Schriften werden nicht unterstützt. Ein Zeichen, das sich nicht darstellen lässt, ist ein Fehler und nie ein leeres Kästchen.
 
 ## Wenn ein PDF nicht PDF/A-3 werden kann

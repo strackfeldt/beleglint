@@ -274,7 +274,7 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
   /** The VAT of a line or an adjustment, for calculations. */
   const vatOf = (e: Element | undefined) => {
     const [code, rate] = [r.text(e, "CategoryCode"), decimal(r.text(e, "RateApplicablePercent"))]
-    return { ...(code ? { category: code } : {}), ...(rate === undefined ? {} : { rate }) } as { readonly category?: "B"; readonly rate?: string }
+    return { ...(code ? { category: code } : {}), ...(rate === undefined ? {} : { rate }) } as { readonly category: "B"; readonly rate?: string }
   }
   const adjustment = (e: Element, allowance = t.allowance) => {
     const charge = ["true", "1"].includes(r.text(e, "ChargeIndicator/Indicator") ?? "")
