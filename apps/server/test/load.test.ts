@@ -44,6 +44,7 @@ describe("time", () => {
     const answer = await other.validate(slow)
     expect(answer.status).toBe(422)
     expect((await answer.json()).error).toMatchObject({ code: "limit-exceeded", message: expect.stringContaining("longer than the allowed 2 seconds") })
+    // That it ends exactly then is tested in pool.test.ts.
     // On a busy machine, starting the next worker and a small request can take longer than that, too.
     await until("it works again", async () => (await other.validate(ubl)).status === 200)
     await other.stop()
@@ -154,15 +155,17 @@ describe("the health check of the container", () => {
   /** Runs it against a server that says these things, the last one from then on. */
   const check = async (...statuses: number[]) => {
     const asked: number[] = []
-    const other = createServer((_, response) => {
+    const other = createServer((request, response) => {
+      expect.soft(request.url).toBe("/health")
       response.writeHead(statuses[Math.min(asked.length, statuses.length - 1)]!).end()
       asked.push(performance.now())
     }).listen(0, "127.0.0.1")
     await once(other, "listening")
     const child = spawn(process.execPath, [fileURLToPath(new URL("../src/health.ts", import.meta.url))], { env: { ...process.env, BELEGLINT_PORT: String((other.address() as AddressInfo).port) } })
     const [exit] = await once(child, "exit")
+    const ended = performance.now()
     other.close()
-    return { exit, asked }
+    return { exit, asked, ended }
   }
 
   it("waits for a worker that is being replaced", async () => {
@@ -170,10 +173,10 @@ describe("the health check of the container", () => {
   })
 
   it("gives up in the time it has", async () => {
-    const { exit, asked } = await check(503)
+    const { exit, asked, ended } = await check(503)
     expect(exit).toBe(1)
-    // From the first to the last question, which leaves out how long a busy machine takes to start the process.
-    expect(asked.at(-1)! - asked[0]!).toBeLessThan(5000)
+    // From the first question on, which leaves out how long a busy machine takes to start the process.
+    expect(ended - asked[0]!).toBeLessThan(5000)
   })
 })
 
