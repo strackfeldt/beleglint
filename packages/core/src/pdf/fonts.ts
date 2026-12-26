@@ -269,6 +269,8 @@ const checkComposite = async (doc: PdfDocument, font: PdfDict, label: string, { 
 
 const cidWidths = (doc: PdfDocument, font: PdfDict) => {
   const widths = new Map<number, number>()
+  // With two widths for a character, some programs take the first and some the last. No width fits then.
+  const set = (cid: number, width: number) => widths.set(cid, (widths.get(cid) ?? width) === width ? width : NaN)
   const w = (doc.array(font.get("W")) ?? []).map((v) => doc.get(v))
   let steps = 0
   for (let i = 0; i < w.length; ) {
@@ -276,14 +278,14 @@ const cidWidths = (doc: PdfDocument, font: PdfDict) => {
     if (typeof first !== "number" || !Number.isInteger(first) || first < 0) throw new Error("bad widths")
     const next = w[i + 1] as Value
     if (Array.isArray(next)) {
-      next.forEach((v, k) => widths.set(first + k, doc.number(v) ?? NaN))
+      next.forEach((v, k) => set(first + k, doc.number(v) ?? NaN))
       i += 2
     } else {
       const width = w[i + 2]
-      if (typeof next !== "number" || !Number.isInteger(next) || typeof width !== "number") throw new Error("bad widths")
+      if (typeof next !== "number" || !Number.isInteger(next) || next < first || typeof width !== "number") throw new Error("bad widths")
       for (let c = first; c <= Math.min(next, 65535); c++) {
         if (++steps > 1_000_000) throw new Error("too many widths")
-        widths.set(c, width)
+        set(c, width)
       }
       i += 3
     }

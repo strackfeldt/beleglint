@@ -514,14 +514,21 @@ export const readCMap = (bytes: Uint8Array, visit: Visit): CMap => {
   if (spaces.length > 1000 || ranges.length > 65536) throw new Error("CMap with too many ranges")
   if (!spaces.length) throw new Error("CMap without a code space")
   if (ranges.some((r) => r.cid + r.high - r.low > 65535)) throw new Error("CMap with CIDs over 65535")
-  /** By length and value. The first range that fits counts, so all of them may have to be looked at. */
+  /** By length and value. Where two ranges give a code different characters, programs do not agree, and it counts as unknown. */
   const known = new Map<number, number | undefined>()
   const find = (size: number, value: number) => {
     const key = value * 8 + size
     if (known.has(key)) return known.get(key)
-    const at = ranges.findIndex((x) => x.size === size && value >= x.low && value <= x.high)
-    visit((at < 0 ? ranges.length : at) / 8) // much faster than reading a byte
-    const cid = at < 0 ? undefined : ranges[at]!.cid + value - ranges[at]!.low
+    let cid: number | undefined
+    let clear = true
+    for (const x of ranges)
+      if (x.size === size && value >= x.low && value <= x.high) {
+        const own = x.cid + value - x.low
+        clear &&= cid === undefined || cid === own
+        cid = own
+      }
+    visit(ranges.length / 8) // much faster than reading a byte
+    if (!clear) cid = undefined
     if (known.size < 65536) known.set(key, cid)
     return cid
   }
