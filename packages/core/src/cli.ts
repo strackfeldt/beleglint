@@ -6,7 +6,8 @@ import { buffer } from "node:stream/consumers"
 import { parseArgs } from "node:util"
 import { child, clean, colorsFor, errorOf, jsonOf, maxTagsError, print, usageError } from "./cli/output.ts"
 import type { BeleglintValidator } from "./index.ts"
-import type { Report, Severity, ValidateOptions } from "./types.ts"
+import { isDate } from "./dates.ts"
+import type { CustomRuleSet, Report, Severity, ValidateOptions } from "./types.ts"
 
 const help = `Check e-invoices (XRechnung, ZUGFeRD, Factur-X, EN 16931) with the official rules.
 
@@ -28,6 +29,10 @@ Options:
   --date <YYYY-MM-DD>         Use the rules in force on this day (default: issue date)
   --max-tags <number>         Check invoices with more tags and attributes than
                               usual (default: 1500000)
+  --peppol <file or dir>      Also check Peppol BIS Billing 3, with the rules
+                              PEPPOL-EN16931-UBL.sch of OpenPeppol from here
+  --download                  With --peppol <dir>: get the rules from OpenPeppol
+                              first and save them there
   -h, --help                  Show this help
   -v, --version               Show the version
 
@@ -106,12 +111,13 @@ function* format(result: Result): Generator<string> {
 
   const { ruleSet, findings, omittedFindings, steps, problems, omittedProblems } = result.report
   if (ruleSet) yield `${dim(`  Rules: ${ruleSet.id}@${ruleSet.version}`)}\n`
+  if (ruleSet && /^peppol-.*-(modified|unverified)$/.test(`${ruleSet.id}-${ruleSet.version}`)) yield `${yellow(`  Not checked with the official rules: ${clean(ruleSet.title)}`)}\n`
   for (const f of findings) {
     const place = f.location ?? (f.line === undefined ? undefined : `line ${f.line}`)
     yield `\n  ${severityColor[f.severity](f.severity)} ${bold(clean(f.ruleId))}${place ? ` at ${clean(place)}` : ""}\n`
     yield `    ${clean(f.message.replace(/^\[[^\]]+\]\s*-?\s*/, ""))}\n` // most messages repeat the rule ID
-    // The rule reference has a page for every business rule beleglint ships, but none for schema errors.
-    if (steps.some((s) => s.name === f.step && s.kind === "schematron")) yield `${dim(`    https://beleglint.tstr.app/rules/${f.ruleId}`)}\n`
+    // The rule reference has a page for every business rule beleglint ships, but none for schema errors and the user's rules.
+    if (steps.some((s) => s.name === f.step && s.kind === "schematron" && !s.file.startsWith("peppol/"))) yield `${dim(`    https://beleglint.tstr.app/rules/${f.ruleId}`)}\n`
   }
   const skipped = steps.filter((s) => s.status === "skipped")
   if (omittedFindings) yield `\n${yellow(`  ${omittedFindings} more findings are not listed`)}\n`
@@ -127,8 +133,6 @@ function* entry(result: Result, isFirst: boolean): Generator<string> {
   yield* jsonOf(result, undefined, "    ")
 }
 
-const isDate = (text: string) => /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().startsWith(text)
-
 const main = async (): Promise<number> => {
   // Only as the first word: everything else is a file, as it was before there were commands.
   const [command, ...rest] = process.argv.slice(2)
@@ -142,6 +146,8 @@ const main = async (): Promise<number> => {
         "rule-set": { type: "string" },
         date: { type: "string" },
         "max-tags": { type: "string" },
+        peppol: { type: "string" },
+        download: { type: "boolean" },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "v" },
       },
@@ -149,7 +155,7 @@ const main = async (): Promise<number> => {
   } catch (e) {
     return usageError((e as Error).message)
   }
-  const { json, "rule-set": ruleSet, date, "max-tags": maxTags, help: showHelp, version } = args.values
+  const { json, "rule-set": ruleSet, date, "max-tags": maxTags, peppol, download = false, help: showHelp, version } = args.values
   if (showHelp) {
     process.stdout.write(help)
     return 0
@@ -158,12 +164,26 @@ const main = async (): Promise<number> => {
     process.stdout.write(`${JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")).version}\n`)
     return 0
   }
-  if (args.positionals.length === 0) return usageError("no files given")
+  if (download && peppol === undefined) return usageError("--download needs --peppol <directory>")
+  if (args.positionals.length === 0 && !download) return usageError("no files given")
   if (date !== undefined && !isDate(date)) return usageError(`"${date}" is not a date like 2026-12-31`)
   const wrong = maxTagsError(maxTags)
   if (wrong !== undefined) return usageError(wrong)
 
-  const validator = (await import("./index.ts")).createValidator()
+  let customRuleSets: CustomRuleSet[] = []
+  if (peppol !== undefined) {
+    const { peppolRuleSets, savePeppolRules, UsageError } = await import("./cli/peppol.ts")
+    try {
+      if (download) process.stderr.write(await savePeppolRules(peppol))
+      customRuleSets = await peppolRuleSets(peppol)
+    } catch (e) {
+      if (e instanceof UsageError) return usageError(e.message)
+      throw new Error(`--peppol: ${e instanceof Error ? e.message : String(e)}`, { cause: e })
+    }
+  }
+  if (args.positionals.length === 0) return 0
+
+  const validator = (await import("./index.ts")).createValidator({ customRuleSets })
   if (ruleSet !== undefined) {
     const all = await validator.ruleSets()
     if (!all.some((r) => ruleSet === r.id || ruleSet === `${r.id}@${r.version}`))

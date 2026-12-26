@@ -33,11 +33,12 @@ if (what === "first") {
   await time(invoice)
   results.push(performance.now() - started)
 } else if (what === "small") {
-  await repeat(invoice, 100)
-  results.push(await repeat(invoice, 51))
+  // After a hundred runs, V8 is still optimising, and how far it has come depends on the machine.
+  await repeat(invoice, 500)
+  results.push(await repeat(invoice, 101))
 } else if (what === "large") {
-  await repeat(invoice, 2)
-  results.push(await repeat(invoice, 5))
+  await repeat(invoice, 10)
+  results.push(await repeat(invoice, 15))
 } else {
   await repeat(invoice, 20)
   await repeat(larger!, 2)

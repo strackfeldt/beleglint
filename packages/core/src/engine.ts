@@ -5,15 +5,14 @@ import type { Tree } from "./fast/tree.ts"
 import { keys } from "./fast/xpath.ts"
 import { compileSchema, reachableFiles, schemaFiles, valueOfError, type FastSchema } from "./fast/xsd.ts"
 import { openSchema, openSchematron, type Image } from "./image/image.ts"
-import { libxml2, Missing } from "./lazy.ts"
+import { libxml2, Missing, schematron } from "./lazy.ts"
 import { type Counts, Kept, MAX_PROBLEMS, noCounts, shorten, shortenError } from "./limited.ts"
 import type { XsdValidator } from "./libxml2.ts"
 import type { EngineProblem, Finding, Flag, RuleSet, SchematronStep, Severity, StepReport, XsdStep } from "./types.ts"
 import { stepKey } from "./checksum.ts"
 import { isShippedFile, isShippedStep } from "./shipped.ts"
-import { compileSchematron, type CompiledSchematron } from "./schematron/compile.ts"
+import type { CompiledSchematron } from "./schematron/schema.ts"
 import { runSchematron, type RunHooks } from "./schematron/run.ts"
-import { ERRATA } from "./schematron/errata.ts"
 
 export type CompiledStep =
   | {
@@ -111,6 +110,7 @@ export const compileRuleSet = (
       return compiled
     }
     const compile = () => {
+      const { compileSchematron, ERRATA } = schematron.get()
       let shipped = isShippedStep(step) && isShipped(step.file)
       return compileSchematron(text(step.file), {
         path: step.file,

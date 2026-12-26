@@ -4,6 +4,7 @@
     "cli",
     "report",
     "rule-sets",
+    "peppol",
     "errors",
     "---Create invoices---",
     "create",
