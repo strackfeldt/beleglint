@@ -137,7 +137,7 @@ For plain EN 16931, which is also the ZUGFeRD/Factur-X profile EN 16931 (COMFORT
 
 ## Create a ZUGFeRD PDF
 
-`beleglint/pdf` puts a CII invoice into your PDF as ZUGFeRD / Factur-X, or draws a plain PDF from it in German or English:
+`beleglint/pdf` puts a CII invoice into your PDF as ZUGFeRD / Factur-X, or draws one from it in German or English, if you like with your logo and colour:
 
 ```js
 import { createInvoicePdf, embedInvoice } from "beleglint/pdf"

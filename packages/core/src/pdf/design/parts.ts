@@ -11,7 +11,7 @@ export const pair = ([label, value]: Pairs[number], width: number, gap: number, 
 
 /** How wide the labels of the facts have to be so that none of their words breaks. */
 export const factLabel = (engine: Engine, list: Pairs, width: number, size: number): number =>
-  Math.min(width / 2, Math.max(width * 0.38, ...list.flatMap(([s]) => s.split(" ")).map((s) => engine.width(s, size) + 1)))
+  Math.min(width / 2, Math.max(width * 0.38, longest(list.flatMap(([s]) => s.split(" ")).map((s) => engine.width(s, size) + 1))))
 
 export const lineTable = (v: InvoiceView, size: number, gap: number): Block => {
   const t = v.labels

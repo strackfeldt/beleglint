@@ -298,55 +298,69 @@ const gap = (height: number, between = true): Part => ({
   place: (page, _, limit) => void (page.y = Math.max(page.y, Math.min(page.y + height, limit))),
 })
 
+/** Parts below each other, and how high each and everything after it is. */
+interface Pile {
+  readonly parts: ReadonlyArray<Part>
+  readonly below: Float64Array
+  readonly keep: boolean
+  readonly heading: number
+  readonly again: Part | undefined
+}
+
 /** Below each other. */
 class Stack implements Part {
   readonly height: number
-  private readonly parts: ReadonlyArray<Part>
-  private readonly keep: boolean
-  private readonly heading: number
-  private readonly again: Part | undefined
-  private readonly continued: boolean
-  constructor(parts: ReadonlyArray<Part>, keep = false, heading = 0, again?: Part, continued = false) {
-    this.parts = parts
-    this.keep = keep
-    this.heading = heading
-    this.again = again
-    this.continued = continued
-    let height = continued && again ? again.height : 0
-    for (const p of parts) height += p.height
-    this.height = height
+  private readonly pile: Pile
+  /** What is left of a pile that began on another page: the rest of one part, and the parts after it. Copying them for each page would take long. */
+  private readonly from: number
+  private readonly rest: Part | undefined
+  constructor(parts: ReadonlyArray<Part> | Pile, keep = false, heading = 0, again?: Part, from = 0, rest?: Part) {
+    if ("below" in parts) this.pile = parts
+    else {
+      const below = new Float64Array(parts.length + 1)
+      for (let i = parts.length - 1; i >= 0; i--) below[i] = below[i + 1]! + parts[i]!.height
+      this.pile = { parts, below, keep, heading, again }
+    }
+    this.from = from
+    this.rest = rest
+    this.height = rest ? rest.height + this.pile.below[from + 1]! + (this.pile.again?.height ?? 0) : this.pile.below[0]!
+  }
+  private at(i: number): Part {
+    return i === this.from && this.rest ? this.rest : this.pile.parts[i]!
   }
   /** What has to fit for this part to begin: also the one after it, if it is a heading. */
   private startOf(i: number): number {
+    const { parts, heading } = this.pile
     let space = 0
-    for (; i < this.parts.length; i++) {
-      const p = this.parts[i]!
-      if (i >= this.heading && !p.between && p.start > 0) return space + p.start
+    for (; i < parts.length; i++) {
+      const p = this.at(i)
+      if ((this.rest || i >= heading) && !p.between && p.start > 0) return space + p.start
       space += p.height
     }
     return space
   }
   get start() {
-    return this.keep ? this.height : this.startOf(0) + (this.continued && this.again ? this.again.height : 0)
+    return this.pile.keep ? this.height : this.startOf(this.from) + (this.rest ? (this.pile.again?.height ?? 0) : 0)
   }
   place(page: Page, x: number, limit: number, full: number): Part | undefined {
-    if (this.keep && page.y + this.height > limit + 0.01 && this.height <= full) return this
-    if (this.continued && this.again) {
+    const { parts, keep, again } = this.pile
+    const heading = this.rest ? 0 : this.pile.heading
+    if (keep && page.y + this.height > limit + 0.01 && this.height <= full) return this
+    if (this.rest && again) {
       const { fresh } = page
-      this.again.place(page, x, limit, 0)
+      again.place(page, x, limit, 0)
       page.fresh = fresh
-      if (full) full = Math.max(1, full - this.again.height)
+      if (full) full = Math.max(1, full - again.height)
     }
-    const { parts } = this
     let drawn = false
-    for (let i = 0; i < parts.length; i++) {
-      const p = parts[i]!
+    for (let i = this.from; i < parts.length; i++) {
+      const p = this.at(i)
       if (p.between && page.fresh) continue
-      const start = p.between ? 0 : i < this.heading ? this.startOf(i) : p.start
+      const start = p.between ? 0 : i < heading ? this.startOf(i) : p.start
       const defer = page.y + start > limit + 0.01 && start <= full
       const rest = defer ? p : p.place(page, x, limit, full)
       if (rest === p && !drawn) return this
-      if (rest) return new Stack([rest, ...parts.slice(i + 1)], this.keep, 0, this.again, true)
+      if (rest) return new Stack(this.pile, keep, 0, again, i, rest)
       if (!p.between && p.height > 0) drawn = true
     }
     return undefined
