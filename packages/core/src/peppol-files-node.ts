@@ -23,9 +23,9 @@ export const readPeppolRules = async (path: string): Promise<CustomRuleSet[]> =>
     return await peppolRules(files.map((f) => f.content))
   } catch (e) {
     if (e instanceof PathError) throw publicError("RuleFileError", e.message, { path: e.path })
-    const { message, code } = e as Error & { readonly code?: string }
+    const { message, code, path: unreadable = at } = e as NodeJS.ErrnoException
     // What Node says about a file names it already.
     if (e instanceof RuleFileError || code === undefined) throw publicError("RuleFileError", `"${at}": ${message}`, { path: at })
-    throw publicError("RuleFileError", message, { path: at })
+    throw publicError("RuleFileError", message, { path: unreadable })
   }
 }

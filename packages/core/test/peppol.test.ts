@@ -349,9 +349,9 @@ describe("reading the Peppol rules", () => {
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("says so if a file or directory may not be read", async () => {
     const path = directory("locked", { "PEPPOL-EN16931-UBL.sch": rules("3.1.0") })
     chmodSync(join(path, "PEPPOL-EN16931-UBL.sch"), 0)
-    await expect(readPeppolRules(path)).rejects.toMatchObject({ _tag: "beleglint/RuleFileError", message: expect.stringMatching(/^EACCES: permission denied.*UBL\.sch/) })
+    await expect(readPeppolRules(path)).rejects.toMatchObject({ _tag: "beleglint/RuleFileError", path: join(path, "PEPPOL-EN16931-UBL.sch"), message: expect.stringMatching(/^EACCES: permission denied.*UBL\.sch/) })
     chmodSync(path, 0)
-    await expect(readPeppolRules(path)).rejects.toMatchObject({ _tag: "beleglint/RuleFileError", message: expect.stringMatching(/^EACCES: permission denied.*locked/) })
+    await expect(readPeppolRules(path)).rejects.toMatchObject({ _tag: "beleglint/RuleFileError", path, message: expect.stringMatching(/^EACCES: permission denied.*locked/) })
     chmodSync(path, 0o700)
   })
 
