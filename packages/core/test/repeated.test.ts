@@ -224,6 +224,20 @@ describe("what is remembered is as if it were not", () => {
     expect(compare(expr, `<r>${inside}</r>`, times)).toBeDefined()
   })
 
+  it("the text of elements inside each other is not read for each of them", () => {
+    const xml = `${"<a>".repeat(100)}${"x".repeat(5000)}${"</a>".repeat(100)}`
+    const tree = treeOfDocument(parseDocument(xml))
+    let read = 0
+    const { value } = tree
+    tree.value = (row) => {
+      const text = value.call(tree, row)
+      read += text.length
+      return text
+    }
+    expect(evaluate("count(//a[preceding-sibling::a = @x])", tree, { count: 0 }, false)?.outcomes[0]).toBe("number 0")
+    expect(read).toBeLessThanOrEqual(5000)
+  })
+
   it("random expressions and documents", { timeout: 60_000 }, () => {
     const next = random(Number(process.env["FUZZ_SEED"] ?? 1))
     const pick = <A>(of: ReadonlyArray<A>) => of[Math.floor(next() * of.length)]!

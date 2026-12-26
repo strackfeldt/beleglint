@@ -774,7 +774,9 @@ class AmongEarlier extends Base {
     const first = new Map<unknown, number>()
     let start = Infinity
     let end = 0
-    const add: Visit = (row) => {
+    // Only what has a text of its own: that of an element with others inside would be read again with each of these.
+    const isOuter: Visit = (row) => {
+      if (END[row]! > row + 1 + ATTRS[row]!) return true
       const key = keyOf(nodeValue(row))
       if (!first.has(key)) first.set(key, end)
       start = Math.min(start, end)
@@ -784,7 +786,7 @@ class AmongEarlier extends Base {
     const isNested: Visit = (row) => {
       if (row < end) return true
       end = END[row]!
-      return rest ? rest.walk(row, add) : add(row)
+      return rest ? rest.walk(row, isOuter) : isOuter(row)
     }
     if (siblings ? childWalk(id, undefined)(parent, isNested) : tree.named(id).some(isNested)) return undefined
     return { keyOf, first, start }
