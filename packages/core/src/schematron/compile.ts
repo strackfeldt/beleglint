@@ -48,6 +48,8 @@ const schChildren = (el: Element, localName?: string) =>
   el.children.filter((c) => c.namespaceURI === SCH_NS && (localName === undefined || c.localName === localName))
 
 const UNSUPPORTED = new Set(["extends", "param"])
+/** The only place where each of these is run. */
+const PARENT_OF: Readonly<Record<string, string>> = { rule: "pattern", assert: "rule", report: "rule" }
 
 /**
  * Expands <include> in place (recursively). Included files are parsed and their document element
@@ -181,6 +183,16 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
     }
     patterns.push({ id, rules })
   }
+  // A misspelled element would otherwise be left out, and every document would pass the rules in it.
+  for (const el of schema.getElementsByTagNameNS(SCH_NS, "*")) {
+    const inside = PARENT_OF[el.localName]
+    const parent = el.parentNode as Element | null
+    if (inside && (parent?.namespaceURI !== SCH_NS || parent.localName !== inside))
+      throw new SchematronCompileError(`<${el.localName}> is in <${parent?.localName ?? ""}> and would not run; it must be in <${inside}>`)
+  }
+  if (!patterns.some((p) => p.rules.some((r) => r.asserts.length > 0)))
+    throw new SchematronCompileError(`no <assert> or <report> that would run${active ? ` in phase "${phaseId}"` : ""}, so every document would pass`)
+
   const shipped = options.shipped?.() === true
   if (!shipped) functions.register?.()
 

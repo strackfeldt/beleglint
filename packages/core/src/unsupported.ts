@@ -1,13 +1,25 @@
 // What to tell someone whose invoice no rule set matches, if we know its specification.
-import type { Syntax } from "./types.ts"
+import type { RuleSet, Syntax } from "./types.ts"
 
 export const PEPPOL_BILLING = "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0"
 
+/** What may follow it. OpenPeppol's unit tests of its rule R004 accept the first, and expect the error of that rule for the second. */
+const PEPPOL_ADDITIONS = ["#", "::"]
+const isPeppolBilling = (id: string) => id === PEPPOL_BILLING || PEPPOL_ADDITIONS.some((a) => id.startsWith(PEPPOL_BILLING + a))
+/** The same for the current node, in XPath. White space around it is not allowed, as in all other rule sets. */
+export const IS_PEPPOL_BILLING = `(${[`. = '${PEPPOL_BILLING}'`, ...PEPPOL_ADDITIONS.map((a) => `starts-with(., '${PEPPOL_BILLING}${a}')`)].join(" or ")}) and not(matches(., '\\s$'))`
+
+/** What the report says about an identifier that goes on after Peppol's, like that of EHF in Norway. */
+export const noteFor = (id: string, ruleSet: Pick<RuleSet, "id">): string | undefined =>
+  id.startsWith(`${PEPPOL_BILLING}#`) && ruleSet.id.startsWith("peppol-bis-billing-")
+    ? "the identifier names a further specification, whose own rules were not checked"
+    : undefined
+
 export const hintFor = (id: string, syntax: Syntax | undefined): string | undefined => {
-  if (id.startsWith(PEPPOL_BILLING))
+  if (isPeppolBilling(id))
     return syntax === "cii"
       ? "This is a Peppol BIS Billing 3 invoice in the CII syntax. beleglint checks Peppol invoices only in UBL."
-      : 'This is a Peppol BIS Billing 3 invoice. The rules of OpenPeppol are not part of beleglint, but it can use them: pass --peppol on the command line, or loadPeppolRules() from "beleglint/peppol" to createValidator. See https://beleglint.vercel.app/docs/peppol'
+      : 'This is a Peppol BIS Billing 3 invoice. The rules of OpenPeppol are not part of beleglint, but it can use them: pass --peppol on the command line, or createValidator({ customRuleSets: await loadPeppolRules() }) with loadPeppolRules from "beleglint/peppol". See https://beleglint.vercel.app/docs/peppol'
   if (/\burn:(fdc:)?peppol\b/.test(id)) return `This invoice uses the Peppol specification ${id}. Of the Peppol specifications, beleglint can check only BIS Billing 3.`
   const xrechnung = /:xrechnung_(\d+\.\d+)/.exec(id)?.[1]
   if (xrechnung && Number.parseInt(xrechnung) >= 4)

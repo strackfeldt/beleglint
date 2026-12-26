@@ -67,6 +67,8 @@ With both files, the issue date decides. If the invoice has none, or one that ca
 
 The XML Schema, the EN 16931 rules and the Peppol rules, including the national ones in the same file. Results are [compared with two references](/docs/conformance#peppol).
 
+They are used if `CustomizationID` is `urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0`, or that value followed by `#` or `::`, without spaces around it. OpenPeppol's rule R004 decides whether what follows is allowed. If it names a further specification, such as EHF in Norway, the rules of that specification are not checked, and `ruleSet.reason` in the report says so.
+
 Not checked:
 
 - Peppol invoices in CII

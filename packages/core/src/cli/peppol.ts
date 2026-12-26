@@ -1,5 +1,6 @@
 // The option --peppol. The rules are the user's files; they are downloaded only with --download.
-import { mkdir, readdir, readFile, stat } from "node:fs/promises"
+import { createReadStream } from "node:fs"
+import { lstat, mkdir, readdir, stat } from "node:fs/promises"
 import { resolve } from "node:path"
 import { isVersion, loadPeppolFile, MAX_BYTES, peppolRules, PEPPOL_VERSIONS, type LoadPeppolRulesOptions, type PeppolVersion } from "../peppol-rules.ts"
 import type { CustomRuleSet } from "../types.ts"
@@ -13,15 +14,29 @@ const missing = (e: NodeJS.ErrnoException) => {
   return undefined
 }
 
+/** The content of a file, or undefined if it is too large. No more than that is read, whatever the file is. */
+const readRules = async (path: string): Promise<Buffer | undefined> => {
+  const parts: Buffer[] = []
+  for await (const part of createReadStream(path, { end: MAX_BYTES })) parts.push(part as Buffer) // up to and including that byte
+  const all = Buffer.concat(parts)
+  return all.length > MAX_BYTES ? undefined : all
+}
+
+/** `path` is a symbolic link to something that does not exist. */
+const isDangling = async (path: string) => !(await stat(path).catch(missing)) && (await lstat(path).catch(missing)) !== undefined
+
 /** Saves OpenPeppol's rules in a directory and says so. Nothing is written before all of them are there with the right checksum. */
 export const savePeppolRules = async (dir: string, versions: ReadonlyArray<PeppolVersion> = PEPPOL_VERSIONS, options: LoadPeppolRulesOptions = {}): Promise<string> => {
+  if (await isDangling(dir)) throw new UsageError(`"${dir}" is a link that leads nowhere. Delete it, or use another directory`)
   if ((await stat(dir).catch(missing))?.isDirectory() === false) throw new UsageError(`--download needs a directory, and "${dir}" is a file`)
   const wanted: Array<{ path: string; version: PeppolVersion }> = []
   for (const version of versions) {
     const path = child(dir, `PEPPOL-EN16931-UBL-${version.version}.sch`)
-    const found = await readFile(path).catch(missing)
-    if (!found) wanted.push({ path, version })
-    else if (!(await isVersion(version, found))) throw new UsageError(`"${path}" is there already, but was changed. Delete it, or use another directory`)
+    if (await isDangling(path)) throw new UsageError(`"${path}" is a link that leads nowhere. Delete it, or use another directory`)
+    const info = await stat(path).catch(missing)
+    const found = info?.isFile() ? await readRules(path) : undefined
+    if (!info) wanted.push({ path, version })
+    else if (!found || !(await isVersion(version, found))) throw new UsageError(`"${path}" is there already, but was changed. Delete it, or use another directory`)
   }
   if (wanted.length === 0) return `The Peppol rules in ${clean(resolve(dir))} are complete, so nothing was downloaded\n`
   const files = await Promise.all(wanted.map(async ({ path, version }) => ({ path, text: new TextDecoder().decode(await loadPeppolFile(version, options)) })))
@@ -38,8 +53,9 @@ export const peppolRuleSets = async (path: string): Promise<CustomRuleSet[]> => 
   if (names.length === 0) throw new UsageError(`no PEPPOL-EN16931-UBL.sch in "${path}". Add --download to get the rules from OpenPeppol and save them there`)
   const files: Buffer[] = []
   for (const name of names) {
-    if ((await stat(name)).size > MAX_BYTES) throw new UsageError(`"${name}" is too large to be the Peppol rules`)
-    files.push(await readFile(name))
+    const file = await readRules(name)
+    if (!file) throw new UsageError(`"${name}" is too large to be the Peppol rules`)
+    files.push(file)
   }
   return peppolRules(files)
 }

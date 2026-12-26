@@ -8,10 +8,11 @@ import { parseInputAsync, UnreadableError } from "./input.ts"
 import { fontoxpath, libxml2, Missing, schematron, withMissing, xmlParser } from "./lazy.ts"
 import { MAX_PROBLEMS, shorten } from "./limited.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
-import { withOfficialSteps } from "./official-steps.ts"
+import { missingOfficial, withOfficialSteps } from "./official-steps.ts"
 import { isShippedStep } from "./shipped.ts"
 import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet, whyNone, type UnclearMatch } from "./select.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, ValidateOptions } from "./types.ts"
+import { noteFor } from "./unsupported.ts"
 
 /** An expected failure, to be thrown as the error class of that name. */
 export class Failure extends Error {
@@ -74,6 +75,8 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
    * files are only for libxml2, which few documents need.
    */
   const loadRuleSet = async (rs: RuleSet): Promise<CompiledRuleSet> => {
+    const needed = missingOfficial(rs)
+    if (needed) throw new Failure("RuleFileError", `${ruleSetKey(rs)} needs the official rule set ${needed}, which is not among the rules of this validator, so nothing was checked. Update beleglint and @beleglint/rules to versions that belong together`, { path: needed })
     const shared = await compiledSteps(rs)
     const loading = new Map<string, Promise<Uint8Array>>()
     const loaded = new Map<string, Uint8Array>()
@@ -160,11 +163,11 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     return loading
   }
 
-  const resolveRequested = (requested: string, all: ReadonlyArray<RuleSet>, date: string) => {
+  const resolveRequested = (requested: string, all: ReadonlyArray<RuleSet>, date: string, dateSource = "today") => {
     const exact = all.find((r) => ruleSetKey(r) === requested)
     if (exact) return { ruleSet: exact, reason: `requested ${requested}` }
     const picked = pickVersion(preferOwn(all.filter((r) => r.id === requested), date, isOwn), date)
-    if (picked) return { ruleSet: picked.ruleSet, reason: `requested ${requested}; version ${picked.ruleSet.version} ${picked.note}` }
+    if (picked) return { ruleSet: picked.ruleSet, reason: `requested ${requested}; version ${picked.ruleSet.version} ${picked.note} (${dateSource})` }
     throw new Failure("RuleSetNotFound", `unknown rule set "${requested}"`, { requested })
   }
 
@@ -185,7 +188,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     let unclear: ReadonlyArray<UnclearMatch> = []
     let chosen: { ruleSet: RuleSet; reason: string; selection: "auto" | "manual" }
     if (opts.ruleSet) {
-      chosen = { ...resolveRequested(opts.ruleSet, all, date), selection: "manual" }
+      chosen = { ...resolveRequested(opts.ruleSet, all, date, dateSource), selection: "manual" }
     } else {
       const sel = await withMissing(() => selectRuleSet(all, doc, date, dateSource, isOwn))
       unclear = sel.unclear ?? []
@@ -198,6 +201,8 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       }
       chosen = { ruleSet: sel.ruleSet, reason: sel.reason, selection: "auto" }
     }
+    const note = info.specificationId && noteFor(info.specificationId, chosen.ruleSet)
+    if (note) chosen.reason += `; ${note}`
 
     const c = await compiled(chosen.ruleSet)
     const run = await using(chosen.ruleSet, () => runRuleSet(c, bytes, doc, opts.schematronAfterXsdErrors ? { schematronAfterXsdErrors: true } : {})).catch((e: unknown) => {

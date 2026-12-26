@@ -6,6 +6,7 @@ import { buffer } from "node:stream/consumers"
 import { parseArgs } from "node:util"
 import { child, clean, colorsFor, errorOf, jsonOf, maxTagsError, print, usageError } from "./cli/output.ts"
 import type { BeleglintValidator } from "./index.ts"
+import { isDate } from "./dates.ts"
 import type { CustomRuleSet, Report, Severity, ValidateOptions } from "./types.ts"
 
 const help = `Check e-invoices (XRechnung, ZUGFeRD, Factur-X, EN 16931) with the official rules.
@@ -131,8 +132,6 @@ function* entry(result: Result, isFirst: boolean): Generator<string> {
   yield isFirst ? '{\n  "files": [\n    ' : ",\n    "
   yield* jsonOf(result, undefined, "    ")
 }
-
-const isDate = (text: string) => /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().startsWith(text)
 
 const main = async (): Promise<number> => {
   // Only as the first word: everything else is a file, as it was before there were commands.

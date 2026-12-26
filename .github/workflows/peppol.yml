@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      complete: ${{ steps.download.outcome == 'success' }}
+      complete: ${{ steps.ready.outputs.cache-hit == 'true' }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 2 }
@@ -26,27 +26,40 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      # Only for the job below; a cache cannot be downloaded by others, unlike an artifact.
-      - uses: actions/cache@v4
+      # Only for the job below; a cache cannot be downloaded by others, unlike an artifact. It is saved only when
+      # complete, so that the comparison itself needs no download that could fail.
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
-          path: packages/conformance/.cache
-          key: &key peppol-${{ hashFiles('packages/conformance/src/peppol.ts', 'packages/conformance/src/kosit.ts', 'packages/core/src/peppol-rules.ts', 'packages/rules/manifest.json') }}
-      - name: Download OpenPeppol's rules and the programs for the comparison
+          path: &path |
+            packages/conformance/.cache
+            packages/conformance/corpus
+          key: &key peppol-complete-${{ hashFiles('packages/conformance/src/peppol.ts', 'packages/conformance/src/kosit.ts', 'packages/core/src/peppol-rules.ts', 'packages/rules/scripts/sync.ts', 'packages/rules/manifest.json') }}
+      - name: Download the test corpus, OpenPeppol's rules and the programs for the comparison
         id: download
+        if: steps.cache.outputs.cache-hit != 'true'
         continue-on-error: true
-        working-directory: packages/conformance
         run: |
           for wait in 0 10 30; do
             sleep $wait
-            node --conditions=source src/peppol.ts --download && exit 0
+            node packages/rules/scripts/sync.ts --corpus && (cd packages/conformance && node --conditions=source src/peppol.ts --download) && exit 0
           done
           exit 1
         env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - uses: actions/cache/save@v4
+        if: steps.download.outcome == 'success'
+        continue-on-error: true
+        with: { path: *path, key: *key }
+      - name: See whether everything is there
+        id: ready
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with: { path: *path, key: *key, lookup-only: true }
       - name: Say that nothing was compared
-        if: steps.download.outcome != 'success'
+        if: steps.ready.outputs.cache-hit != 'true'
         run: |
           echo "## Peppol: not compared, because a download failed" >> "$GITHUB_STEP_SUMMARY"
-          echo "::warning title=Peppol was not compared::A download failed. Run this workflow again."
+          echo "::warning title=Peppol was not compared::A download failed, or its result could not be saved. Run this workflow again."
           if [ "${{ github.event_name }}" != pull_request ] || git diff --name-only HEAD^1 | grep -qi peppol; then exit 1; fi
   compare:
     needs: download
@@ -61,17 +74,11 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: pnpm install --frozen-lockfile
-      - name: Download test corpus (pinned by manifest)
-        run: node packages/rules/scripts/sync.ts --corpus
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
       - uses: actions/cache/restore@v4
-        with:
-          path: packages/conformance/.cache
-          key: *key
+        with: { path: *path, key: *key, fail-on-cache-miss: true }
       - name: Compare
         working-directory: packages/conformance
         run: node --conditions=source src/peppol.ts
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
       - name: Show the result
         if: always() && hashFiles('packages/conformance/results/peppol.md') != ''
         run: cat packages/conformance/results/peppol.md >> "$GITHUB_STEP_SUMMARY"

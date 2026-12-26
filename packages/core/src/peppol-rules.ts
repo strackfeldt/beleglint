@@ -5,7 +5,7 @@
 // The rules come in two files. One is CEN's for EN 16931, byte for byte the file in @beleglint/rules;
 // the other, PEPPOL-EN16931-UBL.sch, is the one needed here.
 import { publicError } from "./public-errors.ts"
-import { PEPPOL_BILLING } from "./unsupported.ts"
+import { IS_PEPPOL_BILLING } from "./unsupported.ts"
 import { officialSteps } from "./official-steps.ts"
 import type { CustomRuleSet, RuleSet, Syntax } from "./types.ts"
 
@@ -67,7 +67,8 @@ const stated = (version: string) => version.replace(/-(?:modified|unverified)$/,
 /** Which version a file is. Only an unchanged file is called by the version it states; any other gets a suffix that no release has. */
 const identify = async (file: string | Uint8Array): Promise<Rules> => {
   if (typeof file !== "string" && !(file instanceof Uint8Array)) return fail("the Peppol rules must be given as text or bytes")
-  if (file.length > MAX_BYTES) return fail(`this cannot be the Peppol rules: ${TOO_LARGE}`)
+  // A text has at least as many bytes as units, so a huge one is not encoded.
+  if (file.length > MAX_BYTES || (typeof file === "string" && new TextEncoder().encode(file).length > MAX_BYTES)) return fail(`this cannot be the Peppol rules: ${TOO_LARGE}`)
   // Git and editors may have changed the line ends, or added a byte order mark.
   const text = (typeof file === "string" ? file.replace(/^\ufeff/, "") : new TextDecoder().decode(file)).replace(/\r\n/g, "\n")
   const isSchematron = text.includes(`"${SCH}"`)
@@ -96,7 +97,7 @@ const ruleSetFor = (rules: Rules, syntax: Syntax & `ubl-${string}`, root: "Invoi
     title: `Peppol BIS Billing 3.0 (UBL ${root === "Invoice" ? "Invoice" : "Credit Note"})${rules.note ? ` — ${rules.note}` : ""}`,
     syntax,
     match: {
-      xpath: `/doc:${root}[cbc:CustomizationID[starts-with(normalize-space(.), '${PEPPOL_BILLING}')]]`,
+      xpath: `/doc:${root}[cbc:CustomizationID[${IS_PEPPOL_BILLING}]]`,
       namespaces: { doc: `urn:oasis:names:specification:ubl:schema:xsd:${root}-2`, cbc: "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" },
     },
     spec: `peppol-bis-billing-${rules.version}`,
@@ -134,28 +135,46 @@ export const peppolRules = async (files: string | Uint8Array | ReadonlyArray<str
 
 export interface LoadPeppolRulesOptions {
   /** Used instead of the global `fetch`. */
-  readonly fetch?: (url: URL, init: { readonly signal: AbortSignal }) => Promise<globalThis.Response>
+  readonly fetch?: (url: URL, init: { readonly signal: AbortSignal; readonly redirect: "error" }) => Promise<globalThis.Response>
   /** To give up earlier. After 30 seconds it gives up anyway. */
   readonly signal?: AbortSignal
 }
 
+/** Waits no longer than until `signal`, also for what does not look at it. */
+const until = async <A>(signal: AbortSignal, work: Promise<A>): Promise<A> => {
+  let stop = () => {}
+  const aborted = new Promise<never>((_, reject) => {
+    stop = () => reject(signal.reason)
+    if (signal.aborted) stop()
+    else signal.addEventListener("abort", stop)
+  })
+  try {
+    return await Promise.race([work, aborted])
+  } finally {
+    signal.removeEventListener("abort", stop)
+  }
+}
+
 /** The body of a response, as long as it is not larger than the file can be. */
-const readBody = async (res: globalThis.Response): Promise<Uint8Array> => {
+const readBody = async (res: globalThis.Response, signal: AbortSignal): Promise<Uint8Array> => {
   if (Number(res.headers.get("content-length")) > MAX_BYTES) {
-    await res.body?.cancel()
+    res.body?.cancel().catch(() => {})
     throw new Error(TOO_LARGE)
   }
   if (!res.body) return new Uint8Array()
   const parts: Uint8Array[] = []
   let length = 0
   const reader = res.body.getReader()
-  for (let r = await reader.read(); !r.done; r = await reader.read()) {
-    parts.push(r.value)
-    length += r.value.length
-    if (length > MAX_BYTES) {
-      await reader.cancel()
-      throw new Error(TOO_LARGE)
+  try {
+    for (let r = await until(signal, reader.read()); !r.done; r = await until(signal, reader.read())) {
+      parts.push(r.value)
+      length += r.value.length
+      if (length > MAX_BYTES) throw new Error(TOO_LARGE)
     }
+  } catch (e) {
+    // Not waited for: a body that does not end may not end now either.
+    reader.cancel().catch(() => {})
+    throw e
   }
   const bytes = new Uint8Array(length)
   let at = 0
@@ -171,12 +190,19 @@ export const loadPeppolFile = async (wanted: PeppolVersion, options: LoadPeppolR
   const { version } = wanted
   const url = new URL(`https://raw.githubusercontent.com/${REPOSITORY}/${version}/rules/sch/${FILE}`)
   const timeout = AbortSignal.timeout(30_000)
-  const init = { signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout }
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
+  // The address is fixed and leads to the file itself, so nothing else is asked.
+  const init = { signal, redirect: "error" } as const
   let bytes: Uint8Array
   try {
-    const res = await (options.fetch ? options.fetch(url, init) : fetch(url, init))
+    signal.throwIfAborted()
+    const request = options.fetch ? options.fetch(url, init) : fetch(url, init)
+    // What arrives after that is of no use.
+    request.then((late) => (signal.aborted ? late.body?.cancel() : undefined)).catch(() => {})
+    const res = await until(signal, request)
+    if (res.redirected) throw new Error("the address leads to another one")
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    bytes = await readBody(res)
+    bytes = await readBody(res, signal)
   } catch (e) {
     const reason = timeout.aborted ? "no answer within 30 seconds" : e instanceof Error ? (e.cause instanceof Error && e.cause.message ? e.cause.message : e.message) : String(e)
     return fail(`could not download the Peppol rules ${version} from ${url.host}: ${reason}. Check the network connection, or get the file ${FILE} from OpenPeppol yourself`, url.href)

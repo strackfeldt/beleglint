@@ -21,6 +21,7 @@ import { Effect } from "effect"
 import { unzipSync } from "fflate"
 import { createValidator, type Manifest, type RuleSet } from "beleglint"
 import { PEPPOL_VERSIONS, peppolRules } from "../../core/src/peppol-rules.ts"
+import { IS_PEPPOL_BILLING } from "../../core/src/unsupported.ts"
 import { checksumAt, matchKey, stepKey, syntaxKey } from "../../core/src/checksum.ts"
 import { isShippedFile, isShippedForSyntax, isShippedMatch, isShippedStep } from "../../core/src/shipped.ts"
 import { assertKeys, compiled, describe, extraFiles, kositConfigs, loadManifest, RULES_DIR } from "./compare.ts"
@@ -127,7 +128,7 @@ const ruleSetsFor = async (version: string, sch: Uint8Array): Promise<RuleSet[]>
         ...rs,
         id: `${rs.id}-only`,
         title: `${rs.title}, OpenPeppol's rules only`,
-        match: { ...rs.match, xpath: `/doc:${root}[not(cbc:CustomizationID[starts-with(normalize-space(.), '${BILLING}')])]` },
+        match: { ...rs.match, xpath: `/doc:${root}[not(cbc:CustomizationID[${IS_PEPPOL_BILLING}])]` },
         steps: [{ kind: "xsd" as const, name: "any", schema, files: [] }, rs.steps.at(-1)!],
       },
     ]

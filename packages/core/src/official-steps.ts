@@ -6,7 +6,7 @@ import type { RuleSet, Step } from "./types.ts"
 
 const PREFIX = "rule-set:"
 
-/** `version` is that of the rules, like "1.3.16"; without it, or if beleglint no longer has it, the newest is used. */
+/** `version` is that of the rules, like "1.3.16"; without it, the newest is used. */
 export const officialSteps = (id: string, version?: string): Step => ({ kind: "xsd", name: id, schema: `${PREFIX}${id}${version ? `@${version}` : ""}`, files: [] })
 
 /** The rule set with the official steps in place, or the same one if it refers to none. */
@@ -18,8 +18,14 @@ export const withOfficialSteps = (rs: RuleSet, official: ReadonlyArray<RuleSet>)
       if (step.kind !== "xsd" || !step.schema.startsWith(PREFIX)) return [step]
       const [id, version] = step.schema.slice(PREFIX.length).split("@")
       const newest = official.filter((r) => r.id === id).sort((a, b) => (a.releasedAt < b.releasedAt ? 1 : -1))
-      // Without one, the step stays, and there is no such file.
-      return (newest.find((r) => r.version.split("+")[0] === version) ?? newest[0])?.steps ?? [step]
+      // Without the version that is asked for, the step stays: others may give another result. See `missingOfficial`.
+      return (version === undefined ? newest[0] : newest.find((r) => r.version.split("+")[0] === version))?.steps ?? [step]
     }),
   }
+}
+
+/** The official rule set that is asked for and not there, as `id` or `id@version`. */
+export const missingOfficial = (rs: RuleSet): string | undefined => {
+  for (const step of rs.steps) if (step.kind === "xsd" && step.schema.startsWith(PREFIX)) return step.schema.slice(PREFIX.length)
+  return undefined
 }

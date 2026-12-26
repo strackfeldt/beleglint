@@ -67,6 +67,8 @@ Mit beiden Dateien entscheidet das Rechnungsdatum. Fehlt es oder ist es nicht le
 
 Das XML-Schema, die Regeln der EN 16931 und die Peppol-Regeln, auch die nationalen aus derselben Datei. Die Ergebnisse werden [mit zwei Referenzen verglichen](/de/docs/conformance#peppol).
 
+Sie gelten, wenn `CustomizationID` den Wert `urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0` hat, oder diesen Wert und danach `#` oder `::`, ohne Leerzeichen davor oder dahinter. Ob der Zusatz erlaubt ist, entscheidet die Regel R004 von OpenPeppol. Nennt er eine weitere Spezifikation, zum Beispiel EHF in Norwegen, werden deren Regeln nicht geprüft, und `ruleSet.reason` im Prüfbericht sagt das.
+
 Nicht geprüft werden:
 
 - Peppol-Rechnungen in CII
