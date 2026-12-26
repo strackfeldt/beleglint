@@ -809,8 +809,8 @@ class AmongEarlier extends Base {
   private note(places: Places, row: number): boolean {
     const end = END[row]!
     const add: Visit = (at) => {
-      // Only what has a text of its own: that of an element with others inside would be read again with each of these.
-      if (END[at]! > at + 1 + ATTRS[at]!) return true
+      // With one of the elements inside, the text would be read again when that one is noted, and so on for each level.
+      for (let c = at + 1; c < END[at]!; c++) if (NAME[c] === this.id) return true
       const key = this.keyOf(nodeValue(at))
       const first = (places.first ??= new Map<unknown, number>())
       places.start ??= end
@@ -902,6 +902,10 @@ interface SearchParts {
  * others. So this reads what each of these searches has read, and takes about as long as one of them. Afterwards a search
  * finds, in the same order, the nodes for which everything up to `key = $variable` holds, and evaluates the rest of the
  * predicates for these as always.
+ *
+ * For rules that are added later: there is one index, for the last place. A loop inside others that goes back and forth
+ * between two parents, as in `sum(//v ! ../../../g/l/sum(for $k in (…) return count(../l[p = $k])))`, sorts the nodes
+ * again at each change, and reads many times what the usual way reads. No shipped rule does this.
  */
 class Search {
   private readonly plain: Walk

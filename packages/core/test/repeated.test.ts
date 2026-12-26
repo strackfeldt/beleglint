@@ -142,6 +142,14 @@ describe("a value that earlier elements may have, too", () => {
     expect(workOf(expr, xml(2000)) / workOf(expr, xml(500))).toBeLessThan(5)
   })
 
+  // Found by a review: one element with another inside made all later searches go through all of them.
+  it.each([...RULES, "count(//c[not(preceding-sibling::c/. = .)]) <= 1", "count(//c[not(. = preceding-sibling::c)]) = 3"])("also if one of them has another element inside: %s", (expr) => {
+    const xml = (n: number) => `<r><a><b f="x"><d/></b><c><d/></c><c>y<d>z</d></c></a>${Array.from({ length: n }, (_, i) => `<a><b f="${i}"/><c>${i}</c></a>`).join("")}<a>${Array.from({ length: n }, (_, i) => `<c>${i}${i === 0 ? "<d>1</d>" : ""}</c>`).join("")}</a></r>`
+    expect(workOf(expr, xml(2000)) / workOf(expr, xml(500))).toBeLessThan(5)
+    const [fast, full] = both(expr, xml(40))
+    expect(fast).toBe(full)
+  })
+
   it.each(RULES)("gives fontoxpath's result: %s", (expr) => {
     const next = random(2)
     const pick = <A>(of: ReadonlyArray<A>) => of[Math.floor(next() * of.length)]!
@@ -236,6 +244,27 @@ describe("what is remembered is as if it were not", () => {
     }
     expect(evaluate("count(//a[preceding-sibling::a = @x])", tree, { count: 0 }, false)?.outcomes[0]).toBe("number 0")
     expect(read).toBeLessThanOrEqual(5000)
+  })
+
+  it("the text of earlier elements inside each other is not read for each of them", () => {
+    const depth = 100
+    const xml = `${"<a><a>1</a><a>".repeat(depth)}${"x".repeat(5000)}${"</a><a>2</a></a>".repeat(depth)}`
+    const readBy = (expr: string, apart: boolean) => {
+      const tree = treeOfDocument(parseDocument(`<r>${xml}</r>`))
+      let read = 0
+      const { value } = tree
+      tree.value = (row) => {
+        const text = value.call(tree, row)
+        read += text.length
+        return text
+      }
+      return { outcomes: evaluate(expr, tree, { count: 0 }, apart)?.outcomes, read }
+    }
+    for (const expr of [". = preceding-sibling::a", ". = preceding::a", ". = preceding-sibling::a/a"]) {
+      const [together, alone] = [readBy(expr, false), readBy(expr, true)]
+      expect(together.outcomes).toEqual(alone.outcomes)
+      expect(together.read, expr).toBeLessThanOrEqual(alone.read * 1.05 + xml.length)
+    }
   })
 
   /** The third is how often the characters of the document may be read, to get a value or to find it again. */
