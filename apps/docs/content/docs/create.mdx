@@ -277,6 +277,8 @@ try {
 }
 ```
 
+`InvoiceInputError` lists at most 10,000 issues. If there are more, `omittedIssues` says how many.
+
 If `exact` is `false`, `path` is only the nearest field known. An unknown field is an error, because its content would be missing from the invoice.
 
 ## Browsers and Workers

@@ -277,6 +277,8 @@ try {
 }
 ```
 
+`InvoiceInputError` nennt höchstens 10.000 Probleme. Gibt es mehr, steht in `omittedIssues`, wie viele fehlen.
+
 Die Meldungen sind auf Englisch; für eigene Texte richte dich nach `path` und `ruleId`. Ist `exact` gleich `false`, nennt `path` nur das nächstgelegene bekannte Feld. Ein unbekanntes Feld ist ein Fehler, weil sein Inhalt sonst in der Rechnung fehlen würde.
 
 ## Browser und Workers

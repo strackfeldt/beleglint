@@ -1,7 +1,7 @@
 // embedInvoice: an existing PDF and a CII invoice become a hybrid invoice.
 import type { Document } from "../dom.ts"
 import { rootOf } from "../encoding.ts"
-import { decodeXml, parseInput, toBytes } from "../input.ts"
+import { decodeXml, isPdfInput, parseInput, toBytes } from "../input.ts"
 import { withMissing } from "../lazy.ts"
 import type { Input } from "../types.ts"
 import { conform, conformObjects, filesOf, replaceLzw } from "./conform.ts"
@@ -25,6 +25,7 @@ export const readInvoice = async (xml: Input, { maxTags }: Pick<EmbedOptions, "m
   // A string is written as UTF-8, whatever its declaration says. Bytes are copied before anything is awaited, as
   // the caller may reuse the buffer.
   const source = typeof xml === "string" ? xml.replace(/^(\ufeff?<\?xml\s[^>]*encoding\s*=\s*["'])[^"']+/, "$1UTF-8") : Uint8Array.from(toBytes(xml))
+  if (isPdfInput(typeof source === "string" ? toBytes(source.slice(0, 1024)) : source)) throw new PdfInputError("xml", "The invoice must be given as XML, but this file is a PDF.")
   const parsed = await withMissing(() => parseInput(source, { maxTags }))
   if (!parsed.ok) throw new PdfInputError(parsed.tooLarge ? "size" : "xml", `The invoice could not be read: ${parsed.error}`)
   const found = guidelineOf(parsed.value.doc)

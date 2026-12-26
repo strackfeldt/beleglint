@@ -15,10 +15,14 @@ export const formatPath = (path: ReadonlyArray<string | number>): string =>
 export class InvoiceInputError extends Error {
   readonly _tag = "beleglint/InvoiceInputError"
   override readonly name = "InvoiceInputError"
+  /** At most 10,000, the first ones. */
   readonly issues: ReadonlyArray<InvoiceIssue>
-  constructor(issues: ReadonlyArray<InvoiceIssue>) {
-    super(`The invoice input has problems:${summary(issues)}`)
+  /** How many more there are. Missing if `issues` has all of them. */
+  declare readonly omittedIssues?: number
+  constructor(issues: ReadonlyArray<InvoiceIssue>, omittedIssues = 0) {
+    super(`The invoice input has problems:${summary(issues)}${omittedIssues ? `\n  … and ${omittedIssues.toLocaleString("en")} more` : ""}`)
     this.issues = issues
+    if (omittedIssues) this.omittedIssues = omittedIssues
   }
 }
 
