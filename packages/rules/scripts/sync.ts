@@ -329,6 +329,8 @@ const buildRuleSets = (cfg: ParsedConfig, earliestOfSpec: string, earliestEn: st
     for (const cl of sc.getElementsByTagNameNS(SC, "customLevel")) severityOverrides[cl.textContent!.trim()] = cl.getAttribute("level") as Level
     const id = slug(name)
     const isXr = id.startsWith("xrechnung")
+    // A variant of the specification may apply from another day.
+    const variant = id.startsWith("xrechnung-cvd-") && POLICY.specValidity?.[`xrechnung-${cfg.spec}-cvd`] ? "-cvd" : ""
     out.push({
       id,
       version: isXr ? `${cfg.xrechnung}+kosit.${cfg.version}` : `${cfg.en16931}+kosit.${cfg.version}`,
@@ -336,7 +338,7 @@ const buildRuleSets = (cfg: ParsedConfig, earliestOfSpec: string, earliestEn: st
       syntax: syntaxOf(xsdLoc[0], schLoc),
       match: { xpath: childText(sc, "match")!, namespaces },
       spec: isXr ? `xrechnung-${cfg.spec}` : "en16931",
-      ...(isXr ? validity(`xrechnung-${cfg.spec}`, earliestOfSpec) : validity("en16931", earliestEn)),
+      ...(isXr ? validity(`xrechnung-${cfg.spec}${variant}`, earliestOfSpec) : validity("en16931", earliestEn)),
       releasedAt: cfg.release.published_at.slice(0, 10),
       steps,
       severityOverrides,

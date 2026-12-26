@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { createRequire } from "node:module"
-import { Schema } from "effect"
+import { Cause, Effect, Exit, Schema } from "effect"
 import { describe, expect, it } from "vitest"
+import * as Beleglint from "../src/effect.ts"
 import { createValidator, customRuleSet, rulesFromMemory, validate } from "../src/index.ts"
 import { extractInvoiceFromPdf } from "../src/pdf/extract.ts"
 import { evaluateXPath } from "../src/xpath.ts"
@@ -631,5 +632,71 @@ describe("Schematron errata", () => {
       expect(files.length).toBeGreaterThan(0)
       for (const f of files) expect(readFileSync(join(RULES, f), "utf8")).toContain(`id="${e.id}"`)
     }
+  })
+})
+
+describe("the date that the rules are chosen for", () => {
+  const dated = (date: string) => new TextDecoder().decode(en).replace(/<cbc:IssueDate>[^<]*/, `<cbc:IssueDate>${date}`)
+  const manifest = readManifest(JSON.parse(readFileSync(new URL("../../rules/manifest.json", import.meta.url), "utf8")))!
+  const official = manifest.ruleSets.find((r) => r.id === "en16931-ubl-invoice")!
+  const ended = { ...official, id: "ended", validFrom: "2020-01-01", validUntil: "2021-01-01" }
+  const custom = createValidator({ customRuleSets: [{ ruleSet: ended, files: {} }] })
+
+  it("must be an existing day", async () => {
+    const wrong = ["nonsense", "31.12.2026", "2026-02-30", "2026-1-1", "2026-12-31T00:00:00Z", " 2026-12-31", "0000-01-01", "", new Date(0), 20261231]
+    for (const date of wrong as string[]) {
+      for (const ruleSet of [undefined, "xrechnung-cii", "ended"]) {
+        const error = await custom.validate(xr, { date, ...(ruleSet ? { ruleSet } : {}) }).then(() => undefined, (e: unknown) => e)
+        expect(error, String(date)).toBeInstanceOf(TypeError)
+        expect((error as Error).message).toMatch(/^The option date must be a day as YYYY-MM-DD/)
+      }
+      // As for any other wrong option, a defect: programs cannot do anything about it while they run.
+      const exit = await Effect.runPromiseExit(Effect.flatMap(Beleglint.Validator.Service, (v) => v.validate(xr, { date })).pipe(Effect.provide(Beleglint.Validator.layer()), Effect.provide(Beleglint.RuleFiles.layer(Beleglint.RuleFiles.fromPackage()))))
+      expect(Exit.isFailure(exit) && Cause.squash(exit.cause), String(date)).toBeInstanceOf(TypeError)
+    }
+    await expect(validate(xr, { date: "31.12.2026" })).rejects.toThrow('not "31.12.2026"')
+  })
+
+  it("may be missing", async () => {
+    for (const date of [undefined, null]) expect((await validate(xr, { date } as {})).valid).toBe(true)
+  })
+
+  it("is in the report if no version was in force", async () => {
+    const { validFrom } = manifest.ruleSets.find((r) => r.id === "xrechnung-cii")!
+    const old = await validate(xr, { date: "1999-01-01" })
+    expect(old.ruleSet!.notInForce).toEqual({ date: "1999-01-01", validFrom })
+    // It says nothing about the invoice.
+    expect([old.valid, old.complete]).toEqual([true, true])
+
+    const issued = await validate(dated("2001-02-03"))
+    expect(issued.ruleSet!.notInForce).toMatchObject({ date: "2001-02-03" })
+    expect((await custom.validate(en, { ruleSet: "ended", date: "2021-01-01" })).ruleSet!.notInForce).toEqual({ date: "2021-01-01", validFrom: "2020-01-01", validUntil: "2021-01-01" })
+  })
+
+  it("counts for each variant of XRechnung", async () => {
+    // KoSIT: CVD can be used from 2026.
+    for (const [id, day, before] of [["xrechnung-cii", "2024-02-01", "2024-01-31"], ["xrechnung-cvd-cii", "2026-01-01", "2025-12-31"]] as const) {
+      expect((await validate(xr, { ruleSet: id, date: day })).ruleSet).not.toHaveProperty("notInForce")
+      expect((await validate(xr, { ruleSet: id, date: before })).ruleSet!.notInForce).toEqual({ date: before, validFrom: day })
+    }
+  })
+
+  it("must exist for the parts of the Effect API, too", () => {
+    expect(() => Beleglint.pickVersion(manifest.ruleSets, "2026-02-30")).toThrow(TypeError)
+  })
+
+  it("chooses the latest version that had started, even if the next one is closer", () => {
+    const versions = [{ ...official, version: "1", validFrom: "2020-01-01", validUntil: "2021-01-01" }, { ...official, version: "2", validFrom: "2026-01-01" }]
+    expect(Beleglint.pickVersion(versions, "2025-12-31")).toMatchObject({ ruleSet: { version: "1" }, inForce: false })
+  })
+
+  it("is not there if one was, or if the version was asked for", async () => {
+    const reports = [
+      await validate(xr, { date: "2024-02-01" }), // the day on which XRechnung 3.0 came into force
+      await validate(xr, { date: "9999-12-31" }),
+      await custom.validate(en, { ruleSet: "ended", date: "2020-12-31" }),
+      await validate(en, { ruleSet: `en16931-ubl-invoice@${official.version}`, date: "1999-01-01" }),
+    ]
+    for (const { ruleSet } of reports) expect(ruleSet).not.toHaveProperty("notInForce")
   })
 })

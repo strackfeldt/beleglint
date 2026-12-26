@@ -1,8 +1,10 @@
 {
-  "$comment": "Sync policy for scripts/sync.ts. specValidity: when a specification version applies (invoice date). Within one specification version the newest rule release wins.",
+  "$comment": "Sync policy for scripts/sync.ts. specValidity: when a specification version applies (invoice date). Within one specification version the newest rule release wins. XRechnung 3.0.2 only corrects 3.0.1 and has the same identifier, xrechnung_3.0, which is in force since 2024-02-01 (https://xeinkauf.de/xrechnung/versionen-und-bundles/). Its variant CVD applies from 2026-01-01 (https://xeinkauf.de/aktuelles/xrechnung/neue-variante-xrechnung-cvd/).",
   "xrechnungVersions": 2,
   "latestEn16931": true,
   "specValidity": {
-    "en16931": { "validFrom": "2017-10-01" }
+    "en16931": { "validFrom": "2017-10-01" },
+    "xrechnung-3.0.2": { "validFrom": "2024-02-01" },
+    "xrechnung-3.0.2-cvd": { "validFrom": "2026-01-01" }
   }
 }

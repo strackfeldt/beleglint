@@ -9,9 +9,11 @@ description: Was valid, complete, findings, steps und problems bedeuten und wona
 
 | `complete` | `valid` | Bedeutung |
 | --- | --- | --- |
-| `true` | `true` | Annehmen. In `findings` können noch Warnungen stehen. |
+| `true` | `true` | Annehmen: Die Rechnung folgt den Regeln. In `findings` können noch Warnungen stehen. |
 | `true` | `false` | Ablehnen. Mindestens ein Befund hat den Schweregrad `error`. |
 | `false` | `false` | Nicht vollständig geprüft. Ein Schritt wurde übersprungen, oder eine Regel ließ sich nicht auswerten. |
+
+Zum Buchen oder Bezahlen reicht das nicht. Preis, Empfänger oder Konto können trotzdem falsch sein, und eine gültige Datei im ZUGFeRD-Profil MINIMUM oder BASIC WL [hat keine Rechnungspositionen](/de/docs/rule-sets#zugferd-und-factur-x).
 
 Meist ist ein Prüfbericht unvollständig, weil das XML gegen das XML-Schema verstößt: Dann laufen die Geschäftsregeln nicht, wie beim KoSIT-Validator. Behebe die Schemafehler und prüfe noch einmal, oder übergib `{ schematronAfterXsdErrors: true }`, um auch die Befunde der Regeln zu sehen.
 
@@ -43,7 +45,7 @@ Ungewöhnlich lange Werte, Namen und Pfade sind in `message` und `location` gek�
 | Feld | Inhalt |
 | --- | --- |
 | `counts` | Anzahl aller Befunde je Schweregrad |
-| `ruleSet` | ID, Version und Titel der verwendeten Regeln und in `reason`, warum sie [gewählt](/de/docs/rule-sets) wurden |
+| `ruleSet` | ID, Version und Titel der verwendeten Regeln und in `reason`, warum sie [gewählt](/de/docs/rule-sets) wurden. `notInForce`, wenn es [für das Datum keine gab](/de/docs/rule-sets#keine-regeln-für-das-datum) |
 | `document` | Syntax, Spezifikationskennung, Rechnungsdatum, ZUGFeRD-Profil, Name des XML in einem PDF |
 | `steps` | Jeder Schritt mit `passed`, `failed` oder `skipped` und dem Grund |
 | `problems` | Regeln, die sich nicht auswerten ließen. Bitte [melde sie](https://github.com/strackfeldt/beleglint/issues). Nach 10.000 steht in `omittedProblems`, wie viele es noch sind. |

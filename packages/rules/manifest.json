@@ -672,7 +672,7 @@
         }
       },
       "spec": "xrechnung-3.0.2",
-      "validFrom": "2026-09-02",
+      "validFrom": "2024-02-01",
       "releasedAt": "2026-09-02",
       "steps": [
         {
@@ -733,7 +733,7 @@
         }
       },
       "spec": "xrechnung-3.0.2",
-      "validFrom": "2026-09-02",
+      "validFrom": "2026-01-01",
       "releasedAt": "2026-09-02",
       "steps": [
         {
@@ -795,7 +795,7 @@
         }
       },
       "spec": "xrechnung-3.0.2",
-      "validFrom": "2026-09-02",
+      "validFrom": "2026-01-01",
       "releasedAt": "2026-09-02",
       "steps": [
         {
@@ -926,7 +926,7 @@
         }
       },
       "spec": "xrechnung-3.0.2",
-      "validFrom": "2026-09-02",
+      "validFrom": "2026-01-01",
       "releasedAt": "2026-09-02",
       "steps": [
         {
@@ -1057,7 +1057,7 @@
         }
       },
       "spec": "xrechnung-3.0.2",
-      "validFrom": "2026-09-02",
+      "validFrom": "2024-02-01",
       "releasedAt": "2026-09-02",
       "steps": [
         {
@@ -1123,7 +1123,7 @@
         }
       },
       "spec": "xrechnung-3.0.2",
-      "validFrom": "2026-09-02",
+      "validFrom": "2024-02-01",
       "releasedAt": "2026-09-02",
       "steps": [
         {
@@ -1260,7 +1260,7 @@
         }
       },
       "spec": "xrechnung-3.0.2",
-      "validFrom": "2026-09-02",
+      "validFrom": "2024-02-01",
       "releasedAt": "2026-09-02",
       "steps": [
         {
@@ -1389,7 +1389,7 @@
         }
       },
       "spec": "xrechnung-3.0.2",
-      "validFrom": "2026-09-02",
+      "validFrom": "2024-02-01",
       "releasedAt": "2026-09-02",
       "steps": [
         {

@@ -179,6 +179,18 @@ describe("input", () => {
   })
 })
 
+describe("--date", () => {
+  it("says if there are no rules for it, without calling the invoice wrong", async () => {
+    const old = await run(["--date", "1999-01-01", "valid.xml"])
+    expect(old.code).toBe(0)
+    expect(old.stdout).toMatch(/^  beleglint has no rules for 1999-01-01 and used those in force from \d{4}-\d\d-\d\d$/m)
+    const json = await run(["--json", "--date", "1999-01-01", "valid.xml"])
+    expect(json.code).toBe(0)
+    expect(JSON.parse(json.stdout).files[0].report.ruleSet.notInForce).toEqual({ date: "1999-01-01", validFrom: expect.any(String) })
+    expect((await run(["--date", "2026-12-31", "valid.xml"])).stdout).not.toContain("no rules for")
+  })
+})
+
 describe("--json", () => {
   it("prints the reports, the errors and a summary", async () => {
     const { code, stdout } = await run(["--json", "valid.xml", "invalid.xml", "schema.xml", "missing.xml", "text.txt"])

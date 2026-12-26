@@ -29,6 +29,8 @@ const check = (bytes: Uint8Array) =>
 
 Stell den Layer einmal bereit, am Rand deines Programms, damit kompilierte Regeln erhalten bleiben. `RuleFiles` hat eine Funktion je Quelle: `fromPackage()` für Node, `fromUrl(url)`, `fromMemory(manifest, files)` und `fromSource(source)`.
 
+Eine falsche Option, zum Beispiel ein `date`, das es nicht gibt, ist ein Defect und kein typisierter Fehler.
+
 Auch `createInvoice` aus diesem Einstiegspunkt gibt einen Effect zurück. Es braucht den Service `Validator` und schlägt mit `InvoiceInputError` oder `InvoiceRejectedError` fehl:
 
 ```ts

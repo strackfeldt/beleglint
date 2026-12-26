@@ -112,6 +112,11 @@ function* format(result: Result): Generator<string> {
 
   const { ruleSet, findings, omittedFindings, steps, problems, omittedProblems } = result.report
   if (ruleSet) yield `${dim(`  Rules: ${ruleSet.id}@${ruleSet.version}`)}\n`
+  // Usual for invoices from before the rules that beleglint has, and mostly harmless, so it is no warning.
+  if (ruleSet?.notInForce) {
+    const { date, validFrom, validUntil } = ruleSet.notInForce
+    yield `  beleglint has no rules for ${date} and used those in force ${date < validFrom ? `from ${validFrom}` : `before ${validUntil}`}\n`
+  }
   if (ruleSet && /^peppol-.*-(modified|unverified)$/.test(`${ruleSet.id}-${ruleSet.version}`)) yield `${yellow(`  Not checked with the official rules: ${clean(ruleSet.title)}`)}\n`
   for (const f of findings) {
     const place = f.location ?? (f.line === undefined ? undefined : `line ${f.line}`)

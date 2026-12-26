@@ -9,9 +9,11 @@ description: What valid, complete, findings, steps and problems mean, and which 
 
 | `complete` | `valid` | Meaning |
 | --- | --- | --- |
-| `true` | `true` | Accept. Warnings may still be in `findings`. |
+| `true` | `true` | Accept: the invoice follows the rules. Warnings may still be in `findings`. |
 | `true` | `false` | Reject. At least one finding has severity `error`. |
 | `false` | `false` | Not fully checked. A step was skipped or a rule could not be evaluated. |
+
+Following the rules is not enough to book or pay an invoice. The price, the recipient or the account can still be wrong, and a valid file in the ZUGFeRD profile MINIMUM or BASIC WL [has no invoice lines](/docs/rule-sets#zugferd-and-factur-x).
 
 The usual reason for an incomplete report is an XML Schema error: the business rules then do not run, as in the KoSIT validator. Fix the schema errors and check again, or pass `{ schematronAfterXsdErrors: true }` to see the rule findings as well.
 
@@ -43,7 +45,7 @@ An unusually long value, name or path is shortened in `message` and `location`, 
 | Field | Content |
 | --- | --- |
 | `counts` | Number of all findings per severity |
-| `ruleSet` | ID, version and title of the rules used, and the `reason` they were [selected](/docs/rule-sets) |
+| `ruleSet` | ID, version and title of the rules used, and the `reason` they were [selected](/docs/rule-sets). `notInForce` if there were [none for the date](/docs/rule-sets#no-rules-for-the-date) |
 | `document` | Syntax, specification identifier, issue date, ZUGFeRD profile, name of the XML in a PDF |
 | `steps` | Each step with `passed`, `failed` or `skipped`, and why |
 | `problems` | Rules the engine could not evaluate. Please [report them](https://github.com/strackfeldt/beleglint/issues). After 10,000, `omittedProblems` has the number of the others. |

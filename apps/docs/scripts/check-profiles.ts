@@ -52,4 +52,15 @@ for (const locale of ["en", "de"] as const) {
   const guide = readFileSync(join(import.meta.dirname, `../content/docs/rule-sets${locale === "de" ? ".de" : ""}.mdx`), "utf8")
   assert.ok([...guide.matchAll(/^## (.+)$/gm)].some(([, title]) => title!.toLowerCase().replaceAll(" ", "-") === anchor), anchor)
 }
+
+// Rules that were not in force on the date: said with every verdict, whatever it is.
+const dated = (date: string, valid: boolean) => reportOf(ruleSets[0]!, { valid, ruleSet: { ...base.ruleSet!, notInForce: { date, validFrom: "2024-02-01", validUntil: "2027-02-01" } } })
+for (const valid of [true, false]) {
+  const shown = (date: string, locale: "en" | "de") => textOf(renderFindings({ report: dated(date, valid), locale, titles: {} }))
+  assert.ok(shown("1999-01-01", "en").includes("no rules for 1 January 1999. The check used those in force from 1 February 2024."))
+  assert.ok(shown("2027-02-01", "en").includes("no rules for 1 February 2027. The check used those in force before 1 February 2027."))
+  assert.ok(shown("1999-01-01", "de").includes("keine Regeln für den 1. Januar 1999. Geprüft wurde mit denen, die ab dem 1. Februar 2024 gelten."))
+  assert.ok(shown("2027-02-01", "de").includes("keine Regeln für den 1. Februar 2027. Geprüft wurde mit denen, die vor dem 1. Februar 2027 galten."))
+}
+assert.doesNotMatch(textOf(renderFindings({ report: reportOf(ruleSets[0]!), locale: "en", titles: {} })), /no rules for/)
 console.log("Profiles that are not full invoices: ok")

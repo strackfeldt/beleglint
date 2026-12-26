@@ -4,7 +4,7 @@
 // on the home page.
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent } from "react"
 import { bySeverity } from "@/components/checker/severity"
-import { ProfileNote, ProfileNoteText } from "@/components/checker/profile-note"
+import { NotInForceNote, ProfileNote, ProfileNoteText } from "@/components/checker/profile-note"
 import { countsOf, Facts, FindingList, textOf, useTitles, verdictOf, type Titles } from "@/components/checker/report"
 import { text as checkerText } from "@/components/checker/text"
 import { accountingProfileOf, accountingText } from "@/lib/accounting-profiles"
@@ -259,6 +259,7 @@ export const Row = memo(function Row({ path, outcome, locale, titles }: { path: 
                 {status === "incomplete" && <p className="note">{c.incomplete}</p>}
                 {!countsOf(outcome.report, c) && <p className="note">{c.noFindings}</p>}
                 <ProfileNote report={outcome.report} locale={locale} />
+                <NotInForceNote report={outcome.report} locale={locale} />
                 <FindingList report={outcome.report} locale={locale} titles={titles} />
                 {hiddenOf(outcome) > 0 && <p className="note muted">{t.hidden(hiddenOf(outcome))}</p>}
                 <div className="how">

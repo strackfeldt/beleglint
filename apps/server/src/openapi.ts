@@ -34,6 +34,16 @@ const report = object<Report>(
         title: must(text()),
         selection: must(oneOf(["auto", "manual"])),
         reason: must(text("Why these rules were used.")),
+        notInForce: may(
+          object<NonNullable<NonNullable<Report["ruleSet"]>["notInForce"]>>(
+            {
+              date: must(text("The date that counts: that of the request, else the issue date, else today.")),
+              validFrom: must(text("The first day of the rules that were used.")),
+              validUntil: may(text("The first day on which they no longer apply, if there is one.")),
+            },
+            { description: "Only if no version of these rules was in force on that date. Then the latest one that had started by then was used, or else the earliest." },
+          ),
+        ),
       }),
     ),
     document: must(
