@@ -7,6 +7,8 @@ Eine ZUGFeRD- oder Factur-X-Rechnung ist ein PDF für Menschen, in dem dieselbe 
 
 Die Rechnung muss als **CII** vorliegen. `createInvoice` schreibt sie mit [`syntax: "cii"`](/de/docs/create); XML aus anderen Programmen geht auch.
 
+Auf der Kommandozeile machen [`beleglint create` und `convert`](/de/docs/cli#zugferd-pdf) dasselbe.
+
 ## Die Rechnung in dein PDF einbetten
 
 ```js title="embed.mjs"

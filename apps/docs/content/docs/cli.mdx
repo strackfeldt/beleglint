@@ -97,6 +97,7 @@ Three commands do more than check. Each takes one file, or `-` for standard inpu
 npx beleglint read invoice.pdf -o invoice.json
 npx beleglint create --syntax ubl input.json -o invoice.xml
 npx beleglint convert --to cii invoice.xml -o converted.xml
+npx beleglint convert --to pdf --language en invoice.xml -o invoice.pdf
 ```
 
 The result goes to standard output or, with `-o`, to a file. Messages always go to standard error, so the output can be piped. In Windows PowerShell 5, use `-o` instead of `>`, which would change the encoding.
@@ -136,13 +137,15 @@ npx beleglint read old.xml | jq '.invoice | .number = "RE-2026-0043"' | npx bele
 
 | Option | Effect |
 | --- | --- |
-| `--syntax <ubl\|cii>` | Format of the invoice. Required |
+| `--syntax <ubl\|cii\|pdf>` | Format of the invoice. Required |
 | `--profile <name>` | `xrechnung` (default) or `en16931` |
+| `--language <de\|en>` | For a PDF: have the pages drawn in German or English |
+| `--pages <file.pdf>` | For a PDF: use the pages of this PDF instead. The file itself is not changed |
 
 | Exit code | Meaning |
 | --- | --- |
 | `0` | The invoice was created. There may be warnings |
-| `1` | The input has problems, or the rules reject the invoice. All problems are listed with the path of the field, such as `lines[0].unit`. Nothing is written |
+| `1` | The input has problems, or the rules reject the invoice. All problems are listed with the path of the field, such as `lines[0].unit`. Or [no correct PDF can be made](#zugferd-pdf). Nothing is written |
 | `2` | Wrong usage, not JSON, or a file could not be read or written |
 
 ### convert
@@ -151,20 +154,43 @@ Reads an invoice, creates it in the other format, and compares the two with [`co
 
 | Option | Effect |
 | --- | --- |
-| `--to <ubl\|cii>` | Format of the result. Required |
+| `--to <ubl\|cii\|pdf>` | Format of the result. Required |
 | `--profile <name>` | `xrechnung` or `en16931`. Default: `xrechnung` for an XRechnung, `en16931` for all others |
 | `--allow-differences` | Write the result even if it differs |
+| `--language <de\|en>` | For a PDF: have the pages drawn in German or English |
+| `--pages <file.pdf>` | For a PDF: use the pages of this PDF instead. The file itself is not changed |
 | `--max-tags <number>` | Read [invoices with more tags and attributes](/docs/errors#large-invoices) than 1,500,000 |
 
 | Exit code | Meaning |
 | --- | --- |
 | `0` | The invoice was converted. With `--allow-differences`, there may be differences, which are listed |
-| `1` | The result would differ, or it breaks the official rules. Nothing is written |
+| `1` | The result would differ or break the official rules, or [no correct PDF can be made](#zugferd-pdf). Nothing is written |
 | `2` | Wrong usage, not an invoice, or a file could not be read or written |
 
 - An invoice that breaks the rules is never written, with any option.
-- The other files in a PDF count as a difference. The pages of the PDF are not converted.
+- The other files in a PDF count as a difference, unless the PDF of `--pages` has them, too. The pages of the PDF are not converted.
 - Another specification identifier, for example that of the current XRechnung version, is mentioned but is no difference.
+
+### ZUGFeRD PDF
+
+`create` and `convert` can also write a ZUGFeRD / Factur-X PDF: a PDF/A-3b file with the invoice as CII inside. Say where its pages come from:
+
+```sh
+# Draw plain pages in German or English
+npx beleglint create --syntax pdf --language en input.json -o zugferd.pdf
+npx beleglint convert --to pdf --language en invoice.xml -o zugferd.pdf
+
+# Use the PDF that you already have of the invoice
+npx beleglint convert --to pdf --pages invoice.pdf invoice.xml -o zugferd.pdf
+```
+
+- `convert` puts a CII invoice into the PDF as it is, byte for byte; `--profile` cannot be used then. A UBL invoice is converted to CII first, as with `--to cii`.
+- The invoice is checked with the official rules. Whether the pages of your own PDF show the same amounts is not checked.
+- If your PDF already contains a ZUGFeRD invoice, it is replaced in the result. What else was changed is listed.
+- The invoice and the PDF of `--pages` are never replaced, even with `--force`. Write to another file.
+- A PDF is not printed to a terminal. Use `-o`, or pipe it to another program.
+
+If your PDF cannot become PDF/A-3, for example because a font is not embedded, all reasons are listed with what to do, the exit code is 1, and nothing is written. [Create a ZUGFeRD PDF](/docs/pdf#when-a-pdf-cannot-become-pdfa-3) explains them, and has more options for your own programs, such as other fonts and colour profiles.
 
 ### Messages as JSON
 
@@ -172,13 +198,17 @@ With `--json`, a command prints one object to standard error, also if all went w
 
 ```ts
 interface Messages {
-  file: string // the input, or the output if that could not be written
+  file: string // the input, or the output or the PDF of --pages if the error is about that
   written: boolean
   error?: { name: string; message: string }
-  issues?: InvoiceIssue[] // create, convert: problems and warnings, with the path in the input
+  // create, convert: problems and warnings, with the path in the input, or with the place in the XML of an invoice put into a PDF as it is
+  issues?: Array<InvoiceIssue & { location?: string; line?: number }>
   differences?: Difference[] // convert
   specificationId?: { before?: string; after?: string } // convert, if it changed
   unmapped?: number // read: how many entries the result has there
+  problems?: PdfProblem[] // why the PDF cannot be PDF/A-3: { code, message, page? }
+  changes?: string[] // what was changed in the PDF of --pages
+  warnings?: string[] // what ZUGFeRD does not allow in the PDF
 }
 ```
 
