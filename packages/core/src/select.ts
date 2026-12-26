@@ -2,7 +2,7 @@
 import type { Document } from "./dom.ts"
 import { treeOfDocument } from "./fast/documents.ts"
 import { matchKey } from "./checksum.ts"
-import { isDate } from "./dates.ts"
+import { isDate, requireDate } from "./dates.ts"
 import { BAIL, begin, compileXPath, finish, joined, type Expr } from "./fast/xpath.ts"
 import { fontoxpath, Missing } from "./lazy.ts"
 import { shorten } from "./limited.ts"
@@ -137,6 +137,7 @@ export interface UnclearMatch {
  * the earliest spec version's newest release. `inForce` says whether the version chosen is valid on `date`.
  */
 export const pickVersion = (versions: ReadonlyArray<RuleSet>, date: string): { ruleSet: RuleSet; note: string; inForce: boolean } | undefined => {
+  requireDate(date)
   if (versions.length === 0) return undefined
   // Within a spec version, releases checked against KoSIT win over newer unchecked ones
   // (e.g. EN 16931 1.3.16 as bundled by KoSIT before a standalone 1.3.17); request others explicitly.

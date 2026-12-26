@@ -154,8 +154,8 @@ export interface Report {
     readonly selection: "auto" | "manual"
     readonly reason: string
     /**
-     * Only if no version of these rules that beleglint has was in force on the date that counts, so that the nearest
-     * one was used. Not if you ask for an exact version.
+     * Only if no version of these rules that beleglint has was in force on the date that counts. Then the
+     * latest one that had started by then was used, or else the earliest. Not if you ask for an exact version.
      */
     readonly notInForce?: {
       /** The date that counts: the option `date`, else the issue date, else today. */

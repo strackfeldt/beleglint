@@ -16,7 +16,7 @@ beleglint reads two things from the invoice:
 
 ### No rules for the date
 
-beleglint has the current rules, not all earlier ones: those of XRechnung apply from 1 February 2024, those of the `zugferd-*` rule sets from 4 January 2027. For a date without rules, it uses the nearest ones. The report then has `ruleSet.notInForce`; otherwise the field is missing:
+beleglint has the current rules, not all earlier ones: those of XRechnung apply from 1 February 2024 (CVD: 1 January 2026), those of the `zugferd-*` rule sets from 4 January 2027. For a date without rules, it uses the latest ones that had started by then, or else the earliest it has. The report then has `ruleSet.notInForce`; otherwise the field is missing:
 
 ```ts
 const { ruleSet } = await validate(xml, { date: "2020-01-01" })

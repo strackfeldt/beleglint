@@ -109,9 +109,11 @@ describe("tools", () => {
 
   it("explains a wrong date, and says if there are no rules for one", async () => {
     const { xml } = JSON.parse((await call("create_invoice", { invoice })).text) as { xml: string }
-    const wrong = await call("check_invoice", { xml, date: "31.12.2026" })
-    expect(wrong.isError).toBe(true)
-    expect(wrong.text).toContain("YYYY-MM-DD")
+    for (const date of ["31.12.2026", ""]) {
+      const wrong = await call("check_invoice", { xml, date })
+      expect(wrong.isError).toBe(true)
+      expect(wrong.text).toContain("YYYY-MM-DD")
+    }
     const old = await call("check_invoice", { xml, date: "1999-01-01" })
     expect(old.isError).toBe(false)
     expect(JSON.parse(old.text)).toMatchObject({ valid: true, rulesNotInForce: { date: "1999-01-01", validFrom: "2024-02-01" } })

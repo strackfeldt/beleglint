@@ -673,6 +673,23 @@ describe("the date that the rules are chosen for", () => {
     expect((await custom.validate(en, { ruleSet: "ended", date: "2021-01-01" })).ruleSet!.notInForce).toEqual({ date: "2021-01-01", validFrom: "2020-01-01", validUntil: "2021-01-01" })
   })
 
+  it("counts for each variant of XRechnung", async () => {
+    // KoSIT: CVD can be used from 2026.
+    for (const [id, day, before] of [["xrechnung-cii", "2024-02-01", "2024-01-31"], ["xrechnung-cvd-cii", "2026-01-01", "2025-12-31"]] as const) {
+      expect((await validate(xr, { ruleSet: id, date: day })).ruleSet).not.toHaveProperty("notInForce")
+      expect((await validate(xr, { ruleSet: id, date: before })).ruleSet!.notInForce).toEqual({ date: before, validFrom: day })
+    }
+  })
+
+  it("must exist for the parts of the Effect API, too", () => {
+    expect(() => Beleglint.pickVersion(manifest.ruleSets, "2026-02-30")).toThrow(TypeError)
+  })
+
+  it("chooses the latest version that had started, even if the next one is closer", () => {
+    const versions = [{ ...official, version: "1", validFrom: "2020-01-01", validUntil: "2021-01-01" }, { ...official, version: "2", validFrom: "2026-01-01" }]
+    expect(Beleglint.pickVersion(versions, "2025-12-31")).toMatchObject({ ruleSet: { version: "1" }, inForce: false })
+  })
+
   it("is not there if one was, or if the version was asked for", async () => {
     const reports = [
       await validate(xr, { date: "2024-02-01" }), // the day on which XRechnung 3.0 came into force

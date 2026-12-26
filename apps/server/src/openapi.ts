@@ -41,7 +41,7 @@ const report = object<Report>(
               validFrom: must(text("The first day of the rules that were used.")),
               validUntil: may(text("The first day on which they no longer apply, if there is one.")),
             },
-            { description: "Only if no version of these rules was in force on that date, so that the nearest one was used." },
+            { description: "Only if no version of these rules was in force on that date. Then the latest one that had started by then was used, or else the earliest." },
           ),
         ),
       }),

@@ -2,7 +2,7 @@
 // (Effect) are thin layers on top, each with its own error classes.
 import { compileRuleSet, filesOf, isSameStep, runRuleSet, SchemaError, type CompiledRuleSet, type CompiledStep } from "./engine.ts"
 import { checksum } from "./checksum.ts"
-import { isDate } from "./dates.ts"
+import { requireDate } from "./dates.ts"
 import { schemaLocations } from "./fast/xsd.ts"
 import { readImage, type Image } from "./image/image.ts"
 import { parseInputAsync, UnreadableError } from "./input.ts"
@@ -188,8 +188,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
 
   const validate = async (input: Input, opts: ValidateOptions = {}, now: () => number = Date.now): Promise<Report> => {
     const started = now()
-    // Compared as text, any other would choose some rules or others without a word.
-    if (opts.date != null && (typeof opts.date !== "string" || !isDate(opts.date))) throw new TypeError(`The option date must be a day as YYYY-MM-DD, such as 2026-12-31, not ${typeof opts.date === "string" ? JSON.stringify(shorten(opts.date)) : String(opts.date)}.`)
+    if (opts.date != null) requireDate(opts.date)
     const parsed = await withMissing(() => parseInputAsync(input, opts))
     if (!parsed.ok) throw new Failure("InputError", parsed.error, parsed.advice ? { advice: parsed.advice } : {})
     const { doc, bytes, source, attachment } = parsed.value
