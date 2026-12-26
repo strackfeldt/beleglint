@@ -123,6 +123,8 @@ const en = {
   subject: "subject",
   page: (n: number, count: number) => `Page ${n} of ${count}`,
   units: table({ C62: "pcs", H87: "pcs", EA: "pcs", XPP: "pcs", NAR: "pcs", HUR: "h", MIN: "min", DAY: "days", WEE: "weeks", MON: "months", ANN: "years", LS: "lump sum", KGM: "kg", GRM: "g", TNE: "t", MTR: "m", CMT: "cm", MMT: "mm", KMT: "km", MTK: "m²", MTQ: "m³", LTR: "l", MLT: "ml", KWH: "kWh", MWH: "MWh", KWT: "kW", P1: "%", PR: "pairs", SET: "sets", XBX: "boxes", XCT: "cartons", XPK: "packages", XPX: "pallets" }),
+  /** For exactly one, if that is another word. */
+  one: table({ C62: "pc", H87: "pc", EA: "pc", XPP: "pc", NAR: "pc", DAY: "day", WEE: "week", MON: "month", ANN: "year", PR: "pair", SET: "set", XBX: "box", XCT: "carton", XPK: "package", XPX: "pallet" }),
 }
 type Labels = typeof en
 
@@ -241,6 +243,7 @@ const de: Labels = {
   subject: "Thema",
   page: (n, count) => `Seite ${n} von ${count}`,
   units: table({ C62: "Stk.", H87: "Stk.", EA: "Stk.", XPP: "Stk.", NAR: "Stk.", HUR: "Std.", MIN: "Min.", DAY: "Tage", WEE: "Wochen", MON: "Monate", ANN: "Jahre", LS: "pauschal", KGM: "kg", GRM: "g", TNE: "t", MTR: "m", CMT: "cm", MMT: "mm", KMT: "km", MTK: "m²", MTQ: "m³", LTR: "l", MLT: "ml", KWH: "kWh", MWH: "MWh", KWT: "kW", P1: "%", PR: "Paar", SET: "Sets", XBX: "Schachteln", XCT: "Kartons", XPK: "Packungen", XPX: "Paletten" }),
+  one: table({ DAY: "Tag", WEE: "Woche", MON: "Monat", ANN: "Jahr", SET: "Set", XBX: "Schachtel", XCT: "Karton", XPK: "Packung", XPX: "Palette" }),
 }
 
 export const LABELS: Readonly<Record<Language, Labels>> = { de, en }

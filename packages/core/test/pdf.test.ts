@@ -492,7 +492,7 @@ describe("createInvoicePdf()", () => {
       if (name === "Indicator" || (name === "schemeID" && /^(VA|FC|EM)$/.test(value))) return undefined
       // The rate says that it is the standard one. All taxes in an invoice are VAT.
       if ((name === "CategoryCode" && value === "S") || (name === "TypeCode" && value === "VAT")) return undefined
-      // A price for one piece.
+      // A price for one of what is billed, which it always is in these invoices.
       if ((name === "BasisQuantity" || parent === "BasisQuantity") && /^(1(\.0*)?|[A-Z]\w*)$/.test(value)) return undefined
       // createInvoice writes it because the schema wants a name.
       if (value === "Project reference") return undefined
@@ -506,7 +506,7 @@ describe("createInvoicePdf()", () => {
       }
       if (name === "CountryID" || parent === "OriginTradeCountry") return new Intl.DisplayNames(["en"], { type: "region" }).of(value)!
       if (name === "DateTimeString" || name === "DateString") return `${Number(value.slice(6))} ${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[Number(value.slice(4, 6)) - 1]} ${value.slice(0, 4)}`
-      if (name === "unitCode") return labels.units[value] ?? value
+      if (name === "unitCode") return labels.one[value] ?? labels.units[value] ?? value
       if (name === "schemeID") return ({ "0088": "GLN", "0060": "D-U-N-S", "0204": "Leitweg-ID", "0160": "GTIN" } as Record<string, string>)[value] ?? value
       const discount = /#SKONTO#TAGE=(\d+)#PROZENT=(\d+)/.exec(value)
       if (discount) return labels.skonto(discount[2]!, discount[1]!)
@@ -967,7 +967,7 @@ describe("createInvoicePdf()", () => {
   it("shows the price that applies, whatever other prices and VAT rates a line has", async () => {
     const xml = await cii()
     const tag = "NetPriceProductTradePrice"
-    const price = (name: string, amount: string, type = "") => `<ram:${name}>${type && `<ram:TypeCode>${type}</ram:TypeCode>`}<ram:ChargeAmount>${amount}</ram:ChargeAmount><ram:BasisQuantity unitCode="C62">1</ram:BasisQuantity></ram:${name}>`
+    const price = (name: string, amount: string, type = "") => `<ram:${name}>${type && `<ram:TypeCode>${type}</ram:TypeCode>`}<ram:ChargeAmount>${amount}</ram:ChargeAmount></ram:${name}>`
     const applied = new RegExp(`<ram:${tag}>[^]*?</ram:${tag}>`).exec(xml)![0]
     const gross = "GrossPriceProductTradePrice"
     const others = [price(tag, "120.00", "AAK"), price(gross, "150.00", "AAL")]
@@ -979,6 +979,23 @@ describe("createInvoicePdf()", () => {
     }
     const taxes = xml.replace(/<ram:ApplicableTradeTax>(?=(?:(?!<ram:ApplicableTradeTax>)[^])*?<ram:SpecifiedTradeSettlementLineMonetarySummation>)[^]*?<\/ram:ApplicableTradeTax>/, "$&<ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>7</ram:RateApplicablePercent></ram:ApplicableTradeTax>")
     expect(viewOf(parseXmlDocument(taxes), "en").lines[0]!.vat).toBe(`${expected.vat}\n7 %`)
+  })
+
+  it("shows what a price is for, unless it is one of what is billed", async () => {
+    const xml = await cii()
+    const line = (basis: string, language: "de" | "en" = "en") => {
+      const other = `<ram:NetPriceProductTradePrice><ram:TypeCode>AAK</ram:TypeCode><ram:ChargeAmount>120.00</ram:ChargeAmount>${basis}</ram:NetPriceProductTradePrice>`
+      const changed = xml.replace(/<ram:NetPriceProductTradePrice>[^]*?<\/ram:NetPriceProductTradePrice>/, `<ram:NetPriceProductTradePrice><ram:ChargeAmount>95.00</ram:ChargeAmount>${basis}</ram:NetPriceProductTradePrice>${other}`).replace(/(<ram:BilledQuantity unitCode=")[^"]*/, "$1HUR")
+      const { price, details } = viewOf(parseXmlDocument(changed), language).lines[0]!
+      return [price, details.at(-1)]
+    }
+    const basis = (value: string, unit: string) => `<ram:BasisQuantity unitCode="${unit}">${value}</ram:BasisQuantity>`
+    expect(line(basis("1.00", "HUR"))).toEqual(["95.00", "Unit price (AAK): 120.00"])
+    expect(line("<ram:BasisQuantity>1</ram:BasisQuantity>")).toEqual(["95.00", "Unit price (AAK): 120.00"])
+    expect(line(basis("1", "DAY"))).toEqual(["95.00\nper 1 day", "Unit price (AAK): 120.00 per 1 day"])
+    expect(line(basis("1", "DAY"), "de")).toEqual(["95,00\nje 1 Tag", "Einzelpreis (AAK): 120,00 je 1 Tag"])
+    expect(line(basis("2", "DAY"))).toEqual(["95.00\nper 2 days", "Unit price (AAK): 120.00 per 2 days"])
+    expect(line(basis("1", "XYZ"))).toEqual(["95.00\nper 1 XYZ", "Unit price (AAK): 120.00 per 1 XYZ"])
   })
 
   it("shows only the names of files that are attached to a line", async () => {

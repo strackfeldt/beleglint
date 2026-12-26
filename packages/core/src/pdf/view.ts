@@ -191,7 +191,10 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
       return code
     }
   }
-  const unit = (code: string | null | undefined) => (code ? (t.units[code] ?? code) : "")
+  const unit = (code: string) => t.units[code] ?? code
+  const isOne = (s: string) => decimal(s) === "1"
+  /** A number of units, such as "1 day" or "12 h". */
+  const counted = (value: string, code: string) => [short(value), (isOne(value) && t.one[code]) || unit(code)].filter(Boolean).join(" ")
   const identified = (e: Element) => {
     const [value, scheme] = [r.value(e), r.attribute(e, "schemeID")]
     return scheme && scheme !== "EM" ? `${value} (${scheme === "0088" ? "GLN" : scheme === "0060" ? "D-U-N-S" : scheme === "0204" ? "Leitweg-ID" : scheme === "0160" ? "GTIN" : scheme})` : value
@@ -284,11 +287,13 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     const isOther = (e: Element) => r.first(e, "TypeCode") !== undefined
     const [net, gross] = [nets.find((e) => !isOther(e)), grosses.find((e) => !isOther(e))]
     const quantity = r.first(line, "SpecifiedLineTradeDelivery/BilledQuantity")
+    const billedCode = r.attribute(quantity, "unitCode")
+    /** Left out if it is 1 of what is billed. */
     const per = (e: Element | undefined) => {
       const basis = r.first(e, "BasisQuantity")
       const value = r.value(basis)
-      if (value) r.attribute(basis, "unitCode")
-      return value && !/^1(\.0*)?$/.test(value) ? t.per([short(value), unit(r.attribute(basis, "unitCode"))].filter(Boolean).join(" ")) : ""
+      const code = value && r.attribute(basis, "unitCode")
+      return value && !(isOne(value) && (!code || unit(code) === unit(billedCode))) ? t.per(counted(value, code)) : ""
     }
     const labelled = (label: string, value: string) => (value ? [`${label}: ${value}`] : [])
     const netPer = per(net)
@@ -325,7 +330,7 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     const vat = r.all(settled, "ApplicableTradeTax").map(category).filter(Boolean).join("\n")
     const amount = money(r.text(settled, "SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount"))
     const name = r.text(product, "Name")
-    const billed = [short(r.value(quantity)), unit(r.attribute(quantity, "unitCode"))].filter(Boolean).join(" ")
+    const billed = counted(r.value(quantity), billedCode)
     return {
       position,
       name,
