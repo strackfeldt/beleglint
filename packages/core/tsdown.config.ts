@@ -31,7 +31,10 @@ const shared = (name: string) => ({
   plugins: [inlineShipped()],
   clean: false, // the builds run in parallel into one directory; the build script empties it first
   // The builds may split off chunks of the same name, so each uses its own prefix.
-  outputOptions: { comments: { legal: true, annotation: true, jsdoc: false }, chunkFileNames: `${name}-[name].js` },
+  outputOptions: { comments: { legal: true, annotation: true, jsdoc: false }, chunkFileNames: `${name}-[name].js`,
+    // What the entries share goes into one file: each more costs the first validation about half a millisecond.
+    // Not so the types, whose chunks tsdown names itself, nor what only some validations load.
+    codeSplitting: { groups: [{ name: "shared", test: /[\\/]core[\\/]src[\\/](?!create|read[\\/.]|cli|pdf[\\/](?!is-pdf)|.*\.d\.ts)/, minShareCount: 2 }] } },
 }) satisfies UserConfig
 
 /** Resolved through package.json "imports" at run time, not at build time. */

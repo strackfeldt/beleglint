@@ -5,8 +5,8 @@ import { checksum } from "./checksum.ts"
 import { schemaLocations } from "./fast/xsd.ts"
 import { readImage, type Image } from "./image/image.ts"
 import { parseInputAsync, UnreadableError } from "./input.ts"
+import { fontoxpath, libxml2, Missing, schematron, withMissing, xmlParser } from "./lazy.ts"
 import { MAX_PROBLEMS, shorten } from "./limited.ts"
-import { fontoxpath, libxml2, Missing, withMissing, xmlParser } from "./lazy.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
 import { isShippedStep } from "./shipped.ts"
 import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet, whyNone, type UnclearMatch } from "./select.ts"
@@ -224,6 +224,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     await using(ruleSet, () => {
       xmlParser.get()
       fontoxpath.get()
+      schematron.get()
       libxml2.get()
       for (const s of c.steps) if (s.kind === "xsd") void s.validator
     })

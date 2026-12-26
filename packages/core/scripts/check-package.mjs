@@ -2,11 +2,13 @@
 // there: Effect is neither installed nor needed, the types stand alone, and the README example and the command run.
 // Build first. Needs network access for the npm install.
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
+import { execFile, execFileSync } from "node:child_process"
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { promisify } from "node:util"
 import { build } from "esbuild"
+import { limits } from "./limits.mjs"
 
 const core = join(import.meta.dirname, "..")
 const dir = mkdtempSync(join(tmpdir(), "beleglint-package-"))
@@ -92,16 +94,35 @@ console.log(await validate(malformed).catch((e) => e.name))
   assert.equal(run("node", ["rare.mjs", rare]), "XSD\nfalse\nbeleglint/InputError\n")
 
   // The same from a single file, where what is loaded on demand is part of the file.
-  writeFileSync(join(dir, "bundled.mjs"), readFileSync(join(dir, "rare.mjs"), "utf8").replace('import { validate } from "beleglint"', `import { createValidator, rulesFromMemory } from "beleglint"
-import { readFileSync } from "node:fs"
+  const inMemory = `import { readFileSync } from "node:fs"
 const read = (path) => readFileSync("node_modules/@beleglint/rules/" + path)
 const manifest = JSON.parse(read("manifest.json"))
 const paths = [...manifest.ruleSets, ...manifest.publisherRuleSets].flatMap((r) => r.steps.flatMap((s) => (s.kind === "xsd" ? [s.schema, ...s.files] : [s.file, ...s.includes])))
-const { validate } = createValidator({ rules: rulesFromMemory(manifest, Object.fromEntries(paths.map((p) => [p, read("data/" + p)]))) })`))
+const rules = rulesFromMemory(manifest, Object.fromEntries(paths.map((p) => [p, read("data/" + p)])))`
+  writeFileSync(join(dir, "bundled.mjs"), readFileSync(join(dir, "rare.mjs"), "utf8").replace('import { validate } from "beleglint"', `import { createValidator, rulesFromMemory } from "beleglint"
+${inMemory}
+const { validate } = createValidator({ rules })`))
   for (const platform of ["browser", "node"]) {
     await build({ absWorkingDir: dir, entryPoints: ["bundled.mjs"], bundle: true, format: "esm", platform, external: ["node:*"], outfile: "single.mjs", allowOverwrite: true, logLevel: "error" })
     assert.equal(run("node", ["single.mjs", rare]), "XSD\nfalse\nbeleglint/InputError\n", `bundled for ${platform}`)
   }
+
+  // Limits, each with a document over it as the first one that a process sees.
+  copyFileSync(join(core, "scripts/limits.mjs"), join(dir, "limits.mjs"))
+  const first = (rules) => `import * as beleglint from "beleglint"
+import { outcome } from "./limits.mjs"
+${rules}
+console.log(await outcome(beleglint, { rules }, process.argv[2], readFileSync("invoice.xml", "utf8")))`
+  writeFileSync(join(dir, "limits-installed.mjs"), first(`import { readFileSync } from "node:fs"\nconst rules = undefined`))
+  writeFileSync(join(dir, "limits-bundled.mjs"), first(`const { rulesFromMemory } = beleglint\n${inMemory}`))
+  await build({ absWorkingDir: dir, entryPoints: ["limits-bundled.mjs"], bundle: true, format: "esm", platform: "browser", external: ["node:*"], outfile: "limits-browser.mjs", logLevel: "error" })
+  for (const file of ["limits-installed.mjs", "limits-browser.mjs"])
+    await Promise.all(
+      Object.entries(limits).map(async ([name, [, expected]]) => {
+        const { stdout } = await promisify(execFile)("node", [file, name], { cwd: dir })
+        assert.equal(stdout, `${expected}\n`, `${file}: ${name}`)
+      }),
+    )
 
   // A ZUGFeRD PDF: created, given another invoice, and checked, also from a single file.
   copyFileSync(join(core, "test/fixtures/xrechnung.cii.xml"), join(dir, "cii.xml"))

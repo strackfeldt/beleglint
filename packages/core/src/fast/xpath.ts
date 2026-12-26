@@ -7,7 +7,7 @@
 // unnoticed: an operand is only skipped where fontoxpath skips it too, or if it is `safe`.
 import { NumberError, numbers, type Decimal, type Long } from "../exact.ts"
 import { add, divide, fromDouble, multiply, parseDecimal, subtract } from "./decimal.ts"
-import { parseXPath, type Ast, type Axis, type Comparison, type Mention, type NameTest, type Step, type Test } from "./parse.ts"
+import { parseXPath, type Ast, type Axis, type Comparison, type NameTest, type Step, type Test } from "./parse.ts"
 import { compareText, doubleText, isBlank, normalizeSpace, split, substring, translatePattern, trim, upperCase } from "./text.ts"
 import { nameId, TEXT, TEXTS, workOn, type Tree } from "./tree.ts"
 
@@ -108,9 +108,10 @@ type Info = Pick<Expr, "safe" | "depends">
 const info = (...of: Info[]): Info => {
   let safe = true
   let depends = 0
-  for (const e of of) {
-    safe &&= e.safe
-    depends |= e.depends
+  // Not for…of: this runs thousands of times before V8 compiles it.
+  for (let i = 0; i < of.length; i++) {
+    safe &&= of[i]!.safe
+    depends |= of[i]!.depends
   }
   return { safe, depends }
 }
@@ -1477,11 +1478,14 @@ const countPoints = (s: string): number => {
 }
 
 const patterns = new Map<string, RegExp | undefined>()
-const patternFor = (pattern: string): RegExp => {
-  if (!patterns.has(pattern)) patterns.set(pattern, translatePattern(pattern))
-  return patterns.get(pattern) ?? bail()
+const asciiPatterns = new Map<string, RegExp | undefined>()
+/** Most texts are in ASCII, and the digits and letters of all scripts take long to compile. */
+const patternFor = (pattern: string, ascii: boolean): RegExp => {
+  const known = ascii ? asciiPatterns : patterns
+  if (!known.has(pattern)) known.set(pattern, translatePattern(pattern, "", ascii))
+  return known.get(pattern) ?? bail()
 }
-export const matches = (input: string, pattern: string): boolean => patternFor(pattern).test(input)
+export const matches = (input: string, pattern: string): boolean => patternFor(pattern, /^[\0-\x7f]*$/.test(input)).test(input)
 
 const splitters = new Map<string, RegExp | undefined>()
 const tokenize = (input: string, pattern: string): string[] => {
@@ -2033,7 +2037,7 @@ const lazyTest = (ast: Ast, env: Env): Expr["test"] => {
 
 const topLevel = (names: Names, variable: Env["variable"]): Env => ({ names, variable, focus: focusOn("node"), bit: FIRST_VARIABLE })
 
-export const mentionId = ({ test, attribute }: Mention, names: Names): number => idOf({ names }, test, attribute)
+export const mentionId = (test: NameTest, attribute: boolean, names: Names): number => idOf({ names }, test, attribute)
 
 /** A test from an image. */
 export const testOf = (ast: Ast, names: Names, variable: Env["variable"]): Expr["test"] => lazyTest(ast, topLevel(names, variable))
