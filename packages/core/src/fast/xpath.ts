@@ -644,6 +644,81 @@ const generalComparison = (l: Expr, op: Comparison, r: Expr): Expr => {
   }, both)
 }
 
+/** From how many searches on it is worth remembering where each value occurs first. */
+const SEARCHES = 8
+/**
+ * Whether a value also occurs before the current node, as in `@filename = preceding-sibling::Reference/@filename` or
+ * `preceding::PaymentID/. = .`. Rules ask this of every such node, to find out whether all are different, so looking
+ * at all earlier ones each time takes minutes for many thousands.
+ */
+class AmongEarlier extends Base {
+  private readonly plain: Expr
+  private readonly own: Expr
+  private readonly siblings: boolean
+  private readonly id: number
+  private readonly rest: Expr | undefined
+  private searches = 0
+  /** For siblings by their parent: where a node with this value ends first. */
+  private readonly ends = new Map<number, { readonly keyOf: (v: Item) => unknown; readonly first: Map<unknown, number> }>()
+  constructor(plain: Expr, own: Expr, siblings: boolean, id: number, rest: Expr | undefined) {
+    super("boolean", true, plain)
+    this.plain = plain
+    this.own = atomize(own)
+    this.siblings = siblings
+    this.id = id
+    this.rest = rest
+  }
+  override test(n: number): boolean {
+    if (this.searches === 0) filled.push(this)
+    if (++this.searches <= SEARCHES || n === 0 || tree.isAttribute(n)) return this.plain.test(n)
+    const values = this.own.all(n)
+    if (values.length === 0) return false
+    const { keyOf, first } = this.among(this.siblings ? PARENT[n]! : 0)
+    return values.some((v) => first.get(keyOf(v))! <= n)
+  }
+  override one(n: number) {
+    return this.test(n)
+  }
+  all(n: number) {
+    return [this.test(n)]
+  }
+  clear() {
+    this.searches = 0
+    this.ends.clear()
+  }
+  private among(parent: number) {
+    let known = this.ends.get(parent)
+    if (known) return known
+    const { id, siblings, rest } = this
+    const keyOf = keys()
+    const first = new Map<unknown, number>()
+    this.ends.set(parent, (known = { keyOf, first }))
+    let end = 0
+    const add: Visit = (row) => {
+      const key = keyOf(nodeValue(row))
+      const before = first.get(key)
+      if (before === undefined || end < before) first.set(key, end)
+      return false
+    }
+    const visit: Visit = (row) => {
+      end = END[row]!
+      return rest ? rest.walk(row, add) : add(row)
+    }
+    if (siblings) childWalk(id, undefined)(parent, visit)
+    else for (const row of tree.named(id)) visit(row)
+    return known
+  }
+}
+/** @param earlier whose values are looked through, written as `ast` */
+const amongEarlier = (plain: Expr, own: Expr, earlier: Expr, ast: Ast, env: Env): Expr | undefined => {
+  if (ast.kind !== "path" || !plain.safe || !own.safe || earlier.type !== "node" || !(own.type === "node" || isText(own.type))) return undefined
+  const [first, ...others] = ast.steps
+  if (first?.kind !== "axis" || (first.axis !== "preceding-sibling" && first.axis !== "preceding") || first.test.kind !== "name" || first.predicates.length > 0) return undefined
+  const rest = others.filter((s) => s.kind !== "expr" || s.expr.kind !== "context" || s.predicates.length > 0)
+  if (!rest.every(isName)) return undefined
+  return new AmongEarlier(plain, own, first.axis === "preceding-sibling", idOf(env, first.test, false), rest.length > 0 ? path(rest, { ...env, focus: focusOn("node") }) : undefined)
+}
+
 const valueComparison = (left: Expr, op: Comparison, right: Expr): Expr => {
   const l = atomize(left)
   const r = atomize(right)
@@ -738,6 +813,8 @@ interface Env {
   readonly bit: number
   /** Set where it does not matter whether the number 0 is an integer or a double. */
   readonly anyZero?: boolean
+  /** The focus of a loop such as `every $line in … satisfies …`, inside of which it is the same each time. */
+  readonly loop?: Focus | undefined
 }
 
 const focusOn = (type: Type): Focus => ({ type, item: "", position: 0, last: 0 })
@@ -1160,6 +1237,15 @@ const sharedPath = (steps: ReadonlyArray<Step>, text: string, env: Env): Expr =>
   const e = memo(steps.every(isName) ? new NamePath(steps.map((s) => matcher(env, s.test, s.axis === "attribute").id!), steps[steps.length - 1]!.axis === "attribute") : path(steps, env))
   if ((e.depends & ~(FOCUS | FOCUS_NAME)) === 0) shared.set(text, e)
   return e
+}
+
+/**
+ * In a loop, what does not depend on its variable is the same each time. Without this,
+ * `every $line in tokenize(…) satisfies matches(tokenize(…)[last()], …)` splits the whole text for every line.
+ */
+const inLoop = (e: Expr, steps: ReadonlyArray<Step>, env: Env): Expr => {
+  if (!env.loop || env.loop !== env.focus || (steps.length === 1 && steps[0]!.predicates.length === 0)) return e
+  return (e.depends & ~(FOCUS | FOCUS_NAME)) !== 0 || e.constant || e.type === "mixed" || e instanceof Remembered ? e : new Remembered(e)
 }
 
 type NameStep = AxisStep & { readonly test: { readonly kind: "name" } }
@@ -1673,7 +1759,7 @@ const compileOne = (ast: Ast, env: Env): Expr => {
     case "root":
       return ROOT
     case "path":
-      return ast.text !== undefined && env.focus?.type === "node" ? sharedPath(ast.steps, ast.text, env) : path(ast.steps, env)
+      return inLoop(ast.text !== undefined && env.focus?.type === "node" ? sharedPath(ast.steps, ast.text, env) : path(ast.steps, env), ast.steps, env)
     case "call":
       return call(ast.prefix, ast.local, ast.args, env)
     case "sequence": {
@@ -1703,7 +1789,9 @@ const compileOne = (ast: Ast, env: Env): Expr => {
       const operands = { ...env, anyZero: true }
       const l = compile(ast.left, operands)
       const r = compile(ast.right, operands)
-      return ast.general ? generalComparison(l, ast.op, r) : valueComparison(l, ast.op, r)
+      if (!ast.general) return valueComparison(l, ast.op, r)
+      const plain = generalComparison(l, ast.op, r)
+      return ast.op === "=" ? (amongEarlier(plain, l, r, ast.right, env) ?? amongEarlier(plain, r, l, ast.left, env) ?? plain) : plain
     }
     case "arithmetic":
       return arithmetic(compile(ast.left, env), ast.op, compile(ast.right, env))
@@ -1770,7 +1858,7 @@ const compileOne = (ast: Ast, env: Env): Expr => {
       if (source.type === "empty") return source.safe ? constant("boolean", ast.every) : unsupported()
       const bit = nextBit(env)
       const cell: Item[] = [0]
-      const test = compile(ast.satisfies, bind(env, ast.name, known(source.type, true, bit, () => cell)))
+      const test = compile(ast.satisfies, bind({ ...env, loop: env.focus }, ast.name, known(source.type, true, bit, () => cell)))
       const { every } = ast
       return bool((n) => {
         for (const v of source.all(n)) {
@@ -1785,7 +1873,7 @@ const compileOne = (ast: Ast, env: Env): Expr => {
       if (source.type === "text" || source.type === "empty" || source.type === "mixed") unsupported()
       const bit = nextBit(env)
       const cell: Item[] = [0]
-      const result = compile(ast.return, bind(env, ast.name, known(source.type, true, bit, () => cell)))
+      const result = compile(ast.return, bind({ ...env, loop: env.focus }, ast.name, known(source.type, true, bit, () => cell)))
       if (result.type === "text" || result.type === "mixed") unsupported()
       const i = info(source, { safe: result.safe, depends: result.depends & ~bit })
       const all = (n: number) =>
