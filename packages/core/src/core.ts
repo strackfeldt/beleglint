@@ -131,10 +131,14 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       },
     }
     const own = ownSteps(customOf(rs)?.ruleSet ?? rs)
+    const hasRules = (s: CompiledStep) => s.kind === "xsd" || s.schema.shipped || s.schema.patterns.some((p) => p.rules.some((r) => r.asserts.length > 0))
     return using(rs, () => {
       const compiled = compileRuleSet(rs, files, images, shared)
-      // A file that is only there for others to include may have no rules.
-      if (!compiled.steps.some((s) => own.includes(s.step) && (s.kind === "xsd" || s.schema.shipped || s.schema.patterns.some((p) => p.rules.some((r) => r.asserts.length > 0)))))
+      // Every file of an official rule set has rules. One of the user's may be there only for others to include.
+      for (const s of compiled.steps)
+        if (s.step.kind === "schematron" && customOf(rs)?.files[s.step.file] === undefined && !hasRules(s))
+          throw new SchematronCompileError(`${s.step.file} has no <assert> or <report> that would run`)
+      if (!compiled.steps.some((s) => own.includes(s.step) && hasRules(s)))
         throw new SchematronCompileError("it checks nothing, so every document would pass: it has no XML Schema, and no <assert> or <report> that would run")
       return compiled
     }, () => true)

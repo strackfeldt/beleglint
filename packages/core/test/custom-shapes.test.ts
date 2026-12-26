@@ -37,6 +37,14 @@ describe("custom rule sets", () => {
     expect(await run(own(files))).toEqual(findings)
   })
 
+  it("may have a pattern that another one includes", async () => {
+    // Only with a step of one's own: customRuleSet runs each file, and this one is no schema.
+    const { ruleSet, files } = own({ "a.sch": sch(pattern(`<include href="b.sch"/>${rule()}`)) })
+    const included = pattern(rule(assert("Q")), "q").replace("<pattern", '<pattern xmlns="http://purl.oclc.org/dsdl/schematron"')
+    const steps = ruleSet.steps.map((s) => (s.kind === "schematron" ? { ...s, includes: ["custom/own/b.sch"] } : s))
+    expect(await run({ ruleSet: { ...ruleSet, steps }, files: { ...files, "custom/own/b.sch": included } })).toEqual(["OWN", "Q"])
+  })
+
   it("may have only an XML Schema", async () => {
     expect(await run(xsd())).toEqual([])
   })
@@ -51,6 +59,7 @@ describe("custom rule sets", () => {
     ["a misspelled pattern", { "a.sch": sch(pattern().replaceAll("pattern", "patterns")) }],
     ["a misspelled pattern besides a right one", { "a.sch": sch(pattern() + pattern(undefined, "q").replaceAll("pattern", "patterns")) }],
     ["a misspelled pattern in an included file", { "a.sch": sch(`<include href="b.sch"/>${pattern()}`), "b.sch": sch(pattern().replaceAll("pattern", "patterns")) }],
+    ["a pattern in a misspelled one", { "a.sch": sch(`<phase id="x"><active pattern="p"/><active pattern="q"/></phase>${pattern()}<patterns>${pattern(undefined, "q")}</patterns>`, ' defaultPhase="x"') }],
     ["a misspelled rule besides a right one", { "a.sch": sch(pattern(rule() + rule().replaceAll("rule", "rules"))) }],
     ["an assert outside a rule", { "a.sch": sch(pattern(rule() + assert("Q"))) }],
   ])("are an error with %s", async (_, files) => {

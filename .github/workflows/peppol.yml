@@ -60,7 +60,7 @@ jobs:
         run: |
           echo "## Peppol: not compared, because a download failed" >> "$GITHUB_STEP_SUMMARY"
           echo "::warning title=Peppol was not compared::A download failed, or its result could not be saved. Run this workflow again."
-          if [ "${{ github.event_name }}" != pull_request ] || git diff --name-only HEAD^1 | grep -qE '^(packages/(core/src|conformance|rules)/|\.github/workflows/peppol\.yml$)'; then exit 1; fi
+          if [ "${{ github.event_name }}" != pull_request ] || git diff --no-renames --name-only HEAD^1 | grep -qE '^(packages/(core/src|conformance|rules)/|\.github/workflows/peppol\.yml$)'; then exit 1; fi
   compare:
     needs: download
     if: needs.download.outputs.complete == 'true'

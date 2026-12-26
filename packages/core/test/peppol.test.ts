@@ -99,6 +99,21 @@ describe("Peppol rules of the user", () => {
     }
   })
 
+  it("are not run, and neither is an official rule set, if a Schematron file of that has no rules", async () => {
+    const data = (path: string) => readFileSync(new URL(`../../rules/${path}`, import.meta.url))
+    const wrong = (xml: string) => xml.replace(/(<cbc:PayableAmount[^>]*>)[^<]+/, "$19999.99")
+    const customRuleSets = await peppolRules(rules("3.0.22"))
+    for (const empty of [undefined, "", '<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2"/>', '<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2"><ns prefix="x" uri="urn:x"/></schema>']) {
+      const file = async (path: string) => (empty !== undefined && path.endsWith("EN16931-UBL-validation-preprocessed.sch") ? new TextEncoder().encode(empty) : data(`data/${path}`))
+      const v = createValidator({ customRuleSets, rules: { manifest: async () => JSON.parse(data("manifest.json").toString()) as Manifest, file } })
+      for (const xml of [wrong(invoice), wrong(ubl)]) {
+        const result = v.validate(xml, { date: "2026-12-01" })
+        if (empty === undefined) expect((await result).findings.map((f) => f.ruleId)).toContain("BR-CO-16")
+        else await expect(result).rejects.toThrow(RuleSetCompileError)
+      }
+    }
+  })
+
   it.each([
     ["all patterns", (s: string) => s.replaceAll("pattern>", "patterns>")],
     ["one of two patterns", (s: string) => s.replace("<pattern>", "<patterns>").replace("</pattern>", "</patterns>")],
