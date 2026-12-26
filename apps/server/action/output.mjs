@@ -116,7 +116,7 @@ export const summaryOf = (files) => {
     add("| Severity | Rule | Line | Message |\n| --- | --- | --- | --- |\n")
     let shown = 0
     for (const { severity, title, message, line, rule } of findings.slice(0, MAX_ROWS)) {
-      const name = rule && /^[\w.-]+$/.test(title) ? `[${title}](https://beleglint.vercel.app/rules/${title})` : cell(title)
+      const name = rule && /^[\w.-]+$/.test(title) ? `[${title}](https://beleglint.tstr.app/rules/${title})` : cell(title)
       const row = `| ${severity} | ${name} | ${line ?? ""} | ${cell(message.slice(0, 1000))} |\n`
       if (!fits(row)) break
       add(row)
