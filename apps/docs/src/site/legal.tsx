@@ -11,11 +11,10 @@
 //   the pages in memory
 // - "Open in …": ViewOptionsPopover in site/docs.tsx
 // - links from a result to the page of a rule: components/checker/report.tsx, apps/desktop/src/renderer/check-tab.tsx
-// - spelling dictionary of the desktop app: Electron downloads it by itself on Windows and Linux. Without
-//   session.setSpellCheckerLanguages([]) in apps/desktop/src/main/index.ts, this cannot be avoided: neither the
-//   option `spellcheck: false` nor setSpellCheckerEnabled(false) stops the download.
+// - servers the desktop app contacts: apps/desktop/scripts/check-requests.mjs lets a release fail if there is another one
+// - version 0.1.0 of the desktop app: no longer in the code. Keep its paragraph as long as people may still use it.
 // - update check of the desktop app: apps/desktop/src/main/updates.ts. The random number comes from
-//   getOrCreateStagingUserId() in electron-updater.
+//   getOrCreateStagingUserId() in electron-updater; it is created, but not sent.
 // - access for AI programs in the desktop app: apps/desktop/src/main/mcp-tools.ts, mcp-http.ts
 // - data the desktop app keeps: useStored() in apps/desktop/src/renderer, mcp.json in apps/desktop/src/main/index.ts
 import type { Metadata } from "next"
@@ -229,9 +228,7 @@ function PrivacyEn() {
         request, but nothing about your invoices.
       </p>
       <p>
-        <strong>Downloading updates:</strong> if there is a new version, the app on Windows and Linux fetches its description and then the update itself from GitHub. With the request for the description, it also sends a random number that it created the first time this happened. The
-        update software we use, electron-updater, has this number so that an update can be offered to some of the users first. We do not use that and do not receive the number. It does not contain anything about you or your computer, but it stays the same, so GitHub could recognise
-        requests from the same installation. It is in the file <code>.updaterId</code> in the app’s data folder until you delete it; the app then creates a new one when it needs it.
+        <strong>Downloading updates:</strong> if there is a new version, the app on Windows and Linux fetches its description and then the update itself from GitHub. The update software we use, electron-updater, also creates a random number in the file <code>.updaterId</code> in the app’s data folder. It does not contain anything about you and, in versions after 0.1.0, stays on your computer.
       </p>
       <p>
         The legal basis is Art. 6(1)(f) GDPR. Our legitimate interest is that the app stays up to date and secure. The recipient is GitHub, Inc., 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA, which is certified under the EU-U.S. Data Privacy Framework. GitHub decides how long
@@ -242,8 +239,8 @@ function PrivacyEn() {
         . When you download the app from this website or follow another link to GitHub, your browser also connects to GitHub.
       </p>
       <p>
-        <strong>Spelling dictionary:</strong> when it starts on Windows or Linux without a spelling dictionary for the language of your system, the app downloads one from Google (<code>redirector.gvt1.com</code>). Electron, the software the app is built with, does this by itself. Google receives your IP
-        address, the time, the language and technical details, but nothing about your invoices. The dictionary stays in the app’s data folder, so this usually happens only once.
+        <strong>If you still use version 0.1.0</strong> on Windows or Linux, the app does two more things that later versions do not do. With the request for the description of an update, it sends GitHub the random number from <code>.updaterId</code>. The number stays the same, so GitHub could recognise requests
+        from the same installation. And when it starts without a spelling dictionary for the language of your system, it downloads one from Google (<code>redirector.gvt1.com</code>). Google receives your IP address, the time, the language and technical details. Neither of them receives anything about your invoices.
       </p>
       <p>
         <strong>AI programs:</strong> you can let AI programs on your computer use the app (MCP server). This is off until you turn it on, works only from your own computer and needs a key that the app shows you. A connected program can have files checked and invoices created. It
@@ -376,9 +373,7 @@ function PrivacyDe() {
         aber nichts über deine Rechnungen.
       </p>
       <p>
-        <strong>Laden von Updates:</strong> Gibt es eine neue Version, holt die App unter Windows und Linux zuerst deren Beschreibung und dann das Update selbst von GitHub. Mit der Anfrage nach der Beschreibung sendet sie auch eine Zufallszahl, die sie beim ersten Mal erzeugt hat. Die Zahl
-        gehört zur verwendeten Update-Software electron-updater, damit ein Update zuerst nur einem Teil der Nutzer angeboten werden kann. Wir nutzen das nicht und erhalten die Zahl nicht. Sie enthält nichts über dich oder deinen Computer, bleibt aber gleich, sodass GitHub Anfragen derselben
-        Installation wiedererkennen könnte. Sie steht in der Datei <code>.updaterId</code> im Datenordner der App, bis du sie löschst; bei Bedarf erzeugt die App dann eine neue.
+        <strong>Laden von Updates:</strong> Gibt es eine neue Version, holt die App unter Windows und Linux zuerst deren Beschreibung und dann das Update selbst von GitHub. Die verwendete Update-Software electron-updater legt außerdem eine Zufallszahl in der Datei <code>.updaterId</code> im Datenordner der App ab. Sie enthält nichts über dich und bleibt in Versionen nach 0.1.0 auf deinem Computer.
       </p>
       <p>
         Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist, dass die App aktuell und sicher bleibt. Empfänger ist GitHub, Inc., 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA, zertifiziert nach dem EU-U.S. Data Privacy Framework. Wie lange GitHub
@@ -389,8 +384,8 @@ function PrivacyDe() {
         (auf Englisch). Auch wenn du die App über diese Website herunterlädst oder einem anderen Link zu GitHub folgst, verbindet sich dein Browser mit GitHub.
       </p>
       <p>
-        <strong>Wörterbuch für die Rechtschreibung:</strong> Fehlt beim Start unter Windows oder Linux ein Wörterbuch für die Sprache deines Systems, lädt die App es von Google (<code>redirector.gvt1.com</code>). Das macht Electron, die Software, auf der die App aufbaut, von selbst. Google erhält dabei deine
-        IP-Adresse, den Zeitpunkt, die Sprache und technische Angaben, aber nichts über deine Rechnungen. Das Wörterbuch bleibt im Datenordner der App, deshalb passiert das normalerweise nur einmal.
+        <strong>Wenn du noch Version 0.1.0</strong> unter Windows oder Linux benutzt, macht die App zwei Dinge mehr als spätere Versionen. Mit der Anfrage nach der Beschreibung eines Updates sendet sie GitHub die Zufallszahl aus <code>.updaterId</code>. Die Zahl bleibt gleich, sodass GitHub Anfragen derselben
+        Installation wiedererkennen könnte. Und fehlt beim Start ein Wörterbuch für die Sprache deines Systems, lädt sie es von Google (<code>redirector.gvt1.com</code>). Google erhält dabei deine IP-Adresse, den Zeitpunkt, die Sprache und technische Angaben. Über deine Rechnungen erfahren beide nichts.
       </p>
       <p>
         <strong>KI-Programme:</strong> Du kannst KI-Programmen auf deinem Computer erlauben, die App zu benutzen (MCP-Server). Das ist ausgeschaltet, bis du es einschaltest, funktioniert nur vom eigenen Computer aus und braucht einen Schlüssel, den dir die App zeigt. Ein verbundenes Programm
