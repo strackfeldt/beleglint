@@ -73,8 +73,9 @@ export const banner = (v: InvoiceView, { logo, footerText }: Design, engine: Eng
       ],
     },
   ])
+  // The number before the name: a long name is cut.
   const line = (footer: string): Block =>
-    stack([...(footer ? [text(footer, { size: 7.5, ink: "muted" }), space(5)] : []), row(12, { block: text([name, v.title].filter(Boolean).join(", "), { size: 7.5, ink: "muted", cut: true }) }, { width: 90, block: { type: "pageNumber", size: 7.5, ink: "muted", align: "right" } })])
+    stack([...(footer ? [text(footer, { size: 7.5, ink: "muted" }), space(5)] : []), row(12, { block: text([v.title, name].filter(Boolean).join(", "), { size: 7.5, ink: "muted", cut: true }) }, { width: 90, block: { type: "pageNumber", size: 7.5, ink: "muted", align: "right" } })])
   return {
     left: LEFT,
     width: WIDTH,

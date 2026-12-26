@@ -82,7 +82,8 @@ export const letter = (v: InvoiceView, { logo, footerText }: Design, engine: Eng
   ])
 
   const mark = (y: number, length: number) => ({ on: "first", x: mm(5), width: mm(length), top: mm(y), block: { type: "rule", ink: "muted", thickness: 0.4 } }) as const
-  const pageLine = row(12, { block: text([name, v.title].filter(Boolean).join(", "), { size: 7.5, ink: "muted", cut: true }) }, { width: 90, block: { type: "pageNumber", size: 7.5, ink: "muted", align: "right" } })
+  // The number first: a long name is cut.
+  const pageLine = row(12, { block: text([v.title, name].filter(Boolean).join(", "), { size: 7.5, ink: "muted", cut: true }) }, { width: 90, block: { type: "pageNumber", size: 7.5, ink: "muted", align: "right" } })
   return {
     left: LEFT,
     width: WIDTH,

@@ -48,6 +48,12 @@ describe.each(LAYOUTS)("the layout %s", (layout) => {
     }
   })
 
+  it("has the number of the invoice on every page, however long the name of the seller is", async () => {
+    const pages = await drawn(await cii(withLines(80, { seller: { ...minimal.seller, name: "Very Long Company Name ".repeat(12).trim() } })), layout)
+    expect(pages.length).toBeGreaterThan(1)
+    for (const page of pages.slice(1)) expect(page.some((p) => p.text.includes(minimal.number) && p.text.endsWith("…"))).toBe(true)
+  })
+
   it("shows every value of the XML, whatever the settings", async () => {
     const random = Array.from({ length: 40 }, (_, i) => (i % 2 ? randomInvoice(i) : randomCoreInvoice(i)))
     for (const [i, input] of [full, card, core, cash, directDebit, ...random].entries()) {
