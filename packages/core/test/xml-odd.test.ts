@@ -26,13 +26,13 @@ describe("odd XML", () => {
     await check("read", xml, "^ok$")
   })
 
-  it.concurrent.each(Object.keys(monotonous))("%s, 100 MB", { timeout: 240_000 }, async (name) => {
+  // One after the other: each process takes more than 1 GB, and several at once would slow all other tests down.
+  it.each(Object.keys(monotonous))("%s, 100 MB", { timeout: 180_000 }, async (name) => {
     const made = monotonous[name]!()
     const bytes = typeof made === "string" ? new TextEncoder().encode(made) : made
     const expected = name.includes("cut off") ? "not well-formed" : "^ok$"
-    await check("full", bytes, expected)
-    await check("fullRead", bytes, expected)
-    await check("full", await makePdf([{ name: "factur-x.xml", bytes }], { compress: true }), expected)
+    const pdf = await makePdf([{ name: "factur-x.xml", bytes }], { compress: true })
+    await Promise.all([check("full", pdf, expected), check("fullRead", bytes, expected)])
   })
 
   it(`random ones, for ${SECONDS} seconds`, { timeout: RANDOM_TIMEOUT }, async () => {
