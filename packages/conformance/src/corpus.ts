@@ -189,3 +189,53 @@ export const manyRates = async (): Promise<CorpusItem[]> => {
   }
   return items
 }
+
+const DISCOUNT = "#SKONTO#TAGE=14#PROZENT=2.00#"
+/** Many lines about a cash discount, attachments and payments, of which one is wrong, or as another one. */
+export const manyOfAKind = async (): Promise<CorpusItem[]> => {
+  const items: CorpusItem[] = []
+  const lines = Array.from({ length: 12 }, () => DISCOUNT)
+  const terms: Readonly<Record<string, string>> = {
+    valid: `${lines.join("\n")}\n`,
+    "crlf": `${lines.join("&#13;\n")}&#13;\n`,
+    "blank-lines": `${lines.join(" \n\n  ")}\n`,
+    "text-between": `Zahlbar sofort\n${lines.join("\noder\n")}\n`,
+    "text-at-the-end": `${lines.join("\n")}\nZahlbar sofort`,
+    "no-line-break-at-the-end": lines.join("\n"),
+    "only-carriage-returns": `${lines.join("&#13;")}&#13;`,
+    "first-wrong": `#SKONTO#\n${lines.join("\n")}\n`,
+    "last-wrong": `${lines.join("\n")}\n#SKONTO#TAGE=14#PROZENT=2.0#\n`,
+    "two-in-a-line": `${lines.join("\n")}${DISCOUNT}\n`,
+  }
+  const same = (i: number, last: string) => (i === 11 ? last : `Anlage ${i}.csv`)
+  const files: Readonly<Record<string, (i: number) => string>> = { different: (i) => same(i, "Anlage 11.csv"), "one-twice": (i) => same(i, "Anlage 3.csv"), "case-differs": (i) => same(i, "anlage 3.csv") }
+  for (const syntax of ["ubl", "cii"] as const) {
+    const create = async (attachment: (i: number) => string) =>
+      (
+        await createInvoice(
+          {
+            number: "RE-1",
+            issueDate: "2026-12-22",
+            dueDate: "2027-01-05",
+            buyerReference: "04011000-12345-34",
+            seller: party("Muster GmbH"),
+            buyer: party("Beispiel AG"),
+            payment: { method: "transfer", iban: "DE02120300000000202051", reference: "RE-1" },
+            paymentTerms: "TERMS",
+            attachments: Array.from({ length: 12 }, (_, i) => ({ id: `A${i}`, filename: `${i}.csv`, mimeType: "text/csv", content: new Uint8Array([65]) })),
+            lines: [{ name: "Leistung", quantity: 1, unit: "HUR", unitPrice: "95.55", vat: { category: "S", rate: 19 } }],
+          },
+          { syntax, validate: false },
+        )
+      ).xml.replace(/filename="(\d+)\.csv"/g, (_, i: string) => `filename="${attachment(+i)}"`)
+    const add = (name: string, xml: string) => items.push({ name: `many-of-a-kind/${name}.${syntax}.xml`, origin: "targeted", bytes: enc.encode(xml) })
+    const xml = await create(files["different"]!)
+    for (const [name, text] of Object.entries(terms)) add(`terms-${name}`, xml.replace("TERMS", () => text))
+    for (const [name, attachment] of Object.entries(files)) add(`attachments-${name}`, (await create(attachment)).replace("TERMS", () => terms["valid"]!))
+    if (syntax === "cii") continue
+    const payments = (last: string) => xml.replace("TERMS", () => terms["valid"]!).replace(/<cac:PaymentMeans>[^]*?<\/cac:PaymentMeans>/, (means) => Array.from({ length: 12 }, (_, i) => (i === 11 ? means.replace("RE-1", last) : means)).join(""))
+    add("payments-same", payments("RE-1"))
+    add("payments-one-different", payments("RE-2"))
+  }
+  return items
+}

@@ -1,16 +1,21 @@
 // The packages that are compared, each as a function that says whether an invoice is valid.
 // The others are pinned to exact versions in package.json. To compare with a newer one, change it there.
 
+import { pathToFileURL } from "node:url"
+
 type Validate = (invoice: Uint8Array) => Promise<boolean>
+
+/** On Windows, `C:` would be read as the scheme of a URL. */
+const urlOf = (path: string) => pathToFileURL(path).href
 
 export const VALIDATORS = {
   beleglint: async (): Promise<Validate> => {
-    const { validate } = await import(process.env.BELEGLINT ?? "beleglint")
+    const { validate } = await import(process.env.BELEGLINT ? urlOf(process.env.BELEGLINT) : "beleglint")
     return async (invoice) => (await validate(invoice)).valid
   },
   /** An older build of beleglint. */
   before: async (): Promise<Validate> => {
-    const { validate } = await import(process.env.BEFORE!)
+    const { validate } = await import(urlOf(process.env.BEFORE!))
     return async (invoice) => (await validate(invoice)).valid
   },
   attestwire: async (): Promise<Validate> => {

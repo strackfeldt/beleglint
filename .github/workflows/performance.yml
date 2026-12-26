@@ -50,7 +50,7 @@ jobs:
             labelled=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels --jq 'any(.labels[]; .name == "accept-slower")')
           else
             released=$(npm view beleglint time --json | jq -r --arg v "$(npm view beleglint version)" '.[$v]')
-            labelled=$(gh pr list --repo "$GITHUB_REPOSITORY" --state merged --search "label:accept-slower merged:>$released" --json number --jq 'length > 0')
+            labelled=$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --state merged --search "label:accept-slower merged:>$released" --json number --jq 'length > 0')
           fi
           echo "ACCEPT_SLOWER=$labelled" | tee -a "$GITHUB_ENV"
       - run: pnpm --filter @beleglint/perf perf --before "$BEFORE_BUILD"
