@@ -125,7 +125,8 @@ export const checkTrueType = ({ view, tables, glyphs }: TrueType) => {
   if (view.getUint32(head.offset + 12) !== 0x5f0f3cf5) throw new Error("the head table is damaged")
   const long = view.getInt16(head.offset + 50) === 1
   if (loca.length < (glyphs + 1) * (long ? 4 : 2)) throw new Error("the loca table is too short")
-  if (hmtx.length < view.getUint16(tables.get("hhea")!.offset + 34) * 4) throw new Error("the hmtx table is too short")
+  const metrics = view.getUint16(tables.get("hhea")!.offset + 34)
+  if (!metrics || metrics > glyphs || hmtx.length < metrics * 4 + (glyphs - metrics) * 2) throw new Error("the hmtx table is too short")
   const post = tables.get("post")
   if (post) {
     const version = view.getUint32(post.offset)
@@ -223,7 +224,9 @@ const readCff = (bytes: Uint8Array, visit: Visit): Cff => {
     while (i < b.length) {
       const c = next()
       if (c <= 21) {
-        entries.set(c === 12 ? 1200 + next() : c, operands)
+        const key = c === 12 ? 1200 + next() : c
+        if (entries.has(key)) throw new Error("bad CFF dictionary")
+        entries.set(key, operands)
         operands = []
       } else if (c === 28) operands.push(((next() << 24) | (next() << 16)) >> 16)
       else if (c === 29) operands.push((next() << 24) | (next() << 16) | (next() << 8) | next())
@@ -241,11 +244,13 @@ const readCff = (bytes: Uint8Array, visit: Visit): Cff => {
         }
         if (!s || !Number.isFinite(Number(s))) throw new Error("bad CFF number")
         operands.push(Number(s))
-      } else if (c <= 246) operands.push(c - 139)
+      } else if (c < 32) throw new Error("bad CFF dictionary")
+      else if (c <= 246) operands.push(c - 139)
       else if (c <= 250) operands.push((c - 247) * 256 + next() + 108)
       else if (c < 255) operands.push(-(c - 251) * 256 - next() - 108)
       else throw new Error("bad CFF dictionary")
     }
+    if (operands.length) throw new Error("bad CFF dictionary")
     return entries
   }
 
