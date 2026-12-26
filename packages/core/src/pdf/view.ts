@@ -194,7 +194,7 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
   const unit = (code: string) => t.units[code] ?? code
   const isOne = (s: string) => decimal(s) === "1"
   /** A number of units, such as "1 day" or "12 h". */
-  const counted = (value: string, code: string) => [short(value), (isOne(value) && t.one[code]) || unit(code)].filter(Boolean).join(" ")
+  const counted = (value: string, code: string) => [short(value), (isOne(value.replace("-", "")) && t.one[code]) || unit(code)].filter(Boolean).join(" ")
   const identified = (e: Element) => {
     const [value, scheme] = [r.value(e), r.attribute(e, "schemeID")]
     return scheme && scheme !== "EM" ? `${value} (${scheme === "0088" ? "GLN" : scheme === "0060" ? "D-U-N-S" : scheme === "0204" ? "Leitweg-ID" : scheme === "0160" ? "GTIN" : scheme})` : value

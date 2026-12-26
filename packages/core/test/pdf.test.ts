@@ -995,6 +995,8 @@ describe("createInvoicePdf()", () => {
     expect(line(basis("1", "DAY"))).toEqual(["95.00\nper 1 day", "Unit price (AAK): 120.00 per 1 day"])
     expect(line(basis("1", "DAY"), "de")).toEqual(["95,00\nje 1 Tag", "Einzelpreis (AAK): 120,00 je 1 Tag"])
     expect(line(basis("2", "DAY"))).toEqual(["95.00\nper 2 days", "Unit price (AAK): 120.00 per 2 days"])
+    const billed = (quantity: string, language: "de" | "en") => viewOf(parseXmlDocument(xml.replace(/<ram:BilledQuantity[^]*?<\/ram:BilledQuantity>/, `<ram:BilledQuantity unitCode="DAY">${quantity}</ram:BilledQuantity>`)), language).lines[0]!.quantity
+    expect([billed("1.0", "en"), billed("-1", "en"), billed("-1", "de"), billed("-2", "en")]).toEqual(["1 day", "−1 day", "−1 Tag", "−2 days"])
     expect(line(basis("1", "XYZ"))).toEqual(["95.00\nper 1 XYZ", "Unit price (AAK): 120.00 per 1 XYZ"])
   })
 
