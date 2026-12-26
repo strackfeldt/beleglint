@@ -1,7 +1,7 @@
 // XML Schema validation with libxml2: the reference for what is valid, and the only source of messages.
 import { ParseOption, XmlBufferInputProvider, XmlDocument, XmlParseError, XmlValidateError, XsdValidator, xmlRegisterInputProvider } from "libxml2-wasm"
 import * as internals from "libxml2-wasm/lib/libxml2.mjs"
-import { isAnyURI, trim } from "./fast/text.ts"
+import { isAboutValue, isAnyURI, trim } from "./fast/text.ts"
 import type { Document, Element, Node } from "./dom.ts"
 import { UnreadableError } from "./input.ts"
 import type { XsdStep } from "./types.ts"
@@ -51,6 +51,7 @@ const isDateOfType = (value: string, type: string): boolean => {
 }
 /** Whether KoSIT's validator accepts the value that an error is about. `known` has the dates of the document so far. */
 const isMistaken = (message: string, known: Map<string, boolean>): boolean => {
+  if (!isAboutValue(message)) return false
   const uri = URI_ERROR.exec(message)
   if (uri) return isAnyURI(uri[1]!)
   const [, value, type] = DATE_ERROR.exec(message) ?? []

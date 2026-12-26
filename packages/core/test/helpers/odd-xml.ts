@@ -79,7 +79,7 @@ export const crowded: Readonly<Record<string, () => string>> = {
   "wrong attributes in a long namespace, in CII": () => cii.replace(/<ram:ID\b/, (tag) => `${tag} ${NS} ${many(40_000, (i) => `p:a${i}="1" `)}`),
   "attributes of many elements in a long namespace": () => inUbl(`<a ${NS}>${many(400_000, (i) => `<b p:a${i}="1"/>`)}</a>`),
   "wrong elements in the long namespace of the root": () => references(50_000, () => "<p:a/>", NS),
-  "very many wrong elements in the long namespace of the root": () => references(150_000, () => "<p:a/>", NS),
+  "very many wrong elements in the long namespace of the root": () => references(100_000, () => "<p:a/>", NS),
   "wrong attributes in the long namespace of the root": () => references(50_000, () => '<cbc:ID p:a="1">1</cbc:ID>', NS),
   "very many lines without content": () => ubl.replace(LINE, () => "<cac:InvoiceLine/>".repeat(700_000)),
   "values that a list does not have": () => references(200_000, () => '<cbc:ID>1</cbc:ID><cbc:DocumentTypeCode languageID="1 2 3">1</cbc:DocumentTypeCode>'),

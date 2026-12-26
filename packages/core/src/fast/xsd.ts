@@ -5,7 +5,7 @@
 // missing here costs time, never correctness; what must not happen is accepting something invalid. Checks are therefore stricter than
 // the specification wherever that keeps them simple (no surrounding white space, no time zones, ...).
 import type { XsdStep } from "../types.ts"
-import { isAnyURI, normalizeSpace } from "./text.ts"
+import { isAboutValue, isAnyURI, normalizeSpace } from "./text.ts"
 import { CDATA, nameId, NOT_BLANK, parseTree, TEXTS, workOn, type Tree } from "./tree.ts"
 
 const XSD = "http://www.w3.org/2001/XMLSchema"
@@ -436,6 +436,7 @@ export interface FastSchema {
 
 /** The element or attribute and the value that an error of libxml2 is about. Messages differ in the white space of values. */
 export const valueOfError = (message: string): string | undefined => {
+  if (!isAboutValue(message)) return undefined
   const m = /^(Element '[^']*'(?:, attribute '[^']*')?: )'([^]*)' is not a valid value of /.exec(message)
   return m ? m[1]! + normalizeSpace(m[2]!) : undefined
 }
