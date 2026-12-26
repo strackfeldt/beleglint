@@ -543,7 +543,7 @@ describe("usage", () => {
   it.each([
     [["read"], "no file given"],
     [["read", "a.xml", "b.xml"], '"read" takes one file'],
-    [["read", "--syntax", "ubl", "a.xml"], "Unknown option '--syntax'"],
+    [["read", "--syntax", "ubl", "a.xml"], '--syntax is only for create, not for "read"\n'],
     [["create", "a.json"], "--syntax is missing; use ubl, cii, or pdf"],
     [["create", "--syntax", "xml", "a.json"], '--syntax must be ubl, cii, or pdf, not "xml"'],
     [["create", "--syntax", "pdf", "a.json"], "a PDF needs pages; use --language de or en to have them drawn, or --pages with a PDF of the invoice"],
@@ -554,6 +554,11 @@ describe("usage", () => {
     [["convert", "--to", "pdf", "--language", "de", "--peppol", "rules", "a.xml"], '--peppol is only for checking, not for "convert"; use it without a command: beleglint --peppol … <file>'],
     [["create", "--download", "--syntax", "cii", "a.json"], '--download is only for checking, not for "create"'],
     [["read", "--unknown", "a.xml"], "Unknown option '--unknown'"],
+    [["create", "--to", "pdf", "a.json"], '--to is only for convert, not for "create"; use --syntax here'],
+    [["convert", "--syntax", "pdf", "a.xml"], '--syntax is only for create, not for "convert"; use --to here'],
+    [["read", "--language", "de", "a.xml"], '--language is only for create and convert, not for "read"\n'],
+    [["create", "--max-tags", "5", "--syntax", "ubl", "a.json"], '--max-tags is only for read and convert, not for "create"\n'],
+    [["read", "--o", "a.json", "a.xml"], "Unknown option '--o'"],
     [["convert", "--to", "pdf", "--pages", "-", "a.xml"], "--pages must be a PDF file"],
     [["create", "--syntax", "ubl", "--profile", "basic", "a.json"], '--profile must be xrechnung or en16931, not "basic"'],
     [["convert", "a.xml"], "--to is missing; use ubl, cii, or pdf"],
@@ -570,6 +575,7 @@ describe("usage", () => {
     expect(await of("--peppol", "rules", "--pages", "a.pdf", "a.xml")).toBe("beleglint: --pages is only for create and convert; the command must be the first word: beleglint create … <file>")
     expect(await of("--json", "convert", "--to", "pdf", "a.xml")).toBe("beleglint: --to is only for convert; the command must be the first word: beleglint convert … <file>")
     expect(await of("-o", "a.json", "a.xml")).toMatch(/^beleglint: -o is only for read, create and convert; .* beleglint read … <file>$/)
+    expect(await of("--o", "a.json", "a.xml")).toMatch(/^beleglint: Unknown option '--o'/)
     expect(await of("--unknown", "a.xml")).toMatch(/^beleglint: Unknown option '--unknown'/)
   })
 

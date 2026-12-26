@@ -75,15 +75,21 @@ export const usageError = (message: string, command = "") => {
   return 2
 }
 
-const CHECKING = ["rule-set", "date", "peppol", "download"]
-const COMMANDS: Readonly<Record<string, string>> = { output: "read, create and convert", o: "read, create and convert", force: "read, create and convert", syntax: "create", to: "convert", "allow-differences": "convert", profile: "create and convert", language: "create and convert", pages: "create and convert" }
+const CHECKING = ["--rule-set", "--date", "--peppol", "--download"]
+const [ALL, WRITING] = ["read, create and convert", "create and convert"]
+const COMMANDS: Readonly<Record<string, string>> = { "--output": ALL, "-o": ALL, "--force": ALL, "--syntax": "create", "--to": "convert", "--allow-differences": "convert", "--max-tags": "read and convert", "--profile": WRITING, "--language": WRITING, "--pages": WRITING }
+/** The option that chooses the format has another name in each command. */
+const FORMAT: Readonly<Record<string, string>> = { create: "--syntax", convert: "--to" }
 /** What parseArgs found wrong. An option that exists elsewhere gets a hint. @param command if there is one */
 export const optionError = (e: unknown, command?: string): string => {
   const { message } = e as Error
-  const [, option, name = ""] = /^Unknown option '(--?([\w-]+))'/.exec(message) ?? []
-  if (command !== undefined && CHECKING.includes(name)) return `${option} is only for checking, not for "${command}"; use it without a command: beleglint ${option} … <file>`
-  if (command === undefined && Object.hasOwn(COMMANDS, name)) return `${option} is only for ${COMMANDS[name]}; the command must be the first word: beleglint ${COMMANDS[name]!.split(/,? /)[0]} … <file>`
-  return message
+  const option = /^Unknown option '(--?[\w-]+)'/.exec(message)?.[1] ?? ""
+  if (command !== undefined && CHECKING.includes(option)) return `${option} is only for checking, not for "${command}"; use it without a command: beleglint ${option} … <file>`
+  if (!Object.hasOwn(COMMANDS, option)) return message
+  const owners = COMMANDS[option]!
+  if (command === undefined) return `${option} is only for ${owners}; the command must be the first word: beleglint ${owners.split(/,? /)[0]} … <file>`
+  const format = Object.values(FORMAT).includes(option) ? FORMAT[command] : undefined
+  return `${option} is only for ${owners}, not for "${command}"${format ? `; use ${format} here` : ""}`
 }
 
 export const maxTagsError = (value: unknown) => (value === undefined || /^[1-9]\d*$/.test(String(value)) ? undefined : `"${String(value)}" is not a number like 3000000`)
