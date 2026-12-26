@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
 import { unstable_startWorker } from "wrangler"
+import { limits } from "../../../packages/core/scripts/limits.mjs"
 
 const fixture = (name) => readFileSync(join(import.meta.dirname, "../../../packages/core/test/fixtures", name), "utf8")
 const start = (options) => unstable_startWorker({ config: join(import.meta.dirname, "../wrangler.jsonc"), ...options, dev: { server: { port: 0 }, watch: false, logLevel: "warn" } })
@@ -65,6 +66,15 @@ try {
   const created = await worker.fetch("http://example.com/", { method: "POST", body: JSON.stringify(invoice) })
   assert.deepEqual(await created.json(), { due: "1356.60", valid: [true, true] })
   console.log("ok createInvoice: UBL and CII")
+
+  // Limits, each with a document over it as the first one that a Worker sees.
+  for (const [name, [, expected]] of Object.entries(limits)) {
+    await worker.dispose()
+    worker = await start({ entrypoint: join(import.meta.dirname, "limits-worker.ts") })
+    const res = await worker.fetch(`http://example.com/?${new URLSearchParams({ name })}`, { method: "POST", body: fixture("en16931.ubl.xml") })
+    assert.equal((await res.text()).slice(0, 1000), expected, name)
+  }
+  console.log(`ok limits: ${Object.keys(limits).join(", ")}`)
 } catch (error) {
   console.error(error)
   failed = true

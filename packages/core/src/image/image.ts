@@ -7,8 +7,8 @@ import type { Ast } from "../fast/parse.ts"
 import { attributeValue } from "../fast/tree.ts"
 import type { CheckInfo, ParticleInfo, SchemaSource, TypeInfo } from "../fast/xsd.ts"
 import type { UserFunction } from "../fast/xpath.ts"
-import { readMessage, scoped, type CompiledAssert, type CompiledPattern, type CompiledRule, type CompiledSchematron, type Flag, type Scoped } from "../schematron/compile.ts"
-import { nativeFunction, type CompiledFunctions, type NativeFunction } from "../schematron/functions.ts"
+import { readMessage, scoped, type CompiledAssert, type CompiledPattern, type CompiledRule, type CompiledSchematron, type Flag, type Scoped } from "../schematron/schema.ts"
+import { nativeFunction, type CompiledFunctions, type NativeFunction } from "../schematron/native.ts"
 import { Scope, type Let } from "../schematron/lets.ts"
 import { patternToSelect } from "../schematron/match.ts"
 import { checksum } from "../checksum.ts"
@@ -178,7 +178,7 @@ export const openSchematron = (image: SchematronImage, read: (path: string) => s
       ast: () => reader.read(code),
       globals,
       locals,
-      tests: { count: asserts.length, isReport: (i) => asserts[i]![2] === 1, ast: (i) => reader.readTest(asserts[i]![4]), needs: (i) => reader.needs(asserts[i]![4]) },
+      tests: { count: asserts.length, isReport: (i) => asserts[i]![2] === 1, ast: (i) => reader.readTest(asserts[i]![4]), needs: (i, f) => reader.needs(asserts[i]![4], f) },
     }
     const rule: CompiledRule = {
       get context() {

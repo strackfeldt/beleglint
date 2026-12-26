@@ -357,6 +357,19 @@ describe("manifest.json", () => {
     }
   })
 
+  // selectRuleSet does not even evaluate the expressions of another syntax.
+  it("has only expressions that begin with the document element of their syntax", () => {
+    const roots: Record<string, [string, string]> = {
+      "ubl-invoice": ["urn:oasis:names:specification:ubl:schema:xsd:Invoice-2", "Invoice"],
+      "ubl-creditnote": ["urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2", "CreditNote"],
+      cii: ["urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100", "CrossIndustryInvoice"],
+    }
+    for (const { syntax, match } of readManifest(read())!.ruleSets) {
+      const [, prefix, local] = /^exists\(\/(\w+):(\w+)[[/][^|]*\)$/.exec(match.xpath) ?? []
+      expect([match.namespaces[prefix!], local]).toEqual(roots[syntax])
+    }
+  })
+
   it("has a JSON Schema that says as much", () => {
     const { schema, definitions } = Schema.toJsonSchemaDocument(ManifestSchema)
     const text = JSON.stringify([schema, definitions])
@@ -416,6 +429,13 @@ describe("custom rule sets", () => {
     expect(r.findings.find((f) => f.ruleId === "ATTR-01")?.message).toBe("attr EUR")
     // every other currencyID attribute falls through to the second rule
     expect(ids.filter((i) => i === "ATTR-02").length).toBeGreaterThan(1)
+  })
+
+  it("are found by their expression, whatever syntax they name", async () => {
+    const official = readManifest(JSON.parse(readFileSync(new URL("../../rules/manifest.json", import.meta.url), "utf8")))!.ruleSets.find((r) => r.id === "en16931-ubl-invoice")!
+    const own = customRuleSet({ id: official.id, syntax: "cii", match: official.match, schematron: { "own.sch": sch.replace("le $max", "lt 0") } })
+    const r = await createValidator({ customRuleSets: [own] }).validate(en)
+    expect(r.findings.map((f) => f.ruleId)).toContain("ACME-01")
   })
 
   // Expressions here are the user's, so they get all of XPath, not the part that the shipped rules use.

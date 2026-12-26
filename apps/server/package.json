@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "description": "Check and create e-invoices over HTTP, on your own server.",
-  "homepage": "https://beleglint.vercel.app/docs/server",
+  "homepage": "https://beleglint.tstr.app/docs/server",
   "license": "MIT",
   "type": "module",
   "engines": {

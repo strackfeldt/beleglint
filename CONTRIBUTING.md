@@ -25,7 +25,17 @@ pnpm --filter @beleglint/desktop dev                     # desktop app
 node packages/rules/scripts/sync.ts --corpus             # test corpus
 pnpm --filter @beleglint/perf perf                       # needs a build
 cd packages/conformance && node --conditions=source src/cli.ts   # needs Java 21 for KoSIT
+cd packages/conformance && node --conditions=source src/peppol.ts   # the same for Peppol, downloads its rules
 ```
+
+## Performance
+
+CI measures every pull request against its base, and `main` against the last release, in turns on the same machine. The
+check fails if validation has clearly become more than 10 % slower. To see it here, build the older version elsewhere and
+run `pnpm --filter @beleglint/perf perf --alone --before <its packages/core/dist/index.js>`.
+
+If a change is worth being slower, say why in the pull request, add the label `accept-slower` and run the job again. It
+then only reports the difference. On `main`, that holds until the next release. The limits stay as they are.
 
 ## Conformance
 
@@ -62,6 +72,12 @@ rules, run with Saxon ([`zugferd.ts`](packages/conformance/src/zugferd.ts)); do 
 these profiles must fail in some invoice, unless [`impossible.ts`](packages/conformance/src/impossible.ts) derives from the
 XML Schema that it cannot. For a new rule that never fails, add an invoice to
 [`zugferd-cases.ts`](packages/conformance/src/gen/zugferd-cases.ts).
+
+OpenPeppol's terms apply to its rules. They and their texts must not get into the repository,
+the packages, the documentation or test fixtures; tests in `packages/core` use made-up rules.
+[`peppol.ts`](packages/conformance/src/peppol.ts) downloads the real ones into a cache that Git ignores and compares
+them with OpenPeppol's unit tests and with SchXslt and Saxon. For a new version, add it to `PEPPOL_VERSIONS` in
+[`peppol-rules.ts`](packages/core/src/peppol-rules.ts) and run the comparison, which says what else to change.
 
 The rule files stay unmodified. Where KoSIT's build of a rule differs from the published file, beleglint
 follows KoSIT; the few corrections are listed in [`errata.ts`](packages/core/src/schematron/errata.ts).

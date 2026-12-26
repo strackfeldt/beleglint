@@ -5,12 +5,14 @@ import { checksum } from "./checksum.ts"
 import { schemaLocations } from "./fast/xsd.ts"
 import { readImage, type Image } from "./image/image.ts"
 import { parseInputAsync, UnreadableError } from "./input.ts"
+import { fontoxpath, libxml2, Missing, schematron, withMissing, xmlParser } from "./lazy.ts"
 import { MAX_PROBLEMS, shorten } from "./limited.ts"
-import { fontoxpath, libxml2, Missing, withMissing, xmlParser } from "./lazy.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
+import { missingOfficial, ownSteps, withOfficialSteps } from "./official-steps.ts"
 import { isShippedStep } from "./shipped.ts"
 import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet, whyNone, type UnclearMatch } from "./select.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, ValidateOptions } from "./types.ts"
+import { noteFor } from "./unsupported.ts"
 
 /** An expected failure, to be thrown as the error class of that name. */
 export class Failure extends Error {
@@ -49,13 +51,19 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     })
     return loading
   }
-  const ruleSets = async () => [...(await getManifest()).ruleSets, ...custom.map((c) => c.ruleSet)]
+  /** The user's rule sets as they are used, in the order of `custom`. */
+  let own: ReadonlyArray<RuleSet> | undefined
+  const ownRuleSets = async () => {
+    const official = (await getManifest()).ruleSets
+    return (own ??= custom.map((c) => withOfficialSteps(c.ruleSet, official)))
+  }
+  const ruleSets = async () => [...(await getManifest()).ruleSets, ...(await ownRuleSets())]
 
   /** Its files may differ from others of the same path, and it may be named like an official one. */
-  const customOf = (rs: RuleSet) => custom.find((c) => c.ruleSet === rs)
+  const customOf = (rs: RuleSet) => custom[own?.indexOf(rs) ?? -1]
   const isOwn = (rs: RuleSet) => customOf(rs) !== undefined
   /** To choose from: of two with the same name and version, the user's own comes first. */
-  const candidates = async () => [...custom.map((c) => c.ruleSet), ...(await getManifest()).ruleSets]
+  const candidates = async () => [...(await ownRuleSets()), ...(await getManifest()).ruleSets]
   const loadFile = async (rs: RuleSet, path: string): Promise<Uint8Array> => {
     const f = customOf(rs)?.files[path]
     if (f !== undefined) return typeof f === "string" ? new TextEncoder().encode(f) : f
@@ -67,6 +75,8 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
    * files are only for libxml2, which few documents need.
    */
   const loadRuleSet = async (rs: RuleSet): Promise<CompiledRuleSet> => {
+    const needed = missingOfficial(rs)
+    if (needed) throw new Failure("RuleFileError", `${ruleSetKey(rs)} needs the official rule set ${needed}, which the rules of this validator do not have, or not completely, so nothing was checked. Update beleglint and @beleglint/rules to versions that belong together`, { path: needed })
     const shared = await compiledSteps(rs)
     const loading = new Map<string, Promise<Uint8Array>>()
     const loaded = new Map<string, Uint8Array>()
@@ -120,7 +130,18 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
         return f
       },
     }
-    return using(rs, () => compileRuleSet(rs, files, images, shared), () => true)
+    const own = ownSteps(customOf(rs)?.ruleSet ?? rs)
+    const hasRules = (s: CompiledStep) => s.kind === "xsd" || s.schema.shipped || s.schema.patterns.some((p) => p.rules.some((r) => r.asserts.length > 0))
+    return using(rs, () => {
+      const compiled = compileRuleSet(rs, files, images, shared)
+      // Every file of an official rule set has rules. One of the user's may be there only for others to include.
+      for (const s of compiled.steps)
+        if (s.step.kind === "schematron" && customOf(rs)?.files[s.step.file] === undefined && !hasRules(s))
+          throw new SchematronCompileError(`${s.step.file} has no <assert> or <report> that would run`)
+      if (!compiled.steps.some((s) => own.includes(s.step) && hasRules(s)))
+        throw new SchematronCompileError("it checks nothing, so every document would pass: it has no XML Schema, and no <assert> or <report> that would run")
+      return compiled
+    }, () => true)
   }
 
   /** Run code that compiles parts of a rule set, reporting errors in the rules as such. */
@@ -153,11 +174,11 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     return loading
   }
 
-  const resolveRequested = (requested: string, all: ReadonlyArray<RuleSet>, date: string) => {
+  const resolveRequested = (requested: string, all: ReadonlyArray<RuleSet>, date: string, dateSource = "today") => {
     const exact = all.find((r) => ruleSetKey(r) === requested)
     if (exact) return { ruleSet: exact, reason: `requested ${requested}` }
     const picked = pickVersion(preferOwn(all.filter((r) => r.id === requested), date, isOwn), date)
-    if (picked) return { ruleSet: picked.ruleSet, reason: `requested ${requested}; version ${picked.ruleSet.version} ${picked.note}` }
+    if (picked) return { ruleSet: picked.ruleSet, reason: `requested ${requested}; version ${picked.ruleSet.version} ${picked.note} (${dateSource})` }
     throw new Failure("RuleSetNotFound", `unknown rule set "${requested}"`, { requested })
   }
 
@@ -178,7 +199,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     let unclear: ReadonlyArray<UnclearMatch> = []
     let chosen: { ruleSet: RuleSet; reason: string; selection: "auto" | "manual" }
     if (opts.ruleSet) {
-      chosen = { ...resolveRequested(opts.ruleSet, all, date), selection: "manual" }
+      chosen = { ...resolveRequested(opts.ruleSet, all, date, dateSource), selection: "manual" }
     } else {
       const sel = await withMissing(() => selectRuleSet(all, doc, date, dateSource, isOwn))
       unclear = sel.unclear ?? []
@@ -191,6 +212,8 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       }
       chosen = { ruleSet: sel.ruleSet, reason: sel.reason, selection: "auto" }
     }
+    const note = info.specificationId && noteFor(info.specificationId, chosen.ruleSet)
+    if (note) chosen.reason += `; ${note}`
 
     const c = await compiled(chosen.ruleSet)
     const run = await using(chosen.ruleSet, () => runRuleSet(c, bytes, doc, opts.schematronAfterXsdErrors ? { schematronAfterXsdErrors: true } : {})).catch((e: unknown) => {
@@ -224,6 +247,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     await using(ruleSet, () => {
       xmlParser.get()
       fontoxpath.get()
+      schematron.get()
       libxml2.get()
       for (const s of c.steps) if (s.kind === "xsd") void s.validator
     })

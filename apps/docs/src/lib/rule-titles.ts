@@ -303,4 +303,7 @@ export const ruleTitles: Record<string, string> = {
   "BR-FXEXT-CO-15": "total amount with VAT wrong",
   "BR-FXEXT-CO-16": "amount due for payment wrong",
   "BR-FXEXT-CO-32": "invoice line net amount does not match price and quantity",
+  // The messages of CEN are misleading here.
+  "UBL-SR-25": "delivery party without a name or with several",
+  "UBL-SR-59": "payee account without an ID or with several",
 }

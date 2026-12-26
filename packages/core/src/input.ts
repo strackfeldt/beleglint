@@ -7,7 +7,7 @@ import { Missing, xmlParser } from "./lazy.ts"
 import { shorten } from "./limited.ts"
 import { MAX_XML, maxTagsOf, TooManyTags, XmlLimitError } from "./xml-limits.ts"
 import type { Input } from "./types.ts"
-import { extractInvoiceFromPdf, isPdf } from "./pdf/extract.ts"
+import { isPdf } from "./pdf/is-pdf.ts"
 
 export { decodeXml } from "./encoding.ts"
 export type { Input } from "./types.ts"
@@ -54,6 +54,7 @@ export const parseInputAsync = async (input: Input, options: ParseOptions = {}):
   const bytes = toBytes(input)
   const maxTags = maxTagsOf(options)
   if (!isPdfInput(bytes)) return parseXml(bytes, "xml", undefined, typeof input === "string" ? input : undefined, maxTags)
+  const { extractInvoiceFromPdf } = await import("./pdf/extract.ts")
   const r = await extractInvoiceFromPdf(bytes)
   if (!r.ok) return r
   return parseXml(r.value.bytes, "pdf", r.value.name, undefined, maxTags)

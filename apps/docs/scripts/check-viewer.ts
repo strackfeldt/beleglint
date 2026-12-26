@@ -5,9 +5,10 @@ import { globSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { readInvoice, type ReadResult } from "beleglint/read"
 import { CREDIT_NOTE_CODES as CREATED_CREDIT_NOTES, INVOICE_CODES as CREATED_INVOICES } from "../../../packages/core/src/create/codes.ts"
+import { FACTORED as FACTORED_IN_PDF, WITHOUT_CLAIM as WITHOUT_CLAIM_IN_PDF } from "../../../packages/core/src/pdf/claims.ts"
 import { formats, iban, percentage, sameNumber } from "../src/components/viewer/format.ts"
 import { safeFileName, webAddress, withoutInvisible } from "../src/components/viewer/untrusted.ts"
-import { CREDIT_NOTE_CODES, INVOICE_CODES, paymentFacts } from "../src/components/viewer/payment.ts"
+import { CREDIT_NOTE_CODES, FACTORED, INVOICE_CODES, paymentFacts, WITHOUT_CLAIM } from "../src/components/viewer/payment.ts"
 import { kindOf, render, ruleUrl, termOf, text, textOf, unitOf } from "./render-viewer.ts"
 
 const root = join(import.meta.dirname, "..")
@@ -71,6 +72,8 @@ const { rules } = JSON.parse(readFileSync(join(root, "src/generated/rules.json")
 assert.deepEqual(rules.filter(({ id }) => ruleUrl(id, "en") !== `/rules/${id}` || ruleUrl(id, "de") !== `/de/rules/${id}`), [])
 assert.equal(ruleUrl("cvc-elt.1", "en"), undefined)
 assert.deepEqual([CREDIT_NOTE_CODES, INVOICE_CODES], [CREATED_CREDIT_NOTES, CREATED_INVOICES])
+// The viewer and a PDF drawn from the same invoice agree on who pays whom.
+assert.deepEqual([WITHOUT_CLAIM, FACTORED], [WITHOUT_CLAIM_IN_PDF, FACTORED_IN_PDF])
 
 // Values nobody expects, in a file someone wrote to do harm.
 const hostile: ReadResult = {

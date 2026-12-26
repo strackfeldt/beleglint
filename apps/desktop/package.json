@@ -4,7 +4,7 @@
   "version": "0.2.0",
   "private": true,
   "description": "Check and create e-invoices on your own computer, by hand or with an AI assistant.",
-  "homepage": "https://beleglint.vercel.app",
+  "homepage": "https://beleglint.tstr.app",
   "author": "strackfeldt",
   "license": "MIT",
   "type": "module",

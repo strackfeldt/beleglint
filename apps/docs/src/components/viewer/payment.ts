@@ -23,11 +23,11 @@ export const INVOICE_CODES = [
 /**
  * Types that claim no payment, such as a pro forma invoice, a valuation or a document for customs, or that do not say
  * clearly who pays, such as a commission note or the reversal of a debit. This list and the next one are the same as in
- * packages/core/src/pdf/view.ts, so that the viewer and a PDF of the same invoice agree.
+ * packages/core/src/pdf/claims.ts, so that the viewer and a PDF of the same invoice agree; scripts/check-viewer.ts compares them.
  */
-const WITHOUT_CLAIM = ["102", "130", "202", "203", "204", "325", "382", "456", "457", "458", "553", "751", "817", "870", "935"]
+export const WITHOUT_CLAIM = ["102", "130", "202", "203", "204", "325", "382", "456", "457", "458", "553", "751", "817", "870", "935"]
 /** Types whose claim was sold to someone else, who is named as the payee. */
-const FACTORED = ["393", "396", "472", "473", "501", "502"]
+export const FACTORED = ["393", "396", "472", "473", "501", "502"]
 
 /** The names of the elements on the way to an entry, without the ones that hold everything else. */
 export const placeOf = (location: string) =>

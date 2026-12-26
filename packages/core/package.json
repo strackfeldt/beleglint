@@ -23,7 +23,7 @@
     "invoice-validation",
     "invoice-generator"
   ],
-  "homepage": "https://beleglint.vercel.app",
+  "homepage": "https://beleglint.tstr.app",
   "bugs": {
     "url": "https://github.com/strackfeldt/beleglint/issues"
   },
@@ -65,6 +65,12 @@
       "source": "./src/pdf.ts",
       "types": "./dist/pdf.d.ts",
       "default": "./dist/pdf.js"
+    },
+    "./peppol": {
+      "source": "./src/peppol.ts",
+      "types": "./dist/peppol.d.ts",
+      "workerd": "./dist/workerd/peppol.js",
+      "default": "./dist/peppol.js"
     },
     "./effect": {
       "source": "./src/effect.ts",

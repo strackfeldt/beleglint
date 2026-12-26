@@ -15,15 +15,15 @@ broken.xml: invalid
 
   error BR-CO-16 at /ubl:Invoice[1]/cac:LegalMonetaryTotal[1]
     Amount due for payment (BT-115) = Invoice total amount with VAT (BT-112) -Paid amount (BT-113) +Rounding amount (BT-114).
-    https://beleglint.vercel.app/rules/BR-CO-16
+    https://beleglint.tstr.app/rules/BR-CO-16
 
   warning BR-CL-23 at /ubl:Invoice[1]/cac:InvoiceLine[1]/cbc:InvoicedQuantity[1]
     Unit code MUST be coded according to the UN/ECE Recommendation 20 with Rec 21 extension
-    https://beleglint.vercel.app/rules/BR-CL-23
+    https://beleglint.tstr.app/rules/BR-CL-23
 
   error BR-DE-15 at /ubl:Invoice[1]
     Das Element "Buyer reference" (BT-10) muss übermittelt werden.
-    https://beleglint.vercel.app/rules/BR-DE-15
+    https://beleglint.tstr.app/rules/BR-DE-15
 ```
 
 Die Ausgabe ist auf Englisch. Die Meldungen sind die offiziellen Texte: bei EN 16931 englisch, bei XRechnung meist deutsch. Jede Regel verlinkt auf ihre Seite in der Regelübersicht, die es auch [auf Deutsch](/de/rules) gibt. Geprüft wird auf deinem Rechner, die Rechnungen werden nirgendwohin gesendet.
@@ -47,6 +47,8 @@ Eine Datei, die sich nicht prüfen lässt, hält die anderen nicht auf.
 | `--rule-set <id[@version]>` | Diesen [Regelsatz](/de/docs/rule-sets) für alle Dateien verwenden, statt ihn je Rechnung zu wählen |
 | `--date <YYYY-MM-DD>` | Die an diesem Tag gültigen Regeln verwenden statt der am Rechnungsdatum gültigen |
 | `--max-tags <Zahl>` | [Rechnungen mit mehr Tags und Attributen](/de/docs/errors#große-rechnungen) als 1.500.000 prüfen |
+| `--peppol <Datei oder Verzeichnis>` | Ab Version 0.7.0: auch [Peppol](/de/docs/peppol)-Rechnungen prüfen, mit den Regeln von OpenPeppol aus dieser Datei oder diesem Verzeichnis |
+| `--download` | Mit `--peppol <Verzeichnis>`: diese Regeln vorher bei OpenPeppol herunterladen und dort speichern |
 | `-h`, `--help` | Hilfe anzeigen |
 | `-v`, `--version` | Version anzeigen |
 

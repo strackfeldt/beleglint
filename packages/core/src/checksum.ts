@@ -27,6 +27,7 @@ export const checksum = (bytes: Uint8Array): number => {
 export const checksumAt = (path: string, bytes: Uint8Array): number => (Math.imul(checksum(new TextEncoder().encode(path)), 0x9e3779b1) ^ checksum(bytes)) >>> 0
 
 export const matchKey = (match: RuleSet["match"]): string => JSON.stringify([match.xpath, match.namespaces])
+export const syntaxKey = ({ syntax, match }: Pick<RuleSet, "syntax" | "match">): string => JSON.stringify([syntax, match.xpath, match.namespaces])
 
 /** Equal for steps that are the same apart from their names. */
 export const stepKey = (step: RuleSet["steps"][number]): string =>

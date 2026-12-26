@@ -15,6 +15,7 @@ const times = (origins: ReadonlyArray<string>, kinds: ReadonlyArray<string>) => 
 /** The groups of a complete run, by reference. */
 export const KOSIT_GROUPS = [...times(["upstream", "retargeted", "generated", "mutated", "targeted", "names", "identifiers", "unusual", "created"], ["ubl", "cii"]), "malformed ubl", "malformed cii"]
 export const ZUGFERD_GROUPS = [...times(["upstream", "retargeted", "mutated", "identifiers", "unusual"], ["zugferd-minimum", "zugferd-basic-wl", "zugferd-basic", "zugferd-extended"]), ...times(["targeted"], ["zugferd-minimum", "zugferd-basic-wl", "zugferd-basic", "zugferd-extended"])]
+export const PEPPOL_GROUPS = times(["upstream", "retargeted", "unusual"], ["ubl"])
 
 /**
  * What is wrong with the groups of a complete run: each must be there and reach the rules, and the

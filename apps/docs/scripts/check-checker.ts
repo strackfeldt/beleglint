@@ -11,6 +11,7 @@ import { renewing } from "../src/components/checker/renewing.ts"
 import type { Response } from "../src/components/checker/validator.worker.ts"
 import { describeError } from "../src/components/checker/describe-error.ts"
 import { startValidator } from "../src/components/checker/start-validator.ts"
+import { text } from "../src/components/checker/text.ts"
 import { canVerify, OUTDATED, verifiedRules } from "../src/components/checker/verified-rules.ts"
 import { ruleFixes } from "../src/lib/rule-fixes.ts"
 
@@ -32,6 +33,16 @@ const swapped: RuleSource = { ...shipped, file: (path) => shipped.file(mixedUp ?
 const valid = await readFile(join(import.meta.dirname, "../public/samples/valid.xml"), "utf8")
 const { right, wrong } = ruleFixes["BR-DE-15"]!
 const invalid = valid.replace(right, () => wrong)
+
+// The website has no Peppol rules, and says where they are used. Other documents of Peppol have none at all.
+const billing = "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0"
+const refused = await createValidator({ rules: shipped }).validate(valid.replace(/(<cbc:CustomizationID>)[^<]*/, `$1${billing}`)).then(() => assert.fail("not refused"), describeError)
+assert.ok(refused.kind === "NoMatchingRuleSet")
+for (const locale of ["en", "de"] as const) {
+  assert.match(text[locale].error(refused), /„Peppol“|“Peppol”/)
+  assert.match(text[locale].error(refused), /UBL.*CII/) // the error does not say which of them the file is
+  assert.doesNotMatch(text[locale].error({ ...refused, specificationId: billing.replace("billing", "selfbilling") }), /UBL/)
+}
 
 const trusting = createValidator({ rules: swapped })
 assert.equal((await trusting.validate(invalid)).valid, true, "the swapped file no longer hides the error, so this test shows nothing")

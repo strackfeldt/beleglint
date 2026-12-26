@@ -38,6 +38,8 @@ console.log(totals.net, totals.vat, totals.due) // 1140.00 216.60 1356.60
 
 Nimm die Syntax, die der Empfänger verlangt. Akzeptiert er beide, ist es egal; der Inhalt ist derselbe.
 
+Will er ein ZUGFeRD- oder Factur-X-PDF, nimm `"cii"` und [mach aus dem XML ein PDF](/de/docs/pdf).
+
 ## Profile
 
 `profile` legt fest, welcher Spezifikation die Rechnung folgt:
@@ -289,6 +291,6 @@ Mit `validate: false` wird nur die Eingabe geprüft, und es werden keine Regeln 
 
 ## Nicht unterstützt
 
-- Die ZUGFeRD- und Factur-X-Profile MINIMUM, BASIC WL, BASIC und EXTENDED. Zum PDF siehe [ZUGFeRD-PDF erstellen](/de/docs/pdf)
+- Die ZUGFeRD- und Factur-X-Profile MINIMUM, BASIC WL, BASIC und EXTENDED.
 - Peppol BIS Billing
 - Die XRechnung-Extension, zum Beispiel mit Unterpositionen

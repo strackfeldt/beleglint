@@ -58,5 +58,7 @@ export type ValidationError = InputError | NoMatchingRuleSet | RuleSetNotFound |
 
 const classes = { InputError, NoMatchingRuleSet, RuleSetNotFound, RuleFileError, RuleSetCompileError }
 
-export const toPublicError = ({ error, message, fields }: Failure): ValidationError =>
+export const publicError = (error: FailureKind, message: string, fields: Failure["fields"]): ValidationError =>
   new (classes[error] as unknown as new (message: string, fields: object) => ValidationError)(message, fields)
+
+export const toPublicError = ({ error, message, fields }: Failure): ValidationError => publicError(error, message, fields)

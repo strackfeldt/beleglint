@@ -29,7 +29,7 @@ Exit codes:
   0  ${one}
   2  Wrong usage, or a file could not be read or written
 
-Documentation: https://beleglint.vercel.app/docs/cli
+Documentation: https://beleglint.tstr.app/docs/cli
 `
 
 /** What a command has to say, printed as text or with --json as one object. */
@@ -161,7 +161,7 @@ Options:
       --profile <name>        xrechnung (default) or en16931
 ${sharedHelp}${exitCodes(`The invoice was created
   1  The input has problems, or the rules reject the invoice`)}
-Fields: https://beleglint.vercel.app/docs/create
+Fields: https://beleglint.tstr.app/docs/create
 `,
   options: { syntax: { type: "string" }, profile: { type: "string" } },
   check: ({ syntax, profile }) => (syntax === undefined ? "--syntax is missing; use ubl or cii" : (oneOf("syntax", syntax, SYNTAXES) ?? oneOf("profile", profile, PROFILES))),
