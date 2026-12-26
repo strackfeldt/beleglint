@@ -94,7 +94,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
         if (needed > maxBody) return refuse(tooLarge())
         if (needed > buffer.byteLength) {
           const capacity = Math.min(maxBody, Math.max(needed, buffer.byteLength * 2, 16_384))
-          if (held + capacity - buffer.byteLength > maxHeld) return refuse(new ApiError("busy", "The server is busy. Try again in a moment."))
+          if (held + capacity - buffer.byteLength > maxHeld) return refuse(busy())
           grow(capacity)
         }
         new Uint8Array(buffer).set(chunk, size)
@@ -110,6 +110,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
         if (!request.complete && !refused) refuse(new ApiError("bad-request", "The request ended early."))
       })
     })
+  const busy = () => new ApiError("busy", "The server is busy. Try again in a moment.")
   const tooLarge = () => new ApiError("too-large", `The request is larger than the allowed ${maxBody / 1024 / 1024} MB.`)
 
   const answer = async (request: IncomingMessage, response: ServerResponse, path: string, query: string): Promise<Answer> => {
@@ -171,12 +172,14 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
         ms: Math.round(performance.now() - started),
       })
     })
-    const { status, body } = await answer(request, response, path, mark < 0 ? "" : url.slice(mark + 1)).catch((e: unknown): Answer => {
+    let { status, body } = await answer(request, response, path, mark < 0 ? "" : url.slice(mark + 1)).catch((e: unknown): Answer => {
       if (e instanceof ApiError) return json(e.status, e.body)
       onFault(e instanceof Error ? (e.stack ?? e.name) : "unknown error") // a bug in this file, which sees no invoice
       return json(500, new ApiError("internal", "The server failed to process the request.").body)
     })
     if (response.closed) return
+    // Clients that do not read their answers must not use up the memory. Requests take a third of it at most.
+    if (body !== description.body && held + body.length > 3 * maxHeld) ({ status, body } = json(503, busy().body))
     const own = body === description.body ? 0 : body.length // all answers share the description
     held += own
     const timer = setTimeout(() => response.destroy(), transferMs)

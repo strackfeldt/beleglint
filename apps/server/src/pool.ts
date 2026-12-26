@@ -13,6 +13,8 @@ export interface PoolOptions {
   readonly workers: number
   readonly workerMemoryMb: number
   readonly timeoutMs: number
+  /** In bytes. */
+  readonly maxAnswer: number
   /** Further jobs are turned away. */
   readonly maxWaiting: number
   /** Something is wrong with the server, not with an invoice. */
@@ -30,7 +32,7 @@ interface Task {
 
 const RESTART_MS = 1000
 
-export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxWaiting, onFault }: PoolOptions) => {
+export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer, maxWaiting, onFault }: PoolOptions) => {
   const waiting: Task[] = []
   /** Threads that can take a job, with the function that gives them one. */
   const idle: Array<(task: Task) => void> = []
@@ -53,7 +55,7 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxWaitin
     if (closed) return
     const started = performance.now()
     const worker = new Worker(new URL("./worker.ts", import.meta.url), {
-      workerData: { memoryMb: workerMemoryMb },
+      workerData: { memoryMb: workerMemoryMb, maxAnswer },
       resourceLimits: { maxOldGenerationSizeMb: workerMemoryMb },
       // Nothing a library prints may reach the logs: it could quote an invoice.
       stdout: true,

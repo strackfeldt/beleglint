@@ -1,9 +1,9 @@
 ---
 title: Server und GitHub Action
-description: Rechnungen aus PHP, Python, Java oder jeder anderen Sprache über HTTP prüfen und erstellen, oder die Rechnungen in einem Repository prüfen.
+description: Rechnungen aus PHP, Python, Java oder jeder anderen Sprache über HTTP prüfen, auslesen und erstellen, auch als ZUGFeRD-PDF, oder die Rechnungen in einem Repository prüfen.
 ---
 
-Der beleglint-Server prüft und erstellt Rechnungen über HTTP. Er läuft auf deinem eigenen Rechner oder Server und liefert dieselben Ergebnisse wie das npm-Paket.
+Der beleglint-Server prüft, liest und erstellt Rechnungen über HTTP, auch als ZUGFeRD-/Factur-X-PDF. Er läuft auf deinem eigenen Rechner oder Server und liefert dieselben Ergebnisse wie das npm-Paket.
 
 ## 1. Server starten
 
@@ -86,7 +86,19 @@ python3 check.py broken.xml
 
 Um die Regeln selbst zu wählen, hänge `?ruleSet=xrechnung-cii` oder `?date=2026-12-31` an die Adresse an; siehe [Regelsätze](/de/docs/rule-sets).
 
-## 3. Rechnung erstellen
+## 3. Rechnung auslesen
+
+So bekommst du den Inhalt einer Rechnung als JSON, aus XML oder einem ZUGFeRD-PDF:
+
+```sh
+curl --data-binary @broken.xml http://127.0.0.1:8080/v1/read
+```
+
+`invoice` hat dieselben Felder wie beim Erstellen, `totals` die angegebenen Beträge und `unmapped` alles, wofür es kein Feld gibt. Jedes Feld kann fehlen. [Rechnung auslesen](/de/docs/read) erklärt die Werte. Angehängte Dateien (`content`) sind Base64.
+
+Beim Auslesen wird die Rechnung nicht geprüft. Es klappt auch mit ungültigen. Ob du sie annehmen kannst, sagt dir erst `/v1/validate`.
+
+## 4. Rechnung erstellen
 
 Die Anfrage nennt die Syntax, `ubl` oder `cii`, und hat dieselben Felder wie [`createInvoice`](/de/docs/create):
 
@@ -125,9 +137,78 @@ curl --data-binary @invoice.json http://127.0.0.1:8080/v1/create
 
 Die Antwort enthält die Rechnung in `xml`, die berechneten Summen in `totals`, Warnungen in `issues` und den Prüfbericht in `report`. Die Datei eines Anhangs (`content`) wird als Base64 gesendet. Sende Beträge als Strings, zum Beispiel `"95.00"`; eine JSON-Zahl mit mehr Stellen, als JavaScript fassen kann, wird abgelehnt und nicht gerundet.
 
+Normalerweise entsteht eine XRechnung. Für Rechnungen an Unternehmen außerhalb der öffentlichen Verwaltung erzeugt `"profile": "en16931"` neben `syntax` eine reine EN-16931-Rechnung, die [weniger Felder braucht](/de/docs/create#profile).
+
+## 5. ZUGFeRD-PDF erstellen
+
+Eine ZUGFeRD-/Factur-X-Datei ist ein PDF für Menschen, in dem die Rechnung als XML steckt. Die Antworten sind JSON mit der Datei als Base64 in `pdf`, dazu `warnings`, `changes` und weitere Angaben; siehe [Was du bekommst](/de/docs/pdf#was-du-bekommst).
+
+**Aus deinen Daten:** Fordere das PDF beim Erstellen der Rechnung an. Dafür muss die Syntax `cii` sein:
+
+```json
+{ "syntax": "cii", "zugferd": { "language": "de" }, "invoice": { … } }
+```
+
+Die Antwort von `/v1/create` enthält dann auch `zugferd.pdf`: eine schlichte A4-Rechnung auf Deutsch (`de`) oder Englisch (`en`).
+
+**Aus einer CII-Datei** eines anderen Programms. [jq](https://jqlang.org) holt das PDF aus der Antwort:
+
+```sh
+curl --data-binary @invoice.xml "http://127.0.0.1:8080/v1/create-pdf?language=de" | jq -r '.pdf // error(.error.message)' | base64 --decode > zugferd.pdf
+```
+
+**Mit deinem eigenen PDF**, zum Beispiel mit deinem Logo. Sende es als Base64 und die CII-Rechnung als Text:
+
+```php title="embed.php"
+<?php
+$body = file_get_contents('http://127.0.0.1:8080/v1/embed', false, stream_context_create([
+    'http' => [
+        'method' => 'POST',
+        'header' => 'Content-Type: application/json',
+        'content' => json_encode([
+            'pdf' => base64_encode(file_get_contents('invoice.pdf')),
+            'xml' => file_get_contents('invoice.xml'),
+        ], JSON_THROW_ON_ERROR),
+        'timeout' => 90,
+        'ignore_errors' => true,
+    ],
+]));
+$answer = $body === false ? null : json_decode($body, true);
+if (!isset($answer['pdf'])) {
+    fwrite(STDERR, ($answer['error']['message'] ?? 'Keine Antwort vom Server.') . PHP_EOL);
+    exit(1);
+}
+file_put_contents('zugferd.pdf', base64_decode($answer['pdf']));
+```
+
+```python title="embed.py"
+import base64
+import json
+import sys
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+with open("invoice.pdf", "rb") as pdf, open("invoice.xml", encoding="utf-8") as xml:
+    body = {"pdf": base64.b64encode(pdf.read()).decode(), "xml": xml.read()}
+request = Request("http://127.0.0.1:8080/v1/embed", data=json.dumps(body).encode())
+try:
+    with urlopen(request, timeout=90) as response:
+        answer = json.load(response)
+except HTTPError as error:
+    sys.exit(json.load(error)["error"]["message"])
+with open("zugferd.pdf", "wb") as file:
+    file.write(base64.b64decode(answer["pdf"]))
+```
+
+Kann dein PDF nicht PDF/A-3 werden, was ZUGFeRD verlangt, ist die Antwort der Fehler `not-pdfa`. `problems` nennt die Gründe, meist nicht eingebettete Schriften; [das hilft dagegen](/de/docs/pdf#wenn-ein-pdf-nicht-pdfa-3-werden-kann). Mit `"allowNonConformant": true` bekommst du das PDF trotzdem, aber ohne PDF/A-Kennzeichen. Für CMYK-Farben sende das ICC-Profil als Base64 in `outputProfile`.
+
+`/v1/create-pdf` und `/v1/embed` prüfen die Rechnung nicht, und `/v1/embed` vergleicht sie nicht mit den Seiten. Sende das XML vorher an `/v1/validate`.
+
+Die Seiten werden mit der eingebauten Schrift gezeichnet. Sie enthält die lateinischen, griechischen und kyrillischen Buchstaben der europäischen Sprachen. Ein fehlendes Zeichen ist ein Fehler (`unusable-input`) und nie ein leeres Kästchen. Für andere Schriften nimm dein eigenes PDF.
+
 ## Die API
 
-Der Server beschreibt sich selbst unter `/openapi.json` (OpenAPI 3.1). Daraus kannst du einen Client erzeugen, zum Beispiel für Java oder C#.
+Der Server beschreibt sich selbst unter `/openapi.json` (OpenAPI 3.1), mit allen Feldern, Grenzen und Beispielen. Daraus kannst du einen Client erzeugen, zum Beispiel für Java oder C#.
 
 Schlägt eine Anfrage fehl, ist die Antwort `{ "error": { "code", "message" } }`. Werte im Programm `code` aus; `message` ist für Menschen. Es können neue Codes dazukommen. Behandle einen unbekannten wie seinen Status.
 
@@ -141,7 +222,9 @@ Schlägt eine Anfrage fehl, ist die Antwort `{ "error": { "code", "message" } }`
 | 413 | `too-large` | Die Datei ist größer als erlaubt |
 | 422 | `not-an-invoice`, `no-matching-rules` | Die Datei lässt sich nicht prüfen, siehe [Fehler](/de/docs/errors) |
 | 422 | `invalid-input`, `rejected` | Die Rechnung lässt sich nicht erstellen; `issues` nennt die Felder |
-| 422 | `limit-exceeded` | Die Verarbeitung braucht zu viel Zeit oder Speicher |
+| 422 | `unusable-input` | Aus dieser Datei lässt sich das PDF nicht erstellen; `reason` [nennt den Grund](/de/docs/pdf#fehler) |
+| 422 | `not-pdfa` | Dein PDF kann nicht PDF/A-3 werden; `problems` nennt die Gründe |
+| 422 | `limit-exceeded` | Die Verarbeitung braucht zu viel Zeit oder Speicher, oder die Antwort wäre mehr als fünfmal so groß wie die größte Anfrage |
 | 431 | `headers-too-large` | Adresse und Header sind größer als 16 KB |
 | 500 | `internal` | Ein Fehler im Server. Bitte [melde ihn](https://github.com/strackfeldt/beleglint/issues). |
 | 503 | `busy` | Zu viele Anfragen auf einmal, oder der Server startet gerade. Versuch es gleich noch einmal. |
@@ -159,13 +242,13 @@ Umgebungsvariablen, zum Beispiel `docker run -e BELEGLINT_WORKERS=2 …`:
 | Variable | Standard | |
 | --- | --- | --- |
 | `BELEGLINT_WORKERS` | Prozessoren, höchstens 4 | So viele Rechnungen werden gleichzeitig verarbeitet |
-| `BELEGLINT_MAX_BODY_MB` | 10 | Größte Anfrage |
+| `BELEGLINT_MAX_BODY_MB` | 10 | Größte Anfrage. Ein PDF ist als Base64 ein Drittel größer als die Datei. |
 | `BELEGLINT_TIMEOUT_SECONDS` | 30 | Längste Wartezeit und längste Verarbeitungszeit |
 | `BELEGLINT_TRANSFER_SECONDS` | 60 | Längste Zeit, um eine Anfrage zu senden und die Antwort zu empfangen. Adresse und Header müssen innerhalb von 10 Sekunden ankommen. |
 | `BELEGLINT_WORKER_MEMORY_MB` | 512 | Speicher, ab dem ein Worker beendet wird. Erhöhe ihn zusammen mit der größten Anfrage. |
 | `BELEGLINT_HOST`, `BELEGLINT_PORT` | `127.0.0.1`, 8080 | Adresse außerhalb des Containers. Im Container lässt du beide unverändert. |
 
-Bei kleinen Rechnungen braucht der Server etwa 200 MB. Plane für sehr große etwa 700 MB je Worker ein. `BELEGLINT_WORKER_MEMORY_MB` ist keine Garantie: Eine bösartige Datei kann mehr belegen, bevor der Worker beendet wird. Sicher ist nur die Grenze des Containers (`--memory`). Wird sie erreicht, beendet das System den Server, laufende Anfragen gehen verloren, und `--restart` startet ihn neu.
+Bei kleinen Rechnungen braucht der Server etwa 200 MB. Plane für sehr große und für PDFs etwa 700 MB je Worker ein. `BELEGLINT_WORKER_MEMORY_MB` ist keine Garantie: Eine bösartige Datei kann mehr belegen, bevor der Worker beendet wird. Sicher ist nur die Grenze des Containers (`--memory`). Wird sie erreicht, beendet das System den Server, laufende Anfragen gehen verloren, und `--restart` startet ihn neu.
 
 ## Was mit den Rechnungen passiert
 

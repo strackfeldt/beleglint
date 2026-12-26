@@ -6,6 +6,8 @@ export interface Config {
   readonly port: number
   /** Largest request body in bytes. */
   readonly maxBody: number
+  /** Largest answer in bytes. Reading an invoice of many tiny elements can give far more than was sent. */
+  readonly maxAnswer: number
   /** How long one request may wait for a worker, and how long the worker may then take. */
   readonly timeoutMs: number
   /** How long a client may take to send a request, and to read the answer. */
@@ -28,10 +30,12 @@ export const readConfig = (env: Readonly<Record<string, string | undefined>>): C
     return value
   }
   const transferMs = number("BELEGLINT_TRANSFER_SECONDS", 60, 1, 600) * 1000
+  const maxBody = number("BELEGLINT_MAX_BODY_MB", 10, 1, 100) * 1024 * 1024
   return {
     host: env.BELEGLINT_HOST || "127.0.0.1",
     port: number("BELEGLINT_PORT", 8080, 0, 65535),
-    maxBody: number("BELEGLINT_MAX_BODY_MB", 10, 1, 100) * 1024 * 1024,
+    maxBody,
+    maxAnswer: maxBody * 5, // the longest report is three times as large as the invoice
     timeoutMs: number("BELEGLINT_TIMEOUT_SECONDS", 30, 1, 600) * 1000,
     transferMs,
     headersMs: Math.min(10_000, transferMs),

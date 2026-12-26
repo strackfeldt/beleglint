@@ -12,10 +12,15 @@ export interface Job {
 /** `trace`: an error nobody expected; the thread may be in a bad state. `exhausted`: out of memory or stack. */
 export type Message = { readonly ready: true } | { readonly exhausted: true } | { readonly trace: string } | { readonly status: number; readonly body: Uint8Array<ArrayBuffer> }
 
+const { memoryMb, maxAnswer } = workerData as { memoryMb: number; maxAnswer: number }
 const port = parentPort!
 const send = (message: Message, transfer: ArrayBuffer[] = []) => port.postMessage(message, transfer)
-const answer = (status: number, value: unknown) => {
+const answer = (status: number, value: unknown): void => {
   const body = new TextEncoder().encode(JSON.stringify(value))
+  if (body.length > maxAnswer) {
+    const { status, body } = new ApiError("limit-exceeded", `The answer would be larger than ${maxAnswer / 1024 / 1024} MB.`)
+    return answer(status, body)
+  }
   send({ status, body }, [body.buffer])
 }
 
@@ -32,7 +37,6 @@ const traceOf = (e: unknown): string => {
 // unpacks to are outside of it. Half as much is plenty for them: an invoice of 10 MB needs 80 MB.
 // This is no guarantee: the timer runs only when the work lets go of the thread. The hard limit is
 // that of the container, which the guide recommends.
-const { memoryMb } = workerData as { memoryMb: number }
 setInterval(() => {
   if (process.memoryUsage().arrayBuffers > (memoryMb / 2) * 1024 * 1024) send({ exhausted: true })
 }, 20).unref()

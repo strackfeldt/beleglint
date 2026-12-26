@@ -5,10 +5,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { readInvoice } from "beleglint/read"
+import { pdfOf } from "../../../packages/core/test/helpers/pdf-cases.ts"
 import { describe as describeApi } from "../src/openapi.ts"
 import { errorCodes } from "../src/errors.ts"
 import { readConfig } from "../src/config.ts"
-import { start, type Running } from "./helpers/server.ts"
+import { cii, invoice, start, type Running } from "./helpers/server.ts"
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url))
 const has = (command: string) => process.env.CI !== undefined || spawnSync(command, ["--version"]).status === 0 // in CI they must be there
@@ -19,6 +21,7 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "beleglint-guide-"))
   copyFileSync(path("../../docs/public/samples/broken.xml"), join(dir, "broken.xml"))
   writeFileSync(join(dir, "text.txt"), "hello")
+  writeFileSync(join(dir, "invoice.xml"), cii)
   server = await start()
 })
 afterAll(async () => {
@@ -45,11 +48,18 @@ describe.each([
   }
   const run = (command: string, ...args: string[]) => start(command, ...args).stdout
 
-  it("curl", () => {
+  it("curl", async () => {
     save("invoice.json")
-    const commands = [...guide.matchAll(/^curl .*$/gm)].map(([line]) => here(line!).split(" "))
-    const [report, created] = commands.map(([command, ...args]) => JSON.parse(run(command!, "-sS", ...args)))
+    const commands = [...guide.matchAll(/^curl .*$/gm)].map(([line]) => here(line!).replace("curl", "curl -sS"))
+    const pipeline = commands.pop()!
+    const [report, read, created] = commands.map((command) => JSON.parse(run("bash", "-c", command)))
     expect(report).toMatchObject({ valid: false, complete: true })
+    expect(read).toMatchObject({ document: { source: "xml" }, unmapped: [] })
+    if (!has("jq")) return void console.warn("jq is not installed: the PDF was not created")
+    expect(start("bash", "-c", pipeline)).toMatchObject({ status: 0, stderr: "" })
+    expect((await readInvoice(readFileSync(join(dir, "zugferd.pdf")))).invoice).toEqual((await readInvoice(cii)).invoice)
+    const failing = pipeline.replace("invoice.xml", "text.txt")
+    expect(start("bash", "-c", failing).stderr).toContain("not well-formed XML")
     expect(created).toMatchObject({ totals: { due: "1356.60" }, report: { valid: true } })
   })
 
@@ -65,6 +75,26 @@ describe.each([
     expect(start(command, name, "missing.xml")).toMatchObject({ stdout: "", status: expect.toSatisfy((status) => status > 0) })
     writeFileSync(join(dir, name), readFileSync(join(dir, name), "utf8").replace(server.url, "http://127.0.0.1:1"))
     expect(start(command, name, "broken.xml")).toMatchObject({ stdout: "", status: expect.toSatisfy((status) => status > 0) })
+  })
+
+  it.each([
+    ["php", "embed.php"],
+    ["python3", "embed.py"],
+  ])("%s puts the invoice into a PDF", async (command, name) => {
+    save(name)
+    if (!has(command)) return void console.warn(`${command} is not installed: ${name} was not run`)
+    writeFileSync(join(dir, "invoice.pdf"), pdfOf("0 0 10 10 re f"))
+    rmSync(join(dir, "zugferd.pdf"), { force: true })
+    expect(start(command, name)).toEqual({ status: 0, stdout: "", stderr: "" })
+    expect((await readInvoice(readFileSync(join(dir, "zugferd.pdf")))).document).toMatchObject({ source: "pdf", attachment: "xrechnung.xml" })
+    writeFileSync(join(dir, "invoice.pdf"), "hello")
+    expect(start(command, name)).toMatchObject({ status: 1, stdout: "", stderr: expect.stringContaining("not a PDF") })
+  })
+
+  it("has a request for a ZUGFeRD PDF that works", async () => {
+    const [request] = /^\{ "syntax": "cii", .*$/m.exec(guide)!
+    const response = await server.post("/v1/create", request.replace("{ … }", JSON.stringify(invoice)))
+    expect((await response.json()).zugferd).toMatchObject({ pdfa: "PDF/A-3b" })
   })
 
   it("names every error, setting and address", () => {

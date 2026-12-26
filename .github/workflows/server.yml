@@ -52,6 +52,9 @@ jobs:
           check() { curl -sS --fail-with-body --data-binary "@apps/docs/public/samples/$1.xml" http://127.0.0.1:8080/v1/validate | jq .valid; }
           test "$(check valid)" = true
           test "$(check broken)" = false
+          # The font and the color profile of a PDF are part of the image.
+          curl -sS --fail-with-body --data-binary @packages/core/test/fixtures/xrechnung.cii.xml "http://127.0.0.1:8080/v1/create-pdf?language=de" | jq -r .pdf | base64 --decode > zugferd.pdf
+          test "$(curl -sS --fail-with-body --data-binary @zugferd.pdf http://127.0.0.1:8080/v1/validate | jq -c '[.valid, .document.source]')" = '[true,"pdf"]'
           docker stop server
           test "$(docker inspect -f '{{.State.ExitCode}}' server)" = 0
       - run: apps/server/test/out-of-memory.sh beleglint-server

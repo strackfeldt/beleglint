@@ -9,6 +9,11 @@ const main = fileURLToPath(new URL("../../src/main.ts", import.meta.url))
 
 export const fixture = (name: string) => readFileSync(new URL(`../../../../packages/core/test/fixtures/${name}`, import.meta.url), "utf8")
 export const ubl = fixture("en16931.ubl.xml")
+export const cii = fixture("xrechnung.cii.xml")
+/** `cii` with these elements in its header. */
+export const ciiWith = (elements: string) => cii.replace("</rsm:ExchangedDocument>", (end) => elements + end)
+export const note = (text: string) => `<ram:IncludedNote><ram:Content>${text}</ram:Content></ram:IncludedNote>`
+export const embedRequest = (pdf: Uint8Array, xml = cii) => JSON.stringify({ pdf: Buffer.from(pdf).toString("base64"), xml })
 export const wrongTotal = ubl.replace(/(<cbc:PayableAmount currencyID="EUR">)[^<]*/, "$19999.99")
 
 export const launch = (env: Record<string, string> = {}) => {

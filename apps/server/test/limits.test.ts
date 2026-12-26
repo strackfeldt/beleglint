@@ -2,7 +2,8 @@
 import { promisify } from "node:util"
 import { deflate } from "node:zlib"
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
-import { code, head, invoice, MB, sendForever, smallSizes, start, ubl, until, type Running } from "./helpers/server.ts"
+import { nestedPages, pdfOf as pageOf } from "../../../packages/core/test/helpers/pdf-cases.ts"
+import { cii, ciiWith, code, embedRequest, head, invoice, MB, note, sendForever, smallSizes, start, ubl, until, type Running } from "./helpers/server.ts"
 
 let server: Running
 beforeAll(async () => {
@@ -81,6 +82,55 @@ describe("size", () => {
   })
 })
 
+describe("extreme invoices and PDFs", () => {
+  /** What the answer says, without the files in it. */
+  const post = async (path: string, body: string) => {
+    const response = await server.post(path, body)
+    const { error } = await response.json()
+    return error ? { status: response.status, ...error } : { status: response.status }
+  }
+  const createPdf = (xml: string) => post("/v1/create-pdf?language=de", xml)
+  /** Compressed page content, which can be far larger than the request. */
+  const page = async (content: Buffer) => {
+    const data = await promisify(deflate)(content)
+    return embedRequest(pageOf("", "", [`<< /Filter /FlateDecode /Length ${data.length} >>\nstream\n${data.toString("latin1")}\nendstream`], "", "", "5 0 R"))
+  }
+
+  it("limits an answer that would be many times larger than the invoice", async () => {
+    // Everything without a field is listed with its place, which takes up far more than these 8 bytes.
+    expect(await post("/v1/read", ciiWith("<a>1</a>".repeat(300_000)))).toMatchObject({ status: 422, code: "limit-exceeded", message: expect.stringMatching(/larger than 15 MB|memory/) })
+  })
+
+  it("reads and draws many lines", async () => {
+    const line = /<ram:IncludedSupplyChainTradeLineItem>.*?<\/ram:IncludedSupplyChainTradeLineItem>/s.exec(cii)![0]
+    const many = cii.replace(line, () => line.repeat(1000))
+    expect(await post("/v1/read", many)).toEqual({ status: 200 })
+    expect(await createPdf(many)).toEqual({ status: 200 })
+  })
+
+  it("survives texts that fill thousands of pages", async () => {
+    expect((await createPdf(ciiWith(note("W".repeat(2_700_000))))).status).toBe(200)
+    expect(await createPdf(ciiWith(note("a\n".repeat(1_300_000))))).toMatchObject({ status: 422, code: expect.stringMatching(/^(limit-exceeded|unusable-input)$/) })
+    expect(await createPdf(ciiWith("<a>1</a>".repeat(300_000)))).toMatchObject({ status: 422, code: expect.stringMatching(/^(limit-exceeded|unusable-input)$/) })
+  })
+
+  it("survives a ZUGFeRD request with very many lines", async () => {
+    const lines = Array(20_000).fill(invoice.lines[0])
+    expect(await post("/v1/create", JSON.stringify({ syntax: "cii", zugferd: { language: "de" }, invoice: { ...invoice, lines } }))).toMatchObject({ status: 422, code: "limit-exceeded" })
+  })
+
+  it("survives a page that unpacks to a gigabyte, or draws without an end", async () => {
+    expect(await post("/v1/embed", await page(Buffer.alloc(1000 * MB, 32)))).toMatchObject({ status: 422, code: "unusable-input", reason: "size" })
+    expect(await post("/v1/embed", await page(Buffer.alloc(90 * MB, "q Q ")))).toMatchObject({ status: 422, code: expect.stringMatching(/^(limit-exceeded|unusable-input)$/) })
+  })
+
+  it("survives a PDF that is deep or has very many objects", async () => {
+    expect(await post("/v1/embed", embedRequest(nestedPages(20_000, "0 0 1 1 re f")))).toMatchObject({ status: 422, code: "unusable-input", reason: "size" })
+    expect((await post("/v1/embed", embedRequest(pageOf("", "", ["[".repeat(2_000_000)])))).status).toBeLessThan(500)
+    expect((await post("/v1/embed", embedRequest(pageOf("", "", Array(50_000).fill("<< /A 1 >>"))))).status).toBeLessThan(500)
+  })
+})
+
 /** Status, error code and headers of the only answer in this text. */
 const parse = (text: string) => {
   const [header, content, ...rest] = text.split("\r\n\r\n")
@@ -121,11 +171,16 @@ describe("confidential", () => {
   it("logs no part of a request, not even its address", async () => {
     await server.validate(`<Geheim-4711>`)
     await server.validate(ubl, "?ruleSet=Geheim-4711")
+    await server.post("/v1/read", "<Geheim-4711>")
+    await server.post("/v1/create-pdf?language=Geheim-4711", "<Geheim-4711>")
+    await server.post("/v1/create-pdf?language=de", ciiWith(note("Geheim-4711 株式会社")))
+    await server.post("/v1/embed", JSON.stringify({ pdf: "Geheim-4711", xml: "Geheim-4711" }))
+    await server.post("/v1/embed", embedRequest(pageOf("BT /F 1 Tf (Geheim-4711) Tj ET", "/Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Geheim >> >>")))
     await server.create({ syntax: "ubl", invoice: { ...invoice, "Geheim-4711": 1, number: "Geheim-4711" } })
     await fetch(`${server.url}/Geheim-4711`)
     await until("the last request is logged", () => server.printed().includes('"method":"GET","status":404'))
     // Everything this file has made the server print. A fault would be a line of another kind.
-    for (const line of server.printed().trim().split("\n").slice(1)) expect(line).toMatch(/^\{"time":"[^"]+","method":"[A-Z]+"(,"path":"[a-z0-9/.]+")?(,"status":\d+)?,"bytes":\d+,"ms":\d+\}$/)
+    for (const line of server.printed().trim().split("\n").slice(1)) expect(line).toMatch(/^\{"time":"[^"]+","method":"[A-Z]+"(,"path":"[a-z0-9/.-]+")?(,"status":\d+)?,"bytes":\d+,"ms":\d+\}$/)
     expect(server.printed()).not.toMatch(/Geheim|Muster|RE-2026/)
   })
 })

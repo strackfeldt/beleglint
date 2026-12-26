@@ -1,9 +1,9 @@
 ---
 title: Server and GitHub Action
-description: Check and create invoices from PHP, Python, Java or any other language over HTTP, or check the invoices in a repository.
+description: Check, read and create invoices, also as ZUGFeRD PDF, from PHP, Python, Java or any other language over HTTP, or check the invoices in a repository.
 ---
 
-The beleglint server checks and creates invoices over HTTP. It runs on your own machine or server and gives the same results as the npm package.
+The beleglint server checks, reads and creates invoices over HTTP, also as ZUGFeRD / Factur-X PDF. It runs on your own machine or server and gives the same results as the npm package.
 
 ## 1. Start the server
 
@@ -86,7 +86,19 @@ python3 check.py broken.xml
 
 To choose the rules yourself, add `?ruleSet=xrechnung-cii` or `?date=2026-12-31` to the address; see [rule sets](/docs/rule-sets).
 
-## 3. Create an invoice
+## 3. Read an invoice
+
+Get the content of an invoice as JSON, from XML or a ZUGFeRD PDF:
+
+```sh
+curl --data-binary @broken.xml http://127.0.0.1:8080/v1/read
+```
+
+`invoice` has the fields you create invoices with, `totals` the stated amounts, and `unmapped` everything without a field. Any field can be missing. [Read an invoice](/docs/read) explains the values. Attached files (`content`) are Base64.
+
+Reading does not check the invoice, and also works with invalid ones. To know whether to accept it, send it to `/v1/validate`, too.
+
+## 4. Create an invoice
 
 The request names the syntax, `ubl` or `cii`, and has the same fields as [`createInvoice`](/docs/create):
 
@@ -125,9 +137,78 @@ curl --data-binary @invoice.json http://127.0.0.1:8080/v1/create
 
 The answer has the invoice in `xml`, the calculated `totals`, warnings in `issues` and the `report`. The file of an attachment (`content`) is sent as Base64. Send amounts as strings, such as `"95.00"`; a JSON number with more digits than JavaScript can hold is refused, not rounded.
 
+By default you create an XRechnung. For invoices to companies outside the public sector, `"profile": "en16931"` next to `syntax` creates a plain EN 16931 invoice, which [needs fewer fields](/docs/create#profiles).
+
+## 5. Create a ZUGFeRD PDF
+
+A ZUGFeRD / Factur-X file is a PDF for people with the invoice as XML inside. The answers are JSON with the file as Base64 in `pdf`, and `warnings`, `changes` and more about it; see [what you get](/docs/pdf#what-you-get).
+
+**From your data:** ask for the PDF when you create the invoice. It needs the syntax `cii`:
+
+```json
+{ "syntax": "cii", "zugferd": { "language": "en" }, "invoice": { … } }
+```
+
+The answer of `/v1/create` then also has `zugferd.pdf`: a plain A4 invoice in German (`de`) or English (`en`).
+
+**From a CII file** of another program, with [jq](https://jqlang.org) to take the PDF out of the answer:
+
+```sh
+curl --data-binary @invoice.xml "http://127.0.0.1:8080/v1/create-pdf?language=en" | jq -r '.pdf // error(.error.message)' | base64 --decode > zugferd.pdf
+```
+
+**With your own PDF**, for example with your logo. Send it as Base64 and the CII invoice as text:
+
+```php title="embed.php"
+<?php
+$body = file_get_contents('http://127.0.0.1:8080/v1/embed', false, stream_context_create([
+    'http' => [
+        'method' => 'POST',
+        'header' => 'Content-Type: application/json',
+        'content' => json_encode([
+            'pdf' => base64_encode(file_get_contents('invoice.pdf')),
+            'xml' => file_get_contents('invoice.xml'),
+        ], JSON_THROW_ON_ERROR),
+        'timeout' => 90,
+        'ignore_errors' => true,
+    ],
+]));
+$answer = $body === false ? null : json_decode($body, true);
+if (!isset($answer['pdf'])) {
+    fwrite(STDERR, ($answer['error']['message'] ?? 'No answer from the server.') . PHP_EOL);
+    exit(1);
+}
+file_put_contents('zugferd.pdf', base64_decode($answer['pdf']));
+```
+
+```python title="embed.py"
+import base64
+import json
+import sys
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+with open("invoice.pdf", "rb") as pdf, open("invoice.xml", encoding="utf-8") as xml:
+    body = {"pdf": base64.b64encode(pdf.read()).decode(), "xml": xml.read()}
+request = Request("http://127.0.0.1:8080/v1/embed", data=json.dumps(body).encode())
+try:
+    with urlopen(request, timeout=90) as response:
+        answer = json.load(response)
+except HTTPError as error:
+    sys.exit(json.load(error)["error"]["message"])
+with open("zugferd.pdf", "wb") as file:
+    file.write(base64.b64decode(answer["pdf"]))
+```
+
+If your PDF cannot become PDF/A-3, which ZUGFeRD requires, the answer is the error `not-pdfa`. Its `problems` say why, usually fonts that are not embedded; [here is what to do](/docs/pdf#when-a-pdf-cannot-become-pdfa-3). `"allowNonConformant": true` returns the PDF anyway, without the PDF/A label. For CMYK colors, send the ICC profile as Base64 in `outputProfile`.
+
+`/v1/create-pdf` and `/v1/embed` do not check the invoice, and `/v1/embed` does not compare it with the pages. Send the XML to `/v1/validate` before.
+
+The pages are drawn with the built-in font, which has the Latin, Greek and Cyrillic letters of the European languages. A character it lacks is an error (`unusable-input`), never an empty box. For other scripts, use your own PDF.
+
 ## The API
 
-The server describes itself at `/openapi.json` (OpenAPI 3.1). You can generate a client from it, for example for Java or C#.
+The server describes itself at `/openapi.json` (OpenAPI 3.1), with all fields, limits and examples. You can generate a client from it, for example for Java or C#.
 
 If a request fails, the answer is `{ "error": { "code", "message" } }`. Use `code` in your program; `message` is for people. New codes may be added, so treat one you do not know like its status.
 
@@ -141,7 +222,9 @@ If a request fails, the answer is `{ "error": { "code", "message" } }`. Use `cod
 | 413 | `too-large` | The file is larger than allowed |
 | 422 | `not-an-invoice`, `no-matching-rules` | The file cannot be checked, see [errors](/docs/errors) |
 | 422 | `invalid-input`, `rejected` | The invoice cannot be created; `issues` names the fields |
-| 422 | `limit-exceeded` | Processing takes too much time or memory |
+| 422 | `unusable-input` | The PDF cannot be created from this file; `reason` [says why](/docs/pdf#errors) |
+| 422 | `not-pdfa` | Your PDF cannot become PDF/A-3; `problems` says why |
+| 422 | `limit-exceeded` | Processing takes too much time or memory, or the answer would be more than five times as large as the largest request |
 | 431 | `headers-too-large` | The address and headers are larger than 16 KB |
 | 500 | `internal` | An error in the server. Please [report it](https://github.com/strackfeldt/beleglint/issues). |
 | 503 | `busy` | Too many requests at once, or the server is just starting. Try again after a moment. |
@@ -159,13 +242,13 @@ Environment variables, for example `docker run -e BELEGLINT_WORKERS=2 …`:
 | Variable | Default | |
 | --- | --- | --- |
 | `BELEGLINT_WORKERS` | processors, at most 4 | Invoices processed at the same time |
-| `BELEGLINT_MAX_BODY_MB` | 10 | Largest request |
+| `BELEGLINT_MAX_BODY_MB` | 10 | Largest request. A PDF as Base64 is a third larger than the file. |
 | `BELEGLINT_TIMEOUT_SECONDS` | 30 | Longest time in the queue, and longest processing time |
 | `BELEGLINT_TRANSFER_SECONDS` | 60 | Longest time to send a request, and to receive the answer. Address and headers must arrive within 10 seconds. |
 | `BELEGLINT_WORKER_MEMORY_MB` | 512 | Memory above which a worker is stopped. Raise it together with the largest request. |
 | `BELEGLINT_HOST`, `BELEGLINT_PORT` | `127.0.0.1`, 8080 | Address outside of the container. Leave both alone in the container. |
 
-The server needs about 200 MB with small invoices, and allow about 700 MB for each worker for very large ones. `BELEGLINT_WORKER_MEMORY_MB` is not a guarantee: a malicious file can take more before the worker is stopped. Only the limit of the container is certain (`--memory`). When it is reached, the system ends the server, requests in progress are lost, and `--restart` starts it again.
+The server needs about 200 MB with small invoices, and allow about 700 MB for each worker for very large ones and PDFs. `BELEGLINT_WORKER_MEMORY_MB` is not a guarantee: a malicious file can take more before the worker is stopped. Only the limit of the container is certain (`--memory`). When it is reached, the system ends the server, requests in progress are lost, and `--restart` starts it again.
 
 ## What happens to the invoices
 
