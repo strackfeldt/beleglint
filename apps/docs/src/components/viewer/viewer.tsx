@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from "react"
 import type { Report } from "beleglint"
 import type { ReadResult } from "beleglint/read"
 import { sourcesOf } from "@/components/batch/files"
+import { ProfileNote } from "@/components/checker/profile-note"
 import { countsOf, verdictOf } from "@/components/checker/report"
 import { startValidator } from "@/components/checker/start-validator"
 import { text as checkerText } from "@/components/checker/text"
@@ -147,6 +148,8 @@ export function Viewer({ locale }: { locale: Locale }) {
             <div className="about">
               <bdi className="name">{state.file.name}</bdi>
               <Validity check={check} file={state.file} locale={locale} />
+              {/* Always there, so that screen readers announce the note when it appears. */}
+              <div role="status">{check && "report" in check && <ProfileNote report={check.report} locale={locale} />}</div>
             </div>
             {choose(t.another, "outline")}
             <button type="button" className="button primary" onClick={() => window.print()}>

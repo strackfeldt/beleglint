@@ -10,7 +10,7 @@
 // - counts what it unpacks and stops at the limits of limits.ts.
 // PDF/A-3 conformance is NOT checked.
 import { decodePart, rootOf, type Root } from "../encoding.ts"
-import { Budget, MAX_MARKUP, PdfLimitError } from "./limits.ts"
+import { Budget, PdfLimitError } from "./limits.ts"
 
 export { isPdf } from "./is-pdf.ts"
 
@@ -1335,9 +1335,5 @@ const extractInvoice = async (pdf: Uint8Array): Promise<ExtractResult> => {
     return { ok: false, error: `${short(chosen.name)} in the PDF is not a CII or UBL invoice: ${found}` }
   }
   if (chosen.incomplete && !isWhole(chosen.bytes, root)) return { ok: false, error: `the invoice in the PDF is cut off or damaged (${short(chosen.name)})` }
-  // Parsed, an element takes up many times the space of its tags.
-  let markup = 0
-  for (const c of chosen.bytes) if (c === 0x3c /* < */ || c === 0x3d /* = */) markup++
-  if (markup > MAX_MARKUP) return { ok: false, error: `the invoice in the PDF is too large: it has too many tags and attributes` }
   return { ok: true, value: { name: chosen.name, bytes: chosen.bytes, attachments: names } }
 }

@@ -30,7 +30,7 @@ import { parseXmlDocument, serializeToWellFormedString, type Element } from "sli
 import type { RunHooks } from "beleglint/effect"
 import type { Manifest } from "beleglint"
 import { CORPUS_DIR, createdInvoices, manyRates, retargetedVariants, scenarioIdsByRoot, syntaxOfText, upstreamInvoices, type CorpusItem } from "./corpus.ts"
-import { malformedVariants, nationalVariants } from "./gen/malformed.ts"
+import { cdataVariants, malformedVariants, nationalVariants } from "./gen/malformed.ts"
 import { unusualVariants } from "./gen/unusual.ts"
 import { assertUnique, isEqual, isReached, KOSIT_GROUPS, missingGroups, partOf, reachOf, ZUGFERD_GROUPS, type Baseline, type Coverage, type Group, type Unreachable } from "./gates.ts"
 import { zugferdCases } from "./gen/zugferd-cases.ts"
@@ -156,7 +156,7 @@ const program = Effect.gen(function* () {
   if (!(turns >= 1)) return yield* Effect.die("--unusual expects a number or \"all\"")
   const seeds: Readonly<Record<string, string>> = { "ubl-invoice": ubl, "ubl-creditnote": creditNote, cii }
   const identifiers = identifierVariants(identifiersWithRules(manifest), (root, id) => smallestSample(id) ?? seeds[root]!)
-  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated"), ...extraCorpus("targeted", "targeted"), ...malformedVariants(ubl), ...nationalVariants(ubl, cii), ...identifiers, ...unusualVariants(base, scenarioIdsByRoot(manifest.ruleSets), turns), ...(yield* Effect.promise(manyRates)), ...(yield* Effect.promise(() => createdInvoices(75)))]
+  let corpus: CorpusItem[] = [...base, ...retargetedVariants(base, manifest.ruleSets), ...extraCorpus("generated", "generated"), ...extraCorpus("mutated", "mutated"), ...extraCorpus("targeted", "targeted"), ...malformedVariants(ubl), ...cdataVariants(ubl, cii), ...nationalVariants(ubl, cii), ...identifiers, ...unusualVariants(base, scenarioIdsByRoot(manifest.ruleSets), turns), ...(yield* Effect.promise(manyRates)), ...(yield* Effect.promise(() => createdInvoices(75)))]
   const filter = opt("--filter")
   if (filter) corpus = corpus.filter((c) => c.name.includes(filter))
   const limit = opt("--limit")

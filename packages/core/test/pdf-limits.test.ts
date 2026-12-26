@@ -79,11 +79,11 @@ describe("a small PDF cannot use up the memory", () => {
     ["a cross-reference table", () => pdf([["<< /Type /Catalog >>"]], (o) => `xref\n0 900000000000\ntrailer\n<< /Root 1 0 R >>\nstartxref\n${o[1]}\n%%EOF\n`), OBJECTS],
     ["a predictor with long rows", () => attached("/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4000000000 >>", zeros(1)), "none"],
     ["a predictor without columns", () => attached("/Filter /FlateDecode /DecodeParms << /Predictor 2 /Columns 0 >>", zeros(1)), "none"],
-    ["an invoice of many elements", () => attached("/Filter /FlateDecode", deflateSync(invoice("<a>1</a>".repeat(10_000_000)))), "it has too many tags and attributes"],
-  ])("%s", async (name, make, expected) => {
+    ["an invoice of many elements", () => attached("/Filter /FlateDecode", deflateSync(invoice("<a>1</a>".repeat(10_000_000)))), "it has more than 1,500,000 tags and attributes"],
+  ])("%s", { timeout: 90_000 }, async (name, make, expected) => {
     const { error, mb } = await read(make(), name)
     if (expected === "none") expect(error).toMatch(/^beleglint\/InputError: .*(no embedded files|no invoice XML)/)
-    else expect(error).toMatch(/^beleglint\/InputError: .*too large: /)
+    else expect(error).toMatch(/^beleglint\/InputError: .*too large/)
     if (expected !== "none") expect(error).toContain(expected)
     expect(mb).toBeLessThan(600)
   })

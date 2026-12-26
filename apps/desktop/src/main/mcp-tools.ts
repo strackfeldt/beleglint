@@ -45,8 +45,8 @@ export const createMcpServer = ({ version, engine, openDraft, onCall }: McpHost)
         const input = path === undefined ? xml! : await readInvoice(path)
         const result = await engine.validate(input, { ...(ruleSet ? { ruleSet } : {}), ...(date ? { date } : {}) })
         if (!result.ok) return answer({ error: result.error }, true)
-        const { valid, complete, counts, findings, problems, document, ruleSet: used } = result.report
-        return answer({ valid, complete, ruleSet: used && `${used.id}@${used.version}`, document, counts, findings, problems })
+        const { valid, complete, counts, findings, omittedFindings, problems, omittedProblems, document, ruleSet: used } = result.report
+        return answer({ valid, complete, ruleSet: used && `${used.id}@${used.version}`, document, counts, findings, omittedFindings, problems, omittedProblems })
       })(),
   )
 

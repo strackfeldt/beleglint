@@ -253,6 +253,22 @@
   .verdict.incomplete .title {
     color: var(--warn);
   }
+  .profile-note {
+    margin: 0 24px 20px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: var(--color-fd-muted);
+    font-size: 14px;
+    text-wrap: pretty;
+  }
+  .profile-note a {
+    color: var(--color-fd-primary);
+    text-underline-offset: 3px;
+    white-space: nowrap;
+  }
+  .profile-note a:hover {
+    text-decoration: underline;
+  }
   .problems {
     padding: 0 24px 20px;
   }

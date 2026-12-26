@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { CircleAlertIcon, CircleCheckIcon, CircleXIcon, FileInputIcon, InfoIcon, PlusIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
+import { accountingProfileOf, accountingText } from "@beleglint/docs/src/lib/accounting-profiles.ts"
 import type { CheckResult, Report, RuleSet } from "../shared/types"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -148,9 +149,10 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
 }
 
 function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: ReadonlyArray<RuleSet>; onCheck: (options: Options) => void; onAdd: () => void }) {
-  const { t } = useText()
+  const { t, locale } = useText()
   const { path, options, result } = item
   const c = t.check
+  const profile = result?.ok ? accountingProfileOf(result.report) : undefined
 
   let title = c.busy
   let summary = ""
@@ -177,12 +179,25 @@ function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: Read
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8">
-          <div className="flex items-start gap-3" aria-live="polite">
-            <StatusIcon result={result} className="mt-1 size-5" />
-            <div className="min-w-0 flex-1">
-              <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
-              <p className="text-muted-foreground">{summary}</p>
+          <div className="flex flex-col gap-6" aria-live="polite">
+            <div className="flex items-start gap-3">
+              <StatusIcon result={result} className="mt-1 size-5" />
+              <div className="min-w-0 flex-1">
+                <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
+                <p className="text-muted-foreground">{summary}</p>
+              </div>
             </div>
+            {profile && (
+              <p className="flex gap-3 rounded-md bg-muted px-3 py-2.5 select-text">
+                <InfoIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <span>
+                  {accountingText[locale].one(profile)}{" "}
+                  <a href={`https://beleglint.vercel.app${accountingText[locale].path}`} target="_blank" rel="noreferrer" className="whitespace-nowrap text-primary underline-offset-4 hover:underline">
+                    {accountingText[locale].link}
+                  </a>
+                </span>
+              </p>
+            )}
           </div>
           {result?.ok && <Findings report={result.report} />}
           {result && (
@@ -209,21 +224,29 @@ const severityStyle = {
 /** Most messages repeat the rule ID, as "[BR-01]-An Invoice shall …". */
 const withoutId = (message: string) => message.replace(/^\[[^\]]+\]\s*-?\s*/, "")
 
+/** More than anyone reads, and few enough to show at once. */
+const MAX_SHOWN = 1000
+
 function Findings({ report }: { report: Report }) {
   const { t, locale } = useText()
-  const findings = useMemo(() => report.findings.toSorted((a, b) => ORDER[a.severity] - ORDER[b.severity]), [report])
+  const findings = useMemo(() => report.findings.toSorted((a, b) => ORDER[a.severity] - ORDER[b.severity]).slice(0, MAX_SHOWN), [report])
+  const { error, warning, information } = report.counts
+  const more = error + warning + information - findings.length
+  const problems = report.problems.slice(0, MAX_SHOWN)
+  const moreProblems = report.problems.length + (report.omittedProblems ?? 0) - problems.length
   const schematron = new Set(report.steps.filter((s) => s.kind === "schematron").map((s) => s.name))
   return (
     <>
-      {report.problems.length > 0 && (
+      {problems.length > 0 && (
         <ul className="flex flex-col gap-1 select-text">
-          {report.problems.map((p, i) => (
+          {problems.map((p, i) => (
             <li key={i}>
               {p.ruleId} {t.check.problem} {p.error}
             </li>
           ))}
         </ul>
       )}
+      {moreProblems > 0 && <p className="text-muted-foreground">{t.check.moreProblems(moreProblems)}</p>}
       {findings.length > 0 && (
         <ol className="divide-y border-y select-text">
           {findings.map((f, i) => {
@@ -251,6 +274,7 @@ function Findings({ report }: { report: Report }) {
           })}
         </ol>
       )}
+      {more > 0 && <p className="text-muted-foreground">{t.check.more(more)}</p>}
     </>
   )
 }

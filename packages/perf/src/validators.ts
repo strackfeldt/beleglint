@@ -8,6 +8,11 @@ export const VALIDATORS = {
     const { validate } = await import(process.env.BELEGLINT ?? "beleglint")
     return async (invoice) => (await validate(invoice)).valid
   },
+  /** An older build of beleglint. */
+  before: async (): Promise<Validate> => {
+    const { validate } = await import(process.env.BEFORE!)
+    return async (invoice) => (await validate(invoice)).valid
+  },
   attestwire: async (): Promise<Validate> => {
     const { validate } = await import("@attestwire/en16931")
     return async (invoice) => validate(invoice).valid
