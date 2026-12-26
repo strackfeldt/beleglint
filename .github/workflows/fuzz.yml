@@ -22,12 +22,10 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - run: pnpm install --frozen-lockfile
       - uses: actions/cache@v4
-        id: corpus
         with:
           path: packages/conformance/corpus
-          key: corpus-${{ hashFiles('packages/rules/scripts/sync.ts', 'packages/rules/manifest.json') }}
-      - if: steps.corpus.outputs.cache-hit != 'true'
-        run: node packages/rules/scripts/sync.ts --corpus
+          key: corpus-${{ hashFiles('packages/conformance/corpus.json') }}
+      - run: node packages/rules/scripts/sync.ts --corpus # downloads only what is not there as it should be
         env: { GITHUB_TOKEN: "${{ github.token }}" }
       - name: Fuzz
         working-directory: packages/conformance

@@ -27,34 +27,47 @@ jobs:
       # The Worker example is type-checked against the published types, which need a build.
       - run: pnpm --filter beleglint build
       - run: pnpm typecheck
-      # GitHub does not always deliver all of the many files, and they only change with the manifest.
-      - uses: actions/cache@v4
+      # The downloads are saved at once, and not only if everything below passes: GitHub does not always deliver
+      # them. What comes from the cache is checked like a download.
+      - uses: actions/cache/restore@v4
         id: corpus
         with:
           path: packages/conformance/corpus
-          key: corpus-${{ hashFiles('packages/rules/scripts/sync.ts', 'packages/rules/manifest.json') }}
-      - name: Download test corpus (pinned by manifest)
-        if: steps.corpus.outputs.cache-hit != 'true'
+          key: corpus-${{ hashFiles('packages/conformance/corpus.json') }}
+      - name: Check the test corpus, or download it
         run: node packages/rules/scripts/sync.ts --corpus
         env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - uses: actions/cache/save@v4
+        if: steps.corpus.outputs.cache-hit != 'true'
+        with:
+          path: packages/conformance/corpus
+          key: ${{ steps.corpus.outputs.cache-primary-key }}
+      # The checksums are in these files. If only something else in them changes, the files of before still fit.
+      - uses: actions/cache/restore@v4
+        id: assets
+        with:
+          path: packages/conformance/.cache/assets
+          key: assets-${{ hashFiles('packages/conformance/src/kosit.ts', 'packages/conformance/src/zugferd.ts', 'packages/rules/manifest.json') }}
+          restore-keys: assets-
+      - name: Check the KoSIT validator and the published rules, or download them
+        working-directory: packages/conformance
+        run: node --conditions=source src/download.ts
+      - uses: actions/cache/save@v4
+        if: steps.assets.outputs.cache-hit != 'true'
+        with:
+          path: packages/conformance/.cache/assets
+          key: ${{ steps.assets.outputs.cache-primary-key }}
       - run: pnpm --filter beleglint test
       - name: Verify rule files against manifest
         run: pnpm --filter @beleglint/rules verify
-      - uses: actions/cache@v4
-        with:
-          path: packages/conformance/.cache
-          key: kosit-${{ hashFiles('packages/conformance/src/kosit.ts', 'packages/conformance/src/zugferd.ts', 'packages/rules/manifest.json') }}
       - name: Compare the XPath engines with Saxon
         working-directory: packages/conformance
         run: node --conditions=source src/characters.ts && node --conditions=source src/expressions.ts
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
       - name: Test the comparison itself
         run: pnpm --filter @beleglint/conformance test
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
       - name: Compare with KoSIT
         working-directory: packages/conformance
         run: node --conditions=source src/cli.ts
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: conformance, path: packages/conformance/results }
