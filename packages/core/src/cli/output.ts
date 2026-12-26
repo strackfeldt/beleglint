@@ -77,7 +77,7 @@ export const usageError = (message: string, command = "") => {
 
 const CHECKING = ["--rule-set", "--date", "--peppol", "--download"]
 const [ALL, WRITING] = ["read, create and convert", "create and convert"]
-const COMMANDS: Readonly<Record<string, string>> = { "--output": ALL, "-o": ALL, "--force": ALL, "--syntax": "create", "--to": "convert", "--allow-differences": "convert", "--max-tags": "read and convert", "--profile": WRITING, "--language": WRITING, "--pages": WRITING }
+const COMMANDS: Readonly<Record<string, string>> = { "--output": ALL, "-o": ALL, "--force": ALL, "--syntax": "create", "--to": "convert", "--allow-differences": "convert", "--max-tags": "read, convert and checking", "--profile": WRITING, "--language": WRITING, "--pages": WRITING }
 /** The option that chooses the format has another name in each command. */
 const FORMAT: Readonly<Record<string, string>> = { create: "--syntax", convert: "--to" }
 /** What parseArgs found wrong. An option that exists elsewhere gets a hint. @param command if there is one */

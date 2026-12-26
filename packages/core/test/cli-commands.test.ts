@@ -557,7 +557,7 @@ describe("usage", () => {
     [["create", "--to", "pdf", "a.json"], '--to is only for convert, not for "create"; use --syntax here'],
     [["convert", "--syntax", "pdf", "a.xml"], '--syntax is only for create, not for "convert"; use --to here'],
     [["read", "--language", "de", "a.xml"], '--language is only for create and convert, not for "read"\n'],
-    [["create", "--max-tags", "5", "--syntax", "ubl", "a.json"], '--max-tags is only for read and convert, not for "create"\n'],
+    [["create", "--max-tags", "5", "--syntax", "ubl", "a.json"], '--max-tags is only for read, convert and checking, not for "create"\n'],
     [["read", "--o", "a.json", "a.xml"], "Unknown option '--o'"],
     [["convert", "--to", "pdf", "--pages", "-", "a.xml"], "--pages must be a PDF file"],
     [["create", "--syntax", "ubl", "--profile", "basic", "a.json"], '--profile must be xrechnung or en16931, not "basic"'],
