@@ -8,7 +8,8 @@ import type { Input } from "./types.ts"
 
 export type * from "./pdf/types.ts"
 export type { Input } from "./types.ts"
-export { PdfConformanceError, PdfInputError } from "./pdf/errors.ts"
+export type { Advice } from "./advice.ts"
+export { OutputProfileError, PdfConformanceError, PdfInputError } from "./pdf/errors.ts"
 
 xmlParser.loadWith(() => import("./xml.ts"))
 
@@ -17,7 +18,7 @@ xmlParser.loadWith(() => import("./xml.ts"))
  *
  * The profile is read from the invoice. Does not check the invoice itself; pass the result to
  * `validate` for that. Rejects with a `PdfConformanceError` if the PDF cannot be made PDF/A-3, and
- * with a `PdfInputError` if the PDF or the XML cannot be used.
+ * with a `PdfInputError` if the PDF or the XML cannot be used, and with an `OutputProfileError` if that option cannot.
  */
 export const embedInvoice = (pdf: Uint8Array | ArrayBuffer, xml: Input, options?: EmbedOptions): Promise<InvoicePdf> => embed(pdf, xml, options)
 

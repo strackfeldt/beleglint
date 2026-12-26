@@ -6,7 +6,7 @@ import { parseArgs, type ParseArgsOptionsConfig } from "node:util"
 import { createInvoice, formatPath, type CreatedInvoice, type InvoiceInput, InvoiceInputError, type InvoiceIssue, InvoiceRejectedError, type Profile } from "../create.ts"
 import { NO_LIMIT } from "../create/build.ts"
 import { toBase64 } from "../create/shared.ts"
-import type { PdfProblem, PdfProblemCode } from "../pdf.ts"
+import type { Advice, PdfProblem, PdfProblemCode } from "../pdf.ts"
 import { type Attachment, extractInvoiceFromPdf, listAttachments } from "../pdf/extract.ts"
 import { isPdfInput } from "../input.ts"
 import { compareInvoices, type Difference, readInvoice, type ReadResult, type UnmappedContent } from "../read.ts"
@@ -117,9 +117,8 @@ const ADVICE: Readonly<Record<PdfProblemCode, string>> = {
   structure: "Remove what is named here from the PDF, or print it to a new one.",
 }
 /** What the messages say to programmers, for the command line. */
-const forUsers = (message: string) =>
-  message
-    .replace(/(?:Pass fonts that have them, or use|Use) embedInvoice with a PDF of your own\./, "Create the PDF with another program and pass it with --pages.")
+const forUsers = (message: string, advice?: Advice) =>
+  (advice?.code === "own-pdf" || advice?.code === "other-fonts" ? `${advice.problem} Create the PDF with another program and pass it with --pages.` : message)
     .replace(/ Pass their ICC profile as outputProfile\.$/, "")
     .replace(/^The guideline identifier of the invoice .*/s, '$&. To give it another one, first use "beleglint convert --to cii --profile en16931".')
 
@@ -140,7 +139,7 @@ const toPdf = async (xml: string | Uint8Array, { language, pages: file }: Values
     const isUnreadable = e.reason === "pdf" || e.reason === "encrypted"
     // Either of the two can be too large.
     const isAboutPages = isUnreadable || e.reason === "signed" || (e.reason === "size" && !e.message.startsWith("The invoice "))
-    return { code: isUnreadable ? 2 : 1, ...(isAboutPages ? about : {}), error: { name: e.name, message: forUsers(e.message) } }
+    return { code: isUnreadable ? 2 : 1, ...(isAboutPages ? about : {}), error: { name: e.name, message: forUsers(e.message, e.advice) } }
   }
 }
 

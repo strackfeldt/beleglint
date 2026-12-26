@@ -3,12 +3,12 @@
 import { afterAll, describe, expect, it, vi } from "vitest"
 import { createHash } from "node:crypto"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { peppolRuleSets, savePeppolRules } from "../src/cli/peppol.ts"
 import { createValidator, NoMatchingRuleSet, RuleFileError, RuleSetCompileError, validate } from "../src/index.ts"
-import { loadPeppolRules, peppolRules } from "../src/peppol.ts"
+import { loadPeppolRules, peppolRules, readPeppolRules } from "../src/peppol.ts"
 import { loadPeppolFiles, PEPPOL_VERSIONS } from "../src/peppol-rules.ts"
 import { hintFor, PEPPOL_BILLING } from "../src/unsupported.ts"
 import type { Manifest } from "../src/types.ts"
@@ -310,7 +310,59 @@ describe("invoices without rules", () => {
   })
 
   it("says that Peppol invoices in CII cannot be checked", () => {
-    expect(hintFor(PEPPOL_BILLING, "cii")).toMatch(/only in UBL/)
+    expect(hintFor(PEPPOL_BILLING, "cii")).toEqual({ message: expect.stringMatching(/only in UBL/) })
+  })
+})
+
+describe("reading the Peppol rules", () => {
+  const dir = mkdtempSync(join(tmpdir(), "beleglint-peppol-files-"))
+  afterAll(() => rmSync(dir, { recursive: true }))
+  const directory = (name: string, files: Record<string, string>) => {
+    const path = join(dir, name)
+    mkdirSync(path)
+    for (const [file, content] of Object.entries(files)) writeFileSync(join(path, file), content)
+    return path
+  }
+
+  it("takes a directory, or one file, like peppolRules takes their content", async () => {
+    const path = directory("both", { "PEPPOL-EN16931-UBL-3.1.0.sch": rules("3.1.0"), "PEPPOL-EN16931-UBL-3.0.22.sch": rules("3.0.22"), "PEPPOL-EN16931-CII.sch": "not read", "notes.txt": "not read" })
+    expect(await readPeppolRules(path)).toEqual(await peppolRules([rules("3.0.22"), rules("3.1.0")]))
+    expect(await readPeppolRules(join(path, "PEPPOL-EN16931-UBL-3.1.0.sch"))).toEqual(await peppolRules(rules("3.1.0")))
+  })
+
+  it("names the file or directory that cannot be used", async () => {
+    const name = "PEPPOL-EN16931-UBL.sch"
+    const other = "PEPPOL-EN16931-UBL-3.1.0.sch"
+    const empty = directory("empty", { "notes.txt": "" })
+    const wrong = directory("wrong", { [name]: "<schema/>", [other]: rules("3.1.0") })
+    const twice = directory("twice", { [name]: rules("3.1.0", "<!-- -->"), [other]: rules("3.1.0") })
+    const large = directory("large", { [name]: rules("3.1.0"), [other]: "" })
+    truncateSync(join(large, other), 8 * 1024 ** 3)
+    for (const [given, path, message] of [
+      [join(dir, "nowhere"), join(dir, "nowhere"), `"${join(dir, "nowhere")}" does not exist`],
+      [empty, empty, `no PEPPOL-EN16931-UBL.sch in "${empty}"`],
+      [wrong, join(wrong, name), `"${join(wrong, name)}": this is not OpenPeppol's file`],
+      [twice, twice, `"${twice}": there are two different files for the Peppol rules 3.1.0-modified`],
+      [large, join(large, other), `"${join(large, other)}" is too large to be the Peppol rules`],
+    ] as const) {
+      const error = await readPeppolRules(given).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(RuleFileError)
+      expect(error).toMatchObject({ path, message: expect.stringContaining(message) })
+      expect((error as Error).message).not.toContain("--download")
+    }
+  })
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("says so if a file or directory may not be read", async () => {
+    const path = directory("locked", { "PEPPOL-EN16931-UBL.sch": rules("3.1.0") })
+    chmodSync(join(path, "PEPPOL-EN16931-UBL.sch"), 0)
+    await expect(readPeppolRules(path)).rejects.toMatchObject({ _tag: "beleglint/RuleFileError", message: expect.stringMatching(/^EACCES: permission denied.*UBL\.sch/) })
+    chmodSync(path, 0)
+    await expect(readPeppolRules(path)).rejects.toMatchObject({ _tag: "beleglint/RuleFileError", message: expect.stringMatching(/^EACCES: permission denied.*locked/) })
+    chmodSync(path, 0o700)
+  })
+
+  it("is an error without Node", async () => {
+    await expect((await import("../src/peppol-files-browser.ts")).readPeppolRules("rules")).rejects.toThrow(/needs Node\.js.*peppolRules/)
   })
 })
 

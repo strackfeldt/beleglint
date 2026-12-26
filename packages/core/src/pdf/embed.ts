@@ -1,4 +1,5 @@
 // embedInvoice: an existing PDF and a CII invoice become a hybrid invoice.
+import { within } from "../advice.ts"
 import type { Document } from "../dom.ts"
 import { rootOf } from "../encoding.ts"
 import { decodeXml, parseInput, toBytes } from "../input.ts"
@@ -26,7 +27,7 @@ export const readInvoice = async (xml: Input, { maxTags }: Pick<EmbedOptions, "m
   // the caller may reuse the buffer.
   const source = typeof xml === "string" ? xml.replace(/^(\ufeff?<\?xml\s[^>]*encoding\s*=\s*["'])[^"']+/, "$1UTF-8") : Uint8Array.from(toBytes(xml))
   const parsed = await withMissing(() => parseInput(source, { maxTags }))
-  if (!parsed.ok) throw new PdfInputError(parsed.tooLarge ? "size" : "xml", `The invoice could not be read: ${parsed.error}`)
+  if (!parsed.ok) throw new PdfInputError(parsed.tooLarge ? "size" : "xml", within("The invoice could not be read: ", { message: parsed.error, ...(parsed.advice ? { advice: parsed.advice } : {}) }))
   const found = guidelineOf(parsed.value.doc)
   if ("root" in found) {
     const ubl = found.root === "Invoice" || found.root === "CreditNote"

@@ -7,6 +7,7 @@
 import { ContentReader, type DeviceSpace, faultsOf, type Verdict } from "./content.ts"
 import { deflate, dict, isDict, latin1, nameOf, pdfName, type PdfDict, type PdfDocument, PdfRef, PdfString, type Stream, text, type Value, writeValue } from "./document.ts"
 import { decodeText, type PdfValue } from "./extract.ts"
+import { OutputProfileError } from "./errors.ts"
 import { checkFont, validName } from "./fonts.ts"
 import { readIcc, sRgbProfile } from "./icc.ts"
 import type { Budget } from "./limits.ts"
@@ -362,7 +363,7 @@ export const conform = async (doc: PdfDocument, outputProfile?: Uint8Array): Pro
     const profiles: Array<{ readonly ref: Value; readonly space: DeviceSpace }> = []
     if (outputProfile) {
       const icc = readIcc(outputProfile)
-      if (!icc || icc.space === "Lab" || !["prtr", "mntr"].includes(icc.deviceClass)) throw new TypeError("outputProfile must be an ICC profile of a printer or monitor, version 4 or older.")
+      if (!icc || icc.space === "Lab" || !["prtr", "mntr"].includes(icc.deviceClass)) throw new OutputProfileError("outputProfile must be an ICC profile of a printer or monitor, version 4 or older.")
       profiles.push({ ref: await doc.addCompressed(dict({ N: icc.components }), outputProfile), space: icc.space })
     }
     for (const kind of ["GTS_PDFA1", "GTS_PDFX"])

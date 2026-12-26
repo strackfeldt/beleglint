@@ -13,6 +13,7 @@ import type { CustomRuleSet, Input, Manifest, Report, RuleSet, Syntax, ValidateO
 
 export type { Report, Finding, Severity, StepReport, DocumentInfo, EngineProblem, RuleSet, Manifest, Syntax } from "./types.ts"
 export type { ValidateOptions, CustomRuleSet, Input } from "./types.ts"
+export type { Advice } from "./advice.ts"
 export { InputError, NoMatchingRuleSet, RuleSetNotFound, RuleFileError, RuleSetCompileError, type ValidationError } from "./public-errors.ts"
 export { fromUrl as rulesFromUrl, fromMemory as rulesFromMemory, type RuleSource } from "./rule-source.ts"
 

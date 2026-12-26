@@ -1,3 +1,4 @@
+import type { Advice, Explained } from "../advice.ts"
 import type { PdfProblem } from "./types.ts"
 
 /** The PDF or the XML cannot be used. */
@@ -6,10 +7,20 @@ export class PdfInputError extends Error {
   override readonly name = "PdfInputError"
   /** `pdf`: not a PDF, or damaged. `xml`: not an invoice that ZUGFeRD can hold. `size`: one of them takes up too much memory, or has an amount with too many digits for one line. `characters`: the font lacks some. */
   readonly reason: "pdf" | "encrypted" | "signed" | "size" | "xml" | "characters"
-  constructor(reason: PdfInputError["reason"], message: string) {
+  /** If the message says what to do with this package. */
+  declare readonly advice?: Advice
+  constructor(reason: PdfInputError["reason"], text: string | Explained) {
+    const { message, advice }: Explained = typeof text === "string" ? { message: text } : text
     super(message)
     this.reason = reason
+    if (advice) this.advice = advice
   }
+}
+
+/** The option `outputProfile` cannot be used. */
+export class OutputProfileError extends TypeError {
+  readonly _tag = "beleglint/OutputProfileError"
+  override readonly name = "OutputProfileError"
 }
 
 /** The PDF cannot be made PDF/A-3 without changing how it looks. */

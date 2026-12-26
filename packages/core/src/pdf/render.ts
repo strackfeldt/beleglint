@@ -1,4 +1,5 @@
 // createInvoicePdf: a plain, readable A4 PDF from the invoice, with the invoice embedded.
+import { explained } from "../advice.ts"
 import type { Input } from "../types.ts"
 import { FIRST, dict, pdfName, PdfDocument, PdfRef, text } from "./document.ts"
 import { finish, readInvoice } from "./embed.ts"
@@ -7,7 +8,7 @@ import { decodeStream, type PdfValue } from "./extract.ts"
 import { Budget } from "./limits.ts"
 import { Typeface } from "./typeface.ts"
 import type { CreatePdfOptions, InvoicePdf } from "./types.ts"
-import { checkText, type InvoiceView, type LineView, type Pairs, type Section, viewOf } from "./view.ts"
+import { checkText, type InvoiceView, type LineView, OWN_PDF, type Pairs, type Section, viewOf } from "./view.ts"
 
 export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): Promise<InvoicePdf> => {
   if (options?.language !== "de" && options?.language !== "en") throw new TypeError('createInvoicePdf needs the option language: "de" or "en".')
@@ -208,7 +209,7 @@ class Canvas {
   }
 
   newPage() {
-    if (this.pages.length >= MAX_PAGES) throw new PdfInputError("size", `The invoice would have more than ${MAX_PAGES.toLocaleString("en")} pages. Use embedInvoice with a PDF of your own.`)
+    if (this.pages.length >= MAX_PAGES) throw new PdfInputError("size", explained(`The invoice would have more than ${MAX_PAGES.toLocaleString("en")} pages.`, "own-pdf", OWN_PDF))
     this.pages.push([])
     this.y = TOP
     this.header?.()
@@ -294,7 +295,8 @@ class Canvas {
     if (this.missing.size) {
       const list = [...this.missing].slice(0, 10).map((c) => `${c} (U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")})`)
       const complex = [...this.missing].every((c) => COMPLEX.test(c))
-      throw new PdfInputError("characters", `The invoice has characters that the PDF cannot show: ${list.join(", ")}${this.missing.size > 10 ? ", …" : ""}. ${complex ? "This script is not supported." : "Pass fonts that have them, or use embedInvoice with a PDF of your own."}`)
+      const problem = `The invoice has characters that the PDF cannot show: ${list.join(", ")}${this.missing.size > 10 ? ", …" : ""}.`
+      throw new PdfInputError("characters", complex ? `${problem} This script is not supported.` : explained(problem, "other-fonts", "Pass fonts that have them, or use embedInvoice with a PDF of your own."))
     }
     return out
   }

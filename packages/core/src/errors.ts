@@ -1,8 +1,13 @@
 import { Schema } from "effect"
+import type { Advice } from "./advice.ts"
+
+/** See `Advice`. */
+const advice = Schema.optionalKey(Schema.Struct({ code: Schema.Literals(["raise-max-tags", "peppol-rules", "own-pdf", "other-fonts"] satisfies Advice["code"][]), problem: Schema.String }))
 
 /** The input is neither well-formed XML nor a PDF with an embedded invoice, or the PDF takes up too much memory. */
 export class InputError extends Schema.TaggedError<InputError>()("beleglint/InputError", {
   message: Schema.String,
+  advice,
 }) {}
 
 /** No rule set matches the document (unknown specification identifier / syntax). */
@@ -10,6 +15,7 @@ export class NoMatchingRuleSet extends Schema.TaggedError<NoMatchingRuleSet>()("
   message: Schema.String,
   specificationId: Schema.optionalKey(Schema.String),
   profile: Schema.optionalKey(Schema.String),
+  advice,
 }) {}
 
 /** A rule set requested by id/version does not exist. */

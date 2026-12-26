@@ -1,6 +1,7 @@
 // What the readable invoice shows, taken from the CII document. Every element that is read is
 // remembered, and so is every attribute. What nobody read ends up under "Further information", so
 // nothing in the XML can be missing from the pages, whatever its profile (BR-HYBRID-17).
+import { explained } from "../advice.ts"
 import { INVOICE_CODES, isCreditNote } from "../create/codes.ts"
 import { exact, format, minus } from "../create/decimal.ts"
 import type { Document, Element } from "../dom.ts"
@@ -56,10 +57,11 @@ const TECHNICAL = new Set(["GuidelineSpecifiedDocumentContextParameter", "Busine
 /** How a value is written, not what it says. */
 const NOTATION = new Set(["format", "mimeCode"])
 
+export const OWN_PDF = "Use embedInvoice with a PDF of your own."
 /** Of one text, which is changed and taken apart as a whole. It fills more than 500 pages. */
 const MAX_TEXT = 5_000_000
 export const checkText = (s: string): string => {
-  if (s.length > MAX_TEXT) throw new PdfInputError("size", `A text of the invoice has more than ${MAX_TEXT.toLocaleString("en")} characters. Use embedInvoice with a PDF of your own.`)
+  if (s.length > MAX_TEXT) throw new PdfInputError("size", explained(`A text of the invoice has more than ${MAX_TEXT.toLocaleString("en")} characters.`, "own-pdf", OWN_PDF))
   return s
 }
 

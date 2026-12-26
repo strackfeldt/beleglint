@@ -5,6 +5,7 @@
 // libxml2 runs without its own limits for depth, names and entities, because they come with one of 10 MB
 // for a text, which attachments exceed. It only sees what our parsers have read, so they limit all that:
 // names and depth here, and entities, as documents with a DOCTYPE are rejected.
+import { type Explained, explained } from "./advice.ts"
 
 /**
  * Elements, attributes, comments, processing instructions, CDATA sections and references such as `&amp;`.
@@ -32,8 +33,11 @@ export const MAX_DEPTH = 256
 export class XmlLimitError extends Error {}
 
 export class TooManyTags extends XmlLimitError {
+  readonly text: Explained
   constructor(max: number) {
-    super(`it has more than ${max.toLocaleString("en")} tags and attributes. If you expect invoices this large, raise the limit with the option maxTags (--max-tags on the command line)`)
+    const text = explained(`it has more than ${max.toLocaleString("en")} tags and attributes.`, "raise-max-tags", "If you expect invoices this large, raise the limit with the option maxTags (--max-tags on the command line)")
+    super(text.message)
+    this.text = text
   }
 }
 
