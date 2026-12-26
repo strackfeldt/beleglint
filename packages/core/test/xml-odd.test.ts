@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest"
 import { crowded, known, monotonous, oddXml } from "./helpers/odd-xml.ts"
 import { makePdf } from "./helpers/pdf.ts"
-import { type Mode, problem, RANDOM_TIMEOUT, reader, SECONDS, tryRandom } from "./helpers/reader.ts"
+import { FILE_TIMEOUT, type Mode, problem, RANDOM_TIMEOUT, reader, SECONDS, tryRandom } from "./helpers/reader.ts"
 
 const check = async (mode: Mode, file: Uint8Array | string, expected: string) => {
   const r = reader(mode)
@@ -14,7 +14,7 @@ const check = async (mode: Mode, file: Uint8Array | string, expected: string) =>
 }
 
 describe("odd XML", () => {
-  it.concurrent.each(Object.keys(known))("%s", { timeout: 90_000 }, async (name) => {
+  it.concurrent.each(Object.keys(known))("%s", { timeout: FILE_TIMEOUT }, async (name) => {
     const [make, expected] = known[name]!
     await check("xml", make(), expected)
   })
@@ -27,7 +27,7 @@ describe("odd XML", () => {
   })
 
   // One after the other: each process takes more than 1 GB, and several at once would slow all other tests down.
-  it.each(Object.keys(monotonous))("%s, 100 MB", { timeout: 180_000 }, async (name) => {
+  it.each(Object.keys(monotonous))("%s, 100 MB", { timeout: FILE_TIMEOUT }, async (name) => {
     const made = monotonous[name]!()
     const bytes = typeof made === "string" ? new TextEncoder().encode(made) : made
     const expected = name.includes("cut off") ? "not well-formed" : "^ok$"

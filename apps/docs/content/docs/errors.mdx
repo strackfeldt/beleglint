@@ -62,7 +62,7 @@ If you expect larger invoices, raise the limit:
 await validate(invoice, { maxTags: 5_000_000 })
 ```
 
-[`readInvoice`](/docs/read) has the same option, and the command line has `--max-tags 5000000`. Plan for about 1 GB of memory for each million, and start Node with a larger heap if needed, for example `node --max-old-space-size=8000`. A process that runs on keeps some of the memory: after a very large file, it stays higher than before. Do not raise the limit for files from strangers: a small file with very many tags could then use up the memory.
+[`readInvoice`](/docs/read), [`embedInvoice` and `createInvoicePdf`](/docs/pdf) have the same option, and the command line has `--max-tags 5000000`. Plan for about 1 GB of memory for each million, and start Node with a larger heap if needed, for example `node --max-old-space-size=8000`. A process that runs on keeps some of the memory: after a very large file, it stays higher than before. Do not raise the limit for files from strangers: a small file with very many tags could then use up the memory.
 
 Other limits are fixed, far above what invoices need:
 

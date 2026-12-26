@@ -41,6 +41,7 @@ try {
   visit("index.d.ts")
   visit("create.d.ts")
   visit("read.d.ts")
+  visit("pdf.d.ts")
   visit("peppol.d.ts")
 
   // Calls of users in TypeScript, against the packed types.
@@ -123,6 +124,25 @@ console.log(await outcome(beleglint, { rules }, process.argv[2], readFileSync("i
         assert.equal(stdout, `${expected}\n`, `${file}: ${name}`)
       }),
     )
+
+  // A ZUGFeRD PDF: created, given another invoice, and checked, also from a single file.
+  copyFileSync(join(core, "test/fixtures/xrechnung.cii.xml"), join(dir, "cii.xml"))
+  writeFileSync(
+    join(dir, "pdf.mjs"),
+    `import { readFileSync, writeFileSync } from "node:fs"
+import { createInvoicePdf, embedInvoice } from "beleglint/pdf"
+const xml = readFileSync("cii.xml")
+const { pdf } = await createInvoicePdf(xml, { language: "de" })
+const again = await embedInvoice(pdf, xml)
+writeFileSync("cii.pdf", again.pdf)
+console.log(again.pdfa, again.fileName)
+`,
+  )
+  for (const bundle of [undefined, "browser"]) {
+    if (bundle) await build({ absWorkingDir: dir, entryPoints: ["pdf.mjs"], bundle: true, format: "esm", platform: bundle, external: ["node:*"], outfile: "single.mjs", allowOverwrite: true, logLevel: "error" })
+    assert.equal(run("node", [bundle ? "single.mjs" : "pdf.mjs"]), "PDF/A-3b xrechnung.xml\n")
+    assert.match(run("npx", ["--no", "--", "beleglint", "cii.pdf"]), /^cii\.pdf: valid\n/)
+  }
 
   // The command, through the link npm made for it.
   const { version } = JSON.parse(readFileSync(join(core, "package.json"), "utf8"))

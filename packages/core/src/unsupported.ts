@@ -19,7 +19,7 @@ export const hintFor = (id: string, syntax: Syntax | undefined): string | undefi
   if (isPeppolBilling(id))
     return syntax === "cii"
       ? "This is a Peppol BIS Billing 3 invoice in the CII syntax. beleglint checks Peppol invoices only in UBL."
-      : 'This is a Peppol BIS Billing 3 invoice. The rules of OpenPeppol are not part of beleglint, but it can use them: pass --peppol on the command line, or createValidator({ customRuleSets: await loadPeppolRules() }) with loadPeppolRules from "beleglint/peppol". See https://beleglint.vercel.app/docs/peppol'
+      : 'This is a Peppol BIS Billing 3 invoice. The rules of OpenPeppol are not part of beleglint, but it can use them: pass --peppol on the command line, or createValidator({ customRuleSets: await loadPeppolRules() }) with loadPeppolRules from "beleglint/peppol". See https://beleglint.tstr.app/docs/peppol'
   if (/\burn:(fdc:)?peppol\b/.test(id)) return `This invoice uses the Peppol specification ${id}. Of the Peppol specifications, beleglint can check only BIS Billing 3.`
   const xrechnung = /:xrechnung_(\d+\.\d+)/.exec(id)?.[1]
   if (xrechnung && Number.parseInt(xrechnung) >= 4)

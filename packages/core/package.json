@@ -1,6 +1,6 @@
 {
   "name": "beleglint",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "XRechnung, ZUGFeRD and Factur-X validator (EN16931, UBL, CII): runs the official Schematron rules in TypeScript, without Java. Also creates XRechnung e-invoices (E-Rechnung). For Node, browsers and Cloudflare Workers.",
   "keywords": [
     "e-invoice",
@@ -23,7 +23,7 @@
     "invoice-validation",
     "invoice-generator"
   ],
-  "homepage": "https://beleglint.vercel.app",
+  "homepage": "https://beleglint.tstr.app",
   "bugs": {
     "url": "https://github.com/strackfeldt/beleglint/issues"
   },
@@ -60,6 +60,11 @@
       "types": "./dist/read.d.ts",
       "workerd": "./dist/workerd/read.js",
       "default": "./dist/read.js"
+    },
+    "./pdf": {
+      "source": "./src/pdf.ts",
+      "types": "./dist/pdf.d.ts",
+      "default": "./dist/pdf.js"
     },
     "./peppol": {
       "source": "./src/peppol.ts",

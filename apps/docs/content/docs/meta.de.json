@@ -9,6 +9,7 @@
     "---Rechnungen erstellen---",
     "create",
     "read",
+    "pdf",
     "---Umgebungen---",
     "server",
     "node",

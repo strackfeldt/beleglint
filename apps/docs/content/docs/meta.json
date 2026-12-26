@@ -9,6 +9,7 @@
     "---Create invoices---",
     "create",
     "read",
+    "pdf",
     "---Where it runs---",
     "server",
     "node",

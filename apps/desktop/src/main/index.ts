@@ -8,7 +8,7 @@ import { createMcp } from "./mcp.ts"
 import { preview } from "./preview.ts"
 import { createUpdates } from "./updates.ts"
 
-const WEBSITE = "https://beleglint.vercel.app/"
+const WEBSITE = "https://beleglint.tstr.app/"
 
 let window: BrowserWindow | undefined
 let offered: Draft | null = null
