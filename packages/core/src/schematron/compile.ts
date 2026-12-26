@@ -48,6 +48,20 @@ const schChildren = (el: Element, localName?: string) =>
   el.children.filter((c) => c.namespaceURI === SCH_NS && (localName === undefined || c.localName === localName))
 
 const UNSUPPORTED = new Set(["extends", "param"])
+/** The only places for each of these. A pattern can get into another one with an <include>. */
+const PARENTS_OF: Readonly<Record<string, ReadonlyArray<string>>> = { pattern: ["schema", "pattern"], rule: ["pattern"], assert: ["rule"], report: ["rule"] }
+/** What has text, in which there may be examples. */
+const TEXTS = new Set(["title", "p", "emph", "dir", "span", "diagnostics", "diagnostic", "properties", "property", "assert", "report"])
+
+/** A misspelled element, like <patterns>, would otherwise be left out, and every document would pass the rules in it. */
+const checkPlaces = (el: Element): void => {
+  for (const child of schChildren(el)) {
+    const places = PARENTS_OF[child.localName]
+    if (places && !places.includes(el.localName)) throw new SchematronCompileError(`<${child.localName}> is in <${el.localName}> where it does not belong; it must be in <${places[0]}>`)
+    if (el.localName === "rule" && child.hasAttribute("test") && !places) throw new SchematronCompileError(`<${child.localName}> in a <rule> has a test, but only that of an <assert> or <report> would run`)
+    if (!TEXTS.has(child.localName)) checkPlaces(child)
+  }
+}
 
 /**
  * Expands <include> in place (recursively). Included files are parsed and their document element
@@ -181,6 +195,7 @@ export const compileSchematron = (source: string, options: CompileOptions = {}):
     }
     patterns.push({ id, rules })
   }
+  checkPlaces(schema)
   const shipped = options.shipped?.() === true
   if (!shipped) functions.register?.()
 

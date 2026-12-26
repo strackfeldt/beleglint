@@ -2,12 +2,14 @@
 import type { Document } from "./dom.ts"
 import { treeOfDocument } from "./fast/documents.ts"
 import { matchKey } from "./checksum.ts"
+import { isDate } from "./dates.ts"
 import { BAIL, begin, compileXPath, finish, joined, type Expr } from "./fast/xpath.ts"
 import { fontoxpath, Missing } from "./lazy.ts"
 import { shorten } from "./limited.ts"
 import { trim } from "./fast/text.ts"
 import { isShippedForSyntax, isShippedMatch } from "./shipped.ts"
 import { namesOf } from "./schematron/program.ts"
+import { hintFor } from "./unsupported.ts"
 import type { DocumentInfo, RuleSet, Syntax } from "./types.ts"
 
 const NS = {
@@ -97,11 +99,8 @@ export const inspect = (doc: Document): Omit<DocumentInfo, "source" | "attachmen
   if (!syntax) return {}
   const specificationId = trim(str(IDENTIFIER[syntax], doc))
   const rawDate = trim(str(syntax === "cii" ? "/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:IssueDateTime/udt:DateTimeString" : "/*/cbc:IssueDate", doc))
-  const issueDate = /^\d{8}$/.test(rawDate)
-    ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}`
-    : /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
-      ? rawDate
-      : undefined
+  const written = /^\d{8}$/.test(rawDate) ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}` : rawDate
+  const issueDate = isDate(written) ? written : undefined
   const profile = PROFILES[specificationId]
   return { syntax, ...(specificationId ? { specificationId } : {}), ...(issueDate ? { issueDate } : {}), ...(profile ? { profile } : {}) }
 }
@@ -110,11 +109,12 @@ export const inspect = (doc: Document): Omit<DocumentInfo, "source" | "attachmen
 export const whyNone = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, { syntax, specificationId, profile }: Omit<DocumentInfo, "source" | "attachment">): string => {
   if (!syntax) return "The root element is not a UBL Invoice/CreditNote or a CII CrossIndustryInvoice."
   if (specificationId === undefined) return ""
-  const isKnown = ruleSets.some((rs) => rs.syntax === syntax && identifiersOf(rs).includes(specificationId))
+  // Peppol's may go on after `#` or `::`.
+  const isKnown = ruleSets.some((rs) => rs.syntax === syntax && identifiersOf(rs).some((id) => id === specificationId || (/(?:#|::)$/.test(id) && specificationId.startsWith(id))))
   const written = str(IDENTIFIER[syntax], doc)
   if (isKnown && written !== specificationId) return `The specification identifier ${JSON.stringify(shorten(written))} has white space around it, which is not allowed. Without it, it would be ${profile ?? "known"}.`
   if (isKnown) return `The specification identifier ${specificationId} is known, but the document does not have it in one piece: a comment or processing instruction divides it, or there is more than one.`
-  return profile ? `Detected profile: ${profile}; no shipped rule set covers it.` : `Specification identifier: ${specificationId}.`
+  return profile ? `Detected profile: ${profile}; no shipped rule set covers it.` : (hintFor(specificationId, syntax) ?? `Specification identifier: ${specificationId}.`)
 }
 
 export const ruleSetKey = (rs: Pick<RuleSet, "id" | "version">) => `${rs.id}@${rs.version}`
