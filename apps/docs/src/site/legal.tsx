@@ -10,6 +10,10 @@
 // - checking, reading and converting: components/checker, components/batch, components/viewer; lib/hand-over.ts passes files between
 //   the pages in memory
 // - "Open in …": ViewOptionsPopover in site/docs.tsx
+// - links from a result to the page of a rule: components/checker/report.tsx, apps/desktop/src/renderer/check-tab.tsx
+// - spelling dictionary of the desktop app: Electron downloads it by itself on Windows and Linux. Without
+//   session.setSpellCheckerLanguages([]) in apps/desktop/src/main/index.ts, this cannot be avoided: neither the
+//   option `spellcheck: false` nor setSpellCheckerEnabled(false) stops the download.
 // - update check of the desktop app: apps/desktop/src/main/updates.ts. The random number comes from
 //   getOrCreateStagingUserId() in electron-updater.
 // - access for AI programs in the desktop app: apps/desktop/src/main/mcp-tools.ts, mcp-http.ts
@@ -150,7 +154,8 @@ function PrivacyEn() {
         An invoice can contain links to other websites. The viewer does not load anything from them. Only if you open such a link does your browser connect to that website, which then receives your IP address, among other things. We have no influence on what it does with your data.
       </p>
       <p>
-        For the check, your browser loads the rule files it needs from this website. These requests contain nothing from your invoice, but they show which set of rules is used, for example the one for XRechnung 3.0.
+        For the check, which also runs when you open or convert an invoice in the viewer, your browser loads the rule files it needs from this website. These requests contain nothing from your invoice, but they show which set of rules is used, for example the one for XRechnung 3.0. If you follow the link from
+        a result to the page of a rule, your browser requests that page like any other. Its address contains the ID of the rule, for example BR-DE-15.
       </p>
 
       <h2>Visiting the website</h2>
@@ -185,7 +190,7 @@ function PrivacyEn() {
         it may store them for longer.
       </p>
       <p>
-        The statistics contain nothing about the invoices you check. The legal basis is Art. 6(1)(f) GDPR. Our legitimate interest is to find out which pages are useful. You can object to this, see “Your rights”. More in{" "}
+        The statistics contain no files, file names, contents or results from the invoices you check. If you open the page of a rule from a result, it is recorded like any other page. The legal basis is Art. 6(1)(f) GDPR. Our legitimate interest is to find out which pages are useful. You can object to this, see “Your rights”. More in{" "}
         <a href={analyticsPrivacy} rel="noreferrer">
           Vercel’s description of the statistics
         </a>
@@ -216,7 +221,9 @@ function PrivacyEn() {
       <p>They are needed for the settings you asked for (§ 25(2) no. 2 of the German TDDDG), so no consent is required.</p>
 
       <h2>The desktop app</h2>
-      <p>The desktop app checks invoices on your computer and does not upload them. We receive no data from it.</p>
+      <p>
+        The desktop app checks invoices on your computer and does not upload them. The app itself sends us no data. Its links, for example from a result to the page of a rule, open this website in your browser. What then applies is described under “Visiting the website” and “Visitor statistics”.
+      </p>
       <p>
         <strong>Looking for updates:</strong> when it starts and then every six hours, the app asks GitHub (<code>api.github.com</code>) whether there is a new version. GitHub receives your IP address, the time and technical details such as the version of the software making the
         request, but nothing about your invoices.
@@ -233,6 +240,10 @@ function PrivacyEn() {
           GitHub’s privacy statement
         </a>
         . When you download the app from this website or follow another link to GitHub, your browser also connects to GitHub.
+      </p>
+      <p>
+        <strong>Spelling dictionary:</strong> when it starts on Windows or Linux without a spelling dictionary for the language of your system, the app downloads one from Google (<code>redirector.gvt1.com</code>). Electron, the software the app is built with, does this by itself. Google receives your IP
+        address, the time, the language and technical details, but nothing about your invoices. The dictionary stays in the app’s data folder, so this usually happens only once.
       </p>
       <p>
         <strong>AI programs:</strong> you can let AI programs on your computer use the app (MCP server). This is off until you turn it on, works only from your own computer and needs a key that the app shows you. A connected program can have files checked and invoices created. It
@@ -290,7 +301,8 @@ function PrivacyDe() {
         Eine Rechnung kann Links zu anderen Websites enthalten. Beim Anzeigen wird von dort nichts geladen. Erst wenn du einen solchen Link öffnest, verbindet sich dein Browser mit dieser Website, die dann unter anderem deine IP-Adresse erhält. Darauf, was sie mit deinen Daten macht, haben wir keinen Einfluss.
       </p>
       <p>
-        Für die Prüfung lädt dein Browser die nötigen Regeldateien von dieser Website. Diese Anfragen enthalten nichts aus deiner Rechnung, zeigen aber, welcher Regelsatz verwendet wird, zum Beispiel der für XRechnung 3.0.
+        Für die Prüfung, die auch beim Anzeigen und Umwandeln einer Rechnung läuft, lädt dein Browser die nötigen Regeldateien von dieser Website. Diese Anfragen enthalten nichts aus deiner Rechnung, zeigen aber, welcher Regelsatz verwendet wird, zum Beispiel der für XRechnung 3.0. Wenn du in einem Ergebnis dem Link zur
+        Seite einer Regel folgst, ruft dein Browser diese Seite wie jede andere auf. Ihre Adresse enthält die Kennung der Regel, zum Beispiel BR-DE-15.
       </p>
 
       <h2>Besuch der Website</h2>
@@ -325,7 +337,7 @@ function PrivacyDe() {
         können, also zwischen einem Monat und zwei Jahren, und behält sich eine längere Speicherung vor.
       </p>
       <p>
-        Über die geprüften Rechnungen steht nichts in der Statistik. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist zu erfahren, welche Seiten nützlich sind. Du kannst dem widersprechen, siehe „Deine Rechte“. Mehr dazu in der{" "}
+        Dateien, Dateinamen, Inhalte oder Ergebnisse der geprüften Rechnungen stehen nicht in der Statistik. Öffnest du aus einem Ergebnis die Seite einer Regel, wird sie wie jede andere Seite erfasst. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist zu erfahren, welche Seiten nützlich sind. Du kannst dem widersprechen, siehe „Deine Rechte“. Mehr dazu in der{" "}
         <a href={analyticsPrivacy} rel="noreferrer">
           Beschreibung der Statistik von Vercel
         </a>{" "}
@@ -356,7 +368,9 @@ function PrivacyDe() {
       <p>Das ist für die Einstellungen nötig, die du selbst gewählt hast (§ 25 Abs. 2 Nr. 2 TDDDG). Eine Einwilligung braucht es dafür nicht.</p>
 
       <h2>Die Desktop-App</h2>
-      <p>Die Desktop-App prüft Rechnungen auf deinem Computer und lädt sie nicht hoch. Wir erhalten von ihr keine Daten.</p>
+      <p>
+        Die Desktop-App prüft Rechnungen auf deinem Computer und lädt sie nicht hoch. Die App selbst sendet uns keine Daten. Ihre Links, zum Beispiel von einem Ergebnis zur Seite einer Regel, öffnen diese Website in deinem Browser. Dann gilt, was unter „Besuch der Website“ und „Besuchsstatistik“ steht.
+      </p>
       <p>
         <strong>Suche nach Updates:</strong> Beim Start und danach alle sechs Stunden fragt die App bei GitHub (<code>api.github.com</code>) nach, ob es eine neue Version gibt. GitHub erhält dabei deine IP-Adresse, den Zeitpunkt und technische Angaben wie die Version der anfragenden Software,
         aber nichts über deine Rechnungen.
@@ -373,6 +387,10 @@ function PrivacyDe() {
           Datenschutzerklärung von GitHub
         </a>{" "}
         (auf Englisch). Auch wenn du die App über diese Website herunterlädst oder einem anderen Link zu GitHub folgst, verbindet sich dein Browser mit GitHub.
+      </p>
+      <p>
+        <strong>Wörterbuch für die Rechtschreibung:</strong> Fehlt beim Start unter Windows oder Linux ein Wörterbuch für die Sprache deines Systems, lädt die App es von Google (<code>redirector.gvt1.com</code>). Das macht Electron, die Software, auf der die App aufbaut, von selbst. Google erhält dabei deine
+        IP-Adresse, den Zeitpunkt, die Sprache und technische Angaben, aber nichts über deine Rechnungen. Das Wörterbuch bleibt im Datenordner der App, deshalb passiert das normalerweise nur einmal.
       </p>
       <p>
         <strong>KI-Programme:</strong> Du kannst KI-Programmen auf deinem Computer erlauben, die App zu benutzen (MCP-Server). Das ist ausgeschaltet, bis du es einschaltest, funktioniert nur vom eigenen Computer aus und braucht einen Schlüssel, den dir die App zeigt. Ein verbundenes Programm
