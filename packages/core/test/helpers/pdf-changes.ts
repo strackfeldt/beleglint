@@ -80,7 +80,8 @@ export const changePdf = async (source: Uint8Array, random: Random): Promise<{ r
   const { doc } = opened
   const what: string[] = []
   const pick = <T>(list: ReadonlyArray<T>): T => list[random(list.length)]!
-  for (let i = 0; i <= random(3); i++) change(doc, random, pick, what)
+  if (!random(6)) await changeFont(doc, random, pick, what)
+  else for (let i = 0; i <= random(3); i++) change(doc, random, pick, what)
   const pdf = doc.write()
   if (!random(12)) {
     // One byte of the file itself.
@@ -89,6 +90,34 @@ export const changePdf = async (source: Uint8Array, random: Random): Promise<{ r
     pdf[at] = random(256)
   }
   return { pdf, what: what.join("; ") }
+}
+
+/** A few bytes of a font file, most of them where it says what is where. */
+const changeFont = async (doc: PdfDocument, random: Random, pick: <T>(list: ReadonlyArray<T>) => T, what: string[]) => {
+  const files = [...doc.objects].flatMap(([n, { value }]) => (isDict(value) ? ["FontFile", "FontFile2", "FontFile3"].flatMap((key) => doc.stream(value.get(key)) ?? []).map((file) => [n, file] as const) : []))
+  if (!files.length) return
+  const [n, file] = pick(files)
+  const decoded = await doc.decode(file).catch(() => undefined)
+  if (!decoded) return
+  const data = Uint8Array.from(decoded)
+  const view = new DataView(data.buffer)
+  const head = latin1(data.subarray(0, 4))
+  const places: Array<readonly [string, number, number]> = [["", 0, data.length], ["start", 0, Math.min(1500, data.length)]] // prettier-ignore
+  if (head === "\0\x01\0\0" || head === "OTTO") {
+    const tables = view.getUint16(4)
+    places.splice(0, 2, ["tables", 0, 12 + tables * 16])
+    for (let i = 0, o = 12; i < tables; i++, o += 16) places.push([latin1(data.subarray(o, o + 4)), view.getUint32(o + 8), Math.min(300, view.getUint32(o + 12))])
+  }
+  for (let i = 0; i <= random(2); i++) {
+    const [name, start, length] = pick(places)
+    const at = start + random(Math.max(1, length))
+    if (at >= data.length) continue
+    data[at] = pick([0, 1, 2, 128, 255, random(256)])
+    what.push(`font of ${n}: ${name}+${at - start} = ${data[at]}`)
+  }
+  file.dict.delete("Filter")
+  file.dict.delete("DecodeParms")
+  for (const o of doc.objects.values()) if (o.value === file.dict && o.stream) o.stream.data = data
 }
 
 const change = (doc: PdfDocument, random: Random, pick: <T>(list: ReadonlyArray<T>) => T, what: string[]) => {

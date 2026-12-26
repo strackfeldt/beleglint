@@ -4,6 +4,7 @@ import { CFF_STRINGS, STANDARD } from "./encodings.ts"
 import { concat, latin1, Parser, type Value } from "./document.ts"
 import { hexBytes } from "./extract.ts"
 import { Budget } from "./limits.ts"
+import { runType1 } from "./postscript.ts"
 
 /** Widths are in thousandths of the font size. */
 export interface SimpleProgram {
@@ -27,7 +28,7 @@ export interface Cmap {
 }
 export interface TrueType {
   readonly view: DataView
-  readonly tables: ReadonlyMap<string, { readonly offset: number; readonly length: number }>
+  readonly tables: ReadonlyMap<string, Table>
   readonly unitsPerEm: number
   readonly glyphs: number
   readonly cmaps: ReadonlyArray<Cmap>
@@ -35,13 +36,26 @@ export interface TrueType {
   readonly advance: (gid: number) => number
 }
 
+/** The tables of a TrueType or OpenType font. Programs stumble over a damaged table even if they have no use for it. */
+export const readTables = (bytes: Uint8Array): ReadonlyMap<string, Table> => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const start = latin1(bytes.subarray(0, 4)) === "ttcf" ? view.getUint32(12) : 0
+  const tables = new Map<string, Table>()
+  for (let i = 0, o = start + 12; i < view.getUint16(start + 4); i++, o += 16) {
+    const name = latin1(bytes.subarray(o, o + 4))
+    const table = { offset: view.getUint32(o + 8), length: view.getUint32(o + 12) }
+    if (tables.has(name)) throw new Error(`two ${name} tables`)
+    if (table.offset + table.length > bytes.length) throw new Error(`the ${name} table is cut off`)
+    tables.set(name, table)
+  }
+  return tables
+}
+
 export const readTrueType = (bytes: Uint8Array): TrueType => {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const u16 = (o: number) => view.getUint16(o)
   const u32 = (o: number) => view.getUint32(o)
-  const start = latin1(bytes.subarray(0, 4)) === "ttcf" ? u32(12) : 0
-  const tables = new Map<string, { offset: number; length: number }>()
-  for (let i = 0, o = start + 12; i < u16(start + 4); i++, o += 16) tables.set(latin1(bytes.subarray(o, o + 4)), { offset: u32(o + 8), length: u32(o + 12) })
+  const tables = readTables(bytes)
   const table = (name: string) => {
     const t = tables.get(name)
     if (!t) throw new Error(`no ${name} table`)
@@ -53,11 +67,20 @@ export const readTrueType = (bytes: Uint8Array): TrueType => {
 
   const readCmap = (o: number): ((code: number) => number) | undefined => {
     const format = u16(o)
+    const length = format < 8 ? u16(o + 2) : format < 14 ? u32(o + 4) : u32(o + 2)
+    const least = format === 0 ? 262 : format === 4 ? 16 + u16(o + 6) * 4 : format === 6 ? 10 + u16(o + 8) * 2 : format === 12 ? 16 + u32(o + 12) * 12 : 0
+    if (length < least || o + length > bytes.length) throw new Error("a character map is cut off")
     if (format === 0) return (c) => (c < 256 ? view.getUint8(o + 6 + c) : 0)
     if (format === 4) {
       const segments = u16(o + 6) / 2
       const ends = o + 14
       const starts = ends + segments * 2 + 2
+      // Programs search the segments in different ways, which only gives the same if they are in order.
+      for (let i = 0; i < segments; i++) {
+        const [first, last] = [u16(starts + i * 2), u16(ends + i * 2)]
+        const at = starts + segments * 4 + i * 2
+        if (first > last || (i && first <= u16(ends + i * 2 - 2)) || (u16(at) && at + u16(at) + (last - first) * 2 + 2 > bytes.length)) throw new Error("a character map is damaged")
+      }
       return (c) => {
         for (let i = 0; i < segments; i++) {
           if (c > u16(ends + i * 2)) continue
@@ -90,21 +113,24 @@ export const readTrueType = (bytes: Uint8Array): TrueType => {
       const glyph = readCmap(cmap.offset + u32(o + 4))
       cmaps.push({ platform: u16(o), encoding: u16(o + 2), glyph: glyph ?? (() => { throw new Error("unknown cmap format") }) }) // prettier-ignore
     }
-  return { view, tables, unitsPerEm: u16(table("head") + 18) || 1000, glyphs, cmaps, advance: (gid) => u16(hmtx + Math.min(gid, metrics - 1) * 4) }
+  const unitsPerEm = u16(table("head") + 18)
+  if (!unitsPerEm) throw new Error("the head table is damaged")
+  return { view, tables, unitsPerEm, glyphs, cmaps, advance: (gid) => u16(hmtx + Math.min(gid, metrics - 1) * 4) }
 }
 
 /** Throws if the glyphs cannot be found, so that a damaged font does not pass as an embedded one. */
 export const checkTrueType = ({ view, tables, glyphs }: TrueType) => {
-  for (const name of ["glyf", "loca", "head", "hhea", "hmtx", "maxp"]) {
-    const table = tables.get(name)
-    if (!table) throw new Error(`no ${name} table`)
-    if (table.offset + table.length > view.byteLength) throw new Error(`the ${name} table is cut off`)
-  }
+  for (const name of ["glyf", "loca", "head", "hhea", "hmtx", "maxp"]) if (!tables.has(name)) throw new Error(`no ${name} table`)
   const [head, loca, glyf, hmtx] = ["head", "loca", "glyf", "hmtx"].map((name) => tables.get(name)!) as [Table, Table, Table, Table]
   if (view.getUint32(head.offset + 12) !== 0x5f0f3cf5) throw new Error("the head table is damaged")
   const long = view.getInt16(head.offset + 50) === 1
   if (loca.length < (glyphs + 1) * (long ? 4 : 2)) throw new Error("the loca table is too short")
   if (hmtx.length < view.getUint16(tables.get("hhea")!.offset + 34) * 4) throw new Error("the hmtx table is too short")
+  const post = tables.get("post")
+  if (post) {
+    const version = view.getUint32(post.offset)
+    if (post.length < 32 || (version === 0x20000 && post.length < 34 + view.getUint16(post.offset + 32) * 2)) throw new Error("the post table is too short")
+  }
   for (let g = 0, last = 0; g <= glyphs; g++) {
     const at = long ? view.getUint32(loca.offset + g * 4) : view.getUint16(loca.offset + g * 2) * 2
     if (at < last || at > glyf.length) throw new Error("the loca table is damaged")
@@ -156,68 +182,102 @@ const EMPTY: Index = { length: 0, item: () => undefined }
 /** Counts steps whose number the file decides: many fonts may share one slow program. */
 export type Visit = (count: number) => void
 
+/** How many numbers belong to an entry of the Top DICT. The others have lists, or are unknown. */
+const TOP_OPERANDS: Readonly<Record<number, number>> = { 0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 4, 13: 1, 15: 1, 16: 1, 17: 1, 18: 2, 1200: 1, 1201: 1, 1202: 1, 1203: 1, 1204: 1, 1205: 1, 1206: 1, 1207: 6, 1208: 1, 1220: 1, 1221: 1, 1222: 1, 1230: 3, 1231: 1, 1232: 1, 1233: 1, 1234: 1, 1235: 1, 1236: 1, 1237: 1, 1238: 1 } // prettier-ignore
+
+/** The entries of a Private DICT that have lists. */
+const PRIVATE_LISTS = [6, 7, 8, 9, 1212, 1213]
+
 const readCff = (bytes: Uint8Array, visit: Visit): Cff => {
-  const u16 = (o: number) => (bytes[o]! << 8) | bytes[o + 1]!
+  const u8 = (o: number) => {
+    const b = bytes[o]
+    if (b === undefined) throw new Error("the CFF font is cut off")
+    return b
+  }
+  const u16 = (o: number) => (u8(o) << 8) | u8(o + 1)
   const index = (o: number) => {
     const count = u16(o)
     if (count === 0) return { ...EMPTY, end: o + 2 }
-    const size = bytes[o + 2]!
+    const size = u8(o + 2)
     const offset = (i: number) => {
       let v = 0
-      for (let k = 0; k < size; k++) v = v * 256 + bytes[o + 3 + i * size + k]!
+      for (let k = 0; k < size; k++) v = v * 256 + u8(o + 3 + i * size + k)
       return v
     }
     const base = o + 2 + (count + 1) * size
-    if (!(size >= 1 && size <= 4) || base + offset(count) > bytes.length) throw new Error("bad CFF index")
+    if (!(size >= 1 && size <= 4) || offset(0) !== 1 || base + offset(count) > bytes.length) throw new Error("bad CFF index")
+    // Every program finds the same parts only if they follow each other.
+    visit(count)
+    for (let i = 0; i < count; i++) if (offset(i) > offset(i + 1)) throw new Error("bad CFF index")
     return { length: count, item: (i: number) => (i >= 0 && i < count ? bytes.subarray(base + offset(i), base + offset(i + 1)) : undefined), end: base + offset(count) }
   }
   const dictionary = (b: Uint8Array) => {
     const entries = new Map<number, number[]>()
     let operands: number[] = []
-    for (let i = 0; i < b.length; ) {
-      const c = b[i++]!
+    let i = 0
+    const next = () => {
+      const v = b[i++]
+      if (v === undefined) throw new Error("bad CFF dictionary")
+      return v
+    }
+    while (i < b.length) {
+      const c = next()
       if (c <= 21) {
-        entries.set(c === 12 ? 1200 + b[i++]! : c, operands)
+        entries.set(c === 12 ? 1200 + next() : c, operands)
         operands = []
-      } else if (c === 28) (operands.push(((b[i]! << 24) | (b[i + 1]! << 16)) >> 16), (i += 2))
-      else if (c === 29) (operands.push((b[i]! << 24) | (b[i + 1]! << 16) | (b[i + 2]! << 8) | b[i + 3]!), (i += 4))
+      } else if (c === 28) operands.push(((next() << 24) | (next() << 16)) >> 16)
+      else if (c === 29) operands.push((next() << 24) | (next() << 16) | (next() << 8) | next())
       else if (c === 30) {
         let s = ""
-        for (let done = false; !done && i < b.length; ) {
-          const pair = b[i++]!
+        for (let done = false; !done; ) {
+          const pair = next()
           for (const n of [pair >> 4, pair & 15]) {
             if (n === 15) {
               done = true
               break
             }
-            s += "0123456789.EE -"[n] + (n === 12 ? "-" : "")
+            s += "0123456789.EE?-"[n] + (n === 12 ? "-" : "")
           }
         }
+        if (!s || !Number.isFinite(Number(s))) throw new Error("bad CFF number")
         operands.push(Number(s))
       } else if (c <= 246) operands.push(c - 139)
-      else if (c <= 250) operands.push((c - 247) * 256 + b[i++]! + 108)
-      else operands.push(-(c - 251) * 256 - b[i++]! - 108)
+      else if (c <= 250) operands.push((c - 247) * 256 + next() + 108)
+      else if (c < 255) operands.push(-(c - 251) * 256 - next() - 108)
+      else throw new Error("bad CFF dictionary")
     }
     return entries
   }
 
-  const tops = index(index(bytes[2]!).end)
+  const tops = index(index(u8(2)).end)
   const strings = index(tops.end)
   const globals = index(strings.end)
   const top = dictionary(tops.item(0)!)
   const charStrings = index(top.get(17)![0]!)
   const glyphs = charStrings.length
   const cid = top.has(1230)
-  const nameOf = (sid: number) => CFF_STRINGS[sid] ?? latin1(strings.item(sid - 391) ?? new Uint8Array())
+  const nameOf = (sid: number) => {
+    const own = strings.item(sid - 391)
+    if (sid < 0 || (sid >= 391 && !own)) throw new Error("a name of the CFF font is missing")
+    return CFF_STRINGS[sid] ?? latin1(own!)
+  }
+  /** The dictionary of the font or of one of its parts. */
+  const checked = (d: Map<number, number[]>) => {
+    for (const [key, operands] of d) if (operands.length !== (TOP_OPERANDS[key] ?? operands.length)) throw new Error("bad CFF dictionary")
+    for (const key of [0, 1, 2, 3, 4, 1200, 1221, 1222, 1230, 1238]) for (const sid of (d.get(key) ?? []).slice(0, 2)) nameOf(sid)
+    return d
+  }
+  checked(top)
 
   const charset = [0]
   const charsetAt = top.get(15)?.[0] ?? 0
   if (charsetAt > 2) {
     let o = charsetAt
-    const format = bytes[o++]!
-    while (charset.length < glyphs && o < bytes.length) {
+    const format = u8(o++)
+    if (format > 2) throw new Error("unknown CFF character set")
+    while (charset.length < glyphs) {
       const first = u16(o)
-      const left = format === 0 ? 0 : format === 1 ? bytes[o + 2]! : u16(o + 2)
+      const left = format === 0 ? 0 : format === 1 ? u8(o + 2) : u16(o + 2)
       o += format === 0 ? 2 : format === 1 ? 3 : 4
       for (let k = 0; k <= left && charset.length < glyphs; k++) charset.push(first + k)
     }
@@ -227,24 +287,28 @@ const readCff = (bytes: Uint8Array, visit: Visit): Cff => {
   // Stays empty for the expert encoding, which has no letters.
   const encoding: Array<string | undefined> = Array.from({ length: 256 })
   const encodingAt = top.get(16)?.[0] ?? 0
+  if (encodingAt < 0) throw new Error("the CFF font is cut off")
   if (encodingAt === 0) STANDARD.forEach((n, i) => (encoding[i] = n))
   else if (encodingAt > 1 && !cid) {
     let o = encodingAt
-    const format = bytes[o++]!
-    const count = bytes[o++]!
+    const format = u8(o++)
+    if ((format & 127) > 1) throw new Error("unknown CFF encoding")
+    const count = u8(o++)
     let gid = 1
     for (let i = 0; i < count; i++) {
-      const first = bytes[o++]!
-      const left = (format & 127) === 0 ? 0 : bytes[o++]!
+      const first = u8(o++)
+      const left = (format & 127) === 0 ? 0 : u8(o++)
       for (let k = 0; k <= left; k++, gid++) if (gid < glyphs) encoding[first + k] = nameOf(charset[gid]!)
     }
-    if (format & 128) for (let i = 0, n = bytes[o++]!; i < n; i++, o += 3) encoding[bytes[o]!] = nameOf(u16(o + 1))
+    if (format & 128) for (let i = 0, n = u8(o++); i < n; i++, o += 3) encoding[u8(o)] = nameOf(u16(o + 1))
   }
 
   const matrixOf = (d: Map<number, number[]>) => d.get(1207)?.[0]
   const privateOf = (d: Map<number, number[]>) => {
     const [size = 0, offset = 0] = d.get(18) ?? []
+    if (offset + size > bytes.length || size < 0 || offset < 0) throw new Error("the CFF font is cut off")
     const p = dictionary(bytes.subarray(offset, offset + size))
+    for (const [key, operands] of p) if (operands.length !== 1 && !PRIVATE_LISTS.includes(key)) throw new Error("bad CFF dictionary")
     const subrs = p.get(19)?.[0]
     return { normal: p.get(20)?.[0] ?? 0, nominal: p.get(21)?.[0] ?? 0, subrs: subrs ? index(offset + subrs) : EMPTY, matrix: matrixOf(d) }
   }
@@ -252,10 +316,19 @@ const readCff = (bytes: Uint8Array, visit: Visit): Cff => {
   const privates = new Map<number, ReturnType<typeof privateOf>>()
   const privateNumber = (n: number) => {
     let found = privates.get(n)
-    if (!found) privates.set(n, (found = privateOf(parts ? dictionary(parts.item(n)!) : top)))
+    if (!found) privates.set(n, (found = privateOf(parts ? checked(dictionary(parts.item(n)!)) : top)))
     return found
   }
+  // Damage in a part that is not used stops other programs, too.
+  for (let n = 0; n < (parts?.length ?? 1); n++) privateNumber(n)
   const select = cid ? top.get(1237)![0]! : 0
+  if (cid && u8(select) !== 0) {
+    if (u8(select) !== 3 || u16(select + 3) !== 0) throw new Error("bad CFF font selection")
+    const count = u16(select + 1)
+    visit(count)
+    for (let i = 0; i < count; i++) if (u16(select + 3 + i * 3) >= u16(select + 6 + i * 3)) throw new Error("bad CFF font selection")
+    if (u16(select + 3 + count * 3) !== glyphs) throw new Error("bad CFF font selection")
+  }
   /** In which range of glyphs each one is. They are in order, so a search can halve them. */
   const rangeOf = (gid: number) => {
     let [low, high] = [0, u16(select + 1) - 1]
@@ -268,9 +341,9 @@ const readCff = (bytes: Uint8Array, visit: Visit): Cff => {
   }
   const privateAt = (gid: number) => {
     if (!cid) return privateNumber(0)
-    if (bytes[select] === 0) return privateNumber(bytes[select + 1 + gid]!)
+    if (u8(select) === 0) return privateNumber(u8(select + 1 + gid))
     const o = rangeOf(gid)
-    if (gid >= u16(o) && gid < u16(o + 3)) return privateNumber(bytes[o + 2]!)
+    if (gid >= u16(o) && gid < u16(o + 3)) return privateNumber(u8(o + 2))
     throw new Error("glyph without a font dictionary")
   }
 
@@ -336,6 +409,7 @@ export const readCffSimple = (bytes: Uint8Array, visit: Visit): SimpleProgram =>
   const gids = new Map<string, number>()
   cff.charset.forEach((sid, gid) => {
     const name = cff.nameOf(sid)
+    if (gids.has(name)) throw new Error("two glyphs with the same name")
     if (name.length <= MAX_GLYPH_NAME) gids.set(name, gid)
   })
   return {
@@ -351,6 +425,7 @@ export const readCffCid = (bytes: Uint8Array, visit: Visit): CidProgram => {
   const cff = readCff(bytes, visit)
   // Without CIDs of its own, the CID is the glyph's number.
   const gids = cff.cid ? new Map(cff.charset.map((cid, gid) => [cid, gid])) : undefined
+  if (gids && gids.size !== cff.charset.length) throw new Error("two glyphs with the same number")
   return {
     widthOf: (cid) => {
       const gid = gids ? gids.get(cid) : cid < cff.glyphs ? cid : undefined
@@ -384,50 +459,24 @@ export const readType1 = (bytes: Uint8Array, visit: Visit): SimpleProgram => {
     bytes = concat(parts)
   }
   const source = latin1(bytes)
-  const eexec = source.indexOf("eexec")
-  if (eexec < 0) throw new Error("no encrypted part")
-  const clear = source.slice(0, eexec)
-  let start = eexec + 5
-  while (/\s/.test(source[start] ?? "")) start++
-  let cipher = bytes.subarray(start)
-  if (/^[0-9A-Fa-f\s]{8}/.test(source.slice(start, start + 8))) {
-    cipher = hexBytes(cipher)
-  }
-  const secret = decrypt(cipher, 55665, 4)
-  const plain = latin1(secret)
-  const lenIV = Number(/\/lenIV\s+(-?\d+)/.exec(plain)?.[1] ?? 4)
-  const charStrings = plain.indexOf("/CharStrings")
-  if (charStrings < 0) throw new Error("no charstrings")
-  const code = (o: number, length: number) => (lenIV < 0 ? secret.subarray(o, o + length) : decrypt(secret.subarray(o, o + length), 4330, lenIV))
-  const subrs = new Map<number, Uint8Array>()
-  const entry = /\bdup\s+(\d+)\s+(\d+)\s+(?:RD|-\||\S+) /g
-  const subrsAt = plain.indexOf("/Subrs")
-  if (subrsAt >= 0) {
-    entry.lastIndex = subrsAt
-    for (let m; (m = entry.exec(plain)) && m.index < charStrings; ) {
-      subrs.set(Number(m[1]), code(entry.lastIndex, Number(m[2])))
-      entry.lastIndex += Number(m[2])
-    }
-  }
-  const glyphs = new Map<string, Uint8Array>()
-  const glyph = /\/(\S{1,127})\s+(\d+)\s+(?:RD|-\||\S+) /g
-  glyph.lastIndex = plain.indexOf("begin", charStrings)
-  for (let m; (m = glyph.exec(plain)); ) {
-    glyphs.set(m[1]!, code(glyph.lastIndex, Number(m[2])))
-    glyph.lastIndex += Number(m[2])
-  }
-
-  const encoding: Array<string | undefined> = Array.from({ length: 256 })
-  if (/\/Encoding\s+StandardEncoding\s+def/.test(clear)) STANDARD.forEach((n, i) => (encoding[i] = n))
-  else for (const [, c, n] of clear.matchAll(/\bdup\s+(\d+)\s*\/(\S{1,127})\s+put/g)) encoding[Number(c)] = n
-  const scale = Number(/\/FontMatrix\s*\[\s*([-+.\dEe]+)/.exec(clear)?.[1] ?? 0.001) * 1000
+  const font = runType1(
+    bytes,
+    (start) => {
+      while (/\s/.test(source[start] ?? "")) start++
+      const cipher = bytes.subarray(start)
+      return decrypt(/^[0-9A-Fa-f\s]{8}/.test(source.slice(start, start + 8)) ? hexBytes(cipher) : cipher, 55665, 4)
+    },
+    visit,
+  )
+  const code = (data: Uint8Array) => (font.skip < 0 ? data : decrypt(data, 4330, font.skip))
+  const subrs = new Map([...font.subroutines].map(([n, data]) => [n, code(data)]))
   const widths = new Map<string, number>()
   return {
-    encoding,
+    encoding: font.encoding,
     widthOf: (name) => {
-      const c = glyphs.get(name)
-      if (!c) return undefined
-      if (!widths.has(name)) widths.set(name, type1Width(c, subrs, visit) * scale)
+      const c = font.glyphs.get(name)
+      if (!c || name.length > MAX_GLYPH_NAME) return undefined
+      if (!widths.has(name)) widths.set(name, type1Width(code(c), subrs, visit) * font.scale * 1000)
       return widths.get(name)
     },
   }

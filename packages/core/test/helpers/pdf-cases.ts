@@ -1,7 +1,8 @@
 // Small PDFs that each break one rule of PDF/A-3, or come close to it. For every one of them holds:
 // either beleglint sees a problem, or veraPDF accepts the result (test/pdf-verapdf.test.ts).
-import { deflateSync } from "node:zlib"
+import { deflateSync, inflateSync } from "node:zlib"
 import { REGULAR } from "../../src/pdf/noto-sans.ts"
+import { cff, type1 } from "./fonts.ts"
 
 /** A PDF with one page and any objects; object 4 is the content of the page. `page` adds entries to the page. */
 export const pdfOf = (content: string, resources = "", more: ReadonlyArray<string> = [], catalog = "", page = "", contents = "4 0 R") => {
@@ -59,6 +60,23 @@ const composite = ({ font = "/Type /Font", cid = "/Type /Font", map = "/CIDToGID
     NOTO,
     stream(`/Type /CMap /CMapName /Own /CIDSystemInfo << /Registry (Adobe) /Ordering (${ordering}) /Supplement 0 >> /WMode ${mode}`, `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (${ordering}) /Supplement 0 >> def /CMapName /Own def /CMapType 1 def /WMode 0 def 1 begincodespacerange <0000> <ffff> endcodespacerange 1 begincidrange <0000> <ffff> ${first} endcidrange endcmap CMapName currentdict /CMap defineresource pop end end`),
   ])
+
+/** One of the small fonts. */
+const small = (file: string) =>
+  pdfOf(text, "/Font << /F << /Type /Font /Subtype /Type1 /BaseFont /AAAAAA+Small /FirstChar 65 /LastChar 65 /Widths [500] /Encoding /WinAnsiEncoding /FontDescriptor 5 0 R >> >>", [
+    `<< /Type /FontDescriptor /FontName /AAAAAA+Small /Flags 32 /FontBBox [0 0 500 700] /ItalicAngle 0 /Ascent 700 /Descent 0 /CapHeight 700 /StemV 80 /${file.startsWith("%!") ? "FontFile" : "FontFile3"} 6 0 R >>`,
+    stream(file.startsWith("%!") ? `/Length1 ${file.indexOf("eexec") + 6} /Length2 ${file.length - file.indexOf("eexec") - 6 - 77} /Length3 77` : "/Subtype /Type1C", file),
+  ])
+const noto = inflateSync(Buffer.from(REGULAR, "base64"))
+/** Noto Sans with other bytes in one of its tables, or in the entry of the table. The text has two bytes for each character. */
+const damaged = (table: string, change: (view: DataView, table: number, entry: number) => void) => {
+  const bytes = Uint8Array.from(noto)
+  const view = new DataView(bytes.buffer)
+  const entry = Buffer.from(bytes).indexOf(table)
+  change(view, view.getUint32(entry + 8), entry)
+  const file = Buffer.from(deflateSync(bytes)).toString("latin1")
+  return changed(composite(), NOTO, stream("/Filter /FlateDecode", file))
+}
 
 /** Text that is only there to be searched, as below a scan. */
 const invisible = (font: string, shown = "(A)") => pdfOf(`BT /F 12 Tf 3 Tr 10 10 Td ${shown} Tj ET`, `/Font << /F << /Type /Font ${font} >> >>`)
@@ -375,6 +393,26 @@ export const CASES: Readonly<Record<string, Uint8Array>> = {
   "composite font with widths from the last to the first": composite({ widths: "/DW 632 /W [40 30 600]" }),
   "character map with two characters for a code": changed(composite({ encoding: "8 0 R" }), "endcidrange", "endcidrange 1 begincidchar <0024> 37 endcidchar"),
   "character map with the same character twice": changed(composite({ encoding: "8 0 R" }), "endcidrange", "endcidrange 1 begincidchar <0024> 36 endcidchar"),
+  "small Type 1 font": small(type1()),
+  "Type 1 font with a comment that is damaged": small(type1({ header: (s) => s.replace("8 dict", "See the license\n8 dict") })),
+  "Type 1 font with an array that stays open": small(type1({ header: (s) => s.replace("currentdict", "false {[} if currentdict") })),
+  "Type 1 font without a matrix": small(type1({ header: (s) => s.replace("/FontMatrix", "/FontMatriy") })),
+  "Type 1 font with something between its glyphs": small(type1({ inner: (s) => s.replace("ND\n/A", "ND >\n/A") })),
+  "Type 1 font with a wrong length of a glyph": small(type1({ inner: (s) => s.replace("/.notdef 9", "/.notdef 7") })),
+  "Type 1 font without an end": small(type1({ inner: (s) => s.replace("closefile", "") })),
+  "small CFF font": small(cff()),
+  "CFF font with parts that overlap": small(cff({ strings: ["Small", "B"], glyphs: ([a, , c]) => [a!, c! + 1, c!] })),
+  "CFF font with a name that is missing": small(cff({ top: "\xf8\x1c\x00" })),
+  "CFF font with a name of its own": small(cff({ top: "\xf8\x1b\x00" })),
+  "CFF font with an entry without a value": small(cff({ top: "\x01" })),
+  "CFF font with an entry without a value for its glyphs": small(cff({ inner: "\x0a" })),
+  "CFF font with a number that is none": small(cff({ inner: "\x1e\xee\xff\x0a" })),
+  "CFF font with an unknown list of characters": small(cff({ charset: "\xff\0\x22\0\0" })),
+  "CFF font with an unknown encoding": small(cff({ top: "\x8a\x10" })),
+  "TrueType font with a table outside the file": damaged("OS/2", (v, _, entry) => v.setUint32(entry + 8, 0x7fffffff)),
+  "TrueType font with a table twice": damaged("OS/2", (v, _, entry) => v.setUint32(entry, 0x676c7966)),
+  "TrueType font with a damaged character map": damaged("cmap", (v, table) => v.setUint16(table + v.getUint32(table + 8) + 2, 0xffff)),
+  "TrueType font without a size": damaged("head", (v, table) => v.setUint16(table + 18, 0)),
   "layers without a name": pdfOf("", "", ["<< /Type /OCG /Name (Plan) >>"], "/OCProperties << /OCGs [5 0 R] /D << /Order [] /AS [] >> /Configs [<< /Name () >>] >>"),
   "names of the structure": pdfOf("", "", ["<< /Type /StructElem /S /\xff /P 6 0 R >>", "<< /Type /StructTreeRoot /K 5 0 R /RoleMap << /\xff /P /A /\xfe >> >>"], "/StructTreeRoot 6 0 R"),
   "scripts": pdfOf("", "", [], "/Names << /JavaScript << /Names [(a) << /S /JavaScript /JS (a) >>] >> /AlternatePresentations << >> >> /AA << >> /Requirements [] /NeedsRendering false /Extensions << >> /Version /2.0"),

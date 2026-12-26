@@ -1,7 +1,7 @@
 // The rules of PDF/A-3 for one font (ISO 19005-3, 6.2.11), given the strings a document shows with it.
 import { MAC_ROMAN, STANDARD, unicodeOf, WIN_ANSI } from "./encodings.ts"
 import { latin1, nameOf, type PdfDict, type PdfDocument, pdfName, PdfString, type Value } from "./document.ts"
-import { checkTrueType, type CMap, IDENTITY, postNames, readCffCid, readCffSimple, readCMap, readTrueType, readType1, type SimpleProgram, type TrueType } from "./font-programs.ts"
+import { checkTrueType, type CMap, IDENTITY, postNames, readCffCid, readCffSimple, readCMap, readTables, readTrueType, readType1, type SimpleProgram, type TrueType } from "./font-programs.ts"
 import type { Verdict } from "./content.ts"
 import type { PdfProblemCode } from "./types.ts"
 import { table } from "./table.ts"
@@ -118,15 +118,6 @@ const openTypeCff = (bytes: Uint8Array) => {
   if (!table) throw new Error("no CFF table")
   return bytes.subarray(table.offset, table.offset + table.length)
 }
-const readTables = (bytes: Uint8Array) => {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  return new Map(
-    Array.from({ length: view.getUint16(4) }, (_, i) => {
-      const o = 12 + i * 16
-      return [latin1(bytes.subarray(o, o + 4)), { offset: view.getUint32(o + 8), length: view.getUint32(o + 12) }]
-    }),
-  )
-}
 
 const NAMED: Readonly<Record<string, ReadonlyArray<string | undefined>>> = table({ WinAnsiEncoding: WIN_ANSI, MacRomanEncoding: MAC_ROMAN, StandardEncoding: STANDARD })
 
@@ -167,7 +158,8 @@ const trueTypeGlyphs = (doc: PdfDocument, font: PdfDict, descriptor: PdfDict | u
   if (symbolic) {
     if (encoding !== undefined) return report("font", `The font ${label} is marked as symbolic but has an encoding.`)
     if (!symbol && file.cmaps.length !== 1) return report("font", `The symbolic font ${label} does not say which of its character maps to use.`)
-    const map = symbol ?? file.cmaps[0]!
+    const map = symbol ?? cmap(1, 0)
+    if (!map) return report("font", `The symbolic font ${label} does not say which of its character maps to use.`)
     return (code: number) => width(map.glyph(code) || (symbol ? [0xf000, 0xf100, 0xf200].map((o) => map.glyph(o + code)).find((g) => g) : 0) || 0)
   }
   if (named !== "WinAnsiEncoding" && named !== "MacRomanEncoding") return report("font", `The font ${label} has no standard encoding.`)

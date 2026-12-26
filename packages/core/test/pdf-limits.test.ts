@@ -9,6 +9,7 @@ import { deflateRawSync, deflateSync } from "node:zlib"
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import { extractInvoiceFromPdf, listAttachments } from "../src/pdf/extract.ts"
 import { readCMap, readType1 } from "../src/pdf/font-programs.ts"
+import { type1 } from "./helpers/fonts.ts"
 import { Budget, MAX_WORK, PdfLimitError } from "../src/pdf/limits.ts"
 import { makePdf } from "./helpers/pdf.ts"
 
@@ -243,14 +244,15 @@ describe("adding an invoice to a small PDF cannot use up the memory", () => {
     // Subroutines that call the next one twenty times: ten levels are 20^10 steps.
     const call = (n: number) => String.fromCharCode(139 + n, 10)
     const subrs = Array.from({ length: 10 }, (_, i) => `dup ${i} 40 RD ${call(i + 1).repeat(20)} NP\n`).join("")
-    const secret = Buffer.from(`xxxx/lenIV -1 def /Subrs 11 array\n${subrs}dup 10 1 RD \x0b NP\n/CharStrings 1 dict dup begin\n/a 2 RD ${call(0)} ND /${"b".repeat(20_000)} 2 RD ${call(0)} ND ${"/".repeat(1_000_000)}end`, "latin1")
-    let key = 55665
-    const cipher = secret.map((c) => {
-      const out = c ^ (key >> 8)
-      key = ((out + key) * 52845 + 22719) & 0xffff
-      return out
-    })
-    const font = readType1(Buffer.concat([Buffer.from("%!PS-AdobeFont-1.0\n/Encoding StandardEncoding def\ncurrentfile eexec "), cipher]), visit)
+    const file = (more = "") => {
+      const replace = (s: string) => `${s.slice(0, s.indexOf("/Subrs"))}/lenIV -1 def /Subrs 11 array\n${subrs}dup 10 1 RD \x0b NP\nND 2 index /CharStrings 1 dict dup begin\n/a 2 RD ${call(0)} ND ${more}${s.slice(s.indexOf("end\nend"))}`
+      return Buffer.from(type1({ inner: replace }), "latin1")
+    }
+    const font = readType1(file(), visit)
+    expect(() => readType1(file("/".repeat(2_000_000)), visit)).toThrow("too long")
+    expect(() => readType1(file("0 1 65535 { 65535 array pop } for "), visit)).toThrow("too long")
+    expect(() => readType1(file("/a { a } def a "), visit)).toThrow("too deep")
+    expect(() => readType1(file("{".repeat(1_000_000)), visit)).toThrow("too deep")
     expect(() => font.widthOf("a")).toThrow("bad charstring")
     // Many fonts may share this one.
     expect(() => {
