@@ -182,17 +182,36 @@ export class ContentReader {
     return out
   }
 
-  /** The same text for the same definition, wherever its parts are stored. */
-  private definition(v: Value, depth = 0): string {
-    const out = writeValue(v, (r) => {
-      // Then only the same object counts as the same.
-      if (depth > 8) return `… ${r.num}`
-      const stream = this.doc.stream(r)
-      if (stream) this.doc.work.object(stream.data.length)
-      return this.definition(this.doc.get(r) ?? null, depth + 1) + (stream ? latin1(stream.data) : "")
-    })
-    // References to the same objects can make this very long.
-    this.doc.work.object(out.length)
+  /** A number for each text. */
+  private readonly texts = new Map<string, number>()
+  private textId(text: string): number {
+    let id = this.texts.get(text)
+    if (id === undefined) {
+      this.texts.set(text, (id = this.texts.size))
+      this.doc.work.object(text.length)
+    } else this.doc.work.visit(text.length)
+    return id
+  }
+
+  /**
+   * The same text for the same definition, wherever its parts are stored. Lists and dictionaries are numbers in it, as
+   * written out, a few drawings that use each other would become endless. `known` are objects, until one is changed.
+   */
+  private definition(v: Value, known = new Map<string, string>(), depth = 0): string {
+    if (Array.isArray(v)) return `#${this.textId(`[${v.map((x) => this.definition(x, known, depth)).join(" ")}]`)}`
+    if (isDict(v)) return `#${this.textId(`<<${[...v].map(([key, x]) => `${writeValue(new PdfName(key), () => "")} ${this.definition(x, known, depth)}`).join(" ")}>>`)}`
+    if (!(v instanceof PdfRef)) return writeValue(v, () => "")
+    // Then only the same object counts as the same.
+    if (depth > 8) return `… ${v.num}`
+    const key = `${v.num} ${depth}`
+    let out = known.get(key)
+    if (out === undefined) {
+      const stream = this.doc.stream(v)
+      let data = known.get(`${v.num}`)
+      if (stream && data === undefined) known.set(`${v.num}`, (data = ` stream ${this.textId(latin1(stream.data))}`))
+      out = this.definition(this.doc.get(v) ?? null, known, depth + 1) + (data ?? "")
+      known.set(key, out)
+    }
     return out
   }
 
@@ -289,22 +308,36 @@ export class ContentReader {
   /** Write the lent resources down, but only what is needed: a font must not end up in its own resources. */
   lendResources() {
     const lent: Array<readonly [owner: PdfDict, resources: PdfDict, needed: PdfDict]> = []
-    for (const [owner, { resources, users }] of this.lent) {
+    const known = new Map<string, string>()
+    const usersOf = new Map([...this.lent.values()].map(({ resources, users }) => [resources, users]))
+    for (const [owner, { resources }] of this.lent) {
+      // A drawing inside another one that was lent its resources gets them from whoever uses that one, such as several pages.
+      const found = new Set([resources])
+      for (const user of found) {
+        this.doc.work.visit(1 + (usersOf.get(user)?.size ?? 0))
+        for (const other of usersOf.get(user) ?? []) found.add(other)
+      }
+      const users = [...found].filter((user) => !usersOf.has(user))
       const needed: PdfDict = new Map()
       for (const entry of this.looked.get(resources) ?? []) {
         const [category, name] = [entry.slice(0, entry.indexOf(" ")), entry.slice(entry.indexOf(" ") + 1)]
-        const values = [...users].map((user) => this.doc.dict(user.get(category))?.get(name)).filter((v) => v !== undefined)
+        this.doc.work.visit(users.length)
+        const values = users.map((user) => this.doc.dict(user.get(category))?.get(name))
+        // Where it is missing, it would appear.
+        const missing = values.includes(undefined) && values.some((v) => v !== undefined)
         // Mostly the same object, and following it everywhere takes long if drawings use each other.
-        const different = new Map(values.map((v) => [this.written(v), v]))
-        if (different.size > 1 && new Set([...different.values()].map((v) => this.definition(v))).size > 1) this.problem("content", "A part of the page content that is used several times does not say which resources it needs.")
-        if (values[0] === undefined) continue
+        const different = new Map(values.map((v) => [v === undefined ? "" : this.written(v), v ?? null]))
+        if (missing || (different.size > 1 && new Set([...different.values()].map((v) => this.definition(v, known))).size > 1)) this.problem("content", "A part of the page content that is used several times does not say which resources it needs.")
+        // The one that was read, and not another one that is the same, but whose own drawings were not lent anything.
+        const value = this.doc.dict(resources.get(category))?.get(name)
+        if (value === undefined) continue
         let named = needed.get(category) as PdfDict | undefined
         if (!named) needed.set(category, (named = new Map()))
-        named.set(name, values[0])
+        named.set(name, value)
       }
       lent.push([owner, resources, needed])
     }
-    // Only now, as a drawing inside another one finds its resources in those that this one was lent.
+    // Only now, as the definitions that are compared can contain each other.
     for (const [owner, resources, needed] of lent) {
       resources.clear()
       for (const [category, values] of needed) resources.set(category, values)

@@ -213,7 +213,7 @@ describe("adding an invoice to a small PDF cannot use up the memory", () => {
     ["a page of different texts", () => page(texts(1_000_000), HELVETICA), "written: The font Helvetica is not embedded."],
     ["a page of too many different texts", () => page(texts(2_000_000), HELVETICA), SIZE],
     ["LZW", () => page("", "", [stream("/Filter /LZWDecode", lzw(40))]), SIZE],
-    ["colours that repeat each other", () => page("/S cs", "/ColorSpace << /S [/Separation /Spot /DeviceGray 5 0 R] >>", tower(10, (next) => `[${next.repeat(30)}]`, "[0]")), SIZE],
+    ["colours that repeat each other", () => page("/S cs", "/ColorSpace << /S [/Separation /Spot /DeviceGray 5 0 R] >>", tower(10, (next) => `[${next.repeat(30)}]`, "[0]")), "written: "],
     ["colours that are defined by themselves", () => page("/A cs 1 0 0 rg 0 g /C cs 1 0 0 rg", `/ColorSpace << ${loop} >>`), "written: A colour space is defined by itself."],
     ["actions that repeat each other", () => page("", "", tower(48, (next) => `<< /S /URI /URI (x) /Next [${next.repeat(3)}] >>`, "<< /S /JavaScript >>"), "/OpenAction 5 0 R"), "written: "],
     ["lists of files that repeat each other", () => page("", "", tower(28, (next) => `<< /Kids [${next.repeat(3)}] >>`, "<< /Names [] >>"), "/Names << /EmbeddedFiles 5 0 R >>"), "written: "],

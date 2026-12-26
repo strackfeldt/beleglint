@@ -104,7 +104,25 @@ const sharedPage = (second: string) =>
 /** References to objects that the file does not have, where new ones could get their number. */
 const MISSING = Array.from({ length: 40 }, (_, i) => `${i + 5} 0 R`).join(" ")
 
+/** Two pages that use the same drawing in a drawing, which finds /C on the page. */
+const twoPages = (first: string, second: string) => {
+  const inner = ["/B Do", "/C Do"].map((content) => stream("/Type /XObject /Subtype /Form /BBox [0 0 10 10]", content))
+  const page = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /XObject << /A 5 0 R /B 6 0 R ${second} >> >> >>`
+  return changed(pdfOf("/A Do", `/XObject << /A 5 0 R /B 6 0 R ${first} >>`, [...inner, form(""), form("", "5 5 5 5 re f"), form(""), page]), "/Kids [3 0 R] /Count 1", "/Kids [3 0 R 10 0 R] /Count 2")
+}
+
 export const CASES: Readonly<Record<string, Uint8Array>> = {
+  "drawing in a drawing, the same on two pages": twoPages("/C 7 0 R", "/C 7 0 R"),
+  "drawing in a drawing, stored twice for two pages": twoPages("/C 7 0 R", "/C 9 0 R"),
+  "drawing in a drawing, different on two pages": twoPages("/C 7 0 R", "/C 8 0 R"),
+  "drawing in a drawing, missing on the second page": twoPages("/C 7 0 R", ""),
+  // The second page draws /B itself, with a copy of /C, and neither copy says where /D is.
+  "drawing in a drawing, whose copy needs a drawing itself": (() => {
+    const bare = (content: string) => stream("/Type /XObject /Subtype /Form /BBox [0 0 10 10]", content)
+    const names = (c: number) => `/XObject << /A 5 0 R /B 6 0 R /C ${c} 0 R /D 9 0 R >>`
+    const page = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 11 0 R /Resources << ${names(8)} >> >>`
+    return changed(pdfOf("/A Do", names(7), [bare("/B Do"), bare("/C Do"), bare("/D Do"), bare("/D Do"), form(""), page, stream("", "/B Do")]), "/Kids [3 0 R] /Count 1", "/Kids [3 0 R 10 0 R] /Count 2")
+  })(),
   // Operands of page content
   "inline image with 3 bits": pdfOf("BI /W 1 /H 1 /BPC 3 /CS /G ID x EI"),
   "tag of 128 bytes": pdfOf(`/${N(128)} BMC EMC`),
