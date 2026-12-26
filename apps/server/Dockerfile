@@ -23,7 +23,7 @@ FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:1999add58ac3e8267655ac28
 LABEL org.opencontainers.image.title="beleglint" \
   org.opencontainers.image.description="Check and create e-invoices (XRechnung, ZUGFeRD, Factur-X, EN 16931) over HTTP" \
   org.opencontainers.image.source="https://github.com/strackfeldt/beleglint" \
-  org.opencontainers.image.documentation="https://beleglint.vercel.app/docs/server" \
+  org.opencontainers.image.documentation="https://beleglint.tstr.app/docs/server" \
   org.opencontainers.image.licenses="MIT AND EUPL-1.2 AND Apache-2.0"
 WORKDIR /app
 COPY --from=build /app .

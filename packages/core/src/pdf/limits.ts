@@ -9,6 +9,8 @@ export const MAX_STREAM = 100 * MB
 export const MAX_UNPACKED = 200 * MB
 /** Estimated size of the objects that are in memory at the same time. */
 export const MAX_OBJECTS = 250 * MB
+/** Objects and unpacked parts together, as both stay in memory. No real PDF has very much of both. */
+const MAX_TOGETHER = 350 * MB
 /**
  * Of those that are only looked at. The runtime may not free the last one before the next one is read. The largest
  * object of our 3,088 sample PDFs takes 0.7 MB. The worst files we know take up 520 MB in all with Node 22, and 660 MB with Node 24 and 26.
@@ -30,6 +32,9 @@ export const MAX_FILTERS = 16
 /** Attached files. */
 export const MAX_FILES = 1000
 
+/** What writing may unpack and compare in all, as it reads shared parts more than once. */
+export const MAX_WORK = 1000 * MB
+
 export class PdfLimitError extends Error {
   override readonly name = "PdfLimitError"
 }
@@ -45,8 +50,10 @@ export class Budget {
   exceeded: PdfLimitError | undefined
   private readonly fileSize: number
   private readonly maxUnpacked: number
+  private readonly visitsPerUnpacked: number
 
-  constructor(fileSize: number, maxUnpacked = MAX_UNPACKED) {
+  constructor(fileSize: number, maxUnpacked = MAX_UNPACKED, visitsPerUnpacked = VISITS_PER_UNPACKED_BYTE) {
+    this.visitsPerUnpacked = visitsPerUnpacked
     this.fileSize = fileSize
     this.maxUnpacked = maxUnpacked
   }
@@ -56,6 +63,7 @@ export class Budget {
     this.unpackedBytes += more
     if (size > MAX_STREAM) this.stop(`one of its parts unpacks to more than ${MAX_STREAM / MB} MB`)
     if (this.unpackedBytes > this.maxUnpacked) this.stop(`it unpacks to more than ${this.maxUnpacked / MB} MB`)
+    this.limitObjects()
   }
 
   /** Count an object of about this size, until `release`. */
@@ -63,7 +71,13 @@ export class Budget {
     this.passingBytes += bytes
     // Creating something takes longer than looking at it.
     this.visit(bytes / 8)
-    if (this.passingBytes > MAX_PASSING || this.keptBytes + this.passingBytes > MAX_OBJECTS) this.stop("it has too many objects")
+    this.limitObjects()
+  }
+
+  /** What is unpacked leaves less for objects, whichever comes first. Without objects it has only its own limits. */
+  private limitObjects() {
+    const objects = this.keptBytes + this.passingBytes
+    if (this.passingBytes > MAX_PASSING || (objects > 0 && objects > Math.min(MAX_OBJECTS, MAX_TOGETHER - this.unpackedBytes))) this.stop("it has too many objects")
   }
 
   /** Whatever `read` counts stays in memory. */
@@ -88,7 +102,7 @@ export class Budget {
    */
   visit(count: number) {
     this.visits += count
-    if (this.visits > Math.min(MAX_VISITS, VISITS + VISITS_PER_BYTE * this.fileSize + VISITS_PER_UNPACKED_BYTE * this.unpackedBytes)) this.stop("reading it takes too much work")
+    if (this.visits > Math.min(MAX_VISITS, VISITS + VISITS_PER_BYTE * this.fileSize + this.visitsPerUnpacked * this.unpackedBytes)) this.stop("reading it takes too much work")
   }
 
   file(count: number) {
