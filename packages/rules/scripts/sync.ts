@@ -165,13 +165,13 @@ const writeCorpus = (relPath: string, bytes: Uint8Array) => {
   writeFileSync(abs, bytes)
 }
 
-/** One checksum for the names and the content of all files. */
+/** One checksum for the names and the content of all files. Some file systems store an ü as two characters. */
 const checksumOfCorpus = (): { readonly files: number; readonly sha256: string } => {
   const files = existsSync(CORPUS)
     ? readdirSync(CORPUS, { recursive: true, withFileTypes: true })
         .filter((e) => !e.isDirectory())
         .map((e) => join(e.parentPath, e.name))
-        .map((file) => `${relative(CORPUS, file).replaceAll("\\", "/")}\t${sha256(readFileSync(file))}\n`)
+        .map((file) => `${relative(CORPUS, file).replaceAll("\\", "/").normalize("NFC")}\t${sha256(readFileSync(file))}\n`)
         .sort()
     : []
   return { files: files.length, sha256: sha256(new TextEncoder().encode(files.join(""))) }
