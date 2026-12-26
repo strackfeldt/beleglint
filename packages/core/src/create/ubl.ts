@@ -32,7 +32,7 @@ const vatRegistration = (vatId: string, path: Path) => group("cac:PartyTaxScheme
 /** The creditor identifier (BT-90) has no element of its own; it is an ID of its owner with this scheme. */
 const creditor = (id: string | undefined) => group("cac:PartyIdentification", [leaf("cbc:ID", id, ["payment", "creditorId"], { schemeID: attr("SEPA") })])
 
-const party = (p: CoreSeller | CoreBuyer, path: Path, creditorId?: string) => {
+const party = (p: CoreSeller | CoreBuyer, path: Path, creditorId?: string, taxNumberScheme = "FC") => {
   const identifiers = "identifier" in p && p.identifier ? [{ ...p.identifier, path: [...path, "identifier"] }] : "identifiers" in p ? (p.identifiers ?? []).map((id, i) => ({ ...id, path: [...path, "identifiers", i] })) : []
   const taxNumber = "taxNumber" in p ? p.taxNumber : undefined
   return group("cac:Party", [
@@ -44,7 +44,7 @@ const party = (p: CoreSeller | CoreBuyer, path: Path, creditorId?: string) => {
     p.vatId === undefined ? undefined : vatRegistration(p.vatId, [...path, "vatId"]),
     taxNumber === undefined
       ? undefined
-      : group("cac:PartyTaxScheme", [leaf("cbc:CompanyID", taxNumber, [...path, "taxNumber"]), group("cac:TaxScheme", [leaf("cbc:ID", "FC")])], [...path, "taxNumber"]),
+      : group("cac:PartyTaxScheme", [leaf("cbc:CompanyID", taxNumber, [...path, "taxNumber"]), group("cac:TaxScheme", [leaf("cbc:ID", taxNumberScheme)])], [...path, "taxNumber"]),
     group("cac:PartyLegalEntity", [
       leaf("cbc:RegistrationName", p.name, [...path, "name"]),
       registration(p.registrationId, [...path, "registrationId"]),
@@ -192,7 +192,7 @@ export const toUbl = (invoice: CoreInvoiceInput, { lineNets, groups, totals }: C
     objectReference("cac:AdditionalDocumentReference", invoice.invoicedObject, ["invoicedObject"]),
     credit ? tender : undefined,
     credit ? undefined : group("cac:ProjectReference", [leaf("cbc:ID", invoice.projectReference, ["projectReference"])]),
-    group("cac:AccountingSupplierParty", [party(invoice.seller, ["seller"], creditorIdOf("seller", payment))], ["seller"]),
+    group("cac:AccountingSupplierParty", [party(invoice.seller, ["seller"], creditorIdOf("seller", payment), profile.taxNumberScheme)], ["seller"]),
     group("cac:AccountingCustomerParty", [party(invoice.buyer, ["buyer"])], ["buyer"]),
     payee &&
       group(

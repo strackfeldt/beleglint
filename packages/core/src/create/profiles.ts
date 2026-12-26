@@ -1,5 +1,6 @@
 // What createInvoice can write. All profiles share the EN 16931 model; a profile adds rules to it, and
 // with them required fields. A new profile is an entry here and its input type in ProfileInputs.
+import { PEPPOL_BILLING } from "../unsupported.ts"
 import type { Profile } from "./types.ts"
 
 export interface ProfileDefinition {
@@ -9,6 +10,10 @@ export interface ProfileDefinition {
   readonly businessProcess?: string
   /** Families of rules the profile has beyond EN 16931, by the start of their IDs. */
   readonly adds: ReadonlyArray<RuleFamily>
+  /** What UBL calls the scheme of the tax number (BT-32), default "FC". */
+  readonly taxNumberScheme?: string
+  /** Peppol exists only in UBL here, has conditions of its own, and its rules come from the caller. */
+  readonly isPeppol?: true
 }
 
 const FAMILIES = ["BR-DE-", "PEPPOL-EN16931-"] as const
@@ -21,10 +26,18 @@ const PROFILES: Readonly<Record<Profile, ProfileDefinition>> = {
     adds: ["BR-DE-", "PEPPOL-EN16931-"],
   },
   en16931: { specification: "urn:cen.eu:en16931:2017", adds: [] },
+  peppol: {
+    specification: PEPPOL_BILLING,
+    businessProcess: "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0",
+    adds: ["PEPPOL-EN16931-"],
+    // As in OpenPeppol's examples. The Norwegian rule NO-R-002 finds the tax number only with this one.
+    taxNumberScheme: "TAX",
+    isPeppol: true,
+  },
 }
 
 export const profileOf = (name: Profile = "xrechnung"): ProfileDefinition => {
-  if (!Object.hasOwn(PROFILES, name)) throw new TypeError(`Unknown profile ${JSON.stringify(name)}. Use ${Object.keys(PROFILES).map((p) => `"${p}"`).join(" or ")}.`)
+  if (!Object.hasOwn(PROFILES, name)) throw new TypeError(`Unknown profile ${JSON.stringify(name)}. Use ${new Intl.ListFormat("en", { type: "disjunction" }).format(Object.keys(PROFILES).map((p) => `"${p}"`))}.`)
   return PROFILES[name]
 }
 

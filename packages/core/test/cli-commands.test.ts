@@ -10,8 +10,9 @@ import { DECIMALS } from "../src/cli/commands.ts"
 import { validate } from "../src/index.ts"
 import { extractInvoiceFromPdf } from "../src/pdf/extract.ts"
 import { compareInvoices, readInvoice } from "../src/read.ts"
-import { core, full, minimal } from "./helpers/invoices.ts"
+import { core, full, minimal, peppol } from "./helpers/invoices.ts"
 import { makePdf } from "./helpers/pdf.ts"
+import { rules } from "./helpers/peppol.ts"
 import { fixture, write } from "./helpers/read.ts"
 
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url))
@@ -539,6 +540,41 @@ describe("PDF", () => {
   })
 })
 
+describe("--profile peppol", () => {
+  // Made up; OpenPeppol's rules are not in this repository.
+  const own = ["--profile", "peppol", "--peppol", "rules.sch"]
+  const remark = /warning: Not checked with the official rules: /
+  beforeEach(() => save("rules.sch", rules("9.1.0")))
+
+  it("creates an invoice with the rules of --peppol", async () => {
+    const { code, stdout, stderr } = await run(["create", "--syntax", "ubl", ...own, "-"], json(peppol))
+    expect(code).toBe(0)
+    expect(stdout).toContain("urn:fdc:peppol.eu:2017:poacc:billing:3.0")
+    // These are not OpenPeppol's, and the result says so.
+    expect(stderr).toMatch(remark)
+    expect(await run(["create", "--syntax", "ubl", ...own, "-"], json({ ...peppol, number: "wrong" }))).toMatchObject({ code: 1, stdout: "", stderr: expect.stringMatching(/error: .*\[PEPPOL-EN16931-R004\]/) })
+    const { electronicAddress: _, ...buyer } = peppol.buyer
+    expect(await run(["create", "--syntax", "ubl", ...own, "-"], json({ ...peppol, buyer }))).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining("error buyer.electronicAddress: ") })
+  })
+
+  it("reports in JSON alone with --json", async () => {
+    const { code, stderr } = await run(["create", "--json", "--syntax", "ubl", ...own, "-", "-o", "a.xml"], json(peppol))
+    expect(code).toBe(0)
+    expect(JSON.parse(stderr)).toMatchObject({ written: true, issues: [{ severity: "warning" }] })
+  })
+
+  it("makes a Peppol invoice of an XRechnung in CII, and the other way round", async () => {
+    const source = await write({ ...peppol, seller: { ...minimal.seller, electronicAddress: peppol.seller.electronicAddress }, buyer: { ...minimal.buyer, electronicAddress: peppol.buyer.electronicAddress }, buyerReference: "04011000-12345-03", payment: minimal.payment }, "cii")
+    const there = await run(["convert", "--to", "ubl", ...own, "-"], source)
+    expect(there.code).toBe(0)
+    expect(there.stdout).toContain("urn:fdc:peppol.eu:2017:poacc:billing:3.0")
+    expect(there.stderr).toContain("specification")
+    const back = await run(["convert", "--to", "cii", "--profile", "xrechnung", "-"], there.stdout)
+    expect(back.code).toBe(0)
+    expect(compareInvoices(await readInvoice(source), await readInvoice(back.stdout))).toEqual([])
+  })
+})
+
 describe("usage", () => {
   it.each([
     [["read"], "no file given"],
@@ -551,8 +587,15 @@ describe("usage", () => {
     [["create", "--syntax", "ubl", "--language", "de", "a.json"], "--language is only for a PDF; use it with --syntax pdf"],
     [["convert", "--to", "cii", "--pages", "a.pdf", "a.xml"], "--pages is only for a PDF; use it with --to pdf"],
     [["convert", "--to", "pdf", "--pages", "a.pdf", "--language", "de", "a.xml"], "use either --language to have the pages drawn or --pages to use those of a PDF, not both"],
-    [["convert", "--to", "pdf", "--language", "de", "--peppol", "rules", "a.xml"], '--peppol is only for checking, not for "convert"; use it without a command: beleglint --peppol … <file>'],
-    [["create", "--download", "--syntax", "cii", "a.json"], '--download is only for checking, not for "create"'],
+    [["convert", "--to", "pdf", "--language", "de", "--peppol", "rules", "a.xml"], "--peppol is only for Peppol invoices; use it with --profile peppol"],
+    [["create", "--download", "--syntax", "cii", "a.json"], "--download is only for Peppol invoices; use it with --profile peppol"],
+    [["create", "--syntax", "cii", "--profile", "peppol", "--peppol", "rules", "a.json"], "Peppol invoices can only be created as UBL; use --syntax ubl"],
+    [["convert", "--to", "pdf", "--language", "de", "--profile", "peppol", "--peppol", "rules", "a.xml"], "Peppol invoices can only be created as UBL; use --to ubl"],
+    [["create", "--syntax", "ubl", "--profile", "peppol", "a.json"], "a Peppol invoice is checked with the rules of OpenPeppol, which are not part of beleglint"],
+    [["create", "--syntax", "ubl", "--profile", "peppol", "--download", "a.json"], "a Peppol invoice is checked with the rules of OpenPeppol, which are not part of beleglint"],
+    [["create", "--syntax", "ubl", "--profile", "peppol", "--peppol", "", "a.json"], "--peppol is empty"],
+    [["create", "--syntax", "ubl", "--profile", "peppol", "--peppol", "missing", "a.json"], '"missing" does not exist. Add --download'],
+    [["read", "--peppol", "rules", "a.xml"], '--peppol is only for checking, create and convert, not for "read"\n'],
     [["read", "--unknown", "a.xml"], "Unknown option '--unknown'"],
     [["create", "--to", "pdf", "a.json"], '--to is only for convert, not for "create"; use --syntax here'],
     [["convert", "--syntax", "pdf", "a.xml"], '--syntax is only for create, not for "convert"; use --to here'],
@@ -560,7 +603,7 @@ describe("usage", () => {
     [["create", "--max-tags", "5", "--syntax", "ubl", "a.json"], '--max-tags is only for read, convert and checking, not for "create"\n'],
     [["read", "--o", "a.json", "a.xml"], "Unknown option '--o'"],
     [["convert", "--to", "pdf", "--pages", "-", "a.xml"], "--pages must be a PDF file"],
-    [["create", "--syntax", "ubl", "--profile", "basic", "a.json"], '--profile must be xrechnung or en16931, not "basic"'],
+    [["create", "--syntax", "ubl", "--profile", "basic", "a.json"], '--profile must be xrechnung, en16931, or peppol, not "basic"'],
     [["convert", "a.xml"], "--to is missing; use ubl, cii, or pdf"],
     [["convert", "--to", "cii", "-o", "", "a.xml"], "--output is empty"],
   ])("%j is a usage error", async (args, message) => {

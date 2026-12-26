@@ -15,6 +15,15 @@ export const INVOICE_CODES = [
 /** The codes of XRechnung (BR-DE-17). */
 export const XRECHNUNG_CODES = ["326", "380", "381", "384", "389", "875", "876", "877"] as const
 
+/**
+ * The codes of Peppol BIS Billing 3 (PEPPOL-EN16931-P0100, P0101), without 389: self-billed invoices have a
+ * specification of their own there. Of these, 326 and 384 are only for some countries (P0112).
+ */
+export const PEPPOL_CODES = [
+  "71", "80", "82", "84", "102", "218", "219", "326", "331", "380", "382", "383", "384", "386", "388", "393", "395", "553",
+  "575", "623", "780", "817", "870", "875", "876", "877", "81", "83", "381", "396", "532",
+] as const
+
 /** Payment means (BT-81, UNTDID 4461) that credit an account: the codes of the method "transfer". */
 export const TRANSFER_CODES = ["2", "6", "13", "15", "17", "19", "28", "30", "32", "34", "35", "37", "39", "41", "42", "45", "50", "52", "53", "56", "58", "93", "94", "95"] as const
 

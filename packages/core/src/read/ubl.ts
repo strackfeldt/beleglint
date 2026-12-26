@@ -2,6 +2,7 @@
 import { isCreditNote } from "../create/codes.ts"
 import type { Classification, Contact, CoreAddress, CoreInvoiceInput, CoreSeller, Identifier, InvoiceNote, Line, Payee, Period, TaxRepresentative } from "../create/types.ts"
 import type { At } from "./cursor.ts"
+import { isPeppolBilling } from "../unsupported.ts"
 import { adjustment, adjustmentsOf, amountIn, base64, canBeVat, decimal, equals, fields, isoDate, isVat, list, payment, prepaidAmount, priceOf, taxCurrency, totalsIn, vatWith } from "./values.ts"
 import type { Body } from "./read.ts"
 import type { Received, ReceivedAttachment, ReceivedBuyer, ReceivedInvoice, ReceivedLine, ReceivedSeller, ReceivedVat, StatedTotals } from "./types.ts"
@@ -28,7 +29,8 @@ const vatIdOf = (party: At) => {
   return registration.one("cbc:CompanyID").token()
 }
 
-const party = (at: At) => {
+/** @param taxSchemes what the scheme of the tax number may be */
+const party = (at: At, taxSchemes: ReadonlyArray<string> = ["FC"]) => {
   const entity = at.one("cac:PartyLegalEntity")
   const contact = at.one("cac:Contact")
   const endpoint = at.one("cbc:EndpointID")
@@ -40,7 +42,7 @@ const party = (at: At) => {
     entity,
     identifications: at.all("cac:PartyIdentification"),
     taxNumber: () => {
-      codeOf(other).expect(equals("FC"))
+      codeOf(other).expect((code) => taxSchemes.includes(code))
       return other.one("cbc:CompanyID").token()
     },
     shared: {
@@ -126,7 +128,8 @@ export const fromUbl = (root: At, credit: boolean): Body => {
       return category ? { ...read, vat: category } : read
     })
 
-  const seller = party(root.one("cac:AccountingSupplierParty").one("cac:Party"))
+  // createInvoice writes the second one for Peppol, as OpenPeppol does.
+  const seller = party(root.one("cac:AccountingSupplierParty").one("cac:Party"), isPeppolBilling(root.look("cbc:CustomizationID").peek ?? "") ? ["FC", "TAX"] : ["FC"])
   const buyerAt = root.one("cac:AccountingCustomerParty").one("cac:Party")
   const buyer = party(buyerAt)
   const payeeAt = root.one("cac:PayeeParty")

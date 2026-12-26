@@ -2,11 +2,11 @@ import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { createInvoice, type CoreInvoiceInput, type InvoiceInput } from "../src/create.ts"
+import { createInvoice, type CoreInvoiceInput, type InvoiceInput, type PeppolInvoiceInput } from "../src/create.ts"
 import * as Beleglint from "../src/effect.ts"
 import { compareInvoices, InputError, readInvoice, type ReadResult, type ReceivedAdjustment, type ReceivedInvoice } from "../src/read.ts"
 import { fields } from "../src/read/values.ts"
-import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomInvoice } from "./helpers/invoices.ts"
+import { card, cash, core, directDebit, full, minimal, peppol, peppolFull, randomCoreInvoice, randomInvoice, randomPeppolInvoice } from "./helpers/invoices.ts"
 import { makePdf } from "./helpers/pdf.ts"
 import { fixture, lost, strings, type Syntax, SYNTAXES, write } from "./helpers/read.ts"
 
@@ -37,6 +37,20 @@ describe("create → read → create", () => {
     const written = Object.entries(created.totals).filter(([key]) => totals[key as keyof typeof totals] !== undefined || !["allowances", "charges", "prepaid", "rounding"].includes(key))
     expect(totals).toEqual(Object.fromEntries(written))
   }
+  it("gives the same Peppol invoice", async () => {
+    const options = { syntax: "ubl", profile: "peppol", validate: false } as const
+    for (const input of [peppol, peppolFull, { ...peppolFull, typeCode: "381" as const }, ...Array.from({ length: 300 }, (_, i) => randomPeppolInvoice(i + 1))]) {
+      const { xml } = await createInvoice(input, options)
+      const { invoice, unmapped } = await readInvoice(xml)
+      // Sweden and Denmark have a clearing system and a branch number in the place of the BIC. They are reported.
+      const clearing = unmapped.filter((u) => ["SE:BANKGIRO", "1234"].includes(u.value) && u.term === "BT-86").length
+      expect(unmapped).toHaveLength(clearing)
+      expect((await createInvoice(invoice as PeppolInvoiceInput, options)).xml).toBe(clearing ? xml.replace(/\s*<cac:FinancialInstitutionBranch>[^]*?<\/cac:FinancialInstitutionBranch>/, "") : xml)
+    }
+    // "TAX" is only for Peppol the scheme that createInvoice writes.
+    const { xml } = await createInvoice(full, { syntax: "ubl", validate: false })
+    expect((await readInvoice(xml.replace("<cbc:ID>FC<", "<cbc:ID>TAX<"))).unmapped).toMatchObject([{ value: "TAX" }])
+  })
   for (const syntax of SYNTAXES) {
     it.each([["minimal", minimal], ["full", full], ["direct debit", directDebit], ["card", card], ["cash", cash], ["account code", { ...minimal, payment: { method: "other", code: "42" } }]] as const)(`gives the same ${syntax} invoice and credit note: %s`, async (_, input) => {
       for (const typeCode of [input.typeCode ?? "380", "381"] as const) await same({ ...input, typeCode }, syntax)

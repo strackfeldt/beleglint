@@ -5,7 +5,7 @@
 // The rules come in two files. One is CEN's for EN 16931 and has the same rules as the file in @beleglint/rules
 // (since 3.1.0 with other texts for UBL-SR-25 and UBL-SR-59); the other, PEPPOL-EN16931-UBL.sch, is the one needed here.
 import { publicError } from "./public-errors.ts"
-import { IS_PEPPOL_BILLING } from "./unsupported.ts"
+import { IS_PEPPOL_BILLING, PEPPOL_RULE_SETS } from "./unsupported.ts"
 import { officialSteps } from "./official-steps.ts"
 import type { CustomRuleSet, RuleSet, Syntax } from "./types.ts"
 
@@ -92,7 +92,7 @@ const identify = async (file: string | Uint8Array): Promise<Rules> => {
 const ruleSetFor = (rules: Rules, syntax: Syntax & `ubl-${string}`, root: "Invoice" | "CreditNote"): CustomRuleSet => {
   const file = `peppol/${rules.version}/${FILE}`
   const ruleSet: RuleSet = {
-    id: `peppol-bis-billing-${syntax}`,
+    id: `${PEPPOL_RULE_SETS}${syntax}`,
     version: rules.version,
     title: `Peppol BIS Billing 3.0 (UBL ${root === "Invoice" ? "Invoice" : "Credit Note"})${rules.note ? ` — ${rules.note}` : ""}`,
     syntax,

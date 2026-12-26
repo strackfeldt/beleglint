@@ -4,6 +4,9 @@
 //   2. the same rule files, compiled to XSLT by SchXslt and run with Saxon, on whole invoices and on
 //      those of the unit tests (the KoSIT validator is only the program that starts Saxon and Xerces)
 //
+// The invoices written by createInvoice are compared, too, and must be accepted. For broken input, the errors must
+// name the field (peppol-fields.ts).
+//
 //   node --conditions=source src/peppol.ts [--no-calibration] [--update-reach-baseline] [--unusual N|all]
 //   node --conditions=source src/peppol.ts --download
 //
@@ -25,10 +28,11 @@ import { IS_PEPPOL_BILLING } from "../../core/src/unsupported.ts"
 import { checksumAt, matchKey, stepKey, syntaxKey } from "../../core/src/checksum.ts"
 import { isShippedFile, isShippedForSyntax, isShippedMatch, isShippedStep } from "../../core/src/shipped.ts"
 import { assertKeys, compiled, describe, extraFiles, kositConfigs, loadManifest, RULES_DIR } from "./compare.ts"
-import { retarget, syntaxOfText, upstreamInvoices, type CorpusItem } from "./corpus.ts"
+import { createdPeppolInvoices, retarget, syntaxOfText, upstreamInvoices, type CorpusItem } from "./corpus.ts"
 import { CACHE, KOSIT_VALIDATOR, kositConfigDir, startDaemon, validatorJar, type Daemon } from "./kosit.ts"
 import { isEqual, isReached, PEPPOL_GROUPS } from "./gates.ts"
 import { unusualVariants } from "./gen/unusual.ts"
+import { wrongFields } from "./peppol-fields.ts"
 import { compareAll, flag, reach, type Pair } from "./run.ts"
 import { failuresOf, testCases } from "./test-sets.ts"
 
@@ -199,6 +203,8 @@ const program = Effect.gen(function* () {
   const pairs: Pair[] = []
   const daemons = new Map<string, Daemon>()
   const unit = { total: 0, failures: [] as string[] }
+  const created = yield* Effect.promise(() => createdPeppolInvoices(300))
+  const fields = { total: 0, failures: [] as string[] }
   for (const [i, { version }] of PEPPOL_VERSIONS.entries()) {
     const dir = yield* Effect.promise(() => release(version))
     const own = yield* Effect.promise(() => ruleSetsFor(version, readFileSync(join(dir, "sch/PEPPOL-EN16931-UBL.sch"))))
@@ -223,6 +229,10 @@ const program = Effect.gen(function* () {
     for (const item of upstream) add(`${item.name}#peppol`, "retargeted", retarget(item.bytes, BILLING))
     const billing = new Set([BILLING])
     corpus.push(...unusualVariants([...examples, ...corpus.filter(({ origin }) => origin === "retargeted")], new Map([["ubl-invoice", billing], ["ubl-creditnote", billing]]), turns))
+    corpus.push(...created)
+    const named = yield* Effect.promise(() => wrongFields(version, readFileSync(join(dir, "sch/PEPPOL-EN16931-UBL.sch"))))
+    fields.total += named.total
+    fields.failures.push(...named.failures)
     pairs.push(...corpus.map((item) => ({ item, cfg: config, key: `${config}|${item.name}` })))
 
     const configDir = yield* Effect.promise(() => referenceDir(version, own, kositDir))
@@ -242,6 +252,16 @@ const program = Effect.gen(function* () {
   for (const d of diffs.slice(0, 50)) yield* Effect.log(`${d.config} ${d.name}: ${describe(d.diff)}`)
   yield* Effect.log(`accepted: ${[...expected.values()].filter((r) => r.accept).length}; without scenario: ${[...expected.values()].filter((r) => !r.scenario).length}`)
 
+  // The EN 16931 rules 1.3.17 do not know EL, the prefix of Greek VAT IDs, although the text of BR-CO-09 allows it. They reject every Greek seller.
+  const isGreekError = ({ item, cfg, key }: Pair) => {
+    const errors = expected.get(key)!.messages.filter((m) => m.level === "error")
+    return cfg === configOf("3.1.0") && item.name.includes(".GR.") && errors.length > 0 && errors.every((m) => m.code === "BR-CO-09")
+  }
+  const own = pairs.filter(({ item }) => item.origin === "created")
+  const rejected = own.filter((p) => !expected.get(p.key)!.accept && !isGreekError(p)).map(({ key }) => key)
+  yield* Effect.log(`created: ${rejected.length} of ${own.length} wrongly rejected${rejected.length ? `: ${rejected.slice(0, 20).join(", ")}` : ""}; fields: ${fields.total - fields.failures.length}/${fields.total} named`)
+  for (const f of fields.failures) yield* Effect.log(f)
+
   // Reach of OpenPeppol's own rules in both versions; the EN 16931 rules are compared with KoSIT.
   const only = (key: string) => /-only:/.test(key)
   const asserts = new Set(PEPPOL_VERSIONS.flatMap(({ version }) => [...assertKeys(manifest, configOf(version))].filter(only).map((k) => k.replace(/^.*-only:/, ""))))
@@ -258,6 +278,8 @@ const program = Effect.gen(function* () {
     parity: isEqual(comparisons, diffs.length, false),
     coverage: isCovered,
     reach: isReached(reached, asserts.size),
+    created: own.length > 0 && rejected.length === 0,
+    fields: fields.total > 0 && fields.failures.length === 0,
     calibration: (flag("--no-calibration") || calibration.length > 0) && calibration.every((c) => c.detectedIn > 0),
   }
   yield* Effect.log(`gates: ${JSON.stringify(gates)}`)
@@ -274,6 +296,8 @@ KoSIT's configuration for XRechnung does not cover Peppol. The references are Op
 | Unit tests | ${ok(gates.unitTests)} ${unit.total - unit.failures.length}/${unit.total} as OpenPeppol expects |
 | Parity | ${ok(gates.parity)} ${comparisons - diffs.length}/${comparisons} documents match |
 | Reach | ${ok(gates.reach)} ${reached.reached}/${asserts.size} asserts held and failed; never failed: ${reached.neverFailed.length} |
+| Created | ${ok(gates.created)} ${own.length - rejected.length}/${own.length} invoices written by createInvoice are accepted, or rejected only for a Greek VAT ID by 3.1.0 |
+| Fields | ${ok(gates.fields)} ${fields.total - fields.failures.length}/${fields.total} errors name the field of the input |
 | Calibration | ${ok(gates.calibration)} ${calibration.map((c) => `${c.fault}: ${c.detectedIn}`).join(", ") || "skipped"} |
 ${diffs.length ? `\n${diffs.slice(0, 50).map((d) => `- \`${d.name}\` (${d.config}): ${describe(d.diff)}`).join("\n")}\n` : ""}`,
   )

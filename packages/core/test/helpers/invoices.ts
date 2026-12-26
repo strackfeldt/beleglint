@@ -1,8 +1,8 @@
 // Inputs for createInvoice: a minimal invoice, invoices that together use every field, and random
 // ones. The conformance harness also uses the random ones, to compare them with KoSIT.
 import { calculateTotals } from "../../src/create.ts"
-import { CREDIT_NOTE_CODES, INVOICE_CODES, isCreditNote } from "../../src/create/codes.ts"
-import type { Adjustment, CoreInvoiceInput, InvoiceInput, Line, Vat } from "../../src/create.ts"
+import { CREDIT_NOTE_CODES, INVOICE_CODES, isCreditNote, PEPPOL_CODES } from "../../src/create/codes.ts"
+import type { Adjustment, CoreInvoiceInput, InvoiceInput, Line, PeppolInvoiceInput, Vat } from "../../src/create.ts"
 
 export const minimal: InvoiceInput = {
   number: "RE-2026-0042",
@@ -369,4 +369,94 @@ export const randomCoreInvoice = (seed: number, syntax?: Syntax): CoreInvoiceInp
     ...(dueDate && (paid || syntax === "cii" || !isCreditNote(type)) ? { dueDate } : {}),
     ...(delivery ? { delivery: keep() ? delivery : { ...delivery, address: { country: delivery.address!.country } } } : {}),
   }
+}
+
+/** What Peppol requires everywhere, and nothing more. */
+export const peppol: PeppolInvoiceInput = {
+  number: "RE-2026-0045",
+  issueDate: "2026-12-22",
+  dueDate: "2027-01-05",
+  lines: core.lines,
+  orderReference: "PO-1",
+  seller: { ...core.seller, electronicAddress: { scheme: "9930", value: "DE123456789" } },
+  buyer: { ...core.buyer, electronicAddress: { scheme: "9935", value: "IE1234567WA" } },
+}
+
+type PeppolSeller = PeppolInvoiceInput["seller"]
+
+/** Peppol tests the last digit of a GLN, and the other invoices here have made-up ones. */
+const withGlns = <T>(value: T): T => {
+  if (typeof value !== "object" || value === null || value instanceof Uint8Array) return value
+  if (Array.isArray(value)) return value.map(withGlns) as T
+  const copy = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withGlns(v)])) as { scheme?: string; value?: string }
+  if (copy.scheme !== "0088") return copy as T
+  const digits = copy.value!.padStart(13, "0").slice(0, 12)
+  const sum = [...digits].reduce((total, d, i) => total + Number(d) * (i % 2 ? 3 : 1), 0)
+  return { ...copy, value: `${digits}${(10 - (sum % 10)) % 10}` } as T
+}
+/** Every field, between two Germans; Peppol has no e-mail addresses. */
+export const peppolFull: PeppolInvoiceInput = withGlns({
+  ...full,
+  typeCode: "384",
+  businessProcess: "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0",
+  seller: { ...full.seller, electronicAddress: { scheme: "0088", value: "4000001987658" } },
+} as const)
+
+/** Sellers that follow the rules of their country, and what else those want. The buyer is from the same country, or from Ireland. */
+export const NATIONAL: ReadonlyArray<{ readonly seller: PeppolSeller; readonly more?: (invoice: PeppolInvoiceInput) => object }> = [
+  { seller: { name: "Dansk A/S", vatId: "DK12345674", registrationId: { value: "12345674", scheme: "0184" }, address: { country: "DK" }, electronicAddress: { scheme: "0184", value: "12345674" } }, more: (i) => ({ payment: { method: "transfer", code: "42", accountId: "1234567890", bic: "1234" }, ...(calculateTotals(i, { profile: "peppol" }).due.startsWith("-") ? { typeCode: "380" } : {}) }) },
+  { seller: { name: "Norsk AS", vatId: "NO974760673MVA", taxNumber: "Foretaksregisteret", registrationId: { value: "974760673", scheme: "0192" }, address: { country: "NO" }, electronicAddress: { scheme: "0192", value: "974760673" } } },
+  { seller: { name: "Svensk AB", vatId: "SE556036079301", taxNumber: "Godkänd för F-skatt", registrationId: { value: "5560360793", scheme: "0007" }, address: { country: "SE" }, electronicAddress: { scheme: "0007", value: "5560360793" } }, more: (i) => ({ lines: i.lines.map((l) => ({ ...l, vat: { category: "S", rate: 25 } })), allowances: [], charges: [], payment: { method: "transfer", code: "30", accountId: "1234567", bic: "SE:BANKGIRO" } }) },
+  { seller: { name: "Italiana Srl", vatId: "IT12345670017", taxNumber: "12345670017", address: { line1: "Via Roma 1", postalCode: "00184", city: "Roma", country: "IT" }, electronicAddress: { scheme: "0211", value: "IT12345670017" } } },
+  { seller: { name: "Nederlandse BV", vatId: "NL123456789B01", registrationId: { value: "12345678", scheme: "0106" }, address: { line1: "Straat 1", postalCode: "1011 AB", city: "Amsterdam", country: "NL" }, electronicAddress: { scheme: "0106", value: "12345678" } }, more: () => ({ orderReference: "PO-1", precedingInvoices: [{ number: "2026-1" }], payment: { method: "transfer", iban: "NL91ABNA0417164300" } }) },
+  { seller: { name: "Íslensk ehf.", vatId: "IS12345", registrationId: { value: "5501012340", scheme: "0196" }, address: { line1: "Gata 1", postalCode: "101", country: "IS" }, electronicAddress: { scheme: "0196", value: "5501012340" } }, more: () => ({ typeCode: "380" }) },
+  { seller: { name: "Belgische BV", vatId: "BE0202239951", registrationId: { value: "0202239951", scheme: "0208" }, address: { country: "BE" }, electronicAddress: { scheme: "0208", value: "0202239951" } } },
+  { seller: { name: "Slovenská s.r.o.", vatId: "SK2020202020", address: { line1: "Ulica 1", postalCode: "811 01", city: "Bratislava", country: "SK" }, electronicAddress: { scheme: "9950", value: "SK2020202020" } }, more: (i) => (i.buyer.address.country === "SK" ? { typeCode: "384", precedingInvoices: [{ number: "2026-1" }] } : {}) },
+  {
+    seller: { name: "Elliniki AE", tradingName: "Elliniki", vatId: "EL094259216", address: { country: "GR" }, electronicAddress: { scheme: "9933", value: "094259216" } },
+    more: (i) => ({ buyer: { ...i.buyer, tradingName: "Buyer" }, number: "094259216|22/12/2026|0|1.1|0|1", attachments: [{ id: "400001234567890", description: "##M.AR.K##" }, { id: "1", description: "##INVOICE|URL##", url: "https://example.com/1" }] }),
+  },
+]
+
+/**
+ * Random invoices for the profile peppol, which its rules and those of the countries accept. One exception: the
+ * EN 16931 rules 1.3.17, which belong to Peppol 3.1.0, do not know the prefix EL of Greek VAT IDs (BR-CO-09).
+ */
+export const randomPeppolInvoice = (seed: number): PeppolInvoiceInput => {
+  const random = seeded(seed * 7919)
+  const pick = <T>(values: ReadonlyArray<T>): T => values[Math.floor(random() * values.length)]!
+  const chance = (p: number) => random() < p
+  const { typeCode, businessProcess: _, buyerReference, orderReference, salesOrderReference, seller, buyer, notes, ...rest } = randomInvoice(seed, "ubl")
+  const italian = seller.address.country === "IT"
+  // These codes are for Germans only.
+  const code = chance(0.5) && typeCode !== "389" && !italian ? typeCode : pick(PEPPOL_CODES.filter((c) => c !== "326" && c !== "384"))
+  const order = chance(0.5)
+  const invoice: PeppolInvoiceInput = withGlns({
+    ...rest,
+    ...(code ? { typeCode: code } : {}),
+    // Between Germans the buyer reference is required, and more than one note allowed.
+    ...(!italian || chance(0.5) || !order ? { buyerReference } : {}),
+    ...(order ? { orderReference: orderReference ?? "PO-2", ...(salesOrderReference ? { salesOrderReference } : {}) } : {}),
+    ...(notes ? { notes: italian ? notes.slice(0, 1) : notes } : {}),
+    seller: { ...seller, ...(italian ? { taxNumber: "12345670017" } : {}), electronicAddress: pick([{ scheme: "9930", value: "DE123456789" }, { scheme: "0088", value: "4000001987658" }]) },
+    buyer: { ...buyer, electronicAddress: { scheme: "0204", value: "04011000-12345-34" } },
+  } as PeppolInvoiceInput)
+  const plain = invoice.lines.every(({ vat }) => vat.category === "S") && !invoice.taxRepresentative && !invoice.taxCurrency
+  if (!plain && seed % 4) return invoice
+  // A line from this one may belong to a category that another country does not have.
+  const { payee: _p, taxRepresentative: _t, taxCurrency: _c, allowances: _a, charges: _d, payment, typeCode: given, ...others } = invoice
+  const { seller: national, more } = NATIONAL[Math.floor(seed / 4) % NATIONAL.length]!
+  const type = given === "326" || given === "384" ? "380" : given
+  const abroad: PeppolInvoiceInput = {
+    ...others,
+    ...(type ? { typeCode: type } : {}),
+    // The payment codes that Denmark and the Netherlands take are not those of every method.
+    ...(payment ? { payment: directDebit.payment } : {}),
+    ...(notes ? { notes: notes.slice(0, 1) } : {}),
+    lines: invoice.lines.map((l) => ({ ...l, vat: { category: "S", rate: 25 } })),
+    seller: national,
+    buyer: chance(0.5) ? { ...national, name: "Buyer" } : peppol.buyer,
+  } as PeppolInvoiceInput
+  const { legalInfo: _l, identifiers: _i, taxNumber: _n, ...asBuyer } = abroad.buyer as PeppolSeller
+  return { ...abroad, buyer: asBuyer, ...more?.(abroad) } as PeppolInvoiceInput
 }

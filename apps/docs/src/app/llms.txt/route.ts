@@ -14,7 +14,7 @@ export async function GET() {
     .trim()
   const text = `# beleglint
 
-> ${description.en} Install with \`npm install beleglint\`; call \`await validate(xmlOrPdfBytes)\`, \`createInvoice\` from \`beleglint/create\`, or \`embedInvoice\` and \`createInvoicePdf\` from \`beleglint/pdf\`. It also checks Peppol BIS Billing 3 in UBL, with the rules of OpenPeppol, which you download once with \`npx beleglint --peppol peppol-rules --download\`. Then check with \`npx beleglint --peppol peppol-rules invoice.xml\`, or pass the rules to \`createValidator({ customRuleSets })\`; \`validate\` alone does not use them.
+> ${description.en} Install with \`npm install beleglint\`; call \`await validate(xmlOrPdfBytes)\`, \`createInvoice\` from \`beleglint/create\`, or \`embedInvoice\` and \`createInvoicePdf\` from \`beleglint/pdf\`. It also checks Peppol BIS Billing 3 in UBL, with the rules of OpenPeppol, which you download once with \`npx beleglint --peppol peppol-rules --download\`. Then check with \`npx beleglint --peppol peppol-rules invoice.xml\`, or pass the rules to \`createValidator({ customRuleSets })\`; \`validate\` alone does not use them. \`createInvoice\` with \`profile: "peppol"\` needs such a validator, too.
 
 ## Guides
 

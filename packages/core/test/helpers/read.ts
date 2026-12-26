@@ -49,13 +49,14 @@ export const lost = (xml: string, result: ReadResult): string[] => {
   const reported = new Set(result.unmapped.flatMap((u) => [`${withoutPrefixes(u.location)} ${u.value}`, ...Object.entries(u.attributes ?? {}).map(([k, v]) => `${withoutPrefixes(u.location)}/@${k.replace(/^\w+:/, "")} ${v}`)]))
   const kept = new Set(strings([result.document, result.invoice, result.totals]))
   const { currency, taxCurrency } = result.invoice
+  const isPeppol = result.document.specificationId?.includes("peppol.eu:2017:poacc:billing:3.0") ?? false
   const implied = ({ name, value, parent }: Leaf): boolean => {
     const v = value.trim()
     const sibling = (local: string) => parent.parentNode!.childNodes.find((c): c is Element => (c as Element).localName === local)?.textContent?.trim()
     if (name === "@currencyID") return v === currency || v === taxCurrency?.currency
     if (name === "@format") return v === "102"
     if (name === "@schemeID") return ["VA", "FC", "SEPA"].includes(v)
-    if (name === "ID") return ["VAT", "FC"].includes(v) && parent.parentNode!.nodeName.endsWith("TaxScheme")
+    if (name === "ID") return ["VAT", "FC", ...(isPeppol ? ["TAX"] : [])].includes(v) && parent.parentNode!.nodeName.endsWith("TaxScheme")
     if (name === "TypeCode" || name === "DocumentTypeCode" || name === "PaymentMeansCode") return ["VAT", "916", "50", "130"].includes(v)
     if (name === "ChargeIndicator" || name === "Indicator") return /^(true|false|0|1)$/.test(v)
     if (name === "Percent" || name === "RateApplicablePercent") return Number(v) === 0

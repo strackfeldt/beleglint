@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises"
 import { buffer } from "node:stream/consumers"
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util"
+import type { BeleglintValidator } from "../index.ts"
 import { createInvoice, formatPath, type CreatedInvoice, type InvoiceInput, InvoiceInputError, type InvoiceIssue, InvoiceRejectedError, type Profile } from "../create.ts"
 import { NO_LIMIT } from "../create/build.ts"
 import { toBase64 } from "../create/shared.ts"
@@ -13,7 +14,7 @@ import { compareInvoices, type Difference, readInvoice, type ReadResult, type Un
 import type { Report } from "../types.ts"
 import { checkTarget, chunks, clean, colorsFor, errorOf, escape, isSameFile, isTerminal, jsonOf, maxTagsError, optionError, print, usageError, writeTarget } from "./output.ts"
 
-const PROFILES: ReadonlyArray<string> = ["xrechnung", "en16931"] satisfies Profile[]
+const PROFILES: ReadonlyArray<string> = ["xrechnung", "en16931", "peppol"] satisfies Profile[]
 const FORMATS: ReadonlyArray<string> = ["ubl", "cii", "pdf"]
 const LANGUAGES: ReadonlyArray<string> = ["de", "en"]
 
@@ -67,8 +68,8 @@ interface Command {
   readonly options: ParseArgsOptionsConfig
   /** What is wrong with the options, if anything. */
   readonly check: (values: Values) => string | undefined
-  /** @param pages the file of --pages */
-  readonly run: (input: Uint8Array, values: Values, pages?: Uint8Array) => Promise<Outcome>
+  /** @param pages the file of --pages @param validator with the rules of --peppol */
+  readonly run: (input: Uint8Array, values: Values, pages?: Uint8Array, validator?: BeleglintValidator) => Promise<Outcome>
 }
 type Values = Readonly<Record<string, string | boolean | undefined>>
 
@@ -86,6 +87,24 @@ const maxTagsHelp = `      --max-tags <number>     Read invoices with more tags 
                               usual (default: 1500000)
 `
 const readOptions = ({ "max-tags": maxTags }: Values) => (maxTags === undefined ? {} : { maxTags: Number(maxTags) })
+
+const peppolHelp = `      --peppol <file or dir>  For the profile peppol: the rules
+                              PEPPOL-EN16931-UBL.sch of OpenPeppol, which are
+                              not part of beleglint
+      --download              With --peppol <dir>: get the rules from OpenPeppol
+                              first and save them there
+`
+const peppolOptions = { peppol: { type: "string" }, download: { type: "boolean" } } satisfies ParseArgsOptionsConfig
+
+/** What is wrong with the profile and the rules for it. @param name of the option with the format */
+const profileError = (name: string, { [name]: format, profile, peppol, download }: Values): string | undefined => {
+  const wrong = oneOf("profile", profile, PROFILES)
+  if (wrong !== undefined) return wrong
+  if (profile !== "peppol") return peppol === undefined && download === undefined ? undefined : `--${peppol === undefined ? "download" : "peppol"} is only for Peppol invoices; use it with --profile peppol`
+  if (format !== "ubl") return `Peppol invoices can only be created as UBL; use --${name} ubl`
+  if (peppol === undefined) return "a Peppol invoice is checked with the rules of OpenPeppol, which are not part of beleglint; name their file or directory with --peppol, and add --download to get them from OpenPeppol first"
+  return peppol === "" ? "--peppol is empty" : undefined
+}
 
 // ---------------------------------------------------------------------------------------------
 
@@ -211,10 +230,10 @@ type Created = { readonly ok: true; readonly invoice: CreatedInvoice } | { reado
 const rejection = ({ complete }: Report) => (complete ? "The invoice breaks official rules." : "The invoice could not be checked completely.")
 
 /** Passes on only errors that are no fault of the invoice. */
-const tryCreate = async (input: unknown, syntax: string, profile: string, validate = true): Promise<Created> => {
+const tryCreate = async (input: unknown, syntax: string, profile: string, validator?: BeleglintValidator, validate = true): Promise<Created> => {
   try {
     // createInvoice checks the input itself.
-    return { ok: true, invoice: await createInvoice(input as InvoiceInput, { syntax: syntax as "ubl" | "cii", profile: profile as Profile, validate }) }
+    return { ok: true, invoice: await createInvoice(input as InvoiceInput, { syntax: syntax as "ubl" | "cii", profile: profile as Profile, validate, ...(validator ? { validator } : {}) }) }
   } catch (e) {
     if (e instanceof InvoiceInputError) return { ok: false, issues: e.issues, error: { name: e.name, message: `The invoice input has problems.${e.omittedIssues ? ` ${e.omittedIssues.toLocaleString("en")} more are not listed.` : ""}` } }
     if (!(e instanceof InvoiceRejectedError)) throw e
@@ -237,18 +256,19 @@ ZUGFeRD/Factur-X file (PDF/A-3b) with the invoice as CII inside.
 
 Options:
       --syntax <ubl|cii|pdf>  Format of the invoice (required)
-      --profile <name>        xrechnung (default) or en16931
-${pdfHelp}${sharedHelp}${exitCodes(`The invoice was created
+      --profile <name>        xrechnung (default), en16931, or peppol for Peppol
+                              BIS Billing 3, which is only UBL
+${peppolHelp}${pdfHelp}${sharedHelp}${exitCodes(`The invoice was created
   1  The input has problems, the rules reject the invoice, or no correct PDF
      can be made`)}
 Fields: https://beleglint.tstr.app/docs/create
 `,
-  options: { syntax: { type: "string" }, profile: { type: "string" }, ...pdfOptions },
-  check: (values) => formatError("syntax", values) ?? oneOf("profile", values.profile, PROFILES),
-  run: async (bytes, values, pages) => {
+  options: { syntax: { type: "string" }, profile: { type: "string" }, ...peppolOptions, ...pdfOptions },
+  check: (values) => formatError("syntax", values) ?? profileError("syntax", values),
+  run: async (bytes, values, pages, validator) => {
     const { syntax, profile = "xrechnung" } = values
     const { input, issues } = withFiles(parseInput(bytes))
-    const created = await tryCreate(input, syntax === "pdf" ? "cii" : String(syntax), String(profile), !issues.length)
+    const created = await tryCreate(input, syntax === "pdf" ? "cii" : String(syntax), String(profile), validator, !issues.length)
     if (created.ok && !issues.length) {
       const { xml, issues: remarks } = created.invoice
       const result: Outcome = syntax === "pdf" ? await toPdf(xml, values, pages, NO_LIMIT) : { code: 0, output: [xml] }
@@ -331,21 +351,22 @@ invoice that is CII already is put into it unchanged.
 
 Options:
       --to <ubl|cii|pdf>      Format of the result (required)
-      --profile <name>        xrechnung or en16931 (default: xrechnung for an
-                              XRechnung, otherwise en16931)
+      --profile <name>        xrechnung, en16931 or peppol (default: xrechnung
+                              for an XRechnung, otherwise en16931). peppol is
+                              Peppol BIS Billing 3, which is only UBL
       --allow-differences     Write the result even if it differs. It must still
                               follow the rules
-${pdfHelp}${maxTagsHelp}${sharedHelp}${exitCodes(`The invoice was converted. Any differences were allowed
+${peppolHelp}${pdfHelp}${maxTagsHelp}${sharedHelp}${exitCodes(`The invoice was converted. Any differences were allowed
   1  Something would be lost or changed, the result breaks the rules, or no
      correct PDF can be made`)}`,
-  options: { to: { type: "string" }, profile: { type: "string" }, "allow-differences": { type: "boolean" }, "max-tags": { type: "string" }, ...pdfOptions },
-  check: (values) => formatError("to", values) ?? oneOf("profile", values.profile, PROFILES) ?? maxTagsError(values["max-tags"]),
-  run: async (bytes, values, pages) => {
+  options: { to: { type: "string" }, profile: { type: "string" }, "allow-differences": { type: "boolean" }, "max-tags": { type: "string" }, ...peppolOptions, ...pdfOptions },
+  check: (values) => formatError("to", values) ?? profileError("to", values) ?? maxTagsError(values["max-tags"]),
+  run: async (bytes, values, pages, validator) => {
     const { to, profile, "allow-differences": allowed } = values
     const before = await readInvoice(bytes, readOptions(values))
     if (to === "pdf" && before.document.syntax === "cii") return wrap(bytes, before, values, pages)
     const { specificationId } = before.document
-    const created = await tryCreate(before.invoice, to === "pdf" ? "cii" : String(to), String(profile ?? (specificationId?.includes("xrechnung") ? "xrechnung" : "en16931")))
+    const created = await tryCreate(before.invoice, to === "pdf" ? "cii" : String(to), String(profile ?? (specificationId?.includes("xrechnung") ? "xrechnung" : "en16931")), validator)
     const xml = created.ok ? created.invoice.xml : created.xml
     const after = xml === undefined ? undefined : await readInvoice(xml, NO_LIMIT)
     const result: Outcome | undefined = !created.ok ? undefined : to === "pdf" ? await toPdf(created.invoice.xml, values, pages, NO_LIMIT) : { code: 0, output: [created.invoice.xml] }
@@ -403,8 +424,8 @@ export const runCommand = async (name: CommandName, args: ReadonlyArray<string>)
   } catch (e) {
     return usageError(optionError(e, name), name)
   }
-  const values = parsed.values as Values & { readonly output?: string; readonly pages?: string; readonly force?: boolean; readonly json?: boolean }
-  const { output = "-", pages, force = false, json } = values
+  const values = parsed.values as Values & { readonly output?: string; readonly pages?: string; readonly peppol?: string; readonly download?: boolean; readonly force?: boolean; readonly json?: boolean }
+  const { output = "-", pages, peppol, download, force = false, json } = values
   if (values.help) {
     process.stdout.write(command.help)
     return 0
@@ -438,6 +459,18 @@ export const runCommand = async (name: CommandName, args: ReadonlyArray<string>)
     } catch (e) {
       return failed(output, "could not be written", e, "WriteError")
     }
+  let validator
+  if (peppol !== undefined) {
+    const { peppolRuleSets, savePeppolRules, UsageError } = await import("./peppol.ts")
+    try {
+      // With --json, standard error is for the report alone.
+      const saved = download ? await savePeppolRules(peppol) : ""
+      if (!json) process.stderr.write(saved)
+      validator = (await import("../index.ts")).createValidator({ customRuleSets: await peppolRuleSets(peppol) })
+    } catch (e) {
+      return e instanceof UsageError ? usageError(e.message, name) : failed(peppol, "could not be used", e)
+    }
+  }
   let pdf
   if (pages !== undefined)
     try {
@@ -447,7 +480,7 @@ export const runCommand = async (name: CommandName, args: ReadonlyArray<string>)
     }
   let outcome
   try {
-    outcome = await command.run(file === "-" ? await buffer(process.stdin) : await readFile(file), values, pdf)
+    outcome = await command.run(file === "-" ? await buffer(process.stdin) : await readFile(file), values, pdf, validator)
   } catch (e) {
     return failed(file, name === "read" ? "could not be read" : name === "create" ? "not created" : "not converted", e)
   }
