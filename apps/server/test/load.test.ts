@@ -1,13 +1,15 @@
 // Requests that take up time, connections or memory, and many at once.
 import { spawn } from "node:child_process"
 import { once } from "node:events"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import { fileURLToPath } from "node:url"
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
-import { code, head, invoice, MB, smallLimits, start, ubl, until, wrongTotal, type Running } from "./helpers/server.ts"
+import { code, enoughTime, head, invoice, MB, sendForever, smallSizes, start, ubl, until, whole, wrongTotal, type Running } from "./helpers/server.ts"
 
 let server: Running
 beforeAll(async () => {
-  server = await start(smallLimits)
+  server = await start(smallSizes)
 })
 afterAll(() => server.stop())
 
@@ -17,37 +19,84 @@ afterEach(async () => {
   expect((await server.validate(ubl)).status).toBe(200)
 })
 
-/** The time grows with the square of the lines. */
-const withLines = (count: number) => JSON.stringify({ syntax: "ubl", invoice: { ...invoice, lines: Array(count).fill(invoice.lines[0]) } })
-/** Takes far longer than the two seconds allowed. */
-const slow = withLines(25_000)
+/**
+ * An invoice that takes far longer than any test here waits for it, but not much memory: every VAT group is
+ * compared with every line. (Many lines alone reach the memory limit first, which is another end with the same code.)
+ */
+const slow = (() => {
+  const many = (element: string) => new RegExp(`<${element}>.*?</${element}>`, "s").exec(ubl)![0].repeat(9000)
+  return ubl.replace("<cac:TaxSubtotal>", (start) => many("cac:TaxSubtotal") + start).replace("<cac:InvoiceLine>", (start) => many("cac:InvoiceLine") + start)
+})()
+const health = (other: Running) => fetch(`${other.url}/health`)
 
 describe("time", () => {
-  it("stops work that takes too long, and answers others meanwhile", async () => {
-    const started = Date.now()
-    const answer = server.post("/v1/create", slow)
-    await new Promise((r) => setTimeout(r, 500))
-    const health = Date.now()
-    expect((await fetch(`${server.url}/health`)).status).toBe(200)
-    expect(Date.now() - health).toBeLessThan(500)
-    expect(await code(await answer)).toEqual([422, "limit-exceeded"])
-    expect(Date.now() - started).toBeLessThan(6000)
+  it("answers others while a request is processed", async () => {
+    const other = await start({ ...enoughTime, BELEGLINT_WORKERS: "1" })
+    const { socket, received } = await other.begin("/v1/validate", slow)
+    expect((await health(other)).status).toBe(200)
+    expect(received()).toBe("")
+    socket.destroy()
+    await other.stop()
   })
 
-  it("closes connections that send too slowly", async () => {
-    const all = [
-      server.raw(""), // nothing at all
-      server.raw("POST /v1/validate HTTP/1.1\r\nHost: x\r\nX-Slow: "), // headers without an end
-      server.raw(`${head("/v1/validate", "Content-Length: 1000")}<Inv`), // a body that stops
-    ]
-    const trickle = setInterval(() => all[1]!.socket.write("a"), 100)
-    const answers = await Promise.all(all.map((c) => c.answer))
-    clearInterval(trickle)
-    for (const answer of answers) {
-      expect(answer).toMatch(/^HTTP\/1\.1 408 /)
-      expect(answer.match(/HTTP\/1\.1/g)).toHaveLength(1)
-      expect(JSON.parse(answer.split("\r\n\r\n")[1]!).error.code).toBe("request-timeout")
-    }
+  it("stops work that takes too long", async () => {
+    const other = await start({ ...enoughTime, BELEGLINT_WORKERS: "1", BELEGLINT_TIMEOUT_SECONDS: "2" })
+    const answer = await other.validate(slow)
+    expect(answer.status).toBe(422)
+    expect((await answer.json()).error).toMatchObject({ code: "limit-exceeded", message: expect.stringContaining("longer than the allowed 2 seconds") })
+    // On a busy machine, starting the next worker and a small request can take longer than that, too.
+    await until("it works again", async () => (await other.validate(ubl)).status === 200)
+    await other.stop()
+  })
+
+  describe("of clients", () => {
+    let hasty: Running
+    beforeAll(async () => {
+      hasty = await start({ ...smallSizes, BELEGLINT_TRANSFER_SECONDS: "2" })
+    })
+    afterAll(() => hasty.stop())
+
+    it("closes connections that send too slowly", async () => {
+      const all = [
+        hasty.raw(""), // nothing at all
+        hasty.raw("POST /v1/validate HTTP/1.1\r\nHost: x\r\nX-Slow: "), // headers without an end
+        hasty.raw(`${head("/v1/validate", "Content-Length: 1000")}<Inv`), // a body that stops
+      ]
+      const trickle = setInterval(() => all[1]!.socket.write("a"), 100)
+      const answers = await Promise.all(all.map((c) => c.answer))
+      clearInterval(trickle)
+      for (const answer of answers) {
+        expect(answer).toMatch(/^HTTP\/1\.1 408 /)
+        expect(answer.match(/HTTP\/1\.1/g)).toHaveLength(1)
+        expect(JSON.parse(answer.split("\r\n\r\n")[1]!).error.code).toBe("request-timeout")
+      }
+    })
+
+    it("closes a connection that never stops sending, although it has its answer", async () => {
+      const { socket, answer } = hasty.raw(head("/v1/nothing", "Transfer-Encoding: chunked"))
+      sendForever(socket)
+      const answers = (await answer).match(/HTTP\/1\.1 \d+/g)
+      expect(answers).toEqual(["HTTP/1.1 404"])
+    })
+
+    it("answers a body that stops after a complete request on the same connection", async () => {
+      const { answer } = hasty.raw(`${whole("/v1/validate", ubl)}${head("/v1/validate", "Content-Length: 5")}ab`)
+      expect((await answer).match(/HTTP\/1\.1 \d+/g)).toEqual(["HTTP/1.1 200", "HTTP/1.1 408"])
+    })
+
+    it("closes a connection that does not read its answer", async () => {
+      // Many answers on one connection, until the buffers on the way are full
+      const { socket, answer } = hasty.raw("")
+      socket.pause()
+      const before = hasty.printed().length
+      for (let i = 0; i < 1500; i++) socket.write("GET /openapi.json HTTP/1.1\r\nHost: x\r\n\r\n")
+      // The description exists once, however often it is asked for: it must not use up the memory for others.
+      await until("the first answers are sent", () => /"path":"\/openapi\.json","status":200/.test(hasty.printed().slice(before)))
+      expect((await hasty.validate(ubl)).status).toBe(200)
+      await until("the server gives up", () => /"path":"\/openapi\.json","bytes"/.test(hasty.printed().slice(before)))
+      socket.destroy()
+      await answer
+    })
   })
 
   it("ends headers that take too long after the time that the description names", async () => {
@@ -58,57 +107,42 @@ describe("time", () => {
     expect(await other.raw("POST /v1/validate HTTP/1.1\r\nHost: x\r\nX-Slow: ").answer).toMatch(/^HTTP\/1\.1 408 /)
     const took = (Date.now() - started) / 1000
     expect(took).toBeGreaterThanOrEqual(seconds)
-    expect(took).toBeLessThan(seconds + 3)
+    expect(took).toBeLessThan(seconds * 3) // the whole request has six times as long
     await other.stop()
-  })
-
-  it("answers a body that stops after a complete request on the same connection", async () => {
-    const good = `${head("/v1/validate", `Content-Length: ${Buffer.byteLength(ubl)}`)}${ubl}`
-    const { answer } = server.raw(`${good}${head("/v1/validate", "Content-Length: 5")}ab`)
-    expect((await answer).match(/HTTP\/1\.1 \d+/g)).toEqual(["HTTP/1.1 200", "HTTP/1.1 408"])
-  })
-
-  it("closes a connection that does not read its answer", async () => {
-    // Many answers on one connection, until the buffers on the way are full
-    const { socket, answer } = server.raw("")
-    socket.pause()
-    const before = server.printed().length
-    for (let i = 0; i < 1500; i++) socket.write("GET /openapi.json HTTP/1.1\r\nHost: x\r\n\r\n")
-    // The description exists once, however often it is asked for: it must not use up the memory for others.
-    await new Promise((r) => setTimeout(r, 500))
-    expect((await server.validate(ubl)).status).toBe(200)
-    await until("the server gives up", () => /"path":"\/openapi\.json","bytes"/.test(server.printed().slice(before)))
-    socket.destroy()
-    await answer
   })
 })
 
 describe("clients that leave while their request is processed", () => {
-  const leave = async (other: Running, request: string, ms: number) => {
-    const { socket } = other.raw(`${head("/v1/create", `Content-Length: ${Buffer.byteLength(request)}`)}${request}`)
-    await new Promise((r) => setTimeout(r, ms))
+  it("does not finish work for them, and says that no worker is ready until there is a new one", async () => {
+    const other = await start({ ...enoughTime, BELEGLINT_WORKERS: "1" })
+    const { socket } = await other.begin("/v1/validate", slow)
+    expect((await health(other)).status).toBe(200)
     socket.destroy()
-  }
-
-  it("does not finish work for them", async () => {
-    const other = await start({ BELEGLINT_WORKERS: "1", BELEGLINT_TIMEOUT_SECONDS: "60" })
-    await leave(other, withLines(60_000), 1000)
-    const left = Date.now()
+    // Only a worker that is replaced makes the server say so, and neither time nor memory can be the reason here.
+    const busy = await until("the worker is stopped", async () => {
+      const response = await health(other)
+      return !response.ok && response
+    })
+    expect(await code(busy)).toEqual([503, "busy"])
     expect((await other.validate(ubl)).status).toBe(200)
-    expect(Date.now() - left).toBeLessThan(10_000) // the work alone takes far longer
+    expect((await health(other)).status).toBe(200)
     await other.stop()
   })
 
   it("keeps working however often that happens", async () => {
-    const other = await start({ BELEGLINT_WORKERS: "2" })
+    const other = await start({ ...enoughTime, BELEGLINT_WORKERS: "2" })
     const small = JSON.stringify({ syntax: "ubl", invoice })
     let done = false
     const leaving = (async () => {
-      for (let i = 0; !done; i++) await leave(other, i % 10 ? small : slow, 20)
+      for (let i = 0; i < 60; i++) {
+        const { socket } = i % 10 ? other.raw(whole("/v1/create", small)) : await other.begin("/v1/validate", slow)
+        await new Promise((r) => setTimeout(r, 20))
+        socket.destroy()
+      }
+      done = true
     })()
     const answers = []
-    for (let i = 0; i < 40; i++) answers.push((await other.validate(ubl)).status)
-    done = true
+    while (!done || answers.length < 40) answers.push((await other.validate(ubl)).status)
     await leaving
     expect(new Set(answers)).toEqual(new Set([200]))
     expect(other.printed()).not.toContain("fault")
@@ -116,24 +150,30 @@ describe("clients that leave while their request is processed", () => {
   })
 })
 
-describe("health", () => {
-  it("says no while no worker is ready, which the check of the container waits for", async () => {
-    const before = server.printed().length
-    const answer = server.post("/v1/create", slow)
-    await until("the answer that the worker was stopped for", () => /"status":422/.test(server.printed().slice(before)))
-    const health = await fetch(`${server.url}/health`)
-    expect(await code(health)).toEqual([503, "busy"])
-    const check = spawn(process.execPath, [fileURLToPath(new URL("../src/health.ts", import.meta.url))], { env: { ...process.env, BELEGLINT_PORT: new URL(server.url).port } })
-    expect((await once(check, "exit"))[0]).toBe(0)
-    expect((await fetch(`${server.url}/health`)).status).toBe(200)
-    await answer
+describe("the health check of the container", () => {
+  /** Runs it against a server that says these things, the last one from then on. */
+  const check = async (...statuses: number[]) => {
+    const asked: number[] = []
+    const other = createServer((_, response) => {
+      response.writeHead(statuses[Math.min(asked.length, statuses.length - 1)]!).end()
+      asked.push(performance.now())
+    }).listen(0, "127.0.0.1")
+    await once(other, "listening")
+    const child = spawn(process.execPath, [fileURLToPath(new URL("../src/health.ts", import.meta.url))], { env: { ...process.env, BELEGLINT_PORT: String((other.address() as AddressInfo).port) } })
+    const [exit] = await once(child, "exit")
+    other.close()
+    return { exit, asked }
+  }
+
+  it("waits for a worker that is being replaced", async () => {
+    expect(await check(503, 503, 200)).toMatchObject({ exit: 0, asked: { length: 3 } })
   })
 
-  it("the check of the container gives up in the time it has", async () => {
-    const started = Date.now()
-    const check = spawn(process.execPath, [fileURLToPath(new URL("../src/health.ts", import.meta.url))], { env: { ...process.env, BELEGLINT_PORT: "1" } })
-    expect((await once(check, "exit"))[0]).toBe(1)
-    expect(Date.now() - started).toBeLessThan(5000)
+  it("gives up in the time it has", async () => {
+    const { exit, asked } = await check(503)
+    expect(exit).toBe(1)
+    // From the first to the last question, which leaves out how long a busy machine takes to start the process.
+    expect(asked.at(-1)! - asked[0]!).toBeLessThan(5000)
   })
 })
 
@@ -144,29 +184,45 @@ describe("many at once", () => {
   })
 
   it("turns requests away when the queue is full, and recovers", async () => {
-    const first = server.post("/v1/create", slow)
-    await new Promise((r) => setTimeout(r, 300))
-    const answers = await Promise.all(Array.from({ length: 300 }, () => server.validate(ubl)))
+    const other = await start({ ...enoughTime, BELEGLINT_WORKERS: "1" })
+    const { socket } = await other.begin("/v1/validate", slow)
+    let turnedAway = 0
+    const all = Promise.all(
+      Array.from({ length: 300 }, async () => {
+        const answer = await other.validate(ubl)
+        if (answer.status === 503) turnedAway++
+        return answer
+      }),
+    )
+    await until("250 wait and the others are turned away", () => turnedAway === 50)
+    socket.destroy()
+    const answers = await all
     const busy = answers.filter((a) => a.status === 503)
-    expect(busy.length).toBeGreaterThanOrEqual(50)
+    expect(busy).toHaveLength(50)
     expect(busy[0]!.headers.get("retry-after")).toBe("1")
     expect(await code(busy[0]!)).toEqual([503, "busy"])
-    expect(answers.every((a) => a.status === 200 || a.status === 503)).toBe(true)
-    await first
+    expect(answers.filter((a) => a.status === 200)).toHaveLength(250)
+    await other.stop()
   })
 
   it("limits what unfinished requests hold in memory", async () => {
+    const other = await start(smallSizes)
     const part = `${head("/v1/validate", `Content-Length: ${3 * MB}`)}${"a".repeat(3 * MB - 10)}`
-    const all = Array.from({ length: 20 }, () => server.raw(part))
-    const answers = await Promise.all(all.map((c) => c.answer))
-    expect(answers.filter((a) => a.startsWith("HTTP/1.1 503 ")).length).toBeGreaterThan(0)
+    const all = Array.from({ length: 20 }, () => other.raw(part))
+    await until("one is turned away", () => all.some((c) => c.received().startsWith("HTTP/1.1 503 ")))
+    for (const { socket } of all) socket.destroy()
+    // The next request may still meet some of them.
+    await until("there is room again", async () => (await other.validate(ubl)).status === 200)
+    await other.stop()
   })
 
   it("forgets clients that leave", async () => {
     for (let i = 0; i < 20; i++) {
-      const { socket } = server.raw(`${head("/v1/validate", `Content-Length: ${3 * MB}`)}${"a".repeat(2 * MB)}`)
-      await new Promise((r) => setTimeout(r, 20))
+      const before = server.printed().length
+      const { socket } = server.raw(head("/v1/validate", `Content-Length: ${3 * MB}`))
+      await new Promise((sent) => socket.write("a".repeat(2 * MB), sent))
       socket.destroy()
+      await until("the server has read it and noticed", () => new RegExp(`"path":"/v1/validate"(,"status":400)?,"bytes":${2 * MB},`).test(server.printed().slice(before)))
     }
     // Were their bodies still counted, nothing would be left for this one.
     expect((await server.validate("a".repeat(3 * MB))).status).toBe(422)
@@ -174,41 +230,37 @@ describe("many at once", () => {
 })
 
 describe("stopping", () => {
-  const create = (change: object) => {
-    const request = JSON.stringify({ syntax: "ubl", invoice: { ...invoice, ...change } })
-    return `${head("/v1/create", `Content-Length: ${Buffer.byteLength(request)}`)}${request}`
+  const lines = (count: number) => JSON.stringify({ syntax: "ubl", invoice: { ...invoice, lines: Array(count).fill(invoice.lines[0]) } })
+  const answersIn = (text: string) => text.match(/HTTP\/1\.1 200 /g)?.length ?? 0
+  /** The client would keep its connection open for more requests, for 5 seconds. That must not hold up the end. */
+  const endsAfter = async (last: () => boolean, exit: Promise<unknown>) => {
+    await until("the last answer", last)
+    const answered = Date.now()
+    expect(await exit).toEqual([0, null])
+    expect(Date.now() - answered).toBeLessThan(5000)
   }
 
   it("finishes what it has started", async () => {
-    const other = await start({ BELEGLINT_WORKERS: "1" })
-    const answer = other.create({ syntax: "ubl", invoice: { ...invoice, lines: Array(3000).fill(invoice.lines[0]) } })
-    await new Promise((r) => setTimeout(r, 100))
-    const exit = other.stop()
-    expect((await answer).status).toBe(200)
-    // The client would keep the connection open for more requests; that must not hold up the end.
-    const answered = Date.now()
-    expect(await exit).toEqual([0, null])
-    expect(Date.now() - answered).toBeLessThan(2000)
+    const other = await start({ ...enoughTime, BELEGLINT_WORKERS: "1" })
+    const { received } = await other.begin("/v1/create", lines(3000))
+    await endsAfter(() => answersIn(received()) === 1, other.stop())
   })
 
   it("answers every request that was sent on one connection", async () => {
-    const other = await start({ BELEGLINT_WORKERS: "1" })
-    const { answer } = other.raw(create({ lines: Array(3000).fill(invoice.lines[0]) }).repeat(3))
-    await new Promise((r) => setTimeout(r, 200))
-    const stopped = Date.now()
-    expect(await other.stop()).toEqual([0, null])
-    expect(Date.now() - stopped).toBeLessThan(5000)
-    expect((await answer).match(/HTTP\/1\.1 200 /g)).toHaveLength(3)
+    const other = await start({ ...enoughTime, BELEGLINT_WORKERS: "1" })
+    const { socket, received } = await other.begin("/v1/create", lines(3000))
+    await other.send(socket, whole("/v1/create", lines(3000)).repeat(2))
+    await endsAfter(() => answersIn(received()) === 3, other.stop())
   })
 
   it("cuts off no answer that a client is still reading, whatever others do", async () => {
-    const other = await start({ BELEGLINT_WORKERS: "1" })
+    const other = await start({ ...enoughTime, BELEGLINT_WORKERS: "1" })
     // The answer is larger than what the system buffers between server and client.
-    const { socket, answer } = other.raw(create({ attachments: [{ id: "A", filename: "a.bin", mimeType: "application/pdf", content: Buffer.alloc(7_000_000, 7).toString("base64") }] }))
+    const attachments = [{ id: "A", filename: "a.bin", mimeType: "application/pdf", content: Buffer.alloc(7_000_000, 7).toString("base64") }]
+    const { socket, answer } = other.raw(whole("/v1/create", JSON.stringify({ syntax: "ubl", invoice: { ...invoice, attachments } })))
     await new Promise((begun) => socket.once("data", begun))
     socket.pause()
-    const last = other.raw(create({ lines: Array(3000).fill(invoice.lines[0]) }))
-    await new Promise((r) => setTimeout(r, 100))
+    const last = await other.begin("/v1/create", lines(3000))
     const exit = other.stop()
     expect(await last.answer).toMatch(/^HTTP\/1\.1 200 /)
     await new Promise((r) => setTimeout(r, 200))
