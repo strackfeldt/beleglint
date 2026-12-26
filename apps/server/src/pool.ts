@@ -75,7 +75,8 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
       return
     }
     processes.add(worker)
-    worker.send({ memoryMb: workerMemoryMb, maxAnswer, customRuleSets } satisfies WorkerData)
+    // Not before it has started: one that cannot has no send(), only an "error" that is still to come.
+    worker.once("spawn", () => worker.send({ memoryMb: workerMemoryMb, maxAnswer, customRuleSets } satisfies WorkerData))
     let ready = false
     let readyAt = 0
     /** How long this worker took to start: what it costs to replace it. */

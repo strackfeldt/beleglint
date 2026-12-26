@@ -55,7 +55,12 @@ it("tries again later when the system cannot start a process", async () => {
   const noMemory = () => {
     throw Object.assign(new Error("spawn ENOMEM"), { code: "ENOMEM" })
   }
-  failures.push(noMemory, (child) => queueMicrotask(() => child.emit("error", Object.assign(new Error("spawn EAGAIN"), { code: "EAGAIN" }))), noMemory)
+  // What Node returns then
+  const withoutSend = (child: EventEmitter) => {
+    Object.assign(child, { send: undefined })
+    queueMicrotask(() => child.emit("error", Object.assign(new Error("spawn EAGAIN"), { code: "EAGAIN" })))
+  }
+  failures.push(noMemory, withoutSend, noMemory)
   const pool = createPool({ ...options, onFault: (trace) => faults.push(trace) })
   await vi.advanceTimersByTimeAsync(2999)
   expect([forks, pool.healthy()]).toEqual([3, false])
