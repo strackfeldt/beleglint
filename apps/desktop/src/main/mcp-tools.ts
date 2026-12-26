@@ -1,19 +1,35 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js"
 import { z } from "zod"
-import type { Draft } from "../shared/types.ts"
-import { readInvoice, writeNewInvoice } from "./files.ts"
+import { describe } from "@beleglint/docs/src/components/viewer/fields.ts"
+import { text as viewerTexts } from "@beleglint/docs/src/components/viewer/text.ts"
+import type { Converted, Draft } from "../shared/types.ts"
+import { checkNewPath, readInvoice, readPdf, writeNewInvoice } from "./files.ts"
 import { draftSchema, invoiceSchema } from "./invoice-schema.ts"
 import type { Work } from "./work.ts"
 
 export interface McpHost {
   readonly version: string
-  readonly engine: Pick<Work, "validate" | "create">
+  readonly engine: Pick<Work, "validate" | "create" | "preparePdf">
   readonly openDraft: (draft: Draft) => void
   readonly onCall: (tool: string, ok: boolean) => void
 }
 
 const answer = (value: unknown, isError = false): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }], isError })
+
+/** An assistant has to show these to the user, so not all of a million. */
+const MAX_DIFFERENCES = 200
+
+const differencesOf = ({ differences }: Pick<Converted, "differences">) => ({
+  differences: differences.slice(0, MAX_DIFFERENCES).map((d) => describe(d, "en")),
+  ...(differences.length > MAX_DIFFERENCES ? { omittedDifferences: differences.length - MAX_DIFFERENCES } : {}),
+})
+
+/** What someone who pays by the new file has to know. */
+const paymentWarnings = ({ questions, changed }: Converted): ReadonlyArray<string> => {
+  const t = viewerTexts.en
+  return [...questions.map(({ topic, kind }) => (kind === "unknown" ? t.directionUnknown : t[kind][topic])), ...changed.map((topic) => t.convert.changed[topic])]
+}
 
 export const createMcpServer = ({ version, engine, openDraft, onCall }: McpHost): McpServer => {
   const server = new McpServer(
@@ -72,6 +88,55 @@ export const createMcpServer = ({ version, engine, openDraft, onCall }: McpHost)
         if (saveTo === undefined) return answer({ totals, issues, xml })
         await writeNewInvoice(saveTo, xml)
         return answer({ totals, issues, savedTo: saveTo })
+      })(),
+  )
+
+  server.registerTool(
+    "create_pdf",
+    {
+      title: "Create a ZUGFeRD PDF",
+      description:
+        "Make a ZUGFeRD / Factur-X PDF (PDF/A-3b) from a valid XML invoice and save it as a new file. For a new invoice, use create_invoice with syntax cii first. Either have plain pages drawn (language), or put the invoice into the user's own PDF of it (pages); nobody checks that its pages show the same as the invoice, so tell the user to compare them. A UBL invoice is converted. If that changes something, nothing is saved and the differences are returned: show them to the user, and only call again with acceptDifferences if they agree.",
+      inputSchema: {
+        path: z.string().describe("Absolute path of the .xml invoice"),
+        language: z.enum(["de", "en"]).optional().describe("Draw the pages in this language"),
+        pages: z.string().optional().describe("Absolute path of the user's .pdf, instead of language. The file itself is not changed."),
+        saveTo: z.string().describe("Absolute path of a new .pdf file. Existing files are never replaced."),
+        acceptDifferences: z.boolean().default(false).describe("Only true if the user has seen the differences and agrees"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ path, language, pages, saveTo, acceptDifferences }) =>
+      logged("create_pdf", async () => {
+        if ((language === undefined) === (pages === undefined)) throw new Error("Give either language or pages.")
+        checkNewPath(saveTo, ".pdf")
+        const source = language === undefined ? { pdf: await readPdf(pages!) } : { language }
+        const result = await engine.preparePdf(await readInvoice(path), source)
+        switch (result.status) {
+          case "unchecked":
+            return answer({ error: result.error }, true)
+          case "invalid": {
+            const { valid, complete, counts, findings, problems } = result.report
+            return answer({ error: `${result.isConverted ? "Converted to CII, the invoice" : "The invoice"} ${complete ? "breaks official rules" : "could not be checked completely"}, so there is no PDF.`, valid, complete, counts, findings, problems }, true)
+          }
+          case "impossible":
+            return answer({ error: "The invoice cannot be written as CII, which a ZUGFeRD PDF needs.", issues: result.issues, ...differencesOf(result) }, true)
+          case "refused": {
+            const { refused } = viewerTexts.en.convert.pdf
+            const { refusal } = result
+            return answer({ error: refusal.reason === "characters" ? refused.characters(refusal.characters) : refused[refusal.reason] }, true)
+          }
+          case "unsuitable":
+            return answer({ error: result.problems.length ? "The PDF cannot be made PDF/A-3." : result.message, problems: result.problems, hint: "With language instead of pages, plain pages are drawn from the invoice." }, true)
+          case "failed":
+            return answer({ error: result.message }, true)
+        }
+        const { pdf, converted, changes, warnings } = result
+        const about = converted && { ...differencesOf(converted), paymentWarnings: paymentWarnings(converted), ...(converted.specification ? { specification: converted.specification } : {}) }
+        if (about && !acceptDifferences && (converted.differences.length || about.paymentWarnings.length || converted.specification))
+          return answer({ error: "Nothing was saved. The PDF would not say the same as the original. Show the user what is different, and ask whether to save it anyway.", ...about }, true)
+        await writeNewInvoice(saveTo, pdf)
+        return answer({ savedTo: saveTo, pdfa: "PDF/A-3b", changes, warnings, ...about })
       })(),
   )
 

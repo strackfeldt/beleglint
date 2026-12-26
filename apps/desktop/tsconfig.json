@@ -14,7 +14,7 @@
     "noEmit": true,
     "types": ["node", "vite/client"],
     "customConditions": ["source"],
-    "paths": { "@/*": ["./src/renderer/*"] }
+    "paths": { "@/*": ["./src/renderer/*", "../docs/src/*"] }
   },
   "include": ["src", "test", "*.ts"]
 }

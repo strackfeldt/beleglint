@@ -83,7 +83,7 @@ describe("access", () => {
 describe("tools", () => {
   it("lists them with their fields", async () => {
     const { tools } = await client.listTools()
-    expect(tools.map((t) => t.name)).toEqual(["check_invoice", "create_invoice", "open_draft"])
+    expect(tools.map((t) => t.name)).toEqual(["check_invoice", "create_invoice", "create_pdf", "open_draft"])
     expect(JSON.stringify(tools[1]!.inputSchema)).toContain("unitPrice")
   })
 

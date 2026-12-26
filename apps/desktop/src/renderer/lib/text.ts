@@ -1,9 +1,10 @@
 import { createContext, use } from "react"
 import { ruleTitles as germanTitles } from "@beleglint/docs/src/lib/rule-titles.de.ts"
 import { ruleTitles as englishTitles } from "@beleglint/docs/src/lib/rule-titles.ts"
+import { text as viewerTexts } from "@beleglint/docs/src/components/viewer/text.ts"
 import type { Locale } from "../../shared/decimal"
 import { hasRate } from "../../shared/draft"
-import type { CheckError, InvoiceIssue } from "../../shared/types"
+import type { CheckError, InvoiceIssue, PdfProblem, Refusal, UnsuitablePdf } from "../../shared/types"
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
@@ -50,6 +51,64 @@ const en = {
     auto: "The rules the invoice names",
     byDate: "version by date",
     date: "Rules valid on (default: issue date)",
+  },
+  /** Texts about the differences and the payment are those of the viewer on the website, see `viewer` below. */
+  pdf: {
+    start: "Create ZUGFeRD PDF",
+    working: "Creating the PDF…",
+    ready: "The PDF is ready",
+    unchanged: "It contains the invoice exactly as it is.",
+    same: "Nothing is lost",
+    sameText: "The invoice was converted from UBL to CII for the PDF. It says the same as the original and passes the official rules.",
+    differs: (n: number) => (n === 1 ? "One detail will be different" : `${n} details will be different`),
+    differsText: "A ZUGFeRD PDF needs CII, so the invoice was converted from UBL. It passes the official rules, but does not say the same as the original:",
+    remarks: "Remarks of the rules on the converted invoice",
+    pages: "The pages are plain and in English. They are drawn from the invoice, so they look different from a PDF of the seller.",
+    files: "They name the attached files, but do not show them. The files are in the XML inside the PDF.",
+    keep: "The file you received remains the original. Keep it: the PDF is only a copy.",
+    accept: "I know this and want to save the PDF anyway",
+    save: "Save PDF",
+    saveDifferent: "Save with these differences",
+    cancel: "Cancel",
+    close: "Close",
+    failed: "The PDF was not created",
+    unsaved: "The PDF was not saved",
+    invalid: "The invoice in the file breaks the rules it names itself. A PDF would look fine and not show that.",
+    incomplete: "The invoice could not be checked completely with the rules it names itself. A PDF would not show that.",
+    convertedInvalid: "A ZUGFeRD PDF needs CII. Converted from UBL, the invoice would break official rules.",
+    convertedIncomplete: "A ZUGFeRD PDF needs CII. Converted from UBL, the invoice could not be checked completely.",
+    noRules: "No rule set belongs to the standard that this invoice names, so nobody can say whether it is correct.",
+    impossible: "A ZUGFeRD PDF needs CII. The invoice cannot be converted from UBL, because some details are missing or not allowed:",
+    saved: "PDF saved.",
+  },
+  ownPdf: {
+    unsuitable: "Your PDF cannot become a ZUGFeRD PDF",
+    about: "The invoice itself is fine. But a ZUGFeRD PDF has to be a PDF/A-3, which looks the same everywhere and for years.",
+    reasons: {
+      read: "The file could not be read.",
+      pdf: "The file is not a PDF, or it is damaged. Save it again with the program that wrote it.",
+      encrypted: "The PDF is encrypted or protected with a password, which PDF/A does not allow. Save it without protection.",
+      signed: "The PDF is signed, and adding the invoice would break the signature. Take the PDF from before it was signed.",
+      size: "The PDF is too large or has too many parts.",
+      characters: "The PDF has characters that cannot be shown.",
+      xml: "The invoice cannot be in a ZUGFeRD PDF.",
+      conformance: "The PDF does not fit PDF/A-3.",
+    } as Record<UnsuitablePdf["reason"], string>,
+    problems: {
+      "font-not-embedded": "A font is missing in the file. Turn on embedding fonts in the program that writes the PDF.",
+      font: "A font is damaged or lacks characters that are shown. Export the PDF again, if possible as PDF/A.",
+      color: "It has colours for printing (CMYK) without saying how they look. Export it in RGB.",
+      image: "A picture has a format that is not allowed or cannot be checked. Export the PDF again, if possible as PDF/A.",
+      annotation: "It has hidden notes or comments that are not allowed. Remove them, or print to a new PDF.",
+      form: "It has form fields that are not allowed. Print the filled-in form to a new PDF.",
+      content: "Something on the pages is not allowed or cannot be checked. Export the PDF again, if possible as PDF/A.",
+      structure: "Something in the structure of the file is not allowed or cannot be checked. Print to a new PDF.",
+    } as Record<PdfProblem["code"], string>,
+    page: (n: number) => `Page ${n}:`,
+    details: "Technical messages",
+    draw: "Save with drawn pages instead",
+    useOwn: "It works with a PDF of your own; choose that above under “Pages”.",
+    changed: "Saved. This was changed in your PDF, or does not fit ZUGFeRD:",
   },
   error: (e: CheckError): string => {
     if (e.kind === "NoMatchingRuleSet")
@@ -128,6 +187,13 @@ const en = {
     extrasHint: "These fields have no input here but will be part of the XML.",
     remove: "Remove",
     format: "Format",
+    zugferd: "ZUGFeRD PDF",
+    pages: "Pages",
+    pagesFrom: { de: "Plain, in German", en: "Plain, in English", own: "From my own PDF" },
+    drawnHint: "beleglint draws the pages from the invoice.",
+    ownHint: "Your PDF stays as it is; the invoice goes into a copy. Compare them yourself: beleglint does not check whether your pages show the same.",
+    choosePdf: "Choose PDF",
+    otherPdf: "Choose another",
     save: "Check and save",
     saving: "Checking…",
     problems: (n: number) => count(n, "thing to fix", "things to fix"),
@@ -160,6 +226,7 @@ const en = {
     tools: [
       ["check_invoice", "Read an XML or PDF invoice on this computer and check it"],
       ["create_invoice", "Create an invoice and save it as a new XML file; existing files are never replaced"],
+      ["create_pdf", "Make a ZUGFeRD PDF from a valid XML invoice, as a new file; existing files are never replaced"],
       ["open_draft", "Offer you a draft, which you complete and save in the Create tab"],
     ] as ReadonlyArray<readonly [string, string]>,
     calls: "Latest requests",
@@ -213,6 +280,63 @@ const de: Text = {
     auto: "Regeln laut Rechnung",
     byDate: "Version nach Datum",
     date: "Regeln gültig am (sonst: Rechnungsdatum)",
+  },
+  pdf: {
+    start: "ZUGFeRD-PDF erstellen",
+    working: "PDF wird erstellt …",
+    ready: "Das PDF ist fertig",
+    unchanged: "Die Rechnung steckt unverändert darin.",
+    same: "Nichts geht verloren",
+    sameText: "Für das PDF wurde die Rechnung von UBL in CII umgewandelt. Sie sagt dasselbe wie das Original und besteht die offiziellen Regeln.",
+    differs: (n) => (n === 1 ? "Eine Angabe wird anders sein" : `${n} Angaben werden anders sein`),
+    differsText: "Ein ZUGFeRD-PDF braucht CII, deshalb wurde die Rechnung von UBL umgewandelt. Sie besteht die offiziellen Regeln, sagt aber nicht dasselbe wie das Original:",
+    remarks: "Anmerkungen der Regeln zur umgewandelten Rechnung",
+    pages: "Die Seiten sind schlicht und auf Deutsch. Sie werden aus der Rechnung gezeichnet und sehen deshalb anders aus als ein PDF des Verkäufers.",
+    files: "Angehängte Dateien werden darauf genannt, aber nicht gezeigt. Sie stecken im XML im PDF.",
+    keep: "Das Original bleibt die Datei, die du bekommen hast. Bewahre sie auf: Das PDF ist nur eine Kopie.",
+    accept: "Das ist mir klar, ich möchte das PDF trotzdem speichern",
+    save: "PDF speichern",
+    saveDifferent: "Mit diesen Unterschieden speichern",
+    cancel: "Abbrechen",
+    close: "Schließen",
+    failed: "Das PDF wurde nicht erstellt",
+    unsaved: "Das PDF wurde nicht gespeichert",
+    invalid: "Die Rechnung in der Datei verstößt gegen die Regeln, die sie selbst nennt. Einem PDF sähe man das nicht an.",
+    incomplete: "Die Rechnung konnte mit den Regeln, die sie selbst nennt, nicht vollständig geprüft werden. Einem PDF sähe man das nicht an.",
+    convertedInvalid: "Ein ZUGFeRD-PDF braucht CII. Von UBL umgewandelt, würde die Rechnung gegen offizielle Regeln verstoßen.",
+    convertedIncomplete: "Ein ZUGFeRD-PDF braucht CII. Von UBL umgewandelt, konnte die Rechnung nicht vollständig geprüft werden.",
+    noRules: "Zu dem Standard, den diese Rechnung nennt, gibt es hier keinen Regelsatz. Niemand kann also sagen, ob sie stimmt.",
+    impossible: "Ein ZUGFeRD-PDF braucht CII. Die Rechnung lässt sich nicht von UBL umwandeln, weil Angaben fehlen oder nicht erlaubt sind (Meldungen auf Englisch):",
+    saved: "PDF gespeichert.",
+  },
+  ownPdf: {
+    unsuitable: "Aus deinem PDF kann kein ZUGFeRD-PDF werden",
+    about: "Die Rechnung selbst ist in Ordnung. Ein ZUGFeRD-PDF muss aber ein PDF/A-3 sein, das überall und auch nach Jahren gleich aussieht.",
+    reasons: {
+      read: "Die Datei konnte nicht gelesen werden.",
+      pdf: "Die Datei ist kein PDF oder beschädigt. Speichere sie mit dem Programm neu, das sie geschrieben hat.",
+      encrypted: "Das PDF ist verschlüsselt oder mit einem Passwort geschützt, was PDF/A nicht erlaubt. Speichere es ohne Schutz.",
+      signed: "Das PDF ist signiert, und die eingefügte Rechnung würde die Signatur ungültig machen. Nimm das PDF von vor dem Signieren.",
+      size: "Das PDF ist zu groß oder hat zu viele Teile.",
+      characters: "Das PDF enthält Zeichen, die sich nicht darstellen lassen.",
+      xml: "Die Rechnung kann nicht in einem ZUGFeRD-PDF stehen.",
+      conformance: "Das PDF passt nicht zu PDF/A-3.",
+    },
+    problems: {
+      "font-not-embedded": "Eine Schrift fehlt in der Datei. Schalte im Programm, das das PDF schreibt, das Einbetten der Schriften ein.",
+      font: "Eine Schrift ist beschädigt, oder ihr fehlen Zeichen, die zu sehen sind. Exportiere das PDF neu, möglichst als PDF/A.",
+      color: "Es enthält Druckfarben (CMYK) ohne Angabe, wie sie aussehen. Exportiere es in RGB.",
+      image: "Ein Bild hat ein Format, das nicht erlaubt ist oder sich nicht prüfen lässt. Exportiere das PDF neu, möglichst als PDF/A.",
+      annotation: "Es enthält versteckte Notizen oder Kommentare, die nicht erlaubt sind. Entferne sie, oder drucke in ein neues PDF.",
+      form: "Es enthält Formularfelder, die nicht erlaubt sind. Drucke das ausgefüllte Formular in ein neues PDF.",
+      content: "Etwas auf den Seiten ist nicht erlaubt oder lässt sich nicht prüfen. Exportiere das PDF neu, möglichst als PDF/A.",
+      structure: "Etwas am Aufbau der Datei ist nicht erlaubt oder lässt sich nicht prüfen. Drucke in ein neues PDF.",
+    },
+    page: (n) => `Seite ${n}:`,
+    details: "Technische Meldungen (auf Englisch)",
+    draw: "Stattdessen mit gezeichneten Seiten speichern",
+    useOwn: "Mit einem eigenen PDF geht es; wähl das oben unter „Seiten“.",
+    changed: "Gespeichert. Das wurde in deinem PDF geändert oder passt nicht zu ZUGFeRD (Meldungen auf Englisch):",
   },
   error: (e) => {
     if (e.kind === "NoMatchingRuleSet")
@@ -292,6 +416,13 @@ const de: Text = {
     extrasHint: "Für diese Angaben gibt es hier kein Eingabefeld, sie kommen aber in die XML.",
     remove: "Entfernen",
     format: "Format",
+    zugferd: "ZUGFeRD-PDF",
+    pages: "Seiten",
+    pagesFrom: { de: "Schlicht, auf Deutsch", en: "Schlicht, auf Englisch", own: "Aus meinem eigenen PDF" },
+    drawnHint: "beleglint zeichnet die Seiten aus der Rechnung.",
+    ownHint: "Dein PDF bleibt, wie es ist; die Rechnung kommt in eine Kopie. Vergleiche beides selbst: beleglint prüft nicht, ob deine Seiten dasselbe zeigen.",
+    choosePdf: "PDF auswählen",
+    otherPdf: "Anderes wählen",
     save: "Prüfen und speichern",
     saving: "Wird geprüft …",
     problems: (n) => count(n, "Angabe fehlt oder ist falsch", "Angaben fehlen oder sind falsch"),
@@ -324,6 +455,7 @@ const de: Text = {
     tools: [
       ["check_invoice", "Eine XML- oder PDF-Rechnung auf diesem Computer lesen und prüfen"],
       ["create_invoice", "Eine Rechnung erstellen und als neue XML-Datei speichern; vorhandene Dateien werden nie ersetzt"],
+      ["create_pdf", "Aus einer gültigen XML-Rechnung ein ZUGFeRD-PDF als neue Datei erstellen; vorhandene Dateien werden nie ersetzt"],
       ["open_draft", "Dir einen Entwurf geben, den du unter „Erstellen“ vervollständigst und speicherst"],
     ],
     calls: "Letzte Anfragen",
@@ -334,6 +466,14 @@ const de: Text = {
 }
 
 export const texts: Record<Locale, Text> = { en, de }
+/** What the website says about converting an invoice. */
+export const viewer = viewerTexts
+
+/** Why the invoice cannot be in any drawn PDF. */
+export const refusalText = (refusal: Refusal, locale: Locale): string => {
+  const t = viewer[locale].convert.pdf.refused
+  return refusal.reason === "characters" ? t.characters(refusal.characters) : t[refusal.reason]
+}
 
 /** What is wrong when a rule fires, in a few words. Schema errors and new rules have no title. */
 export const ruleTitle = (ruleId: string | undefined, locale: Locale): string | undefined => (ruleId ? { en: englishTitles, de: germanTitles }[locale][ruleId] : undefined)
