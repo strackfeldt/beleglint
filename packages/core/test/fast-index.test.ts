@@ -184,7 +184,7 @@ describe("a search among many elements, again and again", () => {
     // Here, the line with the rate `x` is in an element that UBL does not know, so only the rules themselves get to see it.
     const rules = compileSchematron(readFileSync(new URL("../../rules/data/en16931/1.3.17/ubl/EN16931-UBL-validation-preprocessed.sch", import.meta.url), "utf8"))
     const doc = parseDocument(readFileSync(new URL("./fixtures/unreadable-elsewhere.ubl.xml", import.meta.url), "utf8"))
-    expect(runSchematron(rules, doc).problems.map((p) => p.ruleId)).toContain("BR-S-08")
+    expect(runSchematron(rules, doc).problems.map((p) => p.id)).toContain("BR-S-08")
     for (const [rows, result] of [["<l>1</l>", ["true"]], ["<l>1</l><l>x</l>", "left to fontoxpath"]] as const)
       for (const times of [1, 9]) expect(run(`every $k in (${Array(times).fill(1).join(", ")}) satisfies exists(/r/l[xs:decimal(.) = $k])`, `<r>${rows}</r>`)?.result).toEqual(result)
   })
