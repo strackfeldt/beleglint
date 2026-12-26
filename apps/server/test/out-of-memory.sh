@@ -31,13 +31,16 @@ valid() {
   done
 }
 test "$(valid)" = true
-# Once in a while the system ends the server as well: when that needs memory in the moment before the memory of
+# Sometimes the system ends the server as well: when that needs memory in the moment before the memory of
 # the ended worker is free. It must then start again. Usually only the worker is ended.
 answered=0
 for _ in 1 2 3 4 5; do
-  answer=$(curl -sS --max-time 60 --data-binary @"$work/large.pdf" "http://$(docker port "$name" 8080)/v1/validate" 2>&1 || true)
-  echo "${answer:0:500}"
-  if [[ "$answer" == *'"limit-exceeded"'* ]]; then answered=$((answered + 1)); fi
+  if curl -sS --max-time 60 -o "$work/answer" --data-binary @"$work/large.pdf" "http://$(docker port "$name" 8080)/v1/validate"; then
+    head -c 500 "$work/answer"
+    echo
+    jq -e '.error.code == "limit-exceeded"' "$work/answer" >/dev/null
+    answered=$((answered + 1))
+  fi
   test "$(valid)" = true
 done
 restarts=$(docker inspect -f '{{.RestartCount}}' "$name")
