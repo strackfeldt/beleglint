@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react"
 import type { Finding, Report } from "beleglint"
 import { localize, type Locale } from "@/lib/i18n"
+import { ProfileNote } from "./profile-note"
 import { bySeverity } from "./severity"
 import { text, type CheckerText } from "./text"
 
@@ -17,7 +18,7 @@ export function Verdict({ kind, title, text }: { kind: "valid" | "invalid" | "in
 }
 
 /** Rules with a page in the rule reference; XML Schema errors have none. */
-const ruleUrl = (id: string, locale: Locale) => (/^(BR|PEPPOL|CII|UBL)-/.test(id) ? localize(locale, `/rules/${id}`) : undefined)
+export const ruleUrl = (id: string, locale: Locale) => (/^(BR|PEPPOL|CII|UBL|FX-SCH)-/.test(id) ? localize(locale, `/rules/${id}`) : undefined)
 /** Most messages repeat the rule ID, as "[BR-01]-An Invoice shall …". */
 export const textOf = (f: Finding) => f.message.replace(/^\[[^\]]+\]\s*-?\s*/, "")
 
@@ -52,6 +53,7 @@ export function Findings(props: FindingsProps) {
   return (
     <>
       <Verdict kind={verdict} title={t.verdicts[verdict]} text={`${countsOf(props.report, t) || t.noFindings}${verdict === "incomplete" ? `. ${t.incomplete}` : ""}`} />
+      <ProfileNote report={props.report} locale={props.locale} />
       <FindingList {...props} />
     </>
   )

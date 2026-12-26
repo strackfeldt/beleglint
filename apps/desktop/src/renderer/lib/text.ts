@@ -17,6 +17,8 @@ const en = {
   check: {
     drop: "Drop invoices here",
     about: "XML, or ZUGFeRD and Factur-X PDFs. Folders work too. Files are checked on this computer and never uploaded.",
+    /** FeRD's terms of use require a notice like this that users can see. */
+    zugferd: "beleglint is an application of the ZUGFeRD publication by FeRD. Content of EN 16931 in it is reproduced with the permission of CEN and DIN, the owners of the copyright.",
     choose: "Choose files",
     add: "Add files",
     clear: "Clear",
@@ -179,6 +181,7 @@ const de: Text = {
   check: {
     drop: "Zieh Rechnungen hierher",
     about: "XML oder ZUGFeRD- und Factur-X-PDFs, auch ganze Ordner. Geprüft wird auf diesem Computer, nichts wird hochgeladen.",
+    zugferd: "beleglint ist eine Anwendung der ZUGFeRD-Veröffentlichung des FeRD. Inhalte der EN 16931 darin werden mit Genehmigung von CEN und DIN, den Inhabern des Urheberrechts, wiedergegeben.",
     choose: "Dateien auswählen",
     add: "Hinzufügen",
     clear: "Leeren",

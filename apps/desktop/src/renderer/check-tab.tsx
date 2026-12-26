@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { CircleAlertIcon, CircleCheckIcon, CircleXIcon, FileInputIcon, InfoIcon, PlusIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
+import { accountingProfileOf, accountingText } from "@beleglint/docs/src/lib/accounting-profiles.ts"
 import type { CheckResult, Report, RuleSet } from "../shared/types"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -92,8 +93,8 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
 
   if (!items.length)
     return (
-      <div className="flex h-full flex-col items-center justify-center p-8">
-        <Empty className="max-h-80 w-full max-w-2xl border border-input bg-card">
+      <div className="flex h-full flex-col items-center gap-6 p-8">
+        <Empty className="my-auto max-h-80 w-full max-w-2xl border border-input bg-card">
           <EmptyHeader>
             <EmptyMedia>
               <FileInputIcon className="size-5 text-muted-foreground" />
@@ -105,6 +106,7 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
             <Button onClick={() => void pick()}>{t.check.choose}</Button>
           </EmptyContent>
         </Empty>
+        <p className="max-w-xl text-center text-xs text-muted-foreground">{t.check.zugferd}</p>
       </div>
     )
 
@@ -147,9 +149,10 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
 }
 
 function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: ReadonlyArray<RuleSet>; onCheck: (options: Options) => void; onAdd: () => void }) {
-  const { t } = useText()
+  const { t, locale } = useText()
   const { path, options, result } = item
   const c = t.check
+  const profile = result?.ok ? accountingProfileOf(result.report) : undefined
 
   let title = c.busy
   let summary = ""
@@ -176,12 +179,25 @@ function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: Read
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8">
-          <div className="flex items-start gap-3" aria-live="polite">
-            <StatusIcon result={result} className="mt-1 size-5" />
-            <div className="min-w-0 flex-1">
-              <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
-              <p className="text-muted-foreground">{summary}</p>
+          <div className="flex flex-col gap-6" aria-live="polite">
+            <div className="flex items-start gap-3">
+              <StatusIcon result={result} className="mt-1 size-5" />
+              <div className="min-w-0 flex-1">
+                <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
+                <p className="text-muted-foreground">{summary}</p>
+              </div>
             </div>
+            {profile && (
+              <p className="flex gap-3 rounded-md bg-muted px-3 py-2.5 select-text">
+                <InfoIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <span>
+                  {accountingText[locale].one(profile)}{" "}
+                  <a href={`https://beleglint.vercel.app${accountingText[locale].path}`} target="_blank" rel="noreferrer" className="whitespace-nowrap text-primary underline-offset-4 hover:underline">
+                    {accountingText[locale].link}
+                  </a>
+                </span>
+              </p>
+            )}
           </div>
           {result?.ok && <Findings report={result.report} />}
           {result && (

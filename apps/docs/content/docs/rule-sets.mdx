@@ -53,8 +53,10 @@ The profile is in the specification identifier, so beleglint selects it by itsel
 | XRECHNUNG | `xrechnung-cii` |
 
 - Older ZUGFeRD 2 invoices are checked with version 2.6 too. Its publishers made it backward compatible and declared the earlier files obsolete.
-- MINIMUM and BASIC WL have no invoice lines. Their publishers call them accounting information, not invoices, so a valid file is not yet a full e-invoice.
+- MINIMUM and BASIC WL have no invoice lines. FeRD, the publisher of ZUGFeRD, [calls them accounting aids](https://www.ferd-net.de/standards/zugferd-faq), and in Germany they do not count as full invoices, even if the file is valid.
 - KoSIT has no rules for these profiles. [How they were checked instead](/docs/conformance#zugferd-profiles).
+
+beleglint is an application of the ZUGFeRD publication by FeRD. Content of EN 16931 in it is reproduced with the permission of CEN and DIN, the owners of the copyright.
 
 ## Updates
 
