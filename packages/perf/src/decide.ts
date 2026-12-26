@@ -34,6 +34,20 @@ export const rangeOfMedian = (values: ReadonlyArray<number>): readonly [number, 
   return [sorted[k - 1]!, sorted[n - k]!]
 }
 
+/**
+ * Looks at several checks that are measured together, as long as one of them is unclear. What is clear about
+ * one stays so: only then is RISK what it says, and no other check can make a failure disappear.
+ */
+export const settling = () => {
+  const settled = new Map<number, Verdict>()
+  return (checks: ReadonlyArray<ReadonlyArray<number>>): ReadonlyArray<Verdict> =>
+    checks.map((factors, i) => {
+      const verdict = settled.get(i) ?? decide(factors)
+      if (verdict !== "unclear") settled.set(i, verdict)
+      return verdict
+    })
+}
+
 export const decide = (factors: ReadonlyArray<number>): Verdict => {
   if (factors.length === 0) return "unclear"
   const middle = median(factors)

@@ -20,7 +20,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { promisify } from "node:util"
-import { decide, median } from "./decide.ts"
+import { median, settling } from "./decide.ts"
 import { invoice } from "./invoices.ts"
 import { VALIDATORS, type Validator } from "./validators.ts"
 
@@ -84,12 +84,17 @@ const failures: string[] = []
 const check = async (measure: (round: number) => Promise<void>, checks: () => ReadonlyArray<Check>) => {
   let round = 0
   const end = performance.now() + 180_000
-  const isDone = () => checks().every((c) => decide(c.factors) !== "unclear")
+  const look = settling()
+  /** By check, as it was when it failed. */
+  const failed = new Map<number, string>()
   for (const rounds of ROUNDS) {
     while (round < rounds && (round === 0 || performance.now() < end)) await measure(round++)
-    if (isDone()) break
+    const all = checks()
+    const verdicts = look(all.map((c) => c.factors))
+    verdicts.forEach((v, i) => v === "fails" && !failed.has(i) && failed.set(i, all[i]!.text()))
+    if (!verdicts.includes("unclear")) break
   }
-  failures.push(...checks().filter((c) => decide(c.factors) === "fails").map((c) => c.text()))
+  failures.push(...failed.values())
 }
 
 const validators = (Object.keys(VALIDATORS) as Validator[]).filter((v) => !alone || v === "beleglint")

@@ -5,7 +5,7 @@ import { matchKey } from "./checksum.ts"
 import { BAIL, begin, compileXPath, finish, joined, type Expr } from "./fast/xpath.ts"
 import { fontoxpath, Missing } from "./lazy.ts"
 import { trim } from "./fast/text.ts"
-import { isShippedMatch } from "./shipped.ts"
+import { isShippedForSyntax, isShippedMatch } from "./shipped.ts"
 import { namesOf } from "./schematron/program.ts"
 import type { DocumentInfo, RuleSet, Syntax } from "./types.ts"
 
@@ -169,8 +169,8 @@ export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, d
   const unclear: UnclearMatch[] = []
   const syntax = syntaxOf(doc)
   for (const rs of ruleSets) {
-    // Every shipped expression begins with the document element of its syntax.
-    if (rs.syntax !== syntax && isShippedMatch(rs.match)) continue
+    // Every shipped expression begins with the document element of its syntax. A custom rule set may say otherwise.
+    if (rs.syntax !== syntax && isShippedForSyntax(rs)) continue
     let key = keys.get(rs.match)
     if (!key) keys.set(rs.match, (key = matchKey(rs.match)))
     let ok = cache.get(key)

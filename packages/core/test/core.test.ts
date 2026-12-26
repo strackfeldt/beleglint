@@ -431,6 +431,13 @@ describe("custom rule sets", () => {
     expect(ids.filter((i) => i === "ATTR-02").length).toBeGreaterThan(1)
   })
 
+  it("are found by their expression, whatever syntax they name", async () => {
+    const official = readManifest(JSON.parse(readFileSync(new URL("../../rules/manifest.json", import.meta.url), "utf8")))!.ruleSets.find((r) => r.id === "en16931-ubl-invoice")!
+    const own = customRuleSet({ id: official.id, syntax: "cii", match: official.match, schematron: { "own.sch": sch.replace("le $max", "lt 0") } })
+    const r = await createValidator({ customRuleSets: [own] }).validate(en)
+    expect(r.findings.map((f) => f.ruleId)).toContain("ACME-01")
+  })
+
   // Expressions here are the user's, so they get all of XPath, not the part that the shipped rules use.
   it.each([
     ["/*/cbc:Note/text()", "false()", 2],

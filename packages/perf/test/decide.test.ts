@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { decide, median, rangeOfMedian } from "../src/decide.ts"
+import { decide, median, rangeOfMedian, settling } from "../src/decide.ts"
 
 /** Random numbers that are the same each time. */
 const seeded = (seed: number) => () => {
@@ -36,6 +36,13 @@ describe("a check", () => {
     assert.ok(share(1.1, "fails") > 0.99, `${share(1.1, "fails")}`)
     assert.ok(share(1.05, "fails") > 0.8, `${share(1.05, "fails")}`)
     assert.equal(share(1.2, "passes"), 0)
+  })
+  it("stays failed while others are measured again", () => {
+    const slower = [...Array(29).fill(1.15), ...Array(16).fill(0.95)]
+    const level = Array.from({ length: 45 }, (_, i) => (i % 2 ? 0.9 : 1.1))
+    const look = settling()
+    assert.deepEqual(LOOKS.map((n) => look([slower.slice(0, n), level.slice(0, n)])), LOOKS.map(() => ["fails", "unclear"]))
+    assert.equal(decide(slower), "unclear")
   })
   it("needs one look only if the difference is large", () => {
     assert.equal(decide([6]), "fails")
