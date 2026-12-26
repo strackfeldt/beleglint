@@ -50,15 +50,15 @@ describe("size", () => {
     socket.destroy()
   })
 
-  /** A PDF whose attachments, the invoice among them, unpack to these sizes. */
-  const pdfOf = async (...sizes: number[]) => {
+  /** A PDF whose attachments, the first of them the invoice, unpack to this, or to so many spaces. */
+  const pdfOf = async (...contents: Array<number | Buffer>) => {
     // Not deflateSync(): meanwhile this process would not notice that the server closes an idle connection, and use it.
-    const files = (await Promise.all(sizes.map((size) => promisify(deflate)(Buffer.alloc(size, 32))))).map((data, i) => {
+    const files = (await Promise.all(contents.map((content) => promisify(deflate)(typeof content === "number" ? Buffer.alloc(content, 32) : content)))).map((data, i) => {
       const name = i ? `${i}.bin` : "factur-x.xml"
       const spec = `${2 * i + 3} 0 obj\n<< /Type /Filespec /F (${name}) /EF << /F ${2 * i + 4} 0 R >> >>\nendobj\n`
       return Buffer.concat([Buffer.from(`${spec}${2 * i + 4} 0 obj\n<< /Type /EmbeddedFile /Length ${data.length} /Filter /FlateDecode >>\nstream\n`), data, Buffer.from("\nendstream\nendobj\n")])
     })
-    const names = sizes.map((_, i) => `(${i}) ${2 * i + 3} 0 R`).join(" ")
+    const names = contents.map((_, i) => `(${i}) ${2 * i + 3} 0 R`).join(" ")
     const catalog = `%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [${names}] >> >> >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n`
     return Buffer.concat([Buffer.from(catalog), ...files, Buffer.from("trailer\n<< /Root 1 0 R >>\n%%EOF")])
   }
@@ -73,6 +73,20 @@ describe("size", () => {
     const answer = await server.validate(await pdfOf(95 * MB, 95 * MB))
     expect(answer.status).toBe(422)
     expect((await answer.json()).error).toMatchObject({ code: "limit-exceeded", message: expect.stringContaining("memory") })
+  })
+
+  it("does not count the memory of a file for the next requests", async () => {
+    const other = await start({ ...enoughTime, BELEGLINT_WORKERS: "1", BELEGLINT_WORKER_MEMORY_MB: "512" })
+    const root = "CrossIndustryInvoice"
+    const invoice = Buffer.concat([Buffer.from(`<${root} xmlns="urn:un:unece:uncefact:data:standard:${root}:100">`), Buffer.alloc(95 * MB, 32), Buffer.from(`</${root}>`)])
+    const large = await pdfOf(invoice, 95 * MB)
+    for (let i = 0; i < 8; i++) {
+      const first = other.validate(large)
+      await new Promise((r) => setTimeout(r, 30))
+      expect(await Promise.all([1, 2, 3].map(async () => (await other.validate(ubl)).status))).toEqual([200, 200, 200])
+      await (await first).arrayBuffer()
+    }
+    await other.stop()
   })
 
   it("survives XML and JSON that are deep or fill the memory", async () => {

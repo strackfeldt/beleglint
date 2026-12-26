@@ -57,13 +57,23 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
   const start = () => {
     if (closed) return
     const started = performance.now()
-    const worker = fork(fileURLToPath(new URL("./child.ts", import.meta.url)), [JSON.stringify({ memoryMb: workerMemoryMb, maxAnswer } satisfies WorkerData)], {
-      serialization: "advanced",
-      // Nothing a library prints may reach the logs: it could quote an invoice.
-      stdio: ["ignore", "ignore", "ignore", "ipc"],
-    })
+    let worker: ChildProcess
+    try {
+      worker = fork(fileURLToPath(new URL("./child.ts", import.meta.url)), [JSON.stringify({ memoryMb: workerMemoryMb, maxAnswer } satisfies WorkerData)], {
+        execArgv: [...process.execArgv, "--expose-gc"], // for worker.ts
+        serialization: "advanced",
+        // Nothing a library prints may reach the logs: it could quote an invoice.
+        stdio: ["ignore", "ignore", "ignore", "ipc"],
+      })
+    } catch (e) {
+      // Node throws if the system has no memory for a process, and reports other reasons as an "error".
+      onFault(`worker: ${(e as NodeJS.ErrnoException).code ?? (e as Error).constructor.name}`)
+      setTimeout(start, RESTART_MS)
+      return
+    }
     processes.add(worker)
     let ready = false
+    let readyAt = 0
     /** How long this worker took to start: what it costs to replace it. */
     let startMs = 0
     let current: Task | undefined
@@ -78,17 +88,22 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
       clearTimeout(current?.timer)
       current?.reject(reason)
       worker.kill("SIGKILL")
-      if (ready) {
-        alive--
-        start()
-      } else setTimeout(start, RESTART_MS) // it did not even start
+      if (ready) alive--
+      // One that does not start, or ends right after that without a job, would do so again and again.
+      if (ready && (current || performance.now() - readyAt >= RESTART_MS)) start()
+      else setTimeout(start, RESTART_MS)
     }
     const internal = (trace: string) => {
       if (ended || closed) return
       onFault(trace)
       replace(new ApiError("internal", "The server failed to process the request."))
     }
-    const exhausted = () => ended || replace(new ApiError("limit-exceeded", "Processing the request needs more memory than allowed."))
+    /** Out of memory. Without a job, that is not the fault of a request. */
+    const exhausted = (how: string) => {
+      if (!ready) return internal("worker: not enough memory to start")
+      if (!current) return internal(`worker: ${how} without a request`)
+      if (!ended && !closed) replace(new ApiError("limit-exceeded", "Processing the request needs more memory than allowed."))
+    }
 
     const take = (task: Task) => {
       const taken = performance.now()
@@ -106,11 +121,12 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
 
     worker.on("message", (message: Message) => {
       if (ended) return
-      if ("exhausted" in message) return ready ? exhausted() : internal("worker: not enough memory to start")
+      if ("exhausted" in message) return exhausted("out of memory")
       if ("trace" in message) return internal(message.trace)
       if ("ready" in message) {
         ready = true
-        startMs = performance.now() - started
+        readyAt = performance.now()
+        startMs = readyAt - started
         alive++
       } else {
         clearTimeout(current?.timer)
@@ -121,7 +137,11 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
       next()
     })
     // Out of memory: V8 aborts, and the system kills. We do so only after `ended`.
-    worker.on("exit", (code, signal) => (ready && (signal === "SIGABRT" || signal === "SIGKILL" || code === 134) ? exhausted() : internal(`worker: ${signal ?? `exit code ${code}`}`)))
+    worker.on("exit", (code, signal) => {
+      const how = signal ?? `exit code ${code}`
+      if (ready && (signal === "SIGABRT" || signal === "SIGKILL" || code === 134)) exhausted(how)
+      else internal(`worker: ${how}`)
+    })
     worker.on("error", (e: NodeJS.ErrnoException) => internal(`worker: ${e.code ?? e.constructor.name}`))
   }
   for (let i = 0; i < size; i++) start()
