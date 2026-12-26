@@ -2,9 +2,10 @@
 // completely or not at all.
 import { randomUUID } from "node:crypto"
 import { once } from "node:events"
-import { rmSync } from "node:fs"
-import { access, chmod, constants, link, lstat, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
+import { fstatSync, rmSync } from "node:fs"
+import { access, chmod, constants, link, lstat, open, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, join, sep } from "node:path"
+import { isatty } from "node:tty"
 import { isWhole } from "../fast/text.ts"
 
 /** Invoices and file names are untrusted: keep them on one line, without terminal control or bidi characters. */
@@ -74,6 +75,23 @@ export const usageError = (message: string, command = "") => {
   return 2
 }
 
+const CHECKING = ["--rule-set", "--date", "--peppol", "--download"]
+const [ALL, WRITING] = ["read, create and convert", "create and convert"]
+const COMMANDS: Readonly<Record<string, string>> = { "--output": ALL, "-o": ALL, "--force": ALL, "--syntax": "create", "--to": "convert", "--allow-differences": "convert", "--max-tags": "read, convert and checking", "--profile": WRITING, "--language": WRITING, "--pages": WRITING }
+/** The option that chooses the format has another name in each command. */
+const FORMAT: Readonly<Record<string, string>> = { create: "--syntax", convert: "--to" }
+/** What parseArgs found wrong. An option that exists elsewhere gets a hint. @param command if there is one */
+export const optionError = (e: unknown, command?: string): string => {
+  const { message } = e as Error
+  const option = /^Unknown option '(--?[\w-]+)'/.exec(message)?.[1] ?? ""
+  if (command !== undefined && CHECKING.includes(option)) return `${option} is only for checking, not for "${command}"; use it without a command: beleglint ${option} … <file>`
+  if (!Object.hasOwn(COMMANDS, option)) return message
+  const owners = COMMANDS[option]!
+  if (command === undefined) return `${option} is only for ${owners}; the command must be the first word: beleglint ${owners.split(/,? /)[0]} … <file>`
+  const format = Object.values(FORMAT).includes(option) ? FORMAT[command] : undefined
+  return `${option} is only for ${owners}, not for "${command}"${format ? `; use ${format} here` : ""}`
+}
+
 export const maxTagsError = (value: unknown) => (value === undefined || /^[1-9]\d*$/.test(String(value)) ? undefined : `"${String(value)}" is not a number like 3000000`)
 
 /** @param fileError what to call an error of the file system */
@@ -109,10 +127,34 @@ export const checkTarget = async (path: string, force: boolean): Promise<"new" |
   return "file"
 }
 
-/** Writes the whole file or leaves everything as it was. @param content in pieces, not a single text */
-export const writeTarget = async (path: string, content: Iterable<string>, force: boolean): Promise<void> => {
+/** Whether what is written there appears in a terminal. "-" is standard output. */
+export const isTerminal = async (path: string): Promise<boolean> => {
+  if (path === "-") return process.stdout.isTTY
+  if (!(await stat(path).catch(() => undefined))?.isCharacterDevice()) return false
+  const device = await open(path, "w")
+  try {
+    return isatty(device.fd)
+  } finally {
+    await device.close()
+  }
+}
+
+/** Whether both are the same file, whatever links lead to it. "-" is standard output or input. */
+export const isSameFile = async (path: string, input: string): Promise<boolean> => {
+  const bigint = true
+  try {
+    const [a, b] = [path === "-" ? fstatSync(1, { bigint }) : await stat(path, { bigint }), input === "-" ? fstatSync(0, { bigint }) : await stat(input, { bigint })]
+    return a.isFile() && a.dev === b.dev && a.ino === b.ino
+  } catch {
+    return false // one of them does not exist
+  }
+}
+
+/** Writes the whole file or leaves everything as it was. @param result text in pieces, not a single one, or a file */
+export const writeTarget = async (path: string, result: Iterable<string> | Uint8Array, force: boolean): Promise<void> => {
   const kind = await checkTarget(path, force)
-  if (kind === "special") return writeFile(path, chunks(content))
+  const content = result instanceof Uint8Array ? result : chunks(result)
+  if (kind === "special") return writeFile(path, content)
   // The file that a symbolic link leads to is replaced, not the link.
   const target = kind === "file" ? await realpath(path) : path
   const temporary = child(dirname(target), `.beleglint-${randomUUID()}.tmp`)
@@ -128,7 +170,7 @@ export const writeTarget = async (path: string, content: Iterable<string>, force
   for (const s of signals) process.on(s, interrupted)
   try {
     // Nobody else may read it before it has the permissions of the result.
-    await writeFile(temporary, chunks(content), { flag: "wx", mode: 0o600, flush: true })
+    await writeFile(temporary, content, { flag: "wx", mode: 0o600, flush: true })
     if (kind === "file") {
       await chmod(temporary, (await stat(target)).mode)
       return await rename(temporary, target)
