@@ -46,11 +46,13 @@ const traceOf = (e: unknown): string => {
 // unpacks to are outside of it. Half as much is plenty for them: an invoice of 10 MB needs 80 MB.
 // This is no guarantee: the timer runs only when the work lets go of the thread. The hard limit is
 // that of the container, which the guide recommends.
+const maxBytes = (memoryMb / 2) * 1024 * 1024
+let working = false
 setInterval(() => {
-  if (process.memoryUsage().arrayBuffers > (memoryMb / 2) * 1024 * 1024) send({ exhausted: true })
+  if (working && process.memoryUsage().arrayBuffers > maxBytes) send({ exhausted: true })
 }, 20).unref()
 
-port.on("message", async ({ path, query, body }: Job) => {
+const work = async ({ path, query, body }: Job) => {
   try {
     answer(200, await operations[path]!(body, new URLSearchParams(query)))
   } catch (e) {
@@ -59,6 +61,13 @@ port.on("message", async ({ path, query, body }: Job) => {
     else if (e instanceof RangeError) send({ exhausted: true })
     else send({ trace: traceOf(e) })
   }
+}
+port.on("message", async (job: Job) => {
+  working = true
+  await work(job)
+  working = false
+  // What a large file leaves behind must not count for the next one. Small ones hardly ever get here.
+  if (process.memoryUsage().arrayBuffers > maxBytes / 8) gc!()
 })
 
 await warmUp()
