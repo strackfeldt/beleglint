@@ -34,7 +34,7 @@ jobs:
           path: &path |
             packages/conformance/.cache
             packages/conformance/corpus
-          key: &key peppol-complete-${{ hashFiles('packages/conformance/src/peppol.ts', 'packages/conformance/src/kosit.ts', 'packages/core/src/peppol-rules.ts', 'packages/rules/scripts/sync.ts', 'packages/rules/manifest.json') }}
+          key: &key peppol-complete-${{ hashFiles('packages/conformance/src/peppol.ts', 'packages/conformance/src/kosit.ts', 'packages/core/src/peppol-rules.ts', 'packages/conformance/corpus.json', 'packages/rules/manifest.json') }}
       - name: Download the test corpus, OpenPeppol's rules and the programs for the comparison
         id: download
         if: steps.cache.outputs.cache-hit != 'true'
@@ -76,6 +76,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - uses: actions/cache/restore@v4
         with: { path: *path, key: *key, fail-on-cache-miss: true }
+      - name: Check the test corpus
+        run: node packages/rules/scripts/sync.ts --corpus
       - name: Compare
         working-directory: packages/conformance
         run: node --conditions=source src/peppol.ts

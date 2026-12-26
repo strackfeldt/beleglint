@@ -38,20 +38,6 @@ export interface KositResult {
 
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex")
 
-interface GhAsset {
-  name: string
-  browser_download_url: string
-  digest: string | null
-}
-
-const ghRelease = async (repo: string, tag: string) => {
-  const headers: Record<string, string> = { accept: "application/vnd.github+json", "user-agent": "beleglint-conformance" }
-  if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`
-  const res = await fetch(`https://api.github.com/repos/${repo}/releases/tags/${tag}`, { headers })
-  if (!res.ok) throw new Error(`GitHub ${repo}@${tag}: ${res.status}`)
-  return (await res.json()) as { assets: GhAsset[] }
-}
-
 /** Written beside its place first, so that another run never sees half a file. */
 export const writeWhole = (path: string, content: string | Uint8Array) => {
   mkdirSync(dirname(path), { recursive: true })
@@ -60,24 +46,36 @@ export const writeWhole = (path: string, content: string | Uint8Array) => {
   renameSync(part, path)
 }
 
-/** Download a release asset into the cache once, verifying GitHub's SHA-256 digest then and what is in the cache each time. */
-export const fetchAsset = async (repo: string, tag: string, pattern: RegExp): Promise<string> => {
-  const dir = join(CACHE, "assets", repo.replace("/", "_"), tag)
-  const marker = join(dir, ".done")
-  if (existsSync(marker)) {
-    const [name = "", sum] = readFileSync(marker, "utf8").split("\n")
-    if (existsSync(join(dir, name)) && sha256(readFileSync(join(dir, name))) === sum) return join(dir, name)
-  }
-  const rel = await ghRelease(repo, tag)
-  const a = rel.assets.find((x) => pattern.test(x.name))
-  if (!a) throw new Error(`${repo}@${tag}: no asset matching ${pattern}`)
-  const res = await fetch(a.browser_download_url)
-  if (!res.ok) throw new Error(`download ${a.name}: ${res.status}`)
-  const bytes = new Uint8Array(await res.arrayBuffer())
-  if (a.digest && a.digest !== `sha256:${sha256(bytes)}`) throw new Error(`checksum mismatch for ${a.name}`)
-  writeWhole(join(dir, a.name), bytes)
-  writeWhole(marker, `${a.name}\n${sha256(bytes)}`)
-  return join(dir, a.name)
+/** A file of a GitHub release, with the checksum that it must have. */
+export interface Asset {
+  readonly repo: string
+  readonly tag: string
+  readonly asset: string
+  readonly sha256: string
+}
+
+/** Seconds until each next try. */
+const WAITS = [2, 10, 30]
+
+/** Download a release asset into the cache once. What is in the cache is checked each time as well. */
+export const fetchAsset = async ({ repo, tag, asset, sha256: expected }: Asset): Promise<string> => {
+  const file = join(CACHE, "assets", repo.replace("/", "_"), tag, asset)
+  if (existsSync(file) && sha256(readFileSync(file)) === expected) return file
+  const url = `https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(asset)}`
+  for (let tries = 0; ; tries++)
+    try {
+      const res = await fetch(url)
+      if (!res.ok) throw new Error(`download ${url}: ${res.status}`)
+      const bytes = new Uint8Array(await res.arrayBuffer())
+      if (sha256(bytes) !== expected) throw new Error(`checksum mismatch for ${url}: expected ${expected}, got ${sha256(bytes)}`)
+      writeWhole(file, bytes)
+      return file
+    } catch (e) {
+      const wait = WAITS[tries]
+      if (wait === undefined) throw e
+      console.warn(`${e}, next try in ${wait} s`)
+      await new Promise((r) => setTimeout(r, wait * 1000))
+    }
 }
 
 /** Unpacks an archive. Files that are there already are only kept if they are those of the archive. */
@@ -97,7 +95,11 @@ export const unpack = (archive: Uint8Array, dir: string, own: ReadonlyArray<stri
 /** Extract a KoSIT configuration release (by tag) into the cache; returns its directory. */
 export const kositConfigDir = async (tag: string): Promise<string> => {
   const dir = join(CACHE, "kosit-config", tag)
-  const zip = await fetchAsset("itplr-kosit/validator-configuration-xrechnung", tag, /validator-configuration.*\.zip$/)
+  const repo = "itplr-kosit/validator-configuration-xrechnung"
+  const { sources } = JSON.parse(readFileSync(join(HERE, "../../rules/manifest.json"), "utf8")) as { sources: Array<{ repo: string; tag: string; assets: Array<{ name: string; sha256: string }> }> }
+  const asset = sources.find((s) => s.repo === repo && s.tag === tag)?.assets[0]
+  if (!asset) throw new Error(`manifest.json has no checksum for ${repo}@${tag}`)
+  const zip = await fetchAsset({ repo, tag, asset: asset.name, sha256: asset.sha256 })
   unpack(readFileSync(zip), dir)
   return dir
 }
@@ -109,11 +111,7 @@ export interface Daemon {
 }
 
 /** The validator itself, which is the same file each time. */
-export const validatorJar = async (): Promise<string> => {
-  const jar = await fetchAsset(KOSIT_VALIDATOR.repo, KOSIT_VALIDATOR.tag, new RegExp(`^${KOSIT_VALIDATOR.asset.replace(/\./g, "\\.")}$`))
-  if (sha256(readFileSync(jar)) !== KOSIT_VALIDATOR.sha256) throw new Error(`${jar} is not the validator that this comparison was made for`)
-  return jar
-}
+export const validatorJar = (): Promise<string> => fetchAsset(KOSIT_VALIDATOR)
 
 /** Starts a daemon of its own. One that runs already may have other rules, or an older state of these. */
 export const startDaemon = async (configDir: string, port: number, scenarios = "scenarios.xml"): Promise<Daemon> => {

@@ -5,7 +5,7 @@
 **English** · [Deutsch](README.de.md)
 
 Validate XRechnung, ZUGFeRD, Factur-X and other EN 16931 e-invoices in TypeScript, and create XRechnung
-invoices. beleglint gives the same result as the official KoSIT validator on all of the more than 5,000 test invoices for EN 16931 and XRechnung.
+invoices that pass the official KoSIT validator, also as ZUGFeRD PDFs. beleglint gives the same result as the official KoSIT validator on all of the more than 5,000 test invoices for EN 16931 and XRechnung.
 Runs in Node, browsers and Cloudflare Workers. No Java. MIT.
 
 **[Try it in your browser](https://beleglint.tstr.app)** · [Documentation](https://beleglint.tstr.app/docs) ·

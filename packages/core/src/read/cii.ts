@@ -191,8 +191,10 @@ export const fromCii = (root: At): Body => {
     const id = about.one("ram:LineID").token()
     const quantity = line.one("ram:SpecifiedLineTradeDelivery").one("ram:BilledQuantity")
     const unit = quantity.one("@unitCode").token()
-    const price = terms.one("ram:NetPriceProductTradePrice")
-    const gross = terms.one("ram:GrossPriceProductTradePrice")
+    // EXTENDED can state other prices as well, each with a type. Only the one without applies (BR-FXEXT-13 and 14).
+    const applies = (at: At) => !at.all("ram:TypeCode").length
+    const price = terms.which("ram:NetPriceProductTradePrice", applies)
+    const gross = terms.which("ram:GrossPriceProductTradePrice", applies)
     const discount = gross.one("ram:AppliedTradeAllowanceCharge")
     const net = amount(settled.one("ram:SpecifiedTradeSettlementLineMonetarySummation").one("ram:LineTotalAmount"))
     lineTotals.push(fields<StatedTotals["lines"][number]>({ id, net }) ?? {})
