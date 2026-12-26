@@ -262,7 +262,10 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
   // --- Lines -------------------------------------------------------------------------------------
   const category = (e: Element | undefined) => {
     const [code, rate] = [r.text(e, "CategoryCode"), r.text(e, "RateApplicablePercent")]
-    return rate && (code === "S" || !code) ? `${short(rate)} %` : rate && !/^0*(\.0*)?$/.test(rate) ? `${short(rate)} % (${code})` : code === "O" || code === "S" || !code ? code : `0 % (${code})`
+    // Without a rate, only the code is known.
+    if (!rate) return code
+    if (code === "S" || !code) return `${short(rate)} %`
+    return !/^0*(\.0*)?$/.test(rate) ? `${short(rate)} % (${code})` : code === "O" ? code : `0 % (${code})`
   }
   /** EXTENDED can state other taxes as well, each with its type, such as ENV. readInvoice tells them apart in the same way. */
   const isVat = (e: Element) => isVatCode(r.text(e, "TypeCode") || "VAT")

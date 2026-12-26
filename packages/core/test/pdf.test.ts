@@ -999,6 +999,12 @@ describe("createInvoicePdf()", () => {
       }
       expect(view(inLine(tax("ENV", "7", basis))).lines[0]!.details).toContain(`${name}: 7 %, ${rest}`)
 
+      // A rate that is not stated is not zero.
+      const withoutRate = (type: string, code: string) => tax(type, "", basis).replace(/<ram:CategoryCode>.*<\/ram:RateApplicablePercent>/, `<ram:CategoryCode>${code}</ram:CategoryCode>`)
+      expect(view(inLine(withoutRate("ENV", "B"))).lines[0]!.details).toContain(`${name}: B, ${rest}`)
+      expect(view(inLine(withoutRate("VAT", "E"))).lines[0]!.vat).toBe("E")
+      expect(view(inLine(tax("VAT", "0.00").replace(">S<", ">E<"))).lines[0]!.vat).toBe("0 % (E)")
+
       const before = view(xml)
       const after = view(inHead(tax("ENV", "7", basis)))
       const money = (s: string) => (language === "de" ? s.replace(".", ",") : s)
