@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest"
 import { crowded, known, oddXml } from "./helpers/odd-xml.ts"
 import { makePdf } from "./helpers/pdf.ts"
-import { type Mode, problem, RANDOM_TIMEOUT, reader, SECONDS, tryRandom } from "./helpers/reader.ts"
+import { FILE_TIMEOUT, type Mode, problem, RANDOM_TIMEOUT, reader, SECONDS, tryRandom } from "./helpers/reader.ts"
 
 const check = async (mode: Mode, file: Uint8Array | string, expected: string) => {
   const r = reader(mode)
@@ -14,7 +14,7 @@ const check = async (mode: Mode, file: Uint8Array | string, expected: string) =>
 }
 
 describe("odd XML", () => {
-  it.concurrent.each(Object.keys(known))("%s", { timeout: 90_000 }, async (name) => {
+  it.concurrent.each(Object.keys(known))("%s", { timeout: FILE_TIMEOUT }, async (name) => {
     const [make, expected] = known[name]!
     await check("xml", make(), expected)
   })

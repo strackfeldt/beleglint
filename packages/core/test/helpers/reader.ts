@@ -4,8 +4,10 @@ import { fileURLToPath } from "node:url"
 
 /** Time of the processor, so other tests that run meanwhile do not count. The worst files take up to 10 seconds here, and longer in CI. */
 const MAX_MS = 25_000
-/** For a file that waits instead of working. Other tests may take the processor meanwhile. */
-const MAX_WAIT = 60_000
+/** For a file that waits instead of working. Other tests may take the processor meanwhile, in CI most of it. */
+const MAX_WAIT = 150_000
+/** For a test that reads one file, so that it can still say what went wrong. */
+export const FILE_TIMEOUT = MAX_WAIT + 30_000
 /**
  * `heap` is that of JavaScript, `mb` all memory of the process. An invoice within the limits needs more than reading
  * a PDF. "write" adds an invoice to a PDF, "small" validates and "read" reads with the heap of a small server.
