@@ -2,6 +2,8 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
+import { setFlagsFromString } from "node:v8"
+import { runInNewContext } from "node:vm"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { chunks, jsonOf } from "../src/cli/output.ts"
@@ -9,7 +11,7 @@ import { createInvoice } from "../src/create.ts"
 import * as Beleglint from "../src/effect.ts"
 import { parseDocument, treeOfDocument } from "../src/fast/documents.ts"
 import { createValidator, customRuleSet, InputError, validate } from "../src/index.ts"
-import { Kept, MAX_FINDINGS, MAX_LENGTH, MAX_LIST, Places, shorten } from "../src/limited.ts"
+import { Kept, MAX_FINDINGS, MAX_LENGTH, MAX_LIST, Places, shorten, shortenError } from "../src/limited.ts"
 import { readInvoice } from "../src/read.ts"
 import { minimal } from "./helpers/invoices.ts"
 import { makePdf } from "./helpers/pdf.ts"
@@ -25,6 +27,19 @@ describe("shorten", () => {
     expect(shorten("a".repeat(1001))).toBe(`${"a".repeat(1000)}…`)
     expect(shorten("ab😀c", 3)).toBe("ab…")
     expect(shorten("ab😀c", 4)).toBe("ab😀…")
+  })
+})
+
+describe("a shortened schema error", () => {
+  it("does not keep the whole one in memory", () => {
+    setFlagsFromString("--expose-gc")
+    const gc = runInNewContext("gc") as () => void
+    const used = () => (gc(), process.memoryUsage().heapUsed / 2 ** 20)
+    const before = used()
+    // As one text, like those of libxml2.
+    const errors = Array.from({ length: 1000 }, (_, i) => shortenError(Buffer.from(`Element '${"x".repeat(100_000)}${i}': This element is not expected. Expected is ( b ).`).toString("latin1")))
+    expect(used() - before).toBeLessThan(20) // of 95 MB
+    expect(errors[999]).toBe(`Element '${"x".repeat(991)}…': This element is not expected. Expected is ( b ).`)
   })
 })
 

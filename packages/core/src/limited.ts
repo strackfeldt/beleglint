@@ -32,7 +32,7 @@ export const shortenError = (message: string): string => {
   if (message.length <= MAX_TEXT) return message
   const list = message.lastIndexOf(" Expected is ")
   const at = list < 0 ? -1 : message.lastIndexOf("': ", list)
-  return at < 0 ? shorten(message) : shorten(message.slice(0, at)) + shorten(message.slice(at), MAX_LIST)
+  return at < 0 ? shorten(message) : shorten(message.slice(0, at)) + own(shorten(message.slice(at), MAX_LIST))
 }
 /** V8 keeps the whole text for a part of it. Joined and cut again, it is a text of its own. */
 const own = (part: string) => ` ${part}`.slice(1)
