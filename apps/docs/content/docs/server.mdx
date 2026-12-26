@@ -11,10 +11,10 @@ Build the image and start it:
 
 ```sh
 docker build -t beleglint-server -f apps/server/Dockerfile https://github.com/strackfeldt/beleglint.git
-docker run -d --name beleglint --restart unless-stopped --read-only --cap-drop ALL --memory 3g -p 127.0.0.1:8080:8080 beleglint-server
+docker run -d --name beleglint --restart unless-stopped --read-only --cap-drop ALL --memory 4g -p 127.0.0.1:8080:8080 beleglint-server
 ```
 
-The image is for amd64 and arm64. It runs without root rights and has a health check. Keep `--memory` and `--restart`: a malicious file can use up the memory, and then the container is stopped at this limit and starts again.
+The image is for amd64 and arm64. It runs without root rights and has a health check. Keep `--memory` and `--restart`: a malicious file can use up the memory, and this limit protects the other programs on the machine. [What happens then](#settings)
 
 > **The server has no login.** Everyone who can reach it can use it. Keep it in your own network, or put a proxy with authentication and TLS in front of it. `127.0.0.1:` in the command above makes it reachable from this computer only.
 
@@ -223,7 +223,7 @@ If a request fails, the answer is `{ "error": { "code", "message" } }`. Use `cod
 | 408 | `request-timeout` | Sending the request took too long |
 | 413 | `too-large` | The file is larger than allowed |
 | 422 | `not-an-invoice`, `no-matching-rules` | The file cannot be checked, see [errors](/docs/errors) |
-| 422 | `invalid-input`, `rejected` | The invoice cannot be created; `issues` names the fields |
+| 422 | `invalid-input`, `rejected` | The invoice cannot be created; `issues` names the fields, at most 10,000; `omittedIssues` says how many more there are |
 | 422 | `unusable-input` | The PDF cannot be created from this file; `reason` [says why](/docs/pdf#errors) |
 | 422 | `not-pdfa` | Your PDF cannot become PDF/A-3; `problems` says why |
 | 422 | `limit-exceeded` | Processing takes too much time or memory, or the answer would be more than five times as large as the largest request |
@@ -250,7 +250,9 @@ Environment variables, for example `docker run -e BELEGLINT_WORKERS=2 …`:
 | `BELEGLINT_WORKER_MEMORY_MB` | 512 | Memory above which a worker is stopped. Raise it together with the largest request. |
 | `BELEGLINT_HOST`, `BELEGLINT_PORT` | `127.0.0.1`, 8080 | Address outside of the container. Leave both alone in the container. |
 
-The server needs about 200 MB with small invoices, and allow about 700 MB for each worker for very large ones and PDFs. `BELEGLINT_WORKER_MEMORY_MB` is not a guarantee: a malicious file can take more before the worker is stopped. Only the limit of the container is certain (`--memory`). When it is reached, the system ends the server, requests in progress are lost, and `--restart` starts it again.
+The server needs about 400 MB with four workers and small invoices. Allow about 900 MB for each worker for very large ones, PDFs and malicious files. `BELEGLINT_WORKER_MEMORY_MB` is not a guarantee: a file can take more before the worker is stopped. Only the limit of the container is certain (`--memory`).
+
+Each worker is a process of its own. When it runs out of memory, or the container reaches its limit, that worker is ended and replaced, and its request gets `limit-exceeded`. Requests in other workers go on. It cannot be excluded that the server itself is ended: Kubernetes, for example, may end all processes of a container at its limit. Then requests in progress are lost, so always run it with a restart policy.
 
 ## What happens to the invoices
 
@@ -270,7 +272,7 @@ pnpm --filter @beleglint/server start
 
 It then listens on `127.0.0.1` only.
 
-Before Node 26, a malicious file that uses up the memory of a worker can in rare cases end the whole server. Run it with a service manager that starts it again, such as systemd.
+Run it with a service manager that limits its memory and starts it again if it ends, such as systemd.
 
 ## GitHub Action
 

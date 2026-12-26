@@ -8,6 +8,7 @@ import { createInvoice, InvoiceInputError, InvoiceRejectedError, type InvoiceInp
 import { createInvoicePdf, embedInvoice, PdfConformanceError, PdfInputError, type InvoicePdf } from "beleglint/pdf"
 import { InputError as ReadError, readInvoice, type ReadResult } from "beleglint/read"
 import { ApiError } from "./errors.ts"
+import { parseJson } from "./json.ts"
 
 /** Returns the body of a 200 answer, which is sent as JSON. */
 type Operation = (body: Uint8Array, query: URLSearchParams) => Promise<unknown>
@@ -87,32 +88,9 @@ const read: Operation = async (body, query) => {
   return { ...result, invoice: { ...result.invoice, attachments: attachments.map((a) => (a.content ? { ...a, content: toBase64(a.content) } : a)) } }
 }
 
-/** Digits without leading and trailing zeros, and the power of ten: equal for equal decimals. */
-const canonical = (text: string) => {
-  const [, whole, fraction = "", exponent = "0"] = /^-?(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(text)!
-  const digits = (whole + fraction).replace(/^0+/, "")
-  const short = digits.replace(/0+$/, "")
-  return short && `${short}e${Number(exponent) - fraction.length + digits.length - short.length}`
-}
-
-/** JavaScript rounds a number with too many digits, which could change the amount due by a cent. */
-const exact = (_: string, value: unknown, context?: { readonly source?: string }) => {
-  const source = context?.source
-  if (typeof value === "number" && source !== undefined && (source.length > 100 || !Number.isFinite(value) || canonical(source) !== canonical(String(value))))
-    throw new ApiError("bad-request", `The number ${source.slice(0, 100)} has more digits than JSON numbers can hold reliably. Send it as a string.`)
-  return value
-}
-
 /** The properties of a request in JSON. */
 const parse = (body: Uint8Array, known: ReadonlyArray<string>, example: string): Record<string, unknown> => {
-  let request: unknown
-  try {
-    request = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body), exact)
-  } catch (e) {
-    if (e instanceof ApiError) throw e
-    // The reason would quote the invoice.
-    throw new ApiError("bad-request", "The body is not JSON in UTF-8.")
-  }
+  const request = parseJson(body)
   if (!isObject(request)) throw new ApiError("bad-request", `Expected an object such as ${example}.`)
   only(Object.keys(request), known, "property")
   return request
@@ -154,7 +132,7 @@ const create: Operation = async (body, query) => {
     const created = await createInvoice(withAttachments(invoice) as InvoiceInput, { syntax, profile, validator })
     return language ? { ...created, zugferd: await pdfAnswer(() => createInvoicePdf(created.xml, { language })) } : created
   } catch (e) {
-    if (e instanceof InvoiceInputError) throw new ApiError("invalid-input", e.message, { issues: e.issues })
+    if (e instanceof InvoiceInputError) throw new ApiError("invalid-input", e.message, { issues: e.issues, ...(e.omittedIssues ? { omittedIssues: e.omittedIssues } : {}) })
     if (e instanceof InvoiceRejectedError) throw new ApiError("rejected", e.message, { issues: e.issues })
     throw e
   }

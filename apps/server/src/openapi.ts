@@ -156,6 +156,7 @@ const error = object<ErrorBody>({
       code: must(text(`Use this in programs. Treat a code you do not know like its status: new ones may be added. At present: ${Object.keys(errorCodes).join(", ")}.`)),
       message: must(text("For people. May quote the request, and may change.")),
       issues: may(list(ref("Issue"), { description: "With `invalid-input` and `rejected`." })),
+      omittedIssues: may(about(integer(), "With `invalid-input`, if there are more than 10,000 `issues`: how many are not listed.")),
       specificationId: may(text("With `no-matching-rules`, if known.")),
       profile: may(text("With `no-matching-rules`, if known.")),
       reason: may(oneOf(Object.keys(pdfReasons), `With \`unusable-input\`. ${Object.entries(pdfReasons).map(([name, meaning]) => `\`${name}\`: ${meaning}`).join(". ")}.`)),

@@ -217,7 +217,7 @@ const tryCreate = async (input: unknown, syntax: string, profile: string, valida
     // createInvoice checks the input itself.
     return { ok: true, invoice: await createInvoice(input as InvoiceInput, { syntax: syntax as "ubl" | "cii", profile: profile as Profile, validate }) }
   } catch (e) {
-    if (e instanceof InvoiceInputError) return { ok: false, issues: e.issues, error: { name: e.name, message: "The invoice input has problems." } }
+    if (e instanceof InvoiceInputError) return { ok: false, issues: e.issues, error: { name: e.name, message: `The invoice input has problems.${e.omittedIssues ? ` ${e.omittedIssues.toLocaleString("en")} more are not listed.` : ""}` } }
     if (!(e instanceof InvoiceRejectedError)) throw e
     return { ok: false, issues: e.issues, error: { name: e.name, message: rejection(e.report) }, xml: e.xml }
   }

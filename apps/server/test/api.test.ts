@@ -114,7 +114,8 @@ describe("/v1/validate", () => {
   it("explains forms and compression, which it does not take", async () => {
     const form = new FormData()
     form.set("file", new Blob([ubl]), "invoice.xml")
-    expect(await failed(await server.validate(form))).toMatchObject({ code: "unsupported-media-type" })
+    for (const [path, expected] of [["/v1/validate", "the file itself"], ["/v1/read", "the file itself"], ["/v1/create-pdf?language=de", "the file itself"], ["/v1/create", "JSON"], ["/v1/embed", "JSON"]])
+      expect(await failed(await server.post(path!, form)), path).toEqual({ code: "unsupported-media-type", message: `Send ${expected} as the request body, not a form.` })
     expect(await failed(await server.post("/v1/validate", ubl, { headers: { "content-encoding": "gzip" } }))).toMatchObject({ code: "unsupported-media-type" })
   })
 })
@@ -347,6 +348,7 @@ describe("/v1/create-pdf", () => {
 
   it("says why it cannot draw something", async () => {
     for (const content of ["", "hello", ubl, "<a/>", cii.replace(/urn:cen.eu:en16931:2017[^<]*/, "urn:example:unknown")]) expect(await failed(await createPdf(content)), content.slice(0, 50)).toMatchObject({ code: "unusable-input", reason: "xml" })
+    expect(await failed(await server.post("/v1/create-pdf?language=de", new Uint8Array(pdfOf("")) as BodyInit))).toEqual({ code: "unusable-input", reason: "xml", message: "The invoice must be given as XML, but this file is a PDF." })
   })
 })
 

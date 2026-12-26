@@ -24,6 +24,8 @@ export interface Hooks {
 }
 
 const encoder = new TextEncoder()
+/** Bytes of an answer. Even a report with a thousand findings has less. */
+const SMALL = 1024 * 1024
 const json = (status: number, value: unknown): Answer => ({ status, body: encoder.encode(JSON.stringify(value)) })
 
 /** What is known about an open connection. */
@@ -59,12 +61,16 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
   const paths: Readonly<Record<string, object>> = openapi.paths
   /** `POST` operations run in a worker, the others are answered here. */
   const methodsOf = (path: string) => ("post" in paths[path]! ? ["POST"] : ["GET", "HEAD"])
+  const takesJson = (path: string) => "application/json" in (paths[path] as { post: { requestBody: { content: object } } }).post.requestBody.content
   const description = json(200, openapi)
   const connections = new Map<Socket, Connection>()
 
-  // Bytes of requests and answers held at the moment, for all clients together.
-  let held = 0
-  const maxHeld = maxBody * (workers + 4)
+  // Bytes held at the moment, for all clients together. Requests and answers are counted apart, and small answers
+  // have room of their own: clients that do not read large ones must not keep the others from being served.
+  let received = 0
+  let unsent = 0
+  const maxReceived = maxBody * (workers + 4)
+  const maxUnsent = (size: number) => (size > SMALL ? 2 : 3) * maxReceived
 
   /**
    * Read the body into one growing buffer: a client that sends single bytes must not cost an object
@@ -76,7 +82,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
       let size = 0
       let refused = false
       const grow = (capacity: number) => {
-        held += capacity - buffer.byteLength
+        received += capacity - buffer.byteLength
         buffer = buffer.transfer(capacity)
       }
       const connection = connections.get(request.socket)
@@ -94,7 +100,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
         if (needed > maxBody) return refuse(tooLarge())
         if (needed > buffer.byteLength) {
           const capacity = Math.min(maxBody, Math.max(needed, buffer.byteLength * 2, 16_384))
-          if (held + capacity - buffer.byteLength > maxHeld) return refuse(busy())
+          if (received + capacity - buffer.byteLength > maxReceived) return refuse(busy())
           grow(capacity)
         }
         new Uint8Array(buffer).set(chunk, size)
@@ -127,7 +133,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
       return json(200, { status: "ok", version: openapi.info.version })
     }
 
-    if (/^multipart\//i.test(request.headers["content-type"] ?? "")) throw new ApiError("unsupported-media-type", "Send the file itself as the request body, not a form.")
+    if (/^multipart\//i.test(request.headers["content-type"] ?? "")) throw new ApiError("unsupported-media-type", `Send ${takesJson(path) ? "JSON" : "the file itself"} as the request body, not a form.`)
     if (!/^(identity)?$/i.test(request.headers["content-encoding"] ?? "")) throw new ApiError("unsupported-media-type", "Compressed requests are not supported.")
     if (Number(request.headers["content-length"] ?? 0) > maxBody) throw tooLarge()
     if (/^100-continue$/i.test(request.headers.expect ?? "")) response.writeContinue()
@@ -139,7 +145,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
     try {
       return await pool.run({ path, query, body }, gone.signal)
     } finally {
-      held -= length
+      received -= length
     }
   }
 
@@ -178,13 +184,13 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
       return json(500, new ApiError("internal", "The server failed to process the request.").body)
     })
     if (response.closed) return
-    // Clients that do not read their answers must not use up the memory. Requests take a third of it at most.
-    if (body !== description.body && held + body.length > 3 * maxHeld) ({ status, body } = json(503, busy().body))
+    // Clients that do not read their answers must not use up the memory.
+    if (body !== description.body && unsent + body.length > maxUnsent(body.length)) ({ status, body } = json(503, busy().body))
     const own = body === description.body ? 0 : body.length // all answers share the description
-    held += own
+    unsent += own
     const timer = setTimeout(() => response.destroy(), transferMs)
     response.once("close", () => {
-      held -= own
+      unsent -= own
       clearTimeout(timer)
     })
     if (status === 503) response.setHeader("retry-after", "1")
