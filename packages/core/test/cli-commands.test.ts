@@ -490,6 +490,16 @@ describe("PDF", () => {
     expect(JSON.parse(kept.stderr)).not.toHaveProperty("differences")
   })
 
+  it("does not count the invoice as lost if only its checksum is missing", async () => {
+    const terms = { name: "terms.txt", bytes: new TextEncoder().encode("terms") }
+    const pdf = Buffer.from(await makePdf([{ name: "factur-x.xml", bytes: new TextEncoder().encode(await write(minimal, "cii")) }, terms], { compress: true })).toString("latin1")
+    // The first stream is the invoice. The last two bytes of its checksum become spaces after the shorter stream.
+    save("a.pdf", Buffer.from(pdf.replace(/\/Length (\d+)( [^]*?stream\n)([^]*?)..\nendstream/, (_, n: string, head: string, data: string) => `/Length ${String(Number(n) - 2).padStart(n.length)}${head}${data}\nendstream  `), "latin1"))
+    save("b.pdf", await makePdf([terms]))
+    const { code, stderr } = await run(["convert", "--to", "pdf", "--pages", "b.pdf", "a.pdf", "-o", "c.pdf", "--json"])
+    expect([code, JSON.parse(stderr).differences]).toEqual([0, undefined])
+  })
+
   it("names the file that is too large", async () => {
     save("a.xml", await write(minimal, "cii"))
     save("own.pdf", await makePdf(Array.from({ length: 1000 }, (_, i) => ({ name: `${i}.txt`, bytes: new Uint8Array(1) }))))

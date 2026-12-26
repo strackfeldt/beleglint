@@ -276,8 +276,9 @@ const lostFiles = async (input: Uint8Array, { document }: ReadResult, pages?: Ui
     }
     const filesOf = async (pdf: Uint8Array) => {
       const [files, invoice] = [await listAttachments(pdf), await extractInvoiceFromPdf(pdf)]
-      if (invoice.ok) isIn(files, invoice.value.bytes)
-      return files
+      // As readInvoice does. The invoice may be `incomplete` and still whole, for example without its checksum.
+      const own = invoice.ok ? files.findIndex((f) => f.name === invoice.value.name) : -1
+      return files.filter((_, i) => i !== own)
     }
     const kept = await filesOf(result)
     // Of one that cannot be unpacked, nobody knows what is in it. It is only sure to be kept if the PDF is the same.
