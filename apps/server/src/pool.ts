@@ -56,7 +56,10 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
     const started = performance.now()
     const worker = new Worker(new URL("./worker.ts", import.meta.url), {
       workerData: { memoryMb: workerMemoryMb, maxAnswer },
-      resourceLimits: { maxOldGenerationSizeMb: workerMemoryMb },
+      // At the limit, Node gives a thread 16 MB more to end in. If one step needs more, V8 ends the whole
+      // process. Moving new objects to the old ones is such a step, so there must be less than that of them.
+      // Before Node 26, a single huge array can still do it; the guide says so.
+      resourceLimits: { maxOldGenerationSizeMb: workerMemoryMb, maxYoungGenerationSizeMb: 8 },
       // Nothing a library prints may reach the logs: it could quote an invoice.
       stdout: true,
       stderr: true,

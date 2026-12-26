@@ -28,6 +28,24 @@ jobs:
       - run: pnpm --filter @beleglint/server typecheck
       - run: pnpm --filter @beleglint/server test # also runs the PHP and Python examples of the guide
 
+  limits: # what happens at the memory limit depends on the version of Node
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22.18, 24]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ matrix.node }}" }
+      - run: node node_modules/vitest/vitest.mjs run test/limits.test.ts test/load.test.ts test/pool.test.ts
+        working-directory: apps/server
+
   image:
     strategy:
       fail-fast: false
@@ -102,7 +120,7 @@ jobs:
         env: { OUTCOME: "${{ steps.invalid.outcome }}" }
 
   publish:
-    needs: [test, image, release, action]
+    needs: [test, limits, image, release, action]
     if: vars.IMAGE_PUBLISH == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15

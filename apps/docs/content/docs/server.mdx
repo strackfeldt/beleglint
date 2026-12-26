@@ -258,7 +258,7 @@ They stay in memory until they are answered. The server stores nothing, sends no
 
 ## Without Docker
 
-You need Node 22.18 or later and [pnpm](https://pnpm.io):
+You need Node 22.18 or later, better 26, and [pnpm](https://pnpm.io):
 
 ```sh
 git clone https://github.com/strackfeldt/beleglint.git
@@ -269,6 +269,8 @@ pnpm --filter @beleglint/server start
 ```
 
 It then listens on `127.0.0.1` only.
+
+Before Node 26, a malicious file that uses up the memory of a worker can in rare cases end the whole server. Run it with a service manager that starts it again, such as systemd.
 
 ## GitHub Action
 

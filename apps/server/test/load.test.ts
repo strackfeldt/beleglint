@@ -15,7 +15,7 @@ afterAll(() => server.stop())
 
 /** After every test, whatever it did. The first request may have to wait for a new worker. */
 afterEach(async () => {
-  expect(server.child.exitCode).toBe(null)
+  expect([server.child.exitCode, server.child.signalCode]).toEqual([null, null])
   expect((await server.validate(ubl)).status).toBe(200)
 })
 

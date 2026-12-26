@@ -13,7 +13,7 @@ afterAll(() => server.stop())
 
 /** After every test, whatever it did. The first request may have to wait for a new worker. */
 afterEach(async () => {
-  expect(server.child.exitCode).toBe(null)
+  expect([server.child.exitCode, server.child.signalCode]).toEqual([null, null])
   expect((await server.validate(ubl)).status).toBe(200)
 })
 
@@ -114,13 +114,16 @@ describe("extreme invoices and PDFs", () => {
     expect(await createPdf(ciiWith("<a>1</a>".repeat(300_000)))).toMatchObject({ status: 422, code: expect.stringMatching(/^(limit-exceeded|unusable-input)$/) })
   })
 
-  it("survives a ZUGFeRD request with very many lines", async () => {
-    const lines = Array(20_000).fill(invoice.lines[0])
-    expect(await post("/v1/create", JSON.stringify({ syntax: "cii", zugferd: { language: "de" }, invoice: { ...invoice, lines } }))).toMatchObject({ status: 422, code: "limit-exceeded" })
+  // Node 24 ended the whole process at the first of these, before new objects had a limit of their own.
+  it("loses only the worker, however often one reaches the memory limit", async () => {
+    for (const count of [20_000, 22_000, 20_000, 24_000]) {
+      const lines = Array(count).fill(invoice.lines[0])
+      expect(await post("/v1/create", JSON.stringify({ syntax: "cii", zugferd: { language: "de" }, invoice: { ...invoice, lines } })), `${count} lines`).toMatchObject({ status: 422, code: "limit-exceeded" })
+    }
   })
 
   it("survives a page that unpacks to a gigabyte, or draws without an end", async () => {
-    expect(await post("/v1/embed", await page(Buffer.alloc(1000 * MB, 32)))).toMatchObject({ status: 422, code: "unusable-input", reason: "size" })
+    expect(await post("/v1/embed", await page(Buffer.alloc(1000 * MB, 32)))).toMatchObject({ status: 422, code: expect.stringMatching(/^(limit-exceeded|unusable-input)$/) })
     expect(await post("/v1/embed", await page(Buffer.alloc(90 * MB, "q Q ")))).toMatchObject({ status: 422, code: expect.stringMatching(/^(limit-exceeded|unusable-input)$/) })
   })
 

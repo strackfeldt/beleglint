@@ -258,7 +258,7 @@ Sie bleiben im Arbeitsspeicher, bis sie beantwortet sind. Der Server speichert n
 
 ## Ohne Docker
 
-Du brauchst Node ab Version 22.18 und [pnpm](https://pnpm.io):
+Du brauchst Node ab Version 22.18, besser 26, und [pnpm](https://pnpm.io):
 
 ```sh
 git clone https://github.com/strackfeldt/beleglint.git
@@ -269,6 +269,8 @@ pnpm --filter @beleglint/server start
 ```
 
 Er ist dann nur unter `127.0.0.1` erreichbar.
+
+Vor Node 26 kann eine bösartige Datei, die den Speicher eines Workers aufbraucht, in seltenen Fällen den ganzen Server beenden. Betreibe ihn mit einem Dienstmanager, der ihn neu startet, zum Beispiel systemd.
 
 ## GitHub Action
 
