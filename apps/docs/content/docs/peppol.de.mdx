@@ -3,7 +3,9 @@ title: Peppol
 description: Rechnungen nach Peppol BIS Billing 3 mit den Regeln von OpenPeppol prüfen.
 ---
 
-beleglint prüft Rechnungen und Gutschriften nach Peppol BIS Billing 3 in UBL. Die Regeln sind nicht Teil von beleglint: Du lädst sie bei OpenPeppol herunter oder überlässt das beleglint. Von selbst lädt es sie nie.
+beleglint prüft Rechnungen und Gutschriften nach Peppol BIS Billing 3 in UBL. Die Regeln sind nicht Teil von beleglint: Du lädst sie bei OpenPeppol herunter oder überlässt das beleglint. Von selbst lädt es sie nie. Du brauchst beleglint 0.7.0 oder neuer.
+
+Das geht auf der Kommandozeile und in JavaScript. Die Prüfung auf dieser Website, die Desktop-App und der [Server](/de/docs/server) verwenden diese Regeln nicht und lehnen Peppol-Rechnungen ab.
 
 Die Regeln stammen von OpenPeppol, und für sie gelten dessen Bedingungen. Du findest sie im [Urheberrechtshinweis](https://docs.peppol.eu/poacc/billing/3.0/bis/) der Spezifikation (auf Englisch).
 
@@ -73,6 +75,8 @@ In Version 1.3.17 der EN 16931, die zu Peppol 3.1.0 gehört, beschreiben zwei Me
 
 - [UBL-SR-25](/de/rules/UBL-SR-25) schlägt auch an, wenn der Name des Lieferempfängers fehlt: `DeliveryParty` braucht genau einen.
 - [UBL-SR-59](/de/rules/UBL-SR-59) betrifft nicht die Bankfiliale: `PayeeFinancialAccount` braucht genau eine `ID`, zum Beispiel die IBAN.
+
+Peppol-Rechnungen [erstellen](/de/docs/create) kann beleglint nicht.
 
 Nicht geprüft werden:
 
