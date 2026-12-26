@@ -62,6 +62,36 @@ const TWO = [
 const MANY = [
   "sum(v)", "sum(v/xs:decimal(.))", "sum(v) = sum(v/xs:decimal(.))", "v = sum(v)", "v = round(sum(v) * 10 * 10) div 100", "v[1] = round(sum(v[1]) * 10 * 10) div 100", "v[1] &lt; sum(v[1])", "xs:decimal(sum(v))", "round(sum(v/xs:decimal(.)) * 100) div 100", "round(xs:decimal(sum(v)) * xs:decimal(100)) div xs:decimal(100)", "round((xs:decimal(sum(v)) * 100)) div 100", "round(xs:decimal(sum(v)) * 1)", "avg(v/xs:decimal(.))", "avg(v)", "max(v)", "min(v)", "max(v/xs:decimal(.))", "min(v/xs:decimal(.))", "max(v/string(.))", "min(v/string(.))", "max(v/xs:date(.))", "min(v/xs:date(.))", "sum((1, 0.5, 2e0))", "sum((0.1, 0.2, 0e0))", "sum((0.1, 0.2, 0e0)) = 0.3", "sum((v/xs:decimal(.), 0e0))", "avg((v/xs:decimal(.), 0e0))", "sum((v/xs:decimal(.), xs:float('0.1')))", "1 div 10000000000000000000", "1 idiv xs:float('0.1')", "max((v/xs:decimal(.), 1e0))", "count(distinct-values(v))", "string-join(distinct-values(v), '|')", "count(distinct-values(v/xs:decimal(.)))", "count(distinct-values(v/normalize-space(.)))", "v = 19", "v = v[2]", "v != v", "not(v &lt; 10)", "string-join(v, '|')", "string-join(sort(v/string(.)), '|')", "every $x in v satisfies xs:decimal($x) > 0", "some $x in v satisfies $x = '10'", "for $x in v return xs:decimal($x) * 2", "sum(for $x in v return xs:decimal($x) * 0.1)", "index-of(v/string(.), 'a')", "count(v[. = preceding-sibling::v])", "string-join(v ! normalize-space(.), '|')", "sum(v/number(.))", "v[1] = v[last()]", "deep-equal(v[1], v[2])", "index-of(v, 1)", "index-of(v, '1')", "index-of(v/xs:decimal(.), 1)", "index-of(v, v[1])", "distinct-values(v)", "distinct-values(v/xs:decimal(.))", "v", "v/string(.)", "sort(v/xs:decimal(.))", "reverse(v)", "v[position() > 1]", "tokenize(string-join(v, ' '), ' ')",
 ]
+/** Searches among many elements `l`, again for each `k`. After some of them, the fast engine sorts the elements by their value. */
+const SEARCHES = [
+  "for $k in k/xs:decimal(.) return count(l[xs:decimal(p) = $k])", "for $k in k/xs:decimal(.) return l[c = 'S' and xs:decimal(p) = $k]/@n/string(.)", "for $k in k/xs:decimal(.) return sum(l[c = 'S' and $k = xs:decimal(p)]/xs:decimal(v))",
+  "for $k in k/xs:decimal(.) return exists(l[c = 'S'][xs:decimal(p) = $k][v])", "for $k in k/xs:decimal(.) return exists(l[xs:decimal(p) = $k][xs:decimal(v) > 1])", "for $k in k/xs:decimal(.) return l[p/xs:decimal(.) = $k][c = 'S']/v/string(.)",
+  "for $k in k/xs:decimal(.) return count(l/p[xs:decimal(.) = $k])", "for $k in k/xs:decimal(.) return l[xs:decimal(p) = $k]/following-sibling::l[1]/@n/string(.)", "for $k in k/string(.) return l[p = $k]/@n/string(.)", "for $k in k/string(.) return count(l[c = 'S' and normalize-space(p) = $k])",
+  "for $k in k/normalize-space(.) return count(l[normalize-space(p) = $k][2])", "for $k in k/string(.) return l[p = $k][1]/@n/string(.)", "for $k in k/string(.) return l[p = $k][last()]/@n/string(.)", "for $k in k/string(.) return l[position() > 3][p = $k]/@n/string(.)",
+  "for $k in k/string(.), $c in ('S', 'Z') return count(l[c = $c and p = $k])", "every $k in k/xs:decimal(.) satisfies l[xs:decimal(p) = $k]", "some $k in k/xs:decimal(.) satisfies not(l[c = 'S' and xs:decimal(p) = $k])", "for $k in k/xs:decimal(.) return count(l[c = 'S' or xs:decimal(p) = $k])",
+  "for $k in k/string(.) return count(l[@n = $k])", "for $k in k/string(.) return count(l[(p, c) = $k])", "k/sum(for $k in string(.) return sum(../l[p = $k]/xs:decimal(@n)))", "k/count(for $k in xs:decimal(.) return ../l[c = 'S' and xs:decimal(p) = $k]/v)", "for $k in k/xs:decimal(.) return count(.//l[xs:decimal(p) = $k])",
+  "for $k in k/xs:decimal(.) return l[xs:decimal(p) = $k][c = 'S']/@n/string(.)", "for $k in k/xs:decimal(.) return count(l[xs:decimal(p) = $k]/..)", "for $k in k/xs:decimal(.) return l[xs:decimal(p) = $k]/preceding-sibling::l/@n/string(.)",
+  "g/sum(for $k in ../k/xs:decimal(.) return sum(l[c = 'S' and xs:decimal(p) = $k]/xs:decimal(v)))", "g/sum(for $k in ../k/string(.) return count(../g/l[p = $k]))",
+]
+/** What the elements hold by turns, and what is looked for: more than what the fast engine still searches one by one. */
+const row = (n: number, rate: string, category = n % 3 ? "S" : "Z") => `<l n="${n}"><c>${category}</c>${rate}<v>${n % 7}.${n}</v></l>`
+const rows = (rates: ReadonlyArray<string>) => Array.from({ length: 48 }, (_, n) => row(n, `<p>${rates[n % rates.length]}</p>`)).join("")
+const wanted = (values: ReadonlyArray<string>) => Array.from({ length: 16 }, (_, i) => `<k>${values[i % values.length]}</k>`).join("")
+const RATES = ["19", "7", "0", "19.00", " 7 ", "-0", "5.5", "19.0000000000000001", "019", "+7"]
+const LOOKUPS = [
+  rows(RATES) + wanted(RATES),
+  rows(["19", "7", "S", "Z"]) + wanted(["7", "S", "19", "x", ""]),
+  rows(["19", "9007199254740993", "9007199254740992"]) + wanted(["9007199254740993", "9007199254740992", "19"]),
+  rows(["19", "7"]) + wanted(["19", "7", "3", "99999999999999999999.99"]),
+  rows(["19", "7"]) + wanted(["19", "7", "3", "x"]),
+  rows(["19", "7"]) + row(48, "") + row(49, "<p/>", "Z") + wanted(["19", "7", "3"]),
+  rows(["19", "7"]) + row(48, "<p>x</p>", "Z") + wanted(["19", "7", "3"]),
+  rows(["19", "7"]) + row(48, "<p>x</p>", "S") + wanted(["19", "7", "3"]),
+  rows(["19", "7"]) + row(48, "<p>19</p><p>7</p>", "Z") + wanted(["19", "7", "3"]),
+  rows(["19", "7"]) + row(48, "<p>19</p><v>x</v>") + wanted(["19", "7", "3"]),
+  row(1, "<p>19</p>") + wanted(["19", "7"]),
+  `<g>${rows(["19", "7"])}</g><g>${rows(["7", "3", "19"])}</g><g>${row(1, "<p>19</p>")}</g>` + wanted(["19", "7", "3"]),
+]
 
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/[\r\n\t\u0085\u2028]/g, (c) => `&#${c.charCodeAt(0)};`)
 const unescape = (s: string) => s.replace(/&#x([0-9A-F]+);/g, (_, h: string) => String.fromCodePoint(parseInt(h, 16))).replace(/&lt;/g, "<")
@@ -79,6 +109,7 @@ const GROUPS: ReadonlyArray<Group> = [
   { id: "one", expressions: ONE, cases: values.map((v) => `<a>${escape(v)}</a>`) },
   { id: "two", expressions: TWO, cases: PAIRS.flatMap((a) => PAIRS.map((b) => `<a>${escape(a)}</a><b>${escape(b)}</b>`)) },
   { id: "many", expressions: MANY, cases: LISTS.map((l) => l.map((v) => `<v>${escape(v)}</v>`).join("")) },
+  { id: "searches", expressions: SEARCHES.map((e) => e.replace(/</g, "&lt;")), cases: LOOKUPS },
 ]
 
 const ERROR = "\u241bERROR"
