@@ -75,8 +75,6 @@ const unreadable = (e: unknown) => (e instanceof XmlParseError ? new UnreadableE
 
 /** libxml2-wasm passes on no more errors than this. */
 const MAX_ERRORS = 100
-/** What is certainly a URI for libxml2, so that it need not be asked. */
-const PLAIN_URI = /^[A-Za-z][\w+.-]*:[\w.:/~-]*(?:#[\w.:/~-]*)?$/
 const escaped = (s: string) => s.replace(/[&<>"\t\n\r]/g, (c) => `&#${c.charCodeAt(0)};`)
 const detailsOf = (e: unknown) => (e instanceof XmlParseError ? e.details : [])
 /** The namespaces that errors of the parser say are no URIs. */
@@ -86,7 +84,7 @@ const rejectedOf = (doc: Document): Set<string> => {
   const uris = new Set<string>()
   const todo: Element[] = [doc.documentElement!]
   for (let e = todo.pop(); e; e = todo.pop()) {
-    for (const { name, value } of e.attributes) if (/^xmlns(?::|$)/.test(name) && value && !PLAIN_URI.test(value)) uris.add(value)
+    for (const { name, value } of e.attributes) if (/^xmlns(?::|$)/.test(name) && value) uris.add(value)
     for (const c of e.children) todo.push(c)
   }
   const all = [...uris]

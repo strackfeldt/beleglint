@@ -471,6 +471,12 @@ it("reads all other namespaces as they are beside many that are no URIs", async 
   }
   expect(await messages('<item xmlns="">data</item>', 300)).not.toEqual([])
 })
+it("accepts one that is no URI for libxml2 however often it is there", async () => {
+  for (const count of [99, 100, 300]) {
+    const many = Array.from({ length: count }, (_, i) => ` xmlns:p${i}="http://example.org:abc"`).join("")
+    for (const other of ["", ' xmlns:q="http://example.org:abcd"']) expect((await createValidator().validate(fixture("en16931.ubl.xml").replace(/<(?:\w+:)?Invoice\b/, `$&${many}${other}`))).valid).toBe(true)
+  }
+})
 it.each(["a b", "http://foo#b#c", "%zz", "it&apos;s &quot;&lt;&amp;"])("accepts the namespace %j that is no URI", async (uri) => {
   const v = createValidator()
   const xml = fixture("en16931.ubl.xml").replace(/<(?:\w+:)?Invoice\b/, `$& xmlns:p="${uri}"`)
