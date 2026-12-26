@@ -5,13 +5,12 @@
 // The rules come in two files. One is CEN's for EN 16931 and has the same rules as the file in @beleglint/rules
 // (since 3.1.0 with other texts for UBL-SR-25 and UBL-SR-59); the other, PEPPOL-EN16931-UBL.sch, is the one needed here.
 import { publicError } from "./public-errors.ts"
-import { IS_PEPPOL_BILLING, PEPPOL_RULE_SETS } from "./unsupported.ts"
+import { IS_PEPPOL_BILLING, PEPPOL_RULE_SETS, PEPPOL_STEP } from "./unsupported.ts"
 import { officialSteps } from "./official-steps.ts"
 import type { CustomRuleSet, RuleSet, Syntax } from "./types.ts"
 
 const REPOSITORY = "OpenPEPPOL/peppol-bis-invoice-3"
 const FILE = "PEPPOL-EN16931-UBL.sch"
-const STEP = "Peppol BIS Billing 3.0"
 /** Far more than any version has, so that nothing else is read, hashed and compiled by mistake. */
 export const MAX_BYTES = 5 * 1024 * 1024
 const TOO_LARGE = `it is larger than ${MAX_BYTES / 1024 / 1024} MB, which no version of ${FILE} is`
@@ -103,7 +102,7 @@ const ruleSetFor = (rules: Rules, syntax: Syntax & `ubl-${string}`, root: "Invoi
     spec: `peppol-bis-billing-${rules.version}`,
     validFrom: rules.validFrom,
     releasedAt: rules.releasedAt,
-    steps: [officialSteps(`en16931-${syntax}`, rules.en16931), { kind: "schematron", name: STEP, file, includes: [] }],
+    steps: [officialSteps(`en16931-${syntax}`, rules.en16931), { kind: "schematron", name: PEPPOL_STEP, file, includes: [] }],
     severityOverrides: {},
     origin: { kind: "publisher", name: "OpenPeppol" },
     kositComparable: false,

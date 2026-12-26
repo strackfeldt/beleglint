@@ -155,8 +155,8 @@ export const toUbl = (invoice: CoreInvoiceInput, { lineNets, groups, totals }: C
     leaf("cbc:BuyerReference", invoice.buyerReference, ["buyerReference"]),
     period(invoice.period, ["period"], invoice.taxPointEvent),
     group("cac:OrderReference", [
-      // The schema requires the buyer's number before the seller's; the rules let it be empty here.
-      leaf("cbc:ID", invoice.orderReference ?? (invoice.salesOrderReference === undefined ? undefined : ""), ["orderReference"]),
+      // The schema requires the buyer's number before the seller's. The rules let it be empty here, except in Peppol.
+      leaf("cbc:ID", invoice.orderReference ?? (invoice.salesOrderReference === undefined ? undefined : (profile.noOrder ?? "")), ["orderReference"]),
       leaf("cbc:SalesOrderID", invoice.salesOrderReference, ["salesOrderReference"]),
     ]),
     (invoice.precedingInvoices ?? []).map((p, i) =>

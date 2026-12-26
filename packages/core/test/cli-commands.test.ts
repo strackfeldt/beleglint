@@ -552,7 +552,7 @@ describe("--profile peppol", () => {
     expect(stdout).toContain("urn:fdc:peppol.eu:2017:poacc:billing:3.0")
     // These are not OpenPeppol's, and the result says so.
     expect(stderr).toMatch(remark)
-    expect(await run(["create", "--syntax", "ubl", ...own, "-"], json({ ...peppol, number: "wrong" }))).toMatchObject({ code: 1, stdout: "", stderr: expect.stringMatching(/error: .*\[PEPPOL-EN16931-R004\]/) })
+    expect(await run(["create", "--syntax", "ubl", ...own, "-"], json({ ...peppol, number: "wrong" }))).toMatchObject({ code: 1, stdout: "", stderr: expect.stringMatching(/not created\n {2}The invoice breaks the rules, which are not the official ones\.\n(?=[^]*Not checked with the official rules)[^]*error: .*\[PEPPOL-EN16931-R004\]/) })
     const { electronicAddress: _, ...buyer } = peppol.buyer
     expect(await run(["create", "--syntax", "ubl", ...own, "-"], json({ ...peppol, buyer }))).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining("error buyer.electronicAddress: ") })
   })

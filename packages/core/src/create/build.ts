@@ -1,7 +1,7 @@
 // The part of createInvoice that needs no rules: input → XML, and report → result.
 import type { Explained } from "../advice.ts"
 import type { Report } from "../types.ts"
-import { PEPPOL_RULE_SETS, uncheckedPeppol } from "../unsupported.ts"
+import { isPeppolReport, isUnofficialPeppol, uncheckedPeppol } from "../unsupported.ts"
 import { checkInput } from "./check.ts"
 import { toCii } from "./cii.ts"
 import { InvoiceRejectedError } from "./errors.ts"
@@ -60,15 +60,14 @@ export const build = (input: CoreInvoiceInput, options: { readonly syntax: Creat
     xml,
     totals: calculated.totals,
     unchecked: (report) => {
-      if (!profile.isPeppol || report?.ruleSet?.id.startsWith(PEPPOL_RULE_SETS)) return undefined
+      if (!profile.isPeppol || (report && isPeppolReport(report))) return undefined
       return uncheckedPeppol(report ? `The Peppol invoice was checked with other rules (${report.ruleSet?.id ?? "none"}), not with those of OpenPeppol.` : "The rules of OpenPeppol, which a Peppol invoice must follow, are not part of beleglint.")
     },
     finish: (report) => {
       const issues = issuesOf(report, document.root, serialised)
-      if (!report.valid || !report.complete) throw new InvoiceRejectedError(issues, xml, report)
-      // The title of these rule sets says so, too.
-      if (profile.isPeppol && /-(?:modified|unverified)$/.test(report.ruleSet?.version ?? ""))
+      if (isUnofficialPeppol(report))
         issues.push({ path: [], exact: false, source: "rule", severity: "warning", message: `Not checked with the official rules: ${report.ruleSet!.title}` })
+      if (!report.valid || !report.complete) throw new InvoiceRejectedError(issues, xml, report)
       return { xml, totals: calculated.totals, issues, report }
     },
   }

@@ -1,6 +1,6 @@
 // What createInvoice can write. All profiles share the EN 16931 model; a profile adds rules to it, and
 // with them required fields. A new profile is an entry here and its input type in ProfileInputs.
-import { PEPPOL_BILLING } from "../unsupported.ts"
+import { NO_ORDER, PEPPOL_BILLING } from "../unsupported.ts"
 import type { Profile } from "./types.ts"
 
 export interface ProfileDefinition {
@@ -12,6 +12,8 @@ export interface ProfileDefinition {
   readonly adds: ReadonlyArray<RuleFamily>
   /** What UBL calls the scheme of the tax number (BT-32), default "FC". */
   readonly taxNumberScheme?: string
+  /** What UBL has for the buyer's order number (BT-13) if there is only the seller's, default "". */
+  readonly noOrder?: string
   /** Peppol exists only in UBL here, has conditions of its own, and its rules come from the caller. */
   readonly isPeppol?: true
 }
@@ -32,6 +34,7 @@ const PROFILES: Readonly<Record<Profile, ProfileDefinition>> = {
     adds: ["PEPPOL-EN16931-"],
     // As in OpenPeppol's examples. The Norwegian rule NO-R-002 finds the tax number only with this one.
     taxNumberScheme: "TAX",
+    noOrder: NO_ORDER,
     isPeppol: true,
   },
 }

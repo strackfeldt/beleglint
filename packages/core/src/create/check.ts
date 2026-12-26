@@ -12,9 +12,6 @@ export type Path = ReadonlyArray<string | number>
 /** One rule, or several that say the same in different profiles. */
 type RuleIds = string | ReadonlyArray<string>
 
-/** From this invoice date on, Peppol uses EN 16931 1.3.17, which has other names for the rules on L and M. */
-export const RENAMED_FROM = "2027-02-22"
-
 /** Enough for one in each of 10,000 lines. Input from others can have millions, which would take up more memory than the input. */
 export const MAX_ISSUES = 10_000
 
@@ -23,16 +20,14 @@ export class Issues {
   readonly list: InvoiceIssue[] = []
   count = 0
   readonly profile: ProfileDefinition
-  readonly #isRenamed: boolean
-  /** @param issueDate decides which names the rules for Peppol have */
-  constructor(profile: ProfileDefinition, issueDate?: unknown) {
+  constructor(profile: ProfileDefinition) {
     this.profile = profile
-    this.#isRenamed = profile.isPeppol === true && typeof issueDate === "string" && issueDate >= RENAMED_FROM
   }
   /** The first of the rules that the profile has. */
   rule(ruleIds: RuleIds | undefined): string | undefined {
     const ruleId = (typeof ruleIds === "string" ? [ruleIds] : ruleIds)?.find((id) => hasRule(this.profile, id))
-    return this.#isRenamed ? ruleId?.replace(/^BR-AF-/, "BR-IG-").replace(/^BR-AG-/, "BR-IP-") : ruleId
+    // EN 16931 1.3.17 has other names for the rules on L and M. Which version checks a Peppol invoice is up to the validator.
+    return this.profile.isPeppol && ruleId !== undefined && /^BR-A[FG]-/.test(ruleId) ? undefined : ruleId
   }
   add(path: Path, message: string, ruleIds?: RuleIds, source: "input" | "totals" = "input") {
     if (++this.count > MAX_ISSUES) return
@@ -180,7 +175,7 @@ const emptyContact = { message: "Give a name, phone or email, or leave the conta
 const contact = object<Contact>({ name: optional(text), phone: optional(text), email: optional(text) }, emptyContact)
 
 const electronicAddress = (ruleId: string) =>
-  object<NonNullable<CoreSeller["electronicAddress"]>>({ scheme: required('scheme, e.g. "EM" for an e-mail address', text, ruleId), value: required("electronic address", text) })
+  object<NonNullable<CoreSeller["electronicAddress"]>>({ scheme: required('scheme, e.g. "0088" for a GLN or "9930" for a German VAT ID', text, ruleId), value: required("electronic address", text) })
 
 const seller = object<CoreSeller>({
   name: required("seller name (BT-27)", text, "BR-06"),
@@ -599,14 +594,12 @@ const checkConditions = (invoice: CoreInvoiceInput, issues: Issues) => {
 const checkPeppol = (invoice: CoreInvoiceInput, issues: Issues) => {
   const isGerman = invoice.seller.address.country === "DE" && invoice.buyer.address.country === "DE"
   if ((invoice.notes?.length ?? 0) > 1 && !isGerman) issues.add(["notes", 1], "Peppol allows only one note, unless seller and buyer are both in Germany. Combine them.", "PEPPOL-EN16931-R002")
-  if (invoice.salesOrderReference !== undefined && invoice.orderReference === undefined)
-    issues.add(["orderReference"], "Peppol needs the number of the buyer's order (BT-13) beside the seller's, salesOrderReference.", "PEPPOL-EN16931-R008")
 }
 
 /** Conditions are only checked once every field has the right shape. */
 export const checkInput = (value: unknown, profile: ProfileDefinition): Issues => {
   const given = (typeof value === "object" && value !== null ? value : {}) as Partial<Record<keyof CoreInvoiceInput, unknown>>
-  const issues = new Issues(profile, given.issueDate)
+  const issues = new Issues(profile)
   input(value, [], issues)
   if (profile.isPeppol && given.buyerReference === undefined && given.orderReference === undefined)
     issues.add(["buyerReference"], "Missing buyer reference (BT-10) or the number of the buyer's order (BT-13), orderReference.", "PEPPOL-EN16931-R003")

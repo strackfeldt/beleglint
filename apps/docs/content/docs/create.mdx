@@ -108,7 +108,7 @@ Without a validator, or with one that does not have these rules, you get [`NoMat
 
 What differs from plain EN 16931:
 
-- **Required:** the `electronicAddress` of seller and buyer, and a `buyerReference` or `orderReference`. A `salesOrderReference` always needs the `orderReference`, too. A SEPA direct debit needs the `mandateId`.
+- **Required:** the `electronicAddress` of seller and buyer, and a `buyerReference` or `orderReference`. A SEPA direct debit needs the `mandateId`.
 - **Electronic addresses** use the [schemes of Peppol](https://docs.peppol.eu/poacc/billing/3.0/codelist/eas/). Email (`EM`) is not one of them.
 - **Only one note,** unless seller and buyer are both in Germany.
 - **`typeCode`** is limited to the codes of Peppol. Self-billing (`"389"`) is a separate Peppol specification and is refused.

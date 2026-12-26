@@ -6,6 +6,7 @@ import { parseArgs, type ParseArgsOptionsConfig } from "node:util"
 import type { BeleglintValidator } from "../index.ts"
 import { createInvoice, formatPath, type CreatedInvoice, type InvoiceInput, InvoiceInputError, type InvoiceIssue, InvoiceRejectedError, type Profile } from "../create.ts"
 import { NO_LIMIT } from "../create/build.ts"
+import { rejection } from "../create/errors.ts"
 import { toBase64 } from "../create/shared.ts"
 import type { Advice, PdfProblem, PdfProblemCode } from "../pdf.ts"
 import { type Attachment, extractInvoiceFromPdf, listAttachments } from "../pdf/extract.ts"
@@ -227,8 +228,6 @@ const withFiles = (invoice: unknown): { readonly input: unknown; readonly issues
 
 type Created = { readonly ok: true; readonly invoice: CreatedInvoice } | { readonly ok: false; readonly issues: ReadonlyArray<InvoiceIssue>; readonly error: Outcome["error"] & {}; readonly xml?: string }
 
-const rejection = ({ complete }: Report) => (complete ? "The invoice breaks official rules." : "The invoice could not be checked completely.")
-
 /** Passes on only errors that are no fault of the invoice. */
 const tryCreate = async (input: unknown, syntax: string, profile: string, validator?: BeleglintValidator, validate = true): Promise<Created> => {
   try {
@@ -237,7 +236,7 @@ const tryCreate = async (input: unknown, syntax: string, profile: string, valida
   } catch (e) {
     if (e instanceof InvoiceInputError) return { ok: false, issues: e.issues, error: { name: e.name, message: `The invoice input has problems.${e.omittedIssues ? ` ${e.omittedIssues.toLocaleString("en")} more are not listed.` : ""}` } }
     if (!(e instanceof InvoiceRejectedError)) throw e
-    return { ok: false, issues: e.issues, error: { name: e.name, message: rejection(e.report) }, xml: e.xml }
+    return { ok: false, issues: e.issues, error: { name: e.name, message: `${rejection(e.report)}.` }, xml: e.xml }
   }
 }
 
@@ -323,7 +322,7 @@ const wrap = async (input: Uint8Array, before: ReadResult, values: Values, pages
   })
   const issues = report.findings.map((f): Issue => ({ path: [], exact: false, source: "rule", severity: f.severity, ruleId: f.ruleId, message: f.message, ...(f.location === undefined ? {} : { location: f.location }), ...(f.line === undefined ? {} : { line: f.line }) }))
   const remarks = issues.length ? { issues } : {}
-  if (!report.valid) return { code: 1, title, error: { name: "InvoiceRejectedError", message: rejection(report) }, ...remarks }
+  if (!report.valid) return { code: 1, title, error: { name: "InvoiceRejectedError", message: `${rejection(report)}.` }, ...remarks }
   const result = await toPdf(xml, values, pages, readOptions(values))
   if (result.error) return { ...result, title }
   const differences = await lostFiles(input, before, pages, result.output)

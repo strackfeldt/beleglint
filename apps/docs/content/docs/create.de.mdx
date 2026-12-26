@@ -108,7 +108,7 @@ Ohne Validator, oder mit einem ohne diese Regeln, bekommst du [`NoMatchingRuleSe
 
 Was anders ist als bei reiner EN 16931:
 
-- **Pflicht:** die `electronicAddress` von Verkäufer und Käufer und eine `buyerReference` oder `orderReference`. Eine `salesOrderReference` braucht immer auch die `orderReference`. Eine SEPA-Lastschrift braucht die `mandateId`.
+- **Pflicht:** die `electronicAddress` von Verkäufer und Käufer und eine `buyerReference` oder `orderReference`. Eine SEPA-Lastschrift braucht die `mandateId`.
 - **Elektronische Adressen** verwenden die [Schemata von Peppol](https://docs.peppol.eu/poacc/billing/3.0/codelist/eas/). E-Mail (`EM`) gehört nicht dazu.
 - **Nur eine Bemerkung** in `notes`, außer Verkäufer und Käufer sitzen beide in Deutschland.
 - **`typeCode`** ist auf die Codes von Peppol beschränkt. Self-Billing (`"389"`) ist eine eigene Peppol-Spezifikation und wird abgelehnt.

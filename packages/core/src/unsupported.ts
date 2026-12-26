@@ -1,6 +1,6 @@
 // What to tell someone whose invoice no rule set matches, if we know its specification.
 import { type Explained, explained } from "./advice.ts"
-import type { RuleSet, Syntax } from "./types.ts"
+import type { Report, RuleSet, Syntax } from "./types.ts"
 
 export const PEPPOL_BILLING = "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0"
 
@@ -10,8 +10,19 @@ export const isPeppolBilling = (id: string) => id === PEPPOL_BILLING || PEPPOL_A
 /** The same for the current node, in XPath. White space around it is not allowed, as in all other rule sets. */
 export const IS_PEPPOL_BILLING = `(${[`. = '${PEPPOL_BILLING}'`, ...PEPPOL_ADDITIONS.map((a) => `starts-with(., '${PEPPOL_BILLING}${a}')`)].join(" or ")}) and not(matches(., '\\s$'))`
 
+/** What Peppol prescribes for the buyer's order number (BT-13) if an invoice only has the seller's (BT-14). */
+export const NO_ORDER = "NA"
+
 /** How the IDs of the rule sets in peppol-rules.ts start. */
 export const PEPPOL_RULE_SETS = "peppol-bis-billing-"
+/** The step in them that runs OpenPeppol's file. */
+export const PEPPOL_STEP = "Peppol BIS Billing 3.0"
+
+/** Whether the rule sets of peppol-rules.ts checked the document. A custom rule set can have a similar name. */
+export const isPeppolReport = ({ ruleSet, steps }: Pick<Report, "ruleSet" | "steps">): boolean =>
+  (ruleSet?.id === `${PEPPOL_RULE_SETS}ubl-invoice` || ruleSet?.id === `${PEPPOL_RULE_SETS}ubl-creditnote`) && steps.some((s) => s.name === PEPPOL_STEP)
+/** Whether their file is not one that OpenPeppol published, as far as beleglint knows. The title says why. */
+export const isUnofficialPeppol = (report: Pick<Report, "ruleSet" | "steps">): boolean => isPeppolReport(report) && /-(?:modified|unverified)$/.test(report.ruleSet!.version)
 
 /** Why a Peppol invoice that was just written has not been checked. */
 export const uncheckedPeppol = (problem: string): Explained =>

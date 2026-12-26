@@ -436,7 +436,8 @@ export const randomPeppolInvoice = (seed: number): PeppolInvoiceInput => {
     ...(code ? { typeCode: code } : {}),
     // Between Germans the buyer reference is required, and more than one note allowed.
     ...(!italian || chance(0.5) || !order ? { buyerReference } : {}),
-    ...(order ? { orderReference: orderReference ?? "PO-2", ...(salesOrderReference ? { salesOrderReference } : {}) } : {}),
+    ...(order ? { orderReference: orderReference ?? "PO-2" } : {}),
+    ...(salesOrderReference ? { salesOrderReference } : {}),
     ...(notes ? { notes: italian ? notes.slice(0, 1) : notes } : {}),
     seller: { ...seller, ...(italian ? { taxNumber: "12345670017" } : {}), electronicAddress: pick([{ scheme: "9930", value: "DE123456789" }, { scheme: "0088", value: "4000001987658" }]) },
     buyer: { ...buyer, electronicAddress: { scheme: "0204", value: "04011000-12345-34" } },
