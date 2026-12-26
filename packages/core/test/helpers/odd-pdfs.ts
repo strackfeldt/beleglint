@@ -91,6 +91,20 @@ const endless = (count: number, end: string) => {
 
 const invoiceOf = (xml: string) => file([CATALOG, filespec("(factur-x.xml)", "3 0 R"), packed("/Type /EmbeddedFile", xml)])
 
+/** A page that shows something in a font that is not embedded. Object 6 is the metadata. */
+const withPage = (content: string, trailer = "", ...more: ReadonlyArray<ReadonlyArray<Part>>) =>
+  file(
+    [
+      ["<< /Type /Catalog /Pages 2 0 R /Metadata 6 0 R >>"],
+      ["<< /Type /Pages /Kids [3 0 R] /Count 1 >>"],
+      ["<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] /Contents 4 0 R /Resources << /Font << /F 5 0 R >> >> >>"],
+      packed("", `BT /F 9 Tf ${content} ET`),
+      ["<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"],
+      ...more,
+    ],
+    `trailer\n<< /Root 1 0 R ${trailer} >>`,
+  )
+
 export const known: Readonly<Record<string, () => Uint8Array>> = {
   "a long name, many times": () => members(5000, `/${"a".repeat(MB)}`),
   "a very long name, many times": () => members(500, `/${"a".repeat(10 * MB)}`),
@@ -166,6 +180,8 @@ export const known: Readonly<Record<string, () => Uint8Array>> = {
   "files with two large contents that end differently": () => file([[`<< /Type /Catalog /Pages 1 0 R /AF [${Array.from({ length: 900 }, (_, i) => `<< /F (${i}.xml) /EF << /F 2 0 R /UF 3 0 R >> >>`).join(" ")}] >>`], packed("", `${" ".repeat(90 * MB)}a`), packed("", `${" ".repeat(90 * MB)}b`)], "trailer\n<< /Root 1 0 R >>"),
   "trailers with a text that never ends": () => file([CATALOG, filespec("(a.xml)", "3 0 R"), stream("", "a")], "trailer(".repeat(MB)),
   "trailers that are none": () => file([CATALOG, filespec("(a.xml)", "3 0 R"), stream("", "a")], "trailer".repeat(5 * MB)),
+  "a title of zeros": () => withPage("", "/Info 6 0 R", ["<< /Title 9 0 R >>"], packed("/Type /ObjStm /N 1 /First 4", `9 0 (${"\0".repeat(3 * MB)}a)`)),
+  "metadata of packets that never end": () => withPage("", "", packed("/Type /Metadata /Subtype /XML", `<a>${"<?xpacket ".repeat(190_000)}</a>`)),
   "lists that contain each other": () => file([["<< /Type /Catalog /Pages 1 0 R /A 4 0 R >>"], filespec("(a.xml)", "3 0 R"), stream("", "a"), ...Array.from({ length: 1000 }, (_, i) => [`[${Array.from({ length: 1000 }, (_, k) => `${((i + k) % 1000) + 4} 0 R`).join(" ")}]`])], "trailer\n<< /Root 1 0 R >>"),
   "an invoice that begins late": () => invoiceOf("<!-- -->".repeat(10 * MB)),
   "an invoice with a DOCTYPE that never ends": () => invoiceOf(`<!DOCTYPE a [${"<!---->'".repeat(10 * MB)}`),
@@ -174,8 +190,8 @@ export const known: Readonly<Record<string, () => Uint8Array>> = {
   "an invoice of blanks": () => invoiceOf(`<a${" ".repeat(90 * MB)}`),
 }
 
-/** A random file. The same seed gives the same one. */
-export const oddPdf = (seed: number): Uint8Array => {
+/** A random file. The same seed gives the same one. With `pages`, it also has pages that show something. */
+export const oddPdf = (seed: number, pages = false): Uint8Array => {
   const r = seeded(seed)
   const pick = <T>(...options: ReadonlyArray<T>): T => options[Math.floor(r() * options.length)]!
   /** Mostly small, sometimes up to `most`. */
@@ -204,10 +220,25 @@ export const oddPdf = (seed: number): Uint8Array => {
       default: return pick("true", "null", "", ">>", "]", ")", "}", "stream\n", "endobj")
     }
   }
+  /** What pages show, and what that refers to. */
+  const drawing = () => times(pick("BT /F 9 Tf (ab) Tj ET ", "/F 9 Tf <4142> Tj ", "/X Do ", "/Y Do ", "/C cs /P scn ", "/G gs ", "/S sh ", "q ", "Q ", "1 0 0 rg ", "BI /W 1 /H 1 /BPC 8 /CS /C ID x EI ", "/A /B BDC ", `${value()} Tj `), size(100_000))
+  const resources = () => `/Resources << /Font << /F ${ref()} >> /XObject << /X ${ref()} /Y ${ref()} >> /ColorSpace << /C ${ref()} >> /Pattern << /P ${ref()} >> /ExtGState << /G ${ref()} >> /Shading << /S ${ref()} >> /Properties << /B ${ref()} >> >>`
+  const shown = (): Part[] =>
+    pick(
+      () => anyStream(`/Type /XObject /Subtype /Form /BBox [0 0 1 1] ${resources()}`, drawing()),
+      () => anyStream(`/Type /XObject /Subtype /Image /Width ${number()} /Height ${number()} /BitsPerComponent 8 /ColorSpace ${ref()} /SMask ${ref()}`),
+      () => anyStream(`/PatternType 1 ${resources()}`, drawing()),
+      () => anyStream(`/N ${pick("1", "3", "4", number())} /Alternate ${ref()} /FunctionType ${pick("0", "4")} /Length1 ${number()}`),
+      () => [`<< /Type /Font /Subtype /${pick("Type1", "TrueType", "Type0", "Type3")} /BaseFont /A /FirstChar 0 /LastChar ${number()} /Widths ${pick(ref(), "[500]", value())} /Encoding ${pick("/WinAnsiEncoding", "/Identity-H", ref())} /ToUnicode ${ref()} /FontDescriptor ${ref()} /DescendantFonts [${ref()}] /CharProcs << /a ${ref()} >> /FontMatrix [1 0 0 1 0 0] ${resources()} >>`],
+      () => [`<< /Type /FontDescriptor /FontFile${pick("", "2", "3")} ${ref()} /CIDSet ${ref()} /Flags 4 >>`],
+      () => [`[${pick("/ICCBased", "/Indexed", "/Separation /A", "/DeviceN [/A /B]", "/Pattern")} ${ref()} ${ref()} ${ref()}]`],
+      () => [`<< /Type /ExtGState /SMask << /G ${ref()} /TR ${ref()} >> /Font [${ref()} 1] /HT ${ref()} /BM /Normal >>`],
+      () => [`<< /Annots ${ref()} /Kids [${times(`${ref()} `, size(10_000))}] /Parent ${ref()} /Subtype /Link /AP << /N ${ref()} >> /A ${ref()} /Next ${ref()} >>`],
+    )()
   const filter = () => pick("/FlateDecode", "/Fl", "/ASCIIHexDecode", "/ASCII85Decode", "/A85", "/LZWDecode", ref())
   const content = (): Uint8Array => bytesOf(pick(() => value(), () => pick("\0", "a", "z", "0 ", "<a>", "~", "\u0001\u0000\u0009\u0000").repeat(size(20 * MB)), () => `<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100">${value()}`)())
-  const anyStream = (entries: string): Part[] => {
-    let data = content()
+  const anyStream = (entries: string, text?: Part): Part[] => {
+    let data = text === undefined ? content() : bytesOf(text)
     let filters = ""
     for (let i = pick(0, 1, 1, 1, 2, 3); i > 0; i--) {
       data = deflateSync(data)
@@ -226,11 +257,12 @@ export const oddPdf = (seed: number): Uint8Array => {
     const head = Array.from({ length: count }, (_, i) => `${(i % (padded ? count : 5000)) + 3} ${i * step} `).join("")
     return packed(`/Type /ObjStm /N ${pick(String(count), number())} /First ${pick(String(head.length), String(head.length), number())}`, padded ? (head + body).padEnd(BLANK) : head + body)
   }
-  const object = (): Part[] => pick(() => [value()], () => anyStream(""), () => anyStream("/Type /EmbeddedFile"), objectStream, () => filespec(pick("(factur-x.xml)", "(a.xml)", ref(), value()), ref()), () => [`${pick("1 0 obj ", "2 0 obj<<>>stream\n", "3 0 obj(", "4 0 obj%", "endstream ", "obj ", "1 ").repeat(size(100_000))}`])()
-  const objects: Part[][] = [
-    pick(CATALOG, [`<< /Type /Catalog /Pages 1 0 R /${pick("A", "AF")} [${ref()} ${ref()} ${ref()}] ${pick("", `/Names << /EmbeddedFiles ${ref()} >>`)} >>`]),
-    ...(padded ? [objectStream(), blankStream()] : Array.from({ length: 1 + size(12) }, object)),
-  ]
+  const object = (): Part[] => (pages && r() < 0.7 ? shown() : pick(() => [value()], () => anyStream(""), () => anyStream("/Type /EmbeddedFile"), objectStream, () => filespec(pick("(factur-x.xml)", "(a.xml)", ref(), value()), ref()), () => [`${pick("1 0 obj ", "2 0 obj<<>>stream\n", "3 0 obj(", "4 0 obj%", "endstream ", "obj ", "1 ").repeat(size(100_000))}`])())
+  const objects: Part[][] = [pick(CATALOG, [`<< /Type /Catalog /Pages 1 0 R /${pick("A", "AF")} [${ref()} ${ref()} ${ref()}] ${pick("", `/Names << /EmbeddedFiles ${ref()} >>`)} >>`]), ...(padded ? [objectStream(), blankStream()] : Array.from({ length: 1 + size(12) }, object))]
+  if (pages) {
+    objects[0] = [`<< /Type /Catalog /Pages 2 0 R /AcroForm ${ref()} /Names ${ref()} /Outlines ${ref()} /OCProperties ${ref()} /StructTreeRoot ${ref()} >>`]
+    objects.splice(1, 0, [`<< /Type /Pages /Kids [${times("3 0 R ", size(5000))}] /Count 1 >>`], [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents [${times("4 0 R ", size(5000))}] /Annots [${ref()}] ${resources()} >>`], anyStream("", drawing()))
+  }
   if (r() < 0.3) for (let i = size(2000); i > 0; i--) objects.push(filespec(ref(), ref()))
   const widths = `[${pick("1 2 1", "1 2 1", "0 0 0", "1 8 8", `${number()} ${number()} ${number()}`)}]`
   if (r() < 0.4) objects.push(packed(`/Type /XRef /Root 1 0 R /Size ${pick("9", "1000000", number())} /W ${widths} ${pick("", `/Index [${times(`${number()} ${number()} `, size(1000))}]`)} /Prev ${number()}`, Buffer.alloc(size(5 * MB), r() < 0.5 ? 1 : 0)))

@@ -61,6 +61,11 @@
       "workerd": "./dist/workerd/read.js",
       "default": "./dist/read.js"
     },
+    "./pdf": {
+      "source": "./src/pdf.ts",
+      "types": "./dist/pdf.d.ts",
+      "default": "./dist/pdf.js"
+    },
     "./effect": {
       "source": "./src/effect.ts",
       "types": "./dist/effect.d.ts",
