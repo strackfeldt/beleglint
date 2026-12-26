@@ -9,7 +9,7 @@ Ein Regelsatz ist ein Schema plus Geschäftsregeln für eine Spezifikation, Synt
 
 beleglint liest zwei Angaben aus der Rechnung:
 
-1. **Die Spezifikationskennung** (BT-24: `CustomizationID` in UBL, die Guideline-ID in CII) bestimmt den Regelsatz.
+1. **Die Spezifikationskennung** (BT-24: `CustomizationID` in UBL, die Guideline-ID in CII) bestimmt den Regelsatz. Sie muss genau stimmen, auch ohne Leerzeichen davor oder danach.
 2. **Das Rechnungsdatum** bestimmt die Version, denn die Regeln ändern sich mit der Zeit. Fehlt es, gilt das heutige Datum.
 
 In `report.ruleSet.reason` steht, was gewählt wurde und warum.
@@ -32,6 +32,7 @@ Lege eine Version fest, wenn du später dasselbe Ergebnis brauchst, zum Beispiel
 | `xrechnung-ubl-invoice`, `xrechnung-ubl-creditnote`, `xrechnung-cii` | XRechnung 3.0 |
 | `xrechnung-extension-ubl-invoice`, `xrechnung-extension-cii` | Extension von XRechnung 3.0 |
 | `xrechnung-cvd-ubl-invoice`, `xrechnung-cvd-ubl-creditnote`, `xrechnung-cvd-cii` | XRechnung für die Beschaffung sauberer Fahrzeuge (Clean Vehicles Directive) |
+| `zugferd-minimum`, `zugferd-basic-wl`, `zugferd-basic`, `zugferd-extended` | ZUGFeRD 2.6 / Factur-X 1.10 mit den Profilen MINIMUM, BASIC WL, BASIC und EXTENDED |
 
 So listest du sie mit ihren Versionen auf:
 
@@ -41,6 +42,22 @@ import { createValidator } from "beleglint"
 for (const { id, version, title } of await createValidator().ruleSets()) console.log(`${id}@${version}`, title)
 ```
 
+## ZUGFeRD und Factur-X
+
+Das Profil steht in der Spezifikationskennung. beleglint wählt es deshalb selbst, auch bei Dateien mit den Kennungen aus ZUGFeRD 2.0:
+
+| Profil | Regelsatz |
+| --- | --- |
+| MINIMUM, BASIC WL, BASIC, EXTENDED | `zugferd-*`, mit Schema und Schematron-Datei des Profils |
+| EN 16931 (COMFORT) | `en16931-cii`, die Regeln, die auch KoSIT verwendet. Die zusätzlichen Factur-X-Regeln für dieses Profil werden nicht geprüft |
+| XRECHNUNG | `xrechnung-cii` |
+
+- Auch ältere Rechnungen nach ZUGFeRD 2 werden mit Version 2.6 geprüft. Die Herausgeber haben sie abwärtskompatibel gemacht und die früheren Dateien für überholt erklärt.
+- MINIMUM und BASIC WL haben keine Rechnungspositionen. Die Herausgeber nennen sie Buchungshilfen, nicht Rechnungen. Eine gültige Datei ist also noch keine vollständige E-Rechnung.
+- KoSIT hat für diese Profile keine Regeln. [So wurden sie stattdessen geprüft](/de/docs/conformance#zugferd-profile).
+
+beleglint ist eine Anwendung der ZUGFeRD-Veröffentlichung des FeRD. Inhalte der EN 16931 darin werden mit Genehmigung von CEN und DIN, den Inhabern des Urheberrechts, wiedergegeben.
+
 ## Aktualisierungen
 
-Die Regeln stecken im npm-Paket `@beleglint/rules`. Wenn KoSIT oder CEN eine neue Version veröffentlichen, wird sie übernommen, mit dem KoSIT-Validator verglichen und veröffentlicht. Aktualisiere beide Pakete, um sie zu bekommen: `npm update beleglint @beleglint/rules`.
+Die Regeln stecken im npm-Paket `@beleglint/rules`. Wenn KoSIT, CEN oder die Herausgeber von ZUGFeRD neue Regeln veröffentlichen, werden sie übernommen, [verglichen](/de/docs/conformance) und veröffentlicht. Aktualisiere beide Pakete, um sie zu bekommen: `npm update beleglint @beleglint/rules`.

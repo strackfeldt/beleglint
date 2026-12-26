@@ -43,15 +43,25 @@ often, and accept/reject. It does not compare:
 
 CI posts the numbers as a comment on every pull request. That both sides agree says little if neither got far, so the
 numbers include how many documents of each group reached the schema and the rules in KoSIT. The gate `coverage` fails if a
-group never reaches the rules, or if KoSIT does not accept the invoices that the files with odd XML are made from.
+group of [`gates.ts`](packages/conformance/src/gates.ts) is missing or never reaches the rules, or if the official samples are
+not accepted. The gate `selection` looks at which rule set beleglint chooses when it has all of them, as users do.
 
-- `src/cli.ts --unusual 25` puts every unusual value in every place instead of some by turns (about three minutes).
+- `src/cli.ts --unusual all` puts every unusual value in every place; without it, each place gets some by turns, and the
+  ZUGFeRD profiles fewer still. These are about 85,000 documents, so run it in parts side by side, each with ports and
+  results of its own: `KOSIT_BASE_PORT=8200 … --unusual all --filter unusual/ --part 1/4 --results results/1 --report-only`.
+  Do that after changing how values are read, compared or calculated. CI does not.
 - `src/characters.ts` compares for every Unicode character whether it is a digit, a letter and so on, and its upper and
   lower case, and where in a name XML allows it. It also writes the tables for that (`--write`). Run it with `--all`
   after changing how names are read (some minutes); CI leaves out most of the characters beyond U+FFFF.
 - `src/expressions.ts` compares both XPath engines with Saxon, which KoSIT uses, on many small expressions. An engine
   may say that it cannot evaluate something, but must never give another result. Add an expression there when you
   change how something is calculated.
+
+KoSIT has no rules for the ZUGFeRD profiles. The same command compares them with the publisher's own compiled
+rules, run with Saxon ([`zugferd.ts`](packages/conformance/src/zugferd.ts)); do not call that confirmed by KoSIT. Every rule of
+these profiles must fail in some invoice, unless [`impossible.ts`](packages/conformance/src/impossible.ts) derives from the
+XML Schema that it cannot. For a new rule that never fails, add an invoice to
+[`zugferd-cases.ts`](packages/conformance/src/gen/zugferd-cases.ts).
 
 The rule files stay unmodified. Where KoSIT's build of a rule differs from the published file, beleglint
 follows KoSIT; the few corrections are listed in [`errata.ts`](packages/core/src/schematron/errata.ts).

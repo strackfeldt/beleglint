@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { localize, type Locale, type Localized } from "@/lib/i18n"
 import { LegalLinks } from "./legal-links"
-import { appName, repoUrl } from "@/lib/shared"
+import { appName, repoUrl, zugferdNotice } from "@/lib/shared"
 
 type Column = { readonly title: string; readonly links: ReadonlyArray<readonly [label: string, url: string]> }
 
@@ -35,6 +35,7 @@ export function Footer({ locale }: { locale: Locale }) {
             {appName}
           </p>
           <p className="mt-3 max-w-xs text-fd-muted-foreground">{t.independent}</p>
+          <p className="mt-3 max-w-xs text-xs text-fd-muted-foreground">{zugferdNotice[locale]}</p>
         </div>
         {t.columns.map(({ title, links }) => (
           <nav key={title} aria-label={title}>

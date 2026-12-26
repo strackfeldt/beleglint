@@ -12,7 +12,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { fetchAsset, CACHE, KOSIT_VALIDATOR } from "./kosit.ts"
+import { validatorJar, CACHE, KOSIT_VALIDATOR } from "./kosit.ts"
 
 const DIR = join(CACHE, "characters")
 const TARGET = fileURLToPath(new URL("../../core/src/fast/characters.ts", import.meta.url))
@@ -35,7 +35,7 @@ const saxon = async (): Promise<ReadonlyMap<string, ReadonlyArray<string>>> => {
       line(f, `for $c in $all, $s in codepoints-to-string($c) return if (codepoint-equal(${f}($s), $s)) then () else $c || ':' || string-join(string-to-codepoints(${f}($s)) ! string(.), '+')`),
     ).join("")}</xsl:template></xsl:stylesheet>`,
   )
-  const jar = await fetchAsset(KOSIT_VALIDATOR.repo, KOSIT_VALIDATOR.tag, /-standalone\.jar$/)
+  const jar = await validatorJar()
   const java = process.env.JAVA ?? (process.env.JAVA_HOME ? join(process.env.JAVA_HOME, "bin/java") : "java")
   execFileSync(java, ["-cp", jar, "net.sf.saxon.Transform", `-s:${join(DIR, "a.xml")}`, `-xsl:${join(DIR, "characters.xsl")}`, `-o:${join(DIR, "out.txt")}`], { stdio: ["ignore", "ignore", "inherit"] })
   return new Map(
@@ -56,7 +56,7 @@ const NAMES_ASKED = [...Array.from({ length: 0xd800 - 0x80 }, (_, i) => 0x80 + i
 
 /** Asks the parser of Java, with which KoSIT's validator reads documents, by way of Saxon. */
 const xerces = async (): Promise<Names> => {
-  const jar = await fetchAsset(KOSIT_VALIDATOR.repo, KOSIT_VALIDATOR.tag, /-standalone\.jar$/)
+  const jar = await validatorJar()
   const java = process.env.JAVA ?? (process.env.JAVA_HOME ? join(process.env.JAVA_HOME, "bin/java") : "java")
   // Many at once; if a parser rejects them, halves of them, until it is clear which ones it means.
   writeFileSync(

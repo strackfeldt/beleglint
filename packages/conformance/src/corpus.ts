@@ -13,7 +13,7 @@ export const CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), "../corp
 export interface CorpusItem {
   /** Stable name, e.g. "xrechnung-testsuite/standard/01.01a-INVOICE_ubl.xml" or "…#xrechnung_3.0". */
   readonly name: string
-  readonly origin: "upstream" | "retargeted" | "generated" | "mutated" | "targeted" | "created" | "unusual" | "malformed" | "names"
+  readonly origin: "upstream" | "retargeted" | "generated" | "mutated" | "targeted" | "created" | "unusual" | "malformed" | "names" | "identifiers"
   readonly bytes: Uint8Array
 }
 
@@ -26,10 +26,17 @@ const walk = (d: string): string[] =>
 const enc = new TextEncoder()
 const dec = new TextDecoder()
 
+const ZUGFERD_DIR = join(CORPUS_DIR, "zugferd")
+/** The official ZUGFeRD samples, which are compared with the publisher's rules and not with KoSIT. */
+export const zugferdSamples = (): CorpusItem[] =>
+  walk(ZUGFERD_DIR)
+    .sort()
+    .map((p) => ({ name: relative(CORPUS_DIR, p), origin: "upstream" as const, bytes: readFileSync(p) }))
+
 /** Upstream invoices: the XRechnung test suite, EN 16931 examples and test files (not the unit-test sets). */
 export const upstreamInvoices = (): CorpusItem[] =>
   walk(CORPUS_DIR)
-    .filter((p) => !/\/test\/(Invoice|CreditNote)-unit-UBL\//.test(p) && !/\/test\/cii\//.test(p))
+    .filter((p) => !p.startsWith(ZUGFERD_DIR) && !/\/test\/(Invoice|CreditNote)-unit-UBL\//.test(p) && !/\/test\/cii\//.test(p))
     .map((p) => ({ name: relative(CORPUS_DIR, p), origin: "upstream" as const, bytes: readFileSync(p) }))
     .filter((i) => /<(\w+:)?(Invoice|CreditNote|CrossIndustryInvoice)\b/.test(dec.decode(i.bytes.subarray(0, 4000))))
 
@@ -45,6 +52,10 @@ export const scenarioIds = (ruleSets: ReadonlyArray<RuleSet>): Map<string, Set<s
   }
   return out
 }
+
+/** The same for each root element: not all scenarios exist for credit notes, and a document without one is not checked at all. */
+export const scenarioIdsByRoot = (ruleSets: ReadonlyArray<RuleSet>): Map<string, Set<string>> =>
+  new Map([...new Set(ruleSets.map((rs) => rs.syntax))].map((root) => [root, new Set([...scenarioIds(ruleSets.filter((rs) => rs.syntax === root)).values()].flatMap((ids) => [...ids]))]))
 
 const UBL_ID = /(<(?:\w+:)?CustomizationID(?:\s[^>]*)?>)([^<]*)(<\/(?:\w+:)?CustomizationID>)/
 const CII_ID = /(<(?:\w+:)?GuidelineSpecifiedDocumentContextParameter\b[^>]*>\s*<(?:\w+:)?ID(?:\s[^>]*)?>)([^<]*)(<\/(?:\w+:)?ID>)/

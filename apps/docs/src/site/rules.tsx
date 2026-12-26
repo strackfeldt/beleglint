@@ -3,27 +3,28 @@ import type { Metadata } from "next"
 import { DocsBody, DocsDescription, DocsPage, DocsTitle, MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page"
 import { alternates, localize, type Locale } from "@/lib/i18n"
 import { businessRules, ruleGroups, rules, rulesText, ruleSummary, syncedAt } from "@/lib/rules"
+import { zugferdNotice } from "@/lib/shared"
 
 const syntaxRules = rules.length - businessRules.length
 const synced = syncedAt.slice(0, 10)
 
 const text = {
   en: {
-    metaDescription: "Every EN 16931 and XRechnung business rule beleglint checks, with its message, severity and test.",
+    metaDescription: "Every EN 16931, XRechnung and ZUGFeRD business rule beleglint checks, with its message, severity and test.",
     description: `The ${businessRules.length} business rules, taken from the official rule files (last sync ${synced}). Got a rule ID from a report? Search for it.`,
     syntax: (
       <>
-        The {syntaxRules} syntax rules (<code>CII-*</code> and <code>UBL-*</code>) mostly say which optional elements not to use. They are not listed here, but each has a page, for example{" "}
+        The {syntaxRules.toLocaleString("en")} syntax rules (<code>CII-*</code>, <code>UBL-*</code> and, for ZUGFeRD, <code>FX-SCH-*</code>) mostly say which elements and codes are allowed. They are not listed here, but each has a page, for example{" "}
         <Link href="/rules/UBL-CR-001">UBL-CR-001</Link>.
       </>
     ),
   },
   de: {
-    metaDescription: "Alle Geschäftsregeln aus EN 16931 und XRechnung, die beleglint prüft, mit Meldung, Schweregrad und Prüfausdruck.",
+    metaDescription: "Alle Geschäftsregeln aus EN 16931, XRechnung und ZUGFeRD, die beleglint prüft, mit Meldung, Schweregrad und Prüfausdruck.",
     description: `Die ${businessRules.length} Geschäftsregeln aus den offiziellen Regeldateien (Stand ${synced}). Du hast eine Regel-ID aus einem Prüfbericht? Such danach.`,
     syntax: (
       <>
-        Die {syntaxRules.toLocaleString("de")} Syntaxregeln (<code>CII-*</code> und <code>UBL-*</code>) sagen meist, welche optionalen Elemente nicht verwendet werden sollen. Sie stehen nicht in dieser Liste, haben
+        Die {syntaxRules.toLocaleString("de")} Syntaxregeln (<code>CII-*</code>, <code>UBL-*</code> und für ZUGFeRD <code>FX-SCH-*</code>) sagen meist, welche Elemente und Codes erlaubt sind. Sie stehen nicht in dieser Liste, haben
         aber eigene Seiten, zum Beispiel <Link href="/de/rules/UBL-CR-001">UBL-CR-001</Link>.
       </>
     ),
@@ -65,6 +66,7 @@ export function RulesPage({ locale }: { locale: Locale }) {
             </dl>
           </section>
         ))}
+        <p className="text-sm text-fd-muted-foreground">{zugferdNotice[locale]}</p>
       </DocsBody>
     </DocsPage>
   )

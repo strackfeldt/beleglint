@@ -3,7 +3,7 @@ title: Quick start
 description: Install beleglint and validate your first e-invoice.
 ---
 
-beleglint checks an e-invoice against the official EN 16931 and XRechnung rules and tells you which rule failed, where, and how severe it is. It needs no Java and sends nothing over the network.
+beleglint checks an e-invoice against the official EN 16931, XRechnung and ZUGFeRD rules and tells you which rule failed, where, and how severe it is. It needs no Java and sends nothing over the network.
 
 ## Install
 
@@ -42,8 +42,8 @@ The sample has three mistakes: an amount due that does not match the totals ([BR
 | Input | Checked |
 | --- | --- |
 | UBL invoice or credit note | XML Schema, EN 16931 and XRechnung rules |
-| UN/CEFACT Cross Industry Invoice (CII) | XML Schema, EN 16931 and XRechnung rules |
-| ZUGFeRD or Factur-X PDF | The embedded XML, for the EN 16931 and XRECHNUNG profiles |
+| UN/CEFACT Cross Industry Invoice (CII) | XML Schema, EN 16931 and XRechnung rules, or those of the ZUGFeRD profile |
+| ZUGFeRD or Factur-X PDF | The embedded XML, in every ZUGFeRD 2 and Factur-X profile |
 
 ## Validate many files
 

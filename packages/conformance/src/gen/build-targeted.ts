@@ -93,7 +93,7 @@ const scenarioOf = (rs: RuleSet) => (rs.origin.kind === "kosit-scenario" ? rs.or
 
 const open = (doc: Document): Work | undefined => {
   const candidates = manifest.ruleSets.filter((r) => r.origin.kind === "kosit-scenario" && r.origin.config === config)
-  const sel = selectRuleSet(candidates, doc, "9999-12-31", "conformance")
+  const sel = selectRuleSet(candidates, doc, "9999-12-31", "conformance", undefined, { asKosit: true })
   if (sel.kind === "none" || !targetIndex.has(sel.ruleSet)) return undefined
   const c = compiled(sel.ruleSet)
   return { doc, rs: sel.ruleSet, scenario: scenarioOf(sel.ruleSet), xsdOnly: { ...c, steps: c.steps.filter((s) => s.kind === "xsd") }, index: targetIndex.get(sel.ruleSet)! }

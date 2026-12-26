@@ -15,7 +15,7 @@ import { BAIL, begin, compileXPath, finish, texts } from "../../core/src/fast/xp
 import { parseDocument, treeOfDocument } from "../../core/src/fast/documents.ts"
 import { evaluateXPathToStrings } from "../../core/src/xpath.ts"
 import { namesOf } from "../../core/src/schematron/program.ts"
-import { CACHE, fetchAsset, KOSIT_VALIDATOR } from "./kosit.ts"
+import { CACHE, KOSIT_VALIDATOR, validatorJar } from "./kosit.ts"
 
 const TEXTS = [
   "", " ", "\t\n", "\u00a0", " \u00a0 ", "\u2003", "\ufeff", "\u0085", "\u2028", "\u3000", "\u180e", "\u200b", "a", "A b", " a  b\tc\n", "a\u00a0 b", "\u00a0a", "a\u00a0", "ab\u2003", "a\rb", "a\u2028b", "a\nb",
@@ -101,7 +101,7 @@ const reference = async (): Promise<Map<string, string>> => {
         .join("")}</xsl:for-each>`,
     ).join("")}</r></xsl:template></xsl:stylesheet>`,
   )
-  const jar = await fetchAsset(KOSIT_VALIDATOR.repo, KOSIT_VALIDATOR.tag, /-standalone\.jar$/)
+  const jar = await validatorJar()
   const java = process.env.JAVA ?? (process.env.JAVA_HOME ? join(process.env.JAVA_HOME, "bin/java") : "java")
   execFileSync(java, ["-Duser.timezone=UTC", "-cp", jar, "net.sf.saxon.Transform", `-s:${join(DIR, "cases.xml")}`, `-xsl:${join(DIR, "expressions.xsl")}`, `-o:${join(DIR, "out.xml")}`], { stdio: ["ignore", "ignore", "inherit"] })
   const out = new Map<string, string>()

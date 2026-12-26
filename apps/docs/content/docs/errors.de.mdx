@@ -8,7 +8,7 @@ Eine ungültige Rechnung ist ein Ergebnis, kein Fehler. `validate` schlägt nur 
 | Fehler | Ursache | Was tun? |
 | --- | --- | --- |
 | `InputError` | Kein wohlgeformtes XML, ein PDF ohne lesbare Rechnung oder ein PDF, das [zu viel Speicher belegt](#große-pdfs) | Datei ablehnen |
-| `NoMatchingRuleSet` | Unbekannte Spezifikationskennung oder ein ZUGFeRD-Profil, für das beleglint keine Regeln hat | Datei ablehnen oder einen [Regelsatz](/de/docs/rule-sets) wählen |
+| `NoMatchingRuleSet` | Unbekannte Spezifikationskennung, zum Beispiel die von ZUGFeRD 1.0 | Datei ablehnen oder einen [Regelsatz](/de/docs/rule-sets) wählen |
 | `RuleSetNotFound` | Den übergebenen `ruleSet` gibt es nicht | ID oder Version korrigieren |
 | `RuleFileError` | Eine Regeldatei konnte nicht geladen werden | URL in `error.path` prüfen, noch einmal versuchen |
 | `RuleSetCompileError` | Ein Regelsatz konnte nicht kompiliert werden | [Eigene Regeln](/de/docs/custom-rules) prüfen |
@@ -28,6 +28,14 @@ try {
 ```
 
 Falls `instanceof` nicht funktioniert, zum Beispiel über eine Worker-Grenze hinweg, vergleiche `error._tag`: `"beleglint/InputError"` und so weiter.
+
+## Welche Datei in einem PDF geprüft wird
+
+In ZUGFeRD und Factur-X hat die Rechnung einen festen Namen. beleglint nimmt die erste dieser Dateien, die im PDF ist: `factur-x.xml`, `ZUGFeRD-invoice.xml`, `xrechnung.xml`, `ZUGFeRD_invoice.xml`. Ist diese Datei keine Rechnung, bekommst du einen `InputError`, auch wenn ein anderer Anhang eine ist: Programme, die das PDF empfangen, würden dort nicht suchen. Gibt es keine solche Datei, prüft beleglint den ersten XML-Anhang, der eine Rechnung ist. Sein Name steht in `report.document.attachment`.
+
+Es zählen nur die Dateien, die das PDF aufführt: die in seiner Liste der Anhänge und die, die dem Dokument oder einer Seite zugeordnet sind (`/AF`). Andere zeigen PDF-Programme nicht an, und eine alte Version der Rechnung kann noch in der Datei stecken. Führt das PDF keine auf, sucht beleglint in allen Dateien, auf die das Dokument verweist, zum Beispiel in einer, die an einem Kommentar hängt.
+
+Tragen zwei verschiedene Dateien im PDF den Namen der Rechnung, bekommst du ebenfalls einen `InputError`: Ein Programm würde die eine buchen, ein anderes die andere. Das gilt auch für zwei verschiedene Rechnungen, wenn keine einen festen Namen hat; der Fehler nennt ihre Namen. Gleiche Dateien stören nicht.
 
 ## Große PDFs
 
