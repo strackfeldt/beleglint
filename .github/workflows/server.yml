@@ -28,6 +28,24 @@ jobs:
       - run: pnpm --filter @beleglint/server typecheck
       - run: pnpm --filter @beleglint/server test # also runs the PHP and Python examples of the guide
 
+  limits: # what happens at the memory limit depends on the version of Node
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22.18, 24]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ matrix.node }}" }
+      - run: node node_modules/vitest/vitest.mjs run test/limits.test.ts test/load.test.ts test/pool.test.ts
+        working-directory: apps/server
+
   image:
     strategy:
       fail-fast: false
@@ -52,6 +70,9 @@ jobs:
           check() { curl -sS --fail-with-body --data-binary "@apps/docs/public/samples/$1.xml" http://127.0.0.1:8080/v1/validate | jq .valid; }
           test "$(check valid)" = true
           test "$(check broken)" = false
+          # The font and the color profile of a PDF are part of the image.
+          curl -sS --fail-with-body --data-binary @packages/core/test/fixtures/xrechnung.cii.xml "http://127.0.0.1:8080/v1/create-pdf?language=de" | jq -r .pdf | base64 --decode > zugferd.pdf
+          test "$(curl -sS --fail-with-body --data-binary @zugferd.pdf http://127.0.0.1:8080/v1/validate | jq -c '[.valid, .document.source]')" = '[true,"pdf"]'
           docker stop server
           test "$(docker inspect -f '{{.State.ExitCode}}' server)" = 0
       - run: apps/server/test/out-of-memory.sh beleglint-server
@@ -99,7 +120,7 @@ jobs:
         env: { OUTCOME: "${{ steps.invalid.outcome }}" }
 
   publish:
-    needs: [test, image, release, action]
+    needs: [test, limits, image, release, action]
     if: vars.IMAGE_PUBLISH == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15

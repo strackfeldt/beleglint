@@ -1,4 +1,5 @@
 import type { InvoiceIssue } from "beleglint/create"
+import type { PdfInputError, PdfProblem } from "beleglint/pdf"
 
 /** Every error code of the API and its HTTP status. Codes are part of the interface; messages are not. */
 export const errorCodes = {
@@ -13,6 +14,8 @@ export const errorCodes = {
   "no-matching-rules": 422,
   "invalid-input": 422,
   rejected: 422,
+  "unusable-input": 422,
+  "not-pdfa": 422,
   "limit-exceeded": 422,
   "headers-too-large": 431,
   internal: 500,
@@ -27,6 +30,10 @@ export interface ErrorDetails {
   /** With `no-matching-rules`, if known. */
   readonly specificationId?: string
   readonly profile?: string
+  /** With `unusable-input`. */
+  readonly reason?: PdfInputError["reason"]
+  /** With `not-pdfa`. */
+  readonly problems?: ReadonlyArray<PdfProblem>
 }
 
 export interface ErrorBody {

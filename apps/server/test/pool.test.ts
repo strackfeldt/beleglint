@@ -19,7 +19,7 @@ beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
 
 it("stops work, and turns away what waits, exactly when the time is up", async () => {
-  const pool = createPool({ workers: 1, workerMemoryMb: 256, timeoutMs: 2000, maxWaiting: 250, onFault: expect.unreachable })
+  const pool = createPool({ workers: 1, workerMemoryMb: 256, timeoutMs: 2000, maxAnswer: 1000, maxWaiting: 250, onFault: expect.unreachable })
   await vi.advanceTimersByTimeAsync(0)
   expect(pool.healthy()).toBe(true)
   const ends: string[] = []

@@ -1,13 +1,16 @@
 // The API as its description promises it: every answer is compared with /openapi.json.
 import { Ajv2020 } from "ajv/dist/2020.js"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { card, cash, directDebit, full, randomInvoice } from "../../../packages/core/test/helpers/invoices.ts"
+import { createInvoice } from "beleglint/create"
+import { readInvoice } from "beleglint/read"
+import { card, cash, directDebit, full, randomCoreInvoice, randomInvoice } from "../../../packages/core/test/helpers/invoices.ts"
 import { makePdf } from "../../../packages/core/test/helpers/pdf.ts"
+import { iccOf, pdfOf } from "../../../packages/core/test/helpers/pdf-cases.ts"
 import { errorCodes } from "../src/errors.ts"
 import { describe as describeApi } from "../src/openapi.ts"
 import { readConfig } from "../src/config.ts"
 import { operations } from "../src/operations.ts"
-import { fixture, invoice, launch, start, ubl, wrongTotal, type Running } from "./helpers/server.ts"
+import { cii, fixture, invoice, launch, start, ubl, wrongTotal, type Running } from "./helpers/server.ts"
 
 let server: Running
 beforeAll(async () => {
@@ -51,6 +54,11 @@ const body = async (response: Response) => {
   return value
 }
 const failed = async (response: Response) => (await body(response)).error
+const base64 = (bytes: Uint8Array | string) => Buffer.from(bytes as Uint8Array).toString("base64")
+const bytesOf = (text: string) => new Uint8Array(Buffer.from(text, "base64"))
+const { attachments, ...rest } = full
+/** An invoice with every field there is, as a request has it. */
+const complete = { ...rest, attachments: attachments!.map((a) => (a.content ? { ...a, content: base64(a.content) } : a)) }
 
 describe("/v1/validate", () => {
   it("accepts a valid invoice", async () => {
@@ -112,8 +120,6 @@ describe("/v1/validate", () => {
 })
 
 describe("/v1/create", () => {
-  const { attachments, ...rest } = full
-  const complete = { ...rest, attachments: attachments!.map((a) => (a.content ? { ...a, content: Buffer.from(a.content).toString("base64") } : a)) }
   const described = (request: unknown) => check("/components/schemas/CreateRequest", request)
 
   it("creates a valid invoice in both syntaxes, with every field there is", async () => {
@@ -147,8 +153,9 @@ describe("/v1/create", () => {
   it("describes everything that createInvoice takes", () => {
     for (let seed = 0; seed < 600; seed++)
       for (const syntax of ["ubl", "cii"] as const) {
-        const request = JSON.parse(JSON.stringify({ syntax, invoice: { ...randomInvoice(seed, syntax), attachments: undefined } }))
-        expect(described(request), `seed ${seed}: ${JSON.stringify(request)}`).toEqual([])
+        const plain = { syntax, invoice: { ...randomInvoice(seed, syntax), attachments: undefined } }
+        const core = { syntax, profile: "en16931", invoice: { ...randomCoreInvoice(seed, syntax), attachments: undefined } }
+        for (const request of [plain, core].map((r) => JSON.parse(JSON.stringify(r)))) expect(described(request), `seed ${seed}: ${JSON.stringify(request)}`).toEqual([])
       }
   })
 
@@ -219,8 +226,220 @@ describe("/v1/create", () => {
   })
 
   it("refuses a body that is not a request", async () => {
+    const options = [{ profile: "basic" }, { profile: null }, { zugferd: true }, { zugferd: {} }, { zugferd: { language: "fr" } }, { zugferd: { language: "de", fonts: {} } }]
+    for (const option of options) {
+      const request = { syntax: "cii", invoice, ...option }
+      expect(described(request), JSON.stringify(option)).not.toEqual([])
+      expect(await failed(await server.create(request)), JSON.stringify(option)).toMatchObject({ code: "bad-request" })
+    }
+    const ublInPdf = { syntax: "ubl", zugferd: { language: "de" }, invoice }
+    expect(described(ublInPdf)).not.toEqual([])
+    expect(await failed(await server.create(ublInPdf))).toMatchObject({ code: "bad-request", message: expect.stringContaining('"syntax": "cii"') })
     for (const text of ["", "{", "[]", "null", '"x"', '{"syntax":"ubl"}', '{"syntax":"pdf","invoice":{}}', '{"syntax":"ubl","invoice":[]}', '{"syntax":"ubl","invoice":{},"validate":false}'])
       expect(await failed(await server.post("/v1/create", text)), text).toMatchObject({ code: "bad-request" })
+  })
+
+  it("asks for less with the profile en16931", async () => {
+    const { buyerReference: _, payment: __, ...less } = invoice
+    const party = ({ electronicAddress: _, contact: __, ...p }: any) => ({ ...p, address: { country: "DE" } })
+    const request = { syntax: "ubl", profile: "en16931", invoice: { ...less, seller: party(invoice.seller), buyer: party(invoice.buyer) } }
+    expect(described(request)).toEqual([])
+    const { xml, report } = await body(await server.create(request))
+    expect(report).toMatchObject({ valid: true, document: { specificationId: "urn:cen.eu:en16931:2017" } })
+    expect(xml).toContain("urn:cen.eu:en16931:2017<")
+    for (const profile of [undefined, "xrechnung"]) {
+      expect(described(JSON.parse(JSON.stringify({ ...request, profile })))).not.toEqual([])
+      expect(await failed(await server.create({ ...request, profile }))).toMatchObject({ code: "invalid-input" })
+    }
+  })
+
+  it("adds a ZUGFeRD PDF that has the same invoice in it", async () => {
+    for (const [profile, name] of [["xrechnung", "xrechnung.xml"], ["en16931", "factur-x.xml"]])
+      for (const input of [invoice, complete]) {
+        const { xml, zugferd } = await body(await server.create({ syntax: "cii", profile, zugferd: { language: "de" }, invoice: input }))
+        expect(zugferd).toMatchObject({ pdfa: "PDF/A-3b", problems: [], fileName: name })
+        const pdf = bytesOf(zugferd.pdf)
+        const report = await body(await server.validate(pdf))
+        expect(report).toMatchObject({ valid: true, document: { source: "pdf", attachment: name } })
+        const [fromPdf, fromXml] = [await body(await server.post("/v1/read", pdf)), await body(await server.post("/v1/read", xml))]
+        expect(fromPdf.invoice).toEqual(fromXml.invoice)
+      }
+    expect(await body(await server.create({ syntax: "cii", invoice }))).not.toHaveProperty("zugferd")
+  })
+
+  it("says which characters the font of the PDF lacks", async () => {
+    const request = { syntax: "cii", zugferd: { language: "en" }, invoice: { ...invoice, buyer: { ...invoice.buyer, name: "株式会社" } } }
+    expect(await failed(await server.create(request))).toMatchObject({ code: "unusable-input", reason: "characters" })
+  })
+})
+
+describe("/v1/read", () => {
+  const read = (content: BodyInit, query = "") => server.post(`/v1/read${query}`, content)
+
+  it("reads both syntaxes and a PDF", async () => {
+    expect(await body(await read(ubl))).toMatchObject({ document: { source: "xml", syntax: "ubl-invoice" } })
+    expect(await body(await read(cii))).toMatchObject({ document: { source: "xml", syntax: "cii" } })
+    const files = [{ name: "factur-x.xml", bytes: new TextEncoder().encode(cii) }, { name: "times.csv", bytes: new Uint8Array(3) }]
+    const fromPdf = await body(await read((await makePdf(files)) as Uint8Array<ArrayBuffer>))
+    expect(fromPdf).toMatchObject({ document: { source: "pdf", attachment: "factur-x.xml", otherFiles: ["times.csv"] } })
+    expect(fromPdf.invoice).toEqual((await body(await read(cii))).invoice)
+  })
+
+  it("gives back what was created, with the files as Base64", async () => {
+    for (const syntax of ["ubl", "cii"]) {
+      const { xml, totals } = await body(await server.create({ syntax, invoice: complete }))
+      const result = await body(await read(xml))
+      expect(result.unmapped).toEqual([])
+      expect(result.invoice.attachments).toEqual(complete.attachments)
+      expect(result.totals).toMatchObject({ due: totals.due, lines: totals.lines })
+      // What was read can be sent again.
+      const { typeCode: _, ...again } = result.invoice
+      expect((await body(await server.create({ syntax, invoice: { ...again, businessProcess: undefined } }))).totals).toEqual(totals)
+    }
+  })
+
+  it("reads a broken invoice, and lists what has no field", async () => {
+    const broken = ubl.replace(/<cbc:IssueDate>[^<]*/, "<cbc:IssueDate>yesterday").replace("<cbc:ID>", "<cbc:Colour>red</cbc:Colour><cbc:ID>")
+    const { invoice, unmapped } = await body(await read(broken))
+    expect(invoice).not.toHaveProperty("issueDate")
+    expect(unmapped).toContainEqual(expect.objectContaining({ value: "yesterday", reason: "unsupported-value" }))
+    expect(unmapped).toContainEqual(expect.objectContaining({ value: "red", reason: "no-field" }))
+  })
+
+  // Reading and creating in this process: 1,200 requests would only take longer.
+  it("describes everything that readInvoice returns", async () => {
+    const matches = (value: unknown) => check("/components/schemas/ReadResult", JSON.parse(JSON.stringify(value)))
+    const validator = { validate: async () => ({ valid: true, complete: true, findings: [], problems: [] }) } as never
+    for (let seed = 0; seed < 300; seed++)
+      for (const syntax of ["ubl", "cii"] as const) {
+        const { xml } = await createInvoice({ ...randomCoreInvoice(seed, syntax), attachments: undefined } as never, { syntax, profile: "en16931", validator })
+        // Codes, dates and numbers that createInvoice would not write
+        for (const text of [xml, xml.replace(/>(\d+)</g, ">$1x<"), xml.replace(/>[A-Z]{1,3}</g, ">?<")]) expect(matches(await readInvoice(text)), `seed ${seed}`).toEqual([])
+      }
+  })
+
+  it("refuses what is not an invoice, and options it does not have", async () => {
+    for (const content of ["", "hello", "<a/>", "%PDF-1.7 nothing", `<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>`])
+      expect(await failed(await read(content)), content).toMatchObject({ code: "not-an-invoice" })
+    expect(await failed(await read(ubl, "?ruleSet=x"))).toMatchObject({ code: "bad-request" })
+    expect(await failed(await server.post("/v1/read", ubl, { headers: { "content-type": "multipart/form-data; boundary=x" } }))).toMatchObject({ code: "unsupported-media-type" })
+  })
+})
+
+describe("/v1/create-pdf", () => {
+  const createPdf = (content: BodyInit, query = "?language=en") => server.post(`/v1/create-pdf${query}`, content)
+
+  it("draws the invoice in both languages and leaves the file as it is", async () => {
+    const pdfs = []
+    for (const language of ["de", "en"]) {
+      const answer = await body(await createPdf(cii, `?language=${language}`))
+      expect(answer).toMatchObject({ pdfa: "PDF/A-3b", profile: "XRECHNUNG", fileName: "xrechnung.xml", problems: [] })
+      const pdf = bytesOf(answer.pdf)
+      expect((await body(await server.post("/v1/read", pdf))).invoice).toEqual((await body(await server.post("/v1/read", cii))).invoice)
+      pdfs.push(answer.pdf)
+    }
+    expect(pdfs[0]).not.toBe(pdfs[1])
+  })
+
+  it("does not guess the language", async () => {
+    for (const query of ["", "?language=", "?language=fr", "?language=de&language=en", "?language=de&font=x"]) expect(await failed(await createPdf(cii, query)), query).toMatchObject({ code: "bad-request" })
+  })
+
+  it("says why it cannot draw something", async () => {
+    for (const content of ["", "hello", ubl, "<a/>", cii.replace(/urn:cen.eu:en16931:2017[^<]*/, "urn:example:unknown")]) expect(await failed(await createPdf(content)), content.slice(0, 50)).toMatchObject({ code: "unusable-input", reason: "xml" })
+  })
+})
+
+describe("/v1/embed", () => {
+  const embed = (request: object) => server.post("/v1/embed", JSON.stringify(request))
+  const box = "0 0 10 10 re f"
+  const pdf = base64(pdfOf(box))
+  const cmyk = base64(pdfOf(`1 0 0 0 k ${box}`))
+
+  it("puts the invoice into the PDF", async () => {
+    const request = { pdf, xml: cii }
+    expect(check("/components/schemas/EmbedRequest", request)).toEqual([])
+    const answer = await body(await embed(request))
+    expect(answer).toMatchObject({ pdfa: "PDF/A-3b", profile: "XRECHNUNG", problems: [], warnings: [expect.stringContaining("no text")] })
+    expect(await body(await server.validate(bytesOf(answer.pdf)))).toMatchObject({ valid: true, document: { source: "pdf" } })
+  })
+
+  it("says why a PDF cannot be PDF/A, and returns it only if asked to", async () => {
+    expect(await failed(await embed({ pdf: cmyk, xml: cii }))).toMatchObject({ code: "not-pdfa", problems: [{ code: "color" }] })
+    const anyway = await body(await embed({ pdf: cmyk, xml: cii, allowNonConformant: true }))
+    expect(anyway).not.toHaveProperty("pdfa")
+    expect(anyway.problems).toMatchObject([{ code: "color" }])
+    expect(await body(await embed({ pdf: cmyk, xml: cii, outputProfile: base64(Buffer.from(iccOf("prtrCMYK"), "latin1")) }))).toMatchObject({ pdfa: "PDF/A-3b", problems: [] })
+  })
+
+  it("says why it cannot use a PDF or an invoice", async () => {
+    const trailer = (entries: string) => base64(Buffer.from(Buffer.from(pdfOf(box)).toString("latin1").replace("/Root", `${entries} /Root`), "latin1"))
+    const encrypted = trailer("/Encrypt << /Filter /Standard /V 1 /R 2 /O (x) /U (x) /P 0 >>")
+    const signed = base64(pdfOf(box, "", ["<< /FT /Sig /T (s) /V 6 0 R >>", "<< /Type /Sig /Filter /Adobe.PPKLite /ByteRange [0 1 2 3] /Contents <00> >>"], "/AcroForm << /Fields [5 0 R] /SigFlags 3 >>"))
+    for (const [request, reason] of [
+      [{ pdf: base64("hello"), xml: cii }, "pdf"],
+      [{ pdf: base64("%PDF-1.7 nothing"), xml: cii }, "pdf"],
+      [{ pdf: encrypted, xml: cii }, "encrypted"],
+      [{ pdf: signed, xml: cii }, "signed"],
+      [{ pdf, xml: ubl }, "xml"],
+      [{ pdf, xml: "" }, "xml"],
+    ] as const)
+      expect(await failed(await embed(request)), reason).toMatchObject({ code: "unusable-input", reason })
+  })
+
+  it("refuses a body that is not a request", async () => {
+    const wrong = [{}, { pdf }, { xml: cii }, { pdf: "", xml: cii }, { pdf: "no base64!", xml: cii }, { pdf: [1], xml: cii }, { pdf, xml: 1 }, { pdf, xml: cii, outputProfile: "eA==" }, { pdf, xml: cii, outputProfile: null }, { pdf, xml: cii, allowNonConformant: "yes" }, { pdf, xml: cii, date: "2026-01-01" }]
+    for (const request of wrong) expect(await failed(await embed(request)), JSON.stringify(request).slice(-60)).toMatchObject({ code: "bad-request" })
+  })
+})
+
+describe("the examples of the description", () => {
+  const { paths, components } = openapi
+  const examples: Record<string, { value: any }> = components.examples
+  const send = async (path: string, name: string, query = "") => {
+    const { value } = examples[name]!
+    const response = await server.post(path + query, typeof value === "string" ? value : JSON.stringify(value))
+    expect(response.status, name).toBe(200)
+    return body(response)
+  }
+
+  it("fit the schemas they belong to", () => {
+    let count = 0
+    for (const [path, methods] of Object.entries(paths))
+      for (const [method, operation] of Object.entries(methods) as Array<[string, any]>) {
+        const contents = Object.entries({ requestBody: operation.requestBody, ...Object.fromEntries(Object.entries(operation.responses).map(([status, r]) => [`responses/${status}`, r])) }) as Array<[string, any]>
+        for (const [where, { content } = {} as any] of contents)
+          for (const [type, { examples: named = {} }] of Object.entries(content ?? {}) as Array<[string, any]>)
+            for (const [name, { $ref }] of Object.entries(named) as Array<[string, any]>) {
+              expect($ref).toBe(`#/components/examples/${name}`)
+              expect(check(`/paths/${escape(path)}/${method}/${where}/content/${escape(type)}/schema`, examples[name]!.value), `${path} ${name}`).toEqual([])
+              count++
+            }
+      }
+    expect(count).toBeGreaterThan(40)
+  })
+
+  it("show an error for every code that a path can answer with", () => {
+    for (const { post } of Object.values(paths).filter((p) => "post" in p) as any[])
+      for (const [status, { description, content }] of Object.entries(post.responses) as Array<[string, any]>)
+        if (status !== "200") for (const code of Object.keys(errorCodes)) expect(code in content["application/json"].examples, `${post.operationId} ${code}`).toBe(description.includes(`\`${code}\``))
+  })
+
+  it("are what the server answers", async () => {
+    // Times and the rules in use differ, and files are shortened.
+    const facts = ({ valid, complete, findings, counts, document }: any) => ({ valid, complete, findings, counts, document })
+    const files = ({ pdf, ...about }: any) => about
+    const { report, invalid, read, created, pdf, embedded } = Object.fromEntries(Object.entries(examples).map(([name, { value }]) => [name, value]))
+    expect(facts(await send("/v1/validate", "cii"))).toEqual(facts(report))
+    const wrong = examples.cii!.value.replace("<ram:DuePayableAmount>1356.60", "<ram:DuePayableAmount>1356.61")
+    expect(facts(await body(await server.validate(wrong)))).toEqual(facts(invalid))
+    expect(await send("/v1/read", "cii")).toEqual(read)
+    expect((await send("/v1/create", "xrechnung")).totals).toEqual(created.totals)
+    const answer = await send("/v1/create", "zugferd")
+    expect(answer.xml).toBe(examples.cii!.value)
+    expect([answer.totals, answer.issues, facts(answer.report), files(answer.zugferd)]).toEqual([created.totals, created.issues, facts(created.report), files(created.zugferd)])
+    expect(files(await send("/v1/create-pdf", "cii", "?language=en"))).toEqual(files(pdf))
+    expect(files(await send("/v1/embed", "embed"))).toEqual(files(embedded))
   })
 })
 
@@ -238,6 +457,7 @@ describe("the rest", () => {
     const about = (status: string) => (responses as Record<string, { description: string }>)[status]!.description
     expect(about("413")).toContain("larger than 3 MB")
     expect(about("422")).toContain("longer than 7 seconds")
+    expect(about("422")).toContain("larger than 15 MB")
     expect(about("408")).toContain("longer than 9 seconds")
     expect(responses).toHaveProperty(["503", "headers", "Retry-After"])
     expect(info.description).toContain("for 7 seconds at most")
