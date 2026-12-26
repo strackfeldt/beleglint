@@ -887,8 +887,8 @@ const searchIn = (steps: ReadonlyArray<Step>, env: Env): number => {
 interface SearchParts {
   readonly nodes: Expr
   readonly before: ReadonlyArray<Expr>
-  /** The walks to the value that is looked for, one for each child step. */
-  readonly at: ReadonlyArray<Walk>
+  /** Whether a node has at most one value. This does not look at any value. */
+  readonly single: (row: number) => boolean
   readonly key: Expr
   readonly variable: Expr
   readonly after: ReadonlyArray<Expr>
@@ -956,11 +956,11 @@ class Search {
   private sorted(n: number) {
     const parts = (this.parts ??= this.compiled())
     if (parts === "none") return undefined
-    const { nodes, before, at, key } = parts
+    const { nodes, before, single, key } = parts
     const index = new Map<Item, number[]>()
     for (const row of nodes.all(n) as ReadonlyArray<number>) {
       if (!before.every((e) => e.test(row))) continue
-      if (!isOnly(row, at)) return undefined
+      if (!single(row)) return undefined
       const v = key.one(row)
       if (v === undefined) continue
       if (isLongKey(v)) return undefined
@@ -984,20 +984,23 @@ class Search {
     const key = atomize(compile(value, inner))
     if (!(isDecimal(key.type) && isDecimal(variable.type)) && !(isText(key.type) && isText(variable.type))) return "none"
     if ([nodes, key, ...before].some((e) => (e.depends & ~(FOCUS | FOCUS_NAME)) !== 0)) return "none"
-    const walks = at.filter((s) => s.axis === "child").map((s) => childWalk(idOf(env, s.test, false), undefined))
-    return { nodes, before, at: walks, key, variable, after: all.slice(i + 1).map((p) => compile(p, inner)) }
+    return { nodes, before, single: singleAt(value, at, env), key, variable, after: all.slice(i + 1).map((p) => compile(p, inner)) }
   }
 }
-/** Whether each step yields at most one node. This does not look at any value. */
-const isOnly = (row: number, steps: ReadonlyArray<Walk>): boolean => {
-  let at: number | undefined = row
-  for (const step of steps) {
-    let next: number | undefined
-    if (step(at, (c) => next !== undefined || ((next = c), false))) return false
-    if (next === undefined) return true
-    at = next
-  }
-  return true
+/**
+ * Whether `at` yields at most one value for a node. A line may have several `Tax` of which only one has a `Percent`: that
+ * is one value for `Tax/xs:decimal(Percent)`, but `Tax/normalize-space(Percent)` yields an empty text for each of the others.
+ */
+const singleAt = (value: Ast, at: ReadonlyArray<NameStep>, env: Env): ((row: number) => boolean) => {
+  if (at.length === 0) return () => true
+  const last = value.kind === "path" ? value.steps[value.steps.length - 1]! : undefined
+  const each = last?.kind === "expr" && last.expr.kind === "call" && last.expr.local === "normalize-space"
+  const paths = (each ? at.map((_, i) => at.slice(0, i + 1)) : [at]).map((steps) => namePath(steps, env))
+  return (row) =>
+    paths.every((path) => {
+      let found = false
+      return !path.walk(row, () => found || ((found = true), false))
+    })
 }
 const isLongKey = (v: Item) => isLong(v) || (typeof v === "string" && v.length > PART)
 

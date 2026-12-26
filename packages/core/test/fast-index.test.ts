@@ -235,6 +235,25 @@ describe("a search among many elements, again and again", () => {
     expect(run(expr, `<r>${inside}</r>`)?.result).toEqual(expected)
   })
 
+  // Found by a review: one line with a second tax that has no rate made all searches as slow as without an index.
+  it.each(["t/xs:decimal(p)", "xs:decimal(t/p)"])("a second element on the way without a value changes nothing: %s", (key) => {
+    const wanted = Array.from({ length: 200 }, (_, i) => String(i))
+    const lines = wanted.map((n) => `<l><t><p>${n}</p></t>${n === "0" ? "<t><c>OTH</c></t>" : ""}</l>`).join("")
+    const c = compare(`count(/r/l[${key} = $k])`, document(lines, wanted), wanted.length, "xs:decimal")!
+    expect(c.together).toEqual(c.alone)
+    expect(c.work).toBeLessThan(c.workAlone / 5)
+  })
+
+  it.each(["t/normalize-space(p)", "normalize-space(t/p)", "t/p", "t/@p", "t/xs:decimal(p)"])("several elements on the way, with one value, none or several: %s", (key) => {
+    const type = key.includes("decimal") ? "xs:decimal" : "string"
+    for (const odd of ["<t/>", "<t/><t/>", "<t><p>1</p></t><t/>", '<t/><t p="1"><p>1</p></t>', "<t><p>1</p></t><t><p>2</p></t>", "<t><p>1</p><p>2</p></t>", '<t p="1"/><t p="2"/>', "<t><p/></t><t><p>1</p></t>"]) {
+      const lines = `<l><t p="1"><p>1</p></t></l><l>${odd}</l>`.repeat(5)
+      const wanted = ["3", "3", "3", "3", "3", "3", "1", "2", ...(type === "string" ? [""] : []), "3"]
+      const c = compare(`count(/r/l[${key} = $k])`, document(lines, wanted), wanted.length, type)
+      if (c) expect(c.together, odd).toEqual(c.alone)
+    }
+  })
+
   it("searches inside a search do not multiply", () => {
     const workOf = (depth: number) => {
       let e = "true()"
