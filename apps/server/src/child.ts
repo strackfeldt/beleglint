@@ -5,7 +5,8 @@ import { Worker } from "node:worker_threads"
 import type { Job, Message, WorkerData } from "./worker.ts"
 
 // When the memory of the container or the machine runs out, Linux ends the process with the highest score.
-// That must be a worker, never the server.
+// That must be a worker, not the server. It is no guarantee: if the server needs memory before that of the
+// ended worker is free, it is ended too.
 try {
   writeFileSync("/proc/self/oom_score_adj", "1000")
 } catch {} // another system

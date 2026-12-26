@@ -252,7 +252,7 @@ Environment variables, for example `docker run -e BELEGLINT_WORKERS=2 …`:
 
 The server needs about 400 MB with four workers and small invoices. Allow about 900 MB for each worker for very large ones, PDFs and malicious files. `BELEGLINT_WORKER_MEMORY_MB` is not a guarantee: a file can take more before the worker is stopped. Only the limit of the container is certain (`--memory`).
 
-Each worker is a process of its own. When it runs out of memory, or the container reaches its limit, that worker is ended and replaced, and its request gets `limit-exceeded`. Requests in other workers go on. It cannot be excluded that the server itself is ended: Kubernetes, for example, may end all processes of a container at its limit. Then requests in progress are lost, so always run it with a restart policy.
+Each worker is a process of its own. When it runs out of memory, or the container reaches its limit, usually only that worker is ended and replaced, and its request gets `limit-exceeded`. Requests in other workers go on. It cannot be excluded that the system ends the server itself when the container reaches its limit, and Kubernetes may end all processes of a container then. Requests in progress are lost in that case, so always run the server with a restart policy.
 
 ## What happens to the invoices
 

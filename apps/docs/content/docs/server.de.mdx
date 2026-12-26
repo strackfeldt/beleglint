@@ -252,7 +252,7 @@ Umgebungsvariablen, zum Beispiel `docker run -e BELEGLINT_WORKERS=2 …`:
 
 Mit vier Workern und kleinen Rechnungen braucht der Server etwa 400 MB. Plane für sehr große Rechnungen, PDFs und bösartige Dateien etwa 900 MB je Worker ein. `BELEGLINT_WORKER_MEMORY_MB` ist keine Garantie: Eine Datei kann mehr belegen, bevor der Worker beendet wird. Sicher ist nur die Grenze des Containers (`--memory`).
 
-Jeder Worker ist ein eigener Prozess. Geht ihm der Speicher aus oder erreicht der Container seine Grenze, wird dieser Worker beendet und ersetzt, und seine Anfrage bekommt `limit-exceeded`. Anfragen in anderen Workern laufen weiter. Es ist nicht auszuschließen, dass der Server selbst beendet wird: Kubernetes zum Beispiel kann an der Grenze alle Prozesse eines Containers beenden. Dann gehen laufende Anfragen verloren. Betreibe ihn deshalb immer so, dass er automatisch neu startet.
+Jeder Worker ist ein eigener Prozess. Geht ihm der Speicher aus oder erreicht der Container seine Grenze, wird in der Regel nur dieser Worker beendet und ersetzt, und seine Anfrage bekommt `limit-exceeded`. Anfragen in anderen Workern laufen weiter. Es ist nicht auszuschließen, dass das System an der Grenze des Containers den Server selbst beendet, und Kubernetes kann dann alle Prozesse eines Containers beenden. In diesem Fall gehen laufende Anfragen verloren. Betreibe ihn deshalb immer so, dass er automatisch neu startet.
 
 ## Was mit den Rechnungen passiert
 
