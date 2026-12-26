@@ -1,5 +1,21 @@
 # @beleglint/server
 
+## 0.2.1
+
+### Patch Changes
+
+- 65fe696: **New address of the website.** Links to the documentation and to the explanations of rules now lead to https://beleglint.tstr.app. The old address keeps working.
+- Updated dependencies [d2e9093]
+- Updated dependencies [2144fac]
+- Updated dependencies [0f5dd89]
+- Updated dependencies [2144fac]
+- Updated dependencies
+- Updated dependencies [65fe696]
+- Updated dependencies [b352371]
+- Updated dependencies [d2e9093]
+- Updated dependencies [b70bae5]
+  - beleglint@0.7.0
+
 ## 0.2.0
 
 ### Minor Changes

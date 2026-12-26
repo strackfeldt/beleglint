@@ -1,5 +1,22 @@
 # beleglint
 
+## 0.7.0
+
+### Minor Changes
+
+- d2e9093: **Peppol BIS Billing 3.** Check Peppol invoices and credit notes in UBL with the rules of OpenPeppol, versions 3.0.22 and 3.1.0; the invoice date decides. The rules are not part of beleglint: get them from OpenPeppol once with `npx beleglint --peppol peppol-rules --download` and then check with `npx beleglint --peppol peppol-rules invoice.xml`. In code, use `createValidator({ customRuleSets: await loadPeppolRules() })` with `loadPeppolRules` from `beleglint/peppol`, or `await peppolRules(files)` with files you already have. Nothing is downloaded unless you ask for it, and results for other invoices stay the same. Not covered: Peppol in CII, self-billing and PINT.
+- b70bae5: **Create ZUGFeRD and Factur-X PDFs.** `embedInvoice` from the new entry `beleglint/pdf` puts a CII invoice into your PDF and makes it PDF/A-3b. `createInvoicePdf` draws a plain, readable PDF from the invoice in German or English if you have none. A PDF that cannot become PDF/A-3, for example because a font is not embedded, is rejected with the reasons instead of getting the label. Works in Node, browsers and Cloudflare Workers.
+
+### Patch Changes
+
+- d2e9093: **Clearer errors for specifications without rules.** For invoices in XRechnung 4.0, a newer EN 16931 or Peppol, `NoMatchingRuleSet` now says which specification it is and what you can do.
+- 2144fac: **Custom rules that check nothing are an error.** If a custom rule set had no `<assert>` or `<report>` that could run, for example because `<pattern>` was misspelled, every invoice counted as valid. Now it is a `RuleSetCompileError`, also if only some of the rules are in the wrong place. Files that others include still need no rules of their own.
+- 0f5dd89: **The first validation is faster.** The first invoice that a process checks, as on every run of the command line or a cold start of a serverless function, takes around 10 % less time if it follows plain EN 16931. XRechnung takes as long as before. The results are the same.
+- 2144fac: **Issue dates that do not exist no longer choose the rules.** With an issue date like 29 February 2027, the rules of today are used, as if the date were missing, and `document.issueDate` is left out. `ruleSet.reason` now also says which date counted if you ask for a rule set without a version.
+- **Many different VAT rates no longer make an invoice slow.** An invoice with 10,000 lines and as many rates is validated in about a second. Before, it took more than a minute. The results are the same.
+- 65fe696: **New address of the website.** Links to the documentation and to the explanations of rules now lead to https://beleglint.tstr.app. The old address keeps working.
+- b352371: **Names of attached files with signs such as €.** Names that a PDF stores in its own one-byte encoding are now read correctly. Before, `€`, dashes, typographic quotation marks and some letters such as `Š` were wrong or missing.
+
 ## 0.6.0
 
 ### Minor Changes
