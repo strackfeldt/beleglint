@@ -26,8 +26,11 @@ type State =
   | { readonly phase: "working" }
   /** `isFinal`: trying again changes nothing. */
   | { readonly phase: "failed"; readonly message: string; readonly isFinal?: boolean }
-  /** `report` is missing if the invoice could not even be written, `pdf` also if it breaks the rules. */
-  | { readonly phase: "done"; readonly converted: Converted; readonly report?: Report; readonly pdf?: Uint8Array }
+  /**
+   * `report` is missing if the invoice could not even be written, `pdf` also if it breaks the rules.
+   * `isUnchanged`: the PDF is made from the original file, and `report` is about that.
+   */
+  | { readonly phase: "done"; readonly converted: Converted; readonly report?: Report; readonly pdf?: Uint8Array; readonly isUnchanged?: boolean }
 
 const CONVERT_LIMIT_MS = 30_000
 /** An invoice of 40,000 lines takes about 6 seconds. */
@@ -35,6 +38,39 @@ const DRAW_LIMIT_MS = 60_000
 const MAX_FINDINGS = 100
 /** Rows that are shown at once; a hostile file could have a million. */
 const SHOWN = 1000
+
+/** A step ended everything: with a message, or with nothing after Cancel. */
+type Stop = { readonly stop: State | undefined }
+interface Steps {
+  readonly check: (content: Uint8Array) => Promise<Report | Stop>
+  readonly convert: (to: Target) => Promise<Converted | Stop>
+  readonly draw: (xml: Uint8Array) => Promise<Uint8Array | Stop>
+}
+
+/** What is checked before anything can be saved. A PDF looks fine whatever is wrong, so it needs a valid original, too. */
+export const convertInSteps = async (to: Target | "pdf", bytes: Uint8Array, isCii: boolean, { check, convert, draw }: Steps): Promise<State | undefined> => {
+  const isGood = (report: Report) => report.valid && report.complete
+  if (to === "pdf") {
+    const report = await check(bytes)
+    if ("stop" in report) return report.stop
+    const unchanged = { phase: "done", converted: { xml: "", changed: [], differences: [] }, report, isUnchanged: true } as const
+    if (!isGood(report)) return unchanged
+    if (isCii) {
+      // It goes into the PDF as it is, byte for byte.
+      const pdf = await draw(bytes)
+      return "stop" in pdf ? pdf.stop : { ...unchanged, pdf }
+    }
+  }
+  const converted = await convert(to === "pdf" ? "cii" : to)
+  if ("stop" in converted) return converted.stop
+  if (converted.xml === undefined) return { phase: "done", converted }
+  const content = new TextEncoder().encode(converted.xml)
+  const report = await check(content)
+  if ("stop" in report) return report.stop
+  if (to !== "pdf" || !isGood(report)) return { phase: "done", converted, report }
+  const pdf = await draw(content)
+  return "stop" in pdf ? pdf.stop : { phase: "done", converted, report, pdf }
+}
 
 export function Convert({ bytes, original, name, locale }: { bytes: Uint8Array; original: ReadResult; name: string; locale: Locale }) {
   const isCii = original.document.syntax === "cii"
@@ -55,45 +91,38 @@ export function Convert({ bytes, original, name, locale }: { bytes: Uint8Array; 
     wasOpen.current = state.phase !== "idle"
   }, [state])
 
-  const work = async (to: Target | "pdf", signal: AbortSignal): Promise<State | undefined> => {
+  const work = (to: Target | "pdf", signal: AbortSignal) => {
     const failures = to === "pdf" ? { ...t.failures, crash: t.pdf.crash } : t.failures
-    // A CII invoice goes into the PDF as it is, byte for byte.
-    let converted: Converted = { xml: "", changed: [], differences: [] }
-    let content = bytes
-    if (to !== "pdf" || !isCii) {
-      const settled = await runWorker<ConvertResponse>(() => new Worker(new URL("./convert.worker.ts", import.meta.url), { type: "module" }), { bytes, to: to === "pdf" ? "cii" : to } satisfies ConvertRequest, signal, CONVERT_LIMIT_MS)
-      if (!settled) return
-      if ("failure" in settled) return { phase: "failed", message: failures[settled.failure] }
-      if (!settled.answer.ok) return { phase: "failed", message: settled.answer.message }
-      converted = settled.answer.converted
-      if (converted.xml === undefined) return { phase: "done", converted }
-      content = new TextEncoder().encode(converted.xml)
-    }
-    // A validator of its own, so that Cancel does not end the check of the original.
-    const validator = invoiceCheck(startValidator, undefined, MAX_FINDINGS)
-    let report: Report
-    try {
-      const r = await validator.check(content, signal)
-      if (!r) return
-      if (r === "stalled") return { phase: "failed", message: failures.timeout }
-      if (!r.ok || !("report" in r)) return { phase: "failed", message: r.ok ? failures.crash : checkerText[locale].error(r.error) }
-      report = r.report
-    } finally {
-      validator.stop()
-    }
-    if (to !== "pdf" || !report.valid || !report.complete) return { phase: "done", converted, report }
-    const settled = await runWorker<PdfResponse>(
-      () => new Worker(new URL("./pdf.worker.ts", import.meta.url), { type: "module" }),
-      { xml: content, language: locale, specificationId: isCii ? original.document.specificationId : undefined } satisfies PdfRequest,
-      signal,
-      DRAW_LIMIT_MS,
-    )
-    if (!settled) return
-    if ("failure" in settled) return { phase: "failed", message: failures[settled.failure] }
-    const { answer } = settled
-    if (!answer.ok) return { phase: "failed", message: answer.message }
-    if ("refusal" in answer) return { phase: "failed", message: refusalText(answer.refusal, locale), isFinal: true }
-    return { phase: "done", converted, report, pdf: answer.pdf }
+    const failed = (message: string, isFinal?: boolean): Stop => ({ stop: { phase: "failed", message, ...(isFinal ? { isFinal } : {}) } })
+    return convertInSteps(to, bytes, isCii, {
+      // With a validator of its own, so that Cancel does not end the check of the original.
+      check: async (content) => {
+        const validator = invoiceCheck(startValidator, undefined, MAX_FINDINGS)
+        try {
+          const r = await validator.check(content, signal)
+          if (!r) return { stop: undefined }
+          if (r === "stalled") return failed(failures.timeout)
+          return r.ok && "report" in r ? r.report : failed(r.ok ? failures.crash : checkerText[locale].error(r.error))
+        } finally {
+          validator.stop()
+        }
+      },
+      convert: async (target) => {
+        const settled = await runWorker<ConvertResponse>(() => new Worker(new URL("./convert.worker.ts", import.meta.url), { type: "module" }), { bytes, to: target } satisfies ConvertRequest, signal, CONVERT_LIMIT_MS)
+        if (!settled) return { stop: undefined }
+        if ("failure" in settled) return failed(failures[settled.failure])
+        return settled.answer.ok ? settled.answer.converted : failed(settled.answer.message)
+      },
+      draw: async (xml) => {
+        const request: PdfRequest = { xml, language: locale, specificationId: isCii ? original.document.specificationId : undefined }
+        const settled = await runWorker<PdfResponse>(() => new Worker(new URL("./pdf.worker.ts", import.meta.url), { type: "module" }), request, signal, DRAW_LIMIT_MS)
+        if (!settled) return { stop: undefined }
+        if ("failure" in settled) return failed(failures[settled.failure])
+        const { answer } = settled
+        if (!answer.ok) return failed(answer.message)
+        return "refusal" in answer ? failed(refusalText(answer.refusal, locale), true) : answer.pdf
+      },
+    })
   }
   const start = async (to: Target | "pdf") => {
     if (run.current) return // one at a time, also after a double click
@@ -191,12 +220,10 @@ const Warning = ({ title, items, advice }: { title: string; items: ReadonlyArray
   </div>
 )
 
-export function Result({ converted, report, pdf, original, heading, closing, name, to, locale }: { converted: Converted; report?: Report; pdf?: Uint8Array; original: ReadResult; heading: (title: string) => ReactNode; closing?: ReactNode; name: string; to: Target | "pdf"; locale: Locale }) {
+export function Result({ converted, report, pdf, isUnchanged = false, original, heading, closing, name, to, locale }: { converted: Converted; report?: Report; pdf?: Uint8Array; isUnchanged?: boolean; original: ReadResult; heading: (title: string) => ReactNode; closing?: ReactNode; name: string; to: Target | "pdf"; locale: Locale }) {
   const t = text[locale].convert
   const format = t.names[to]
   const isPdf = to === "pdf"
-  /** The invoice in the PDF is the file that was opened. It hides nothing that the file says. */
-  const isUnchanged = isPdf && original.document.syntax === "cii"
   const titles = useTitles(locale, {})
   const [all, setAll] = useState(false)
   const [accepted, setAccepted] = useState(false)
@@ -255,6 +282,7 @@ export function Result({ converted, report, pdf, original, heading, closing, nam
 
   const isAllowed = report !== undefined && report.valid && report.complete
   const { xml, specification } = converted
+  // An unchanged invoice still says what it leaves open.
   const open = isUnchanged ? [] : openQuestions(original)
   const questions = open.map(([topic, kind]) => (kind === "unknown" ? text[locale].directionUnknown : text[locale][kind][topic]))
   const changes = TOPICS.filter((topic) => converted.changed.includes(topic) && !open.some(([other]) => other === topic)).map((topic) => t.changed[topic])
