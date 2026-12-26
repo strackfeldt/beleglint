@@ -1112,13 +1112,18 @@ type TableEntry = { readonly offset: number } | { readonly container: number; re
 /** Without its middle, as the end of a file name says what the file is. The even numbers keep UTF-16 intact. */
 const shorten = (b: Uint8Array) => (b.length > MAX_FILE_NAME ? Uint8Array.from([...b.subarray(0, MAX_FILE_NAME / 2), ...b.subarray(b.length - MAX_FILE_NAME / 2 + (b.length % 2))]) : b)
 
+/** Where PDFDocEncoding, the encoding of texts without a mark, differs from Latin-1 (ISO 32000-1, D.2). */
+const LOW = "˘ˇˆ˙˝˛˚˜" // from 0x18
+const HIGH = "•†‡…—–ƒ⁄‹›−‰„“”‘’‚™ﬁﬂŁŒŠŸŽıłœšž" // from 0x80
+const documentText = (b: Uint8Array) => latin1(b).replace(/[\x18-\x1f\x80-\x9e\xa0]/g, (c) => (c === "\xa0" ? "€" : c < " " ? LOW[c.charCodeAt(0) - 0x18]! : HIGH[c.charCodeAt(0) - 0x80]!))
+
 const decodeText = (s: PdfValue | PdfString | undefined, short = false): string | undefined => {
   if (!(s instanceof PdfString)) return undefined
   const b = short ? shorten(s.bytes) : s.bytes
   if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder("utf-16be").decode(b.subarray(2))
   if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder("utf-16le").decode(b.subarray(2))
   if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return new TextDecoder().decode(b.subarray(3))
-  return latin1(b) // PDFDocEncoding ≈ Latin-1 for file names
+  return documentText(b)
 }
 
 const MAX_FILE_NAME = 2000

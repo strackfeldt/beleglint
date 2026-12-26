@@ -79,7 +79,7 @@ export const finish = async (doc: PdfDocument, invoice: Invoice, options: EmbedO
   if (!conformance.text) warnings.push("The pages show no text, only images or drawings. ZUGFeRD requires the invoice to be readable as text (BR-HYBRID-21).")
   for (const file of others) {
     const { name } = file
-    if (!/\.(pdf|txt|gif|tiff?|jpe?g|csv|xml|json|xlsx?|ods)$/i.test(name)) warnings.push(`The attached file ${name} has a format that ZUGFeRD does not allow (BR-HYBRID-19).`)
+    if (!/\.(pdf|txt|gif|tiff?|jpe?g|csv|xml|json|xlsx?|ods)\s*$/i.test(name)) warnings.push(`The attached file ${name} has a format that ZUGFeRD does not allow (BR-HYBRID-19).`)
   }
 
   const stream = await doc.addCompressed(
@@ -197,10 +197,11 @@ const existingFiles = async (doc: PdfDocument): Promise<{ readonly others: File[
     const files = filesOf(doc, v)
     if (!files.length) return v.forEach((x, key) => v.set(key, place(x)))
     const [uf, f] = [decodeText(doc.get(v.get("UF"))), decodeText(doc.get(v.get("F")))]
-    const name = (uf ?? f ?? decodeText(keys.get(v)) ?? "attachment").trim() || "attachment"
+    const given = uf ?? f ?? decodeText(keys.get(v)) ?? ""
+    const name = given.trim() ? given : "attachment"
     v.set("Type", pdfName("Filespec"))
     if (doc.name(v.get("AFRelationship")) === undefined) v.set("AFRelationship", pdfName("Unspecified"))
-    const type = TYPES[/\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? ""] ?? "application/octet-stream"
+    const type = TYPES[/\.(\w+)\s*$/.exec(name)?.[1]?.toLowerCase() ?? ""] ?? "application/octet-stream"
     const list: PdfDict = new Map(doc.dict(v.get("EF")))
     for (const [key, file] of list) {
       const stream = doc.stream(file)

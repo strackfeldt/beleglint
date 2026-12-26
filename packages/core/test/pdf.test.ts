@@ -121,6 +121,18 @@ describe("embedInvoice()", () => {
       for (const allowNonConformant of [true, false]) expect(await fail(embedInvoice(pdf, xml, { allowNonConformant })), part).toMatchObject({ name: "PdfInputError", reason: "pdf", message: expect.stringContaining(part) })
   })
 
+  it("keeps the names of attached files and the title as they are, in every encoding", async () => {
+    // One byte for each character: the euro sign and the marks from 0x80 on differ from Latin-1.
+    const files = { "€5.csv": "\\2405.csv", "Liste “März” – Ł.csv": "Liste \\215M\xe4rz\\216 \\205 \\225.csv", " a .csv ": " a .csv " }
+    const specs = Object.values(files).flatMap((name, i) => [`<< /Type /Filespec /F (${name}) /UF (${name}) /EF << /F ${6 + 2 * i} 0 R >> >>`, `<< /Type /EmbeddedFile /Length 1 >>\nstream\n${i}\nendstream`])
+    const names = Object.values(files).map((name, i) => `(${name}) ${5 + 2 * i} 0 R`).join(" ")
+    const source = Buffer.from(Buffer.from(pdfOf("", "", [...specs, "<< /Title (Invoice 5\\240) >>"], `/Names << /EmbeddedFiles << /Names [${names}] >> >>`)).toString("latin1").replace("/Root", "/Info 11 0 R /Root"), "latin1")
+    const { pdf, changes } = await embedInvoice(source, await cii())
+    expect(changes).toEqual([])
+    expect((await listAttachments(pdf)).map((a) => a.name).sort()).toEqual([...Object.keys(files), "xrechnung.xml"].sort())
+    expect(Buffer.from(pdf).toString("utf8")).toContain(">Invoice 5€<")
+  })
+
   it("never drops content that it cannot read", async () => {
     const xml = await cii()
     const swap = (pdf: Uint8Array, from: string, to: string) => {
