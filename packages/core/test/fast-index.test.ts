@@ -128,7 +128,7 @@ describe("a search among many elements, again and again", () => {
     ["sum(/r/l[c = 'S' and xs:decimal(p) = $k]/xs:decimal(v))", "xs:decimal"],
     ["sum(/r/l[c = 'S'][p/xs:decimal(.) = $k]/v/xs:decimal(.))", "xs:decimal"],
     ["count(//l[not(x) and (c = ('S', 'T') or c = 'Z') and normalize-space(p) = $k])", "string"],
-    ["count(/r[l]/l[@n = $k]/v)", "string"],
+    ["count(/r[not(x)]/l[@n = $k]/v)", "string"],
     ["exists(/r/l/p[xs:decimal(.) = $k])", "xs:decimal"],
     ["sum(/r/l[xs:decimal(p) = $k]/xs:decimal(v[1]))", "xs:decimal"],
     ["(for $c in 'S', $none in '' return sum(/r/l[not(x) and xs:decimal(p) = $k and c = $c and normalize-space(x) = $none]/xs:decimal(v)))", "xs:decimal"],
@@ -213,9 +213,9 @@ describe("a search among many elements, again and again", () => {
   const START = ["/r/l", "//l", "/r/g/l", "/r/l/p", "/r/g[c = 'S']/l", "//g/l", "/r/l/@n", "/r/k[1]/../l", "../r/l"]
   const ODD_START = ["l", ".//l", "../r/l[1]/../l", "../../r/l", "../..//l", "(l[1], l)", "(l, l)", "(/r/l, /r/l)", "/r/(l, l)", "//l/..", "/r/l/../l", "/r/l[1]/../l", "(if (. = 'A') then () else /r/l)", "/r/*", "/r/l/ancestor-or-self::*", "(//l | /r/l)"]
   const KEY = ["p", ".", "@n", "p/string(.)", "normalize-space(p)", "v", "g/p", "c"]
-  const ODD_KEY = ["../l/@n", "../l/p", "(p, p)", "(p, c)", "*", ".//p", "p[1]", "p[last()]", "following-sibling::l/p", "/r/l/p", "..", "concat(p, c)", "string(position())"]
-  const TEST = ["c = 'S'", "not(x)", "v", "xs:decimal(v) > 3", "c = ('S', 'T')", "true()", "normalize-space(c) = 'S'"]
-  const ODD_TEST = ["position() > 2", "last()", "2", "../l/c = 'S'", "substring('x', xs:decimal(p))", "count(../l) > 3", "xs:decimal(c) = 1", "$k = '7'", "$k != '2'", "p = $k"]
+  const ODD_KEY = ["(@n, p[../q])", "(., @n/self::*)", "g/l/p", "../l/@n", "../l/p", "(p, p)", "(p, c)", "*", ".//p", "p[1]", "p[last()]", "following-sibling::l/p", "/r/l/p", "..", "concat(p, c)", "string(position())"]
+  const TEST = ["c = 'S'", "(not(x) or x = '1')", "not(x)", "v", "xs:decimal(v) > 3", "c = ('S', 'T')", "true()", "normalize-space(c) = 'S'"]
+  const ODD_TEST = ["exists(for $z in ('S', 'T', '') return count(//l[c = $z]))", "not(//l[c = $k])", "position() > 2", "last()", "2", "../l/c = 'S'", "substring('x', xs:decimal(p))", "count(../l) > 3", "xs:decimal(c) = 1", "$k = '7'", "$k != '2'", "p = $k"]
   const REST = ["", "", "/v", "/p", "/@n", "/string(.)", "/xs:decimal(v)", "/v/xs:decimal(.)", "/g/p", "/xs:decimal(v[1])", "/xs:decimal(v[2])", "/xs:decimal(p[1])"]
   const ODD_REST = ["/(v)", "/(v, p)", "/(.)", "/(p)/..", "/..", "/../l", "/../../r/l", "/ancestor::r/l", "/following-sibling::l", "/preceding-sibling::l/v", "/.//p", "//v", "[1]", "[last()]", "[xs:decimal(p) > 1]", "[substring('x', xs:decimal(.))]", "/(v, v)", "/v[1]", "/xs:decimal(v[last()])", "/xs:decimal((../l/v)[1])", "/xs:decimal(v[1][. > 3])", "/xs:decimal(g/p[1])", "/xs:decimal(v[1.5])", "/xs:decimal(v[0])", "/string-length(c)"]
   /** A second value that has to be equal, of a variable `$c` that is one text, a missing one, several or an error. */
@@ -225,6 +225,31 @@ describe("a search among many elements, again and again", () => {
   const ODD_OF = ["/r/k[99]/string(.)", "('S', 'Z')", "/r/k[position() < 4]/string(.)", "xs:decimal('1')", "xs:decimal(/r/l[1]/c)", "xs:decimal(/r/k[2])"]
   const WRAP = [(s: string) => `count(${s})`, (s: string) => `exists(${s})`, (s: string) => `empty(${s})`, (s: string) => `sum(${s})`, (s: string) => s, (s: string) => `${s} ! string(.)`, (s: string) => `boolean(${s})`, (s: string) => `not(${s})`]
   const VALUE = ["19", "7", "19.00", " 7 ", "0", "S", "", "3"]
+
+  // Found by a review: the nodes in another order than the document's, and several values, of which not all are read as usual.
+  it.each([
+    ["some $k in ('', '', '', '', '', '', '1') satisfies exists(//g/l[@n = $k][p/string(.)])", '<g><g><l n="1"><p>1</p></l></g><l n="1"><p/><p/></l></g>', "left to fontoxpath"],
+    ["for $k in ('', '', '', '', '', '', '') return count(/r/l[(., @x/self::*) = $k])", '<l x=""/>', Array(7).fill("1")],
+    ["for $k in ('', '', '', '', '', '', '') return count(/r/l[p = $k])", "<l><p/><p>x</p></l>", Array(7).fill("1")],
+  ])("does not see more or less than the usual way: %s", (expr, inside, expected) => {
+    expect(run(expr, `<r>${inside}</r>`)?.result).toEqual(expected)
+  })
+
+  it("searches inside a search do not multiply", () => {
+    const workOf = (depth: number) => {
+      let e = "true()"
+      for (let i = 0; i < depth; i++) e = `exists(for $k in ('', '', '', '', '', '') return count(/r/l[${e}][@x = $k]))`
+      return run(e, '<r><l x=""/></r>')!.work
+    }
+    expect(workOf(11)).toBeLessThan(1000)
+  })
+
+  it.each(["../l/@x", "../*/@x", "//@x", "preceding-sibling::l/@x"])("does not read all values of a node where the usual way stops at the first: %s", (key) => {
+    const xml = document(`<l x="1"/>${"<l/>".repeat(200)}`, Array(9).fill("1"))
+    const c = compare(`count(/r/l[${key} = $k])`, xml, 9, "string")!
+    expect(c.together).toEqual(c.alone)
+    expect(c.work).toBeLessThanOrEqual(c.workAlone * 1.2 + 600)
+  })
 
   it("gives the same result, or the same error, for no more work: one odd part each", { timeout: 120_000 }, () => {
     // Every rate occurs in elements that are inside each other, too, and in groups. In the second document, elements have several.

@@ -244,6 +244,7 @@ describe("what is remembered is as if it were not", () => {
     ["a value that no node can have, among siblings", "count(a[some $i in b satisfies b/@x = preceding-sibling::z])", 0, (n) => `<z/><a>${"<b/>".repeat(n)}</a>`],
     ["nothing earlier", "count(//a[. = preceding-sibling::a])", 0, (n) => `${"<a>".repeat(n)}${"x".repeat(n * 100)}${"</a>".repeat(n)}`],
     ["earlier elements without a value", "count(//a[. = preceding::z/c])", 0, (n) => `<z/>${"<a>".repeat(n)}${"x".repeat(n * 100)}${"</a>".repeat(n)}`],
+    ["nodes that come before those of earlier searches", "count((b, //a)[. = preceding::z])", 1, (n) => `${"<a>".repeat(n)}${"x".repeat(n * 100)}${"</a>".repeat(n)}<z>1</z>${"<b/>".repeat(7)}`],
     ["what comes much later", "count(//b[. = preceding::a])", 0, (n) => `${"<b/>".repeat(20)}${`<a>${"x".repeat(100)}</a>`.repeat(n)}`],
     ["long texts that differ at the end", "count(a[some $i in b satisfies @x = preceding::z])", 3, (n) => `<z>${"9".repeat(n * 100)}</z><a x="${"9".repeat(n * 100)}0">${"<b/>".repeat(n)}</a>`],
   ])("takes no more work because of %s: %s", (_, expr, times, make) => {
