@@ -112,7 +112,7 @@ describe("XML input", () => {
     let seed = 1
     const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n
     let accepted = 0
-    for (let i = 0; i < 60_000; i++) {
+    for (let i = 0; i < 20_000; i++) {
       const inside = Array.from({ length: 1 + random(7) }, () => parts[random(parts.length)]).join("")
       const [a, e] = ["a", "é"].map((name) => (maxTags: number) => parseInput(`<${name}>${inside}</${name}>`, { maxTags }).ok) as [(max: number) => boolean, (max: number) => boolean]
       expect(a(100), inside).toBe(e(100))

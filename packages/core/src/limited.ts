@@ -23,12 +23,17 @@ export const shorten = (text: string, max = MAX_TEXT): string => {
   return own(text.slice(0, end)) + "…"
 }
 /**
- * Of a schema error that lists the elements that are expected instead, up to 10. The list comes from the schema and
- * must stay whole: such a message has at most 1,550 characters with the names in our schemas.
+ * Of the elements that a schema error says are expected instead, up to 10. They come from the schema and must stay
+ * whole: with the names in our schemas, the message has at most 1,550 characters.
  */
-export const MAX_WITH_LIST = 3000
-/** @param message an error of the schema check */
-export const shortenError = (message: string) => shorten(message, / Expected is (?:one of )?\( /.test(message) ? MAX_WITH_LIST : MAX_TEXT)
+export const MAX_LIST = 3000
+/** @param message an error of the schema check, such as "Element 'a': This element is not expected. Expected is ( b )." */
+export const shortenError = (message: string): string => {
+  if (message.length <= MAX_TEXT) return message
+  const list = message.lastIndexOf(" Expected is ")
+  const at = list < 0 ? -1 : message.lastIndexOf("': ", list)
+  return at < 0 ? shorten(message) : shorten(message.slice(0, at)) + shorten(message.slice(at), MAX_LIST)
+}
 /** V8 keeps the whole text for a part of it. Joined and cut again, it is a text of its own. */
 const own = (part: string) => ` ${part}`.slice(1)
 

@@ -9,7 +9,7 @@ import { createInvoice } from "../src/create.ts"
 import * as Beleglint from "../src/effect.ts"
 import { parseDocument, treeOfDocument } from "../src/fast/documents.ts"
 import { createValidator, customRuleSet, InputError, validate } from "../src/index.ts"
-import { Kept, MAX_FINDINGS, MAX_LENGTH, MAX_WITH_LIST, Places, shorten } from "../src/limited.ts"
+import { Kept, MAX_FINDINGS, MAX_LENGTH, MAX_LIST, Places, shorten } from "../src/limited.ts"
 import { readInvoice } from "../src/read.ts"
 import { minimal } from "./helpers/invoices.ts"
 import { makePdf } from "./helpers/pdf.ts"
@@ -164,7 +164,18 @@ describe("a report", () => {
     }
     expect(names.size).toBeGreaterThan(1000)
     const longest = [...names].sort((a, b) => b.length - a.length).slice(0, 10)
-    expect(`Element '${longest[0]}': This element is not expected. Expected is one of ( ${longest.join(", ")}, ... ).`.length).toBeLessThan(MAX_WITH_LIST / 1.5)
+    expect(`Element '${longest[0]}': This element is not expected. Expected is one of ( ${longest.join(", ")}, ... ).`.length).toBeLessThan(MAX_LIST / 1.5)
+
+    // Neither does a long name from the invoice.
+    const about = async (name: string) => (await validate(ubl.replace("<cbc:DocumentCurrencyCode", `<${name}/>$&`))).findings[0]!.message
+    const list = (message: string) => message.slice(message.indexOf("': This"))
+    const short = await about("x")
+    expect(list(short).length).toBeGreaterThan(900)
+    for (const length of [900, 2500, 3100, 9000]) {
+      const message = await about("x".repeat(length))
+      expect(list(message)).toBe(list(short))
+      expect(message.length).toBeLessThan(1010 + list(short).length)
+    }
 
     const profile = (id: string) => cii.replace(/(<ram:GuidelineSpecifiedDocumentContextParameter>\s*<ram:ID>)[^<]*/, `$1${id}`)
     const profiles = ["urn:factur-x.eu:1p0:minimum", "urn:factur-x.eu:1p0:basicwl", "urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:basic", "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended"]
