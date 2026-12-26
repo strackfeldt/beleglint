@@ -97,6 +97,7 @@ Drei Befehle können mehr als prüfen. Jeder nimmt eine Datei oder mit `-` die S
 npx beleglint read invoice.pdf -o invoice.json
 npx beleglint create --syntax ubl input.json -o invoice.xml
 npx beleglint convert --to cii invoice.xml -o converted.xml
+npx beleglint convert --to pdf --language de invoice.xml -o invoice.pdf
 ```
 
 Das Ergebnis geht an die Standardausgabe oder mit `-o` in eine Datei. Meldungen gehen immer an die Standardfehlerausgabe, die Ausgabe lässt sich also weiterleiten. Nimm in Windows PowerShell 5 `-o` statt `>`, das die Zeichenkodierung ändern würde.
@@ -136,13 +137,15 @@ npx beleglint read old.xml | jq '.invoice | .number = "RE-2026-0043"' | npx bele
 
 | Option | Wirkung |
 | --- | --- |
-| `--syntax <ubl\|cii>` | Format der Rechnung. Pflicht |
+| `--syntax <ubl\|cii\|pdf>` | Format der Rechnung. Pflicht |
 | `--profile <name>` | `xrechnung` (Vorgabe) oder `en16931` |
+| `--language <de\|en>` | Für ein PDF: die Seiten auf Deutsch oder Englisch zeichnen lassen |
+| `--pages <datei.pdf>` | Für ein PDF: stattdessen die Seiten dieses PDFs nehmen. Die Datei selbst bleibt unverändert |
 
 | Exit-Code | Bedeutung |
 | --- | --- |
 | `0` | Die Rechnung wurde erstellt. Warnungen sind möglich |
-| `1` | Die Eingabe hat Fehler, oder die Regeln lehnen die Rechnung ab. Alle Fehler werden mit dem Pfad des Felds genannt, zum Beispiel `lines[0].unit`. Es wird nichts geschrieben |
+| `1` | Die Eingabe hat Fehler, oder die Regeln lehnen die Rechnung ab. Alle Fehler werden mit dem Pfad des Felds genannt, zum Beispiel `lines[0].unit`. Oder [es lässt sich kein korrektes PDF erstellen](#zugferd-pdf). Es wird nichts geschrieben |
 | `2` | Falscher Aufruf, kein JSON, oder eine Datei konnte nicht gelesen oder geschrieben werden |
 
 ### convert
@@ -151,20 +154,43 @@ Liest eine Rechnung aus, erstellt sie im anderen Format und vergleicht beide mit
 
 | Option | Wirkung |
 | --- | --- |
-| `--to <ubl\|cii>` | Format des Ergebnisses. Pflicht |
+| `--to <ubl\|cii\|pdf>` | Format des Ergebnisses. Pflicht |
 | `--profile <name>` | `xrechnung` oder `en16931`. Vorgabe: `xrechnung` bei einer XRechnung, sonst `en16931` |
 | `--allow-differences` | Das Ergebnis schreiben, auch wenn es sich unterscheidet |
+| `--language <de\|en>` | Für ein PDF: die Seiten auf Deutsch oder Englisch zeichnen lassen |
+| `--pages <datei.pdf>` | Für ein PDF: stattdessen die Seiten dieses PDFs nehmen. Die Datei selbst bleibt unverändert |
 | `--max-tags <Zahl>` | [Rechnungen mit mehr Tags und Attributen](/de/docs/errors#große-rechnungen) als 1.500.000 lesen |
 
 | Exit-Code | Bedeutung |
 | --- | --- |
 | `0` | Die Rechnung wurde umgewandelt. Mit `--allow-differences` kann es Unterschiede geben, die genannt werden |
-| `1` | Das Ergebnis würde sich unterscheiden oder verletzt die offiziellen Regeln. Es wird nichts geschrieben |
+| `1` | Das Ergebnis würde sich unterscheiden oder verletzt die offiziellen Regeln, oder [es lässt sich kein korrektes PDF erstellen](#zugferd-pdf). Es wird nichts geschrieben |
 | `2` | Falscher Aufruf, keine Rechnung, oder eine Datei konnte nicht gelesen oder geschrieben werden |
 
 - Eine Rechnung, die gegen die Regeln verstößt, wird mit keiner Option geschrieben.
-- Die anderen Dateien in einem PDF zählen als Unterschied. Die Seiten des PDFs werden nicht umgewandelt.
+- Die anderen Dateien in einem PDF zählen als Unterschied, außer das PDF von `--pages` enthält sie auch. Die Seiten des PDFs werden nicht umgewandelt.
 - Eine andere Spezifikationskennung, etwa die der aktuellen XRechnung-Version, wird erwähnt, ist aber kein Unterschied.
+
+### ZUGFeRD-PDF
+
+`create` und `convert` schreiben auch ein ZUGFeRD-/Factur-X-PDF: eine PDF/A-3b-Datei, in der die Rechnung als CII steckt. Gib an, woher die Seiten kommen:
+
+```sh
+# Schlichte Seiten auf Deutsch oder Englisch zeichnen lassen
+npx beleglint create --syntax pdf --language de input.json -o zugferd.pdf
+npx beleglint convert --to pdf --language de invoice.xml -o zugferd.pdf
+
+# Das PDF nehmen, das es von der Rechnung schon gibt
+npx beleglint convert --to pdf --pages invoice.pdf invoice.xml -o zugferd.pdf
+```
+
+- `convert` übernimmt eine CII-Rechnung unverändert ins PDF, Byte für Byte; `--profile` geht dann nicht. Eine UBL-Rechnung wird vorher in CII umgewandelt, wie mit `--to cii`.
+- Die Rechnung wird mit den offiziellen Regeln geprüft. Ob die Seiten deines eigenen PDFs dieselben Beträge zeigen, wird nicht geprüft.
+- Enthält dein PDF schon eine ZUGFeRD-Rechnung, wird sie im Ergebnis ersetzt. Was sonst geändert wurde, wird genannt.
+- Die Rechnung und das PDF von `--pages` werden nie ersetzt, auch nicht mit `--force`. Schreib in eine andere Datei.
+- Ein PDF wird nicht im Terminal ausgegeben. Nimm `-o` oder leite es an ein anderes Programm weiter.
+
+Kann dein PDF nicht PDF/A-3 werden, zum Beispiel weil eine Schrift nicht eingebettet ist, werden alle Gründe genannt und was hilft. Der Exit-Code ist dann 1, und es wird nichts geschrieben. [ZUGFeRD-PDF erstellen](/de/docs/pdf#wenn-ein-pdf-nicht-pdfa-3-werden-kann) erklärt die Gründe und hat weitere Optionen für eigene Programme, etwa andere Schriften und Farbprofile.
 
 ### Meldungen als JSON
 
@@ -172,13 +198,17 @@ Mit `--json` gibt ein Befehl ein Objekt an die Standardfehlerausgabe aus, auch w
 
 ```ts
 interface Messages {
-  file: string // die Eingabe, oder die Ausgabe, wenn sie nicht geschrieben werden konnte
+  file: string // die Eingabe, oder die Ausgabe oder das PDF von --pages, wenn der Fehler dort liegt
   written: boolean
   error?: { name: string; message: string }
-  issues?: InvoiceIssue[] // create, convert: Fehler und Warnungen mit dem Pfad in der Eingabe
+  // create, convert: Fehler und Warnungen mit dem Pfad in der Eingabe, oder mit der Stelle im XML, wenn eine Rechnung unverändert ins PDF kommt
+  issues?: Array<InvoiceIssue & { location?: string; line?: number }>
   differences?: Difference[] // convert
   specificationId?: { before?: string; after?: string } // convert, wenn sie sich geändert hat
   unmapped?: number // read: wie viele Einträge das Ergebnis dort hat
+  problems?: PdfProblem[] // warum das PDF nicht PDF/A-3 sein kann: { code, message, page? }
+  changes?: string[] // was am PDF von --pages geändert wurde
+  warnings?: string[] // was ZUGFeRD im PDF nicht erlaubt
 }
 ```
 
