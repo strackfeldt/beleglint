@@ -622,10 +622,11 @@ const main = async () => {
     ruleSets.push(...buildRuleSets(cfg, earliestOfSpec, earliestEn))
   }
 
-  // EN 16931 Schematron: versions used by the configs + optionally the newest release.
-  const enVersions = new Set(configs.map((c) => c.en16931))
-  const latestEn = enReleases[0]!.tag_name.replace(/^validation-/, "")
-  if (POLICY.latestEn16931) enVersions.add(latestEn)
+  // EN 16931 Schematron: versions used by the configs, those that belong to the Peppol rules (which users
+  // supply), and optionally the newest release.
+  const { PEPPOL_VERSIONS } = await import("../../core/src/peppol-rules.ts")
+  const enVersions = new Set([...configs.map((c) => c.en16931), ...PEPPOL_VERSIONS.map((v) => v.en16931)])
+  if (POLICY.latestEn16931) enVersions.add(enReleases[0]!.tag_name.replace(/^validation-/, ""))
   for (const v of enVersions) {
     const r = enReleases.find((x) => x.tag_name === `validation-${v}`)
     if (!r) throw new Error(`EN 16931 release validation-${v} not found`)
@@ -641,10 +642,9 @@ const main = async () => {
     }
     write(`en16931/${v}/LICENSE.txt`, (await raw(REPOS.en16931, r.tag_name, "LICENSE.txt")).bytes)
     sources.push({ repo: REPOS.en16931, tag: r.tag_name, version: v, publishedAt: r.published_at, assets, licence: "EUPL-1.2" })
-  }
-  if (POLICY.latestEn16931 && !configs.some((c) => c.en16931 === latestEn)) {
+    if (configs.some((c) => c.en16931 === v)) continue
     const latest = configs[0]!
-    ruleSets.push(...enStandalone(latestEn, latest, ruleSets.filter((rs) => rs.origin.kind === "kosit-scenario" && rs.origin.config === latest.version), enReleases[0]!.published_at.slice(0, 10)))
+    ruleSets.push(...enStandalone(v, latest, ruleSets.filter((rs) => rs.origin.kind === "kosit-scenario" && rs.origin.config === latest.version), r.published_at.slice(0, 10)))
   }
 
   // XRechnung Schematron versions used by the configs.

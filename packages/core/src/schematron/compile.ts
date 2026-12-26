@@ -58,6 +58,7 @@ const checkPlaces = (el: Element): void => {
   for (const child of schChildren(el)) {
     const places = PARENTS_OF[child.localName]
     if (places && !places.includes(el.localName)) throw new SchematronCompileError(`<${child.localName}> is in <${el.localName}> where it does not belong; it must be in <${places[0]}>`)
+    if (el.localName === "rule" && child.hasAttribute("test") && !places) throw new SchematronCompileError(`<${child.localName}> in a <rule> has a test, but only that of an <assert> or <report> would run`)
     if (!TEXTS.has(child.localName)) checkPlaces(child)
   }
 }

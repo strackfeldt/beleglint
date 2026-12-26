@@ -309,4 +309,7 @@ export const ruleTitles: Record<string, string> = {
   "BR-FXEXT-CO-15": "Gesamtbetrag mit Umsatzsteuer falsch",
   "BR-FXEXT-CO-16": "fälliger Betrag falsch",
   "BR-FXEXT-CO-32": "Nettobetrag der Rechnungsposition passt nicht zu Preis und Menge",
+  // The messages of CEN are misleading here.
+  "UBL-SR-25": "Lieferempfänger ohne Namen oder mit mehreren",
+  "UBL-SR-59": "Konto des Zahlungsempfängers ohne ID oder mit mehreren",
 }

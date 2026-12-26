@@ -2,8 +2,8 @@
 // has none of them and none of their texts: the caller supplies them, or asks for them to be loaded from
 // OpenPeppol's own repository. Nothing here runs unless it is called.
 //
-// The rules come in two files. One is CEN's for EN 16931, byte for byte the file in @beleglint/rules;
-// the other, PEPPOL-EN16931-UBL.sch, is the one needed here.
+// The rules come in two files. One is CEN's for EN 16931 and has the same rules as the file in @beleglint/rules
+// (since 3.1.0 with other texts for UBL-SR-25 and UBL-SR-59); the other, PEPPOL-EN16931-UBL.sch, is the one needed here.
 import { publicError } from "./public-errors.ts"
 import { IS_PEPPOL_BILLING } from "./unsupported.ts"
 import { officialSteps } from "./official-steps.ts"

@@ -61,6 +61,7 @@ describe("custom rule sets", () => {
     ["a misspelled pattern in an included file", { "a.sch": sch(`<include href="b.sch"/>${pattern()}`), "b.sch": sch(pattern().replaceAll("pattern", "patterns")) }],
     ["a pattern in a misspelled one", { "a.sch": sch(`<phase id="x"><active pattern="p"/><active pattern="q"/></phase>${pattern()}<patterns>${pattern(undefined, "q")}</patterns>`, ' defaultPhase="x"') }],
     ["a misspelled rule besides a right one", { "a.sch": sch(pattern(rule() + rule().replaceAll("rule", "rules"))) }],
+    ["a misspelled assert besides a right one", { "a.sch": sch(pattern(rule(assert("Q", "true()") + assert().replace("<assert", "<asert").replace("</assert", "</asert")))) }],
     ["an assert outside a rule", { "a.sch": sch(pattern(rule() + assert("Q"))) }],
   ])("are an error with %s", async (_, files) => {
     await expect(run(own(files))).rejects.toThrow(RuleSetCompileError)
