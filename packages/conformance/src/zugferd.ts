@@ -7,19 +7,21 @@
 //
 // What the reference is made of is written down here and not taken from our manifest: with that, a
 // profile, an identifier or a file that is missing or wrong there would be so in both.
-import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { retarget, syntaxOfText, zugferdSamples, type CorpusItem } from "./corpus.ts"
-import { CACHE, fetchAsset, unpack, writeWhole } from "./kosit.ts"
+import { CACHE, fetchAsset, unpack, writeWhole, type Asset } from "./kosit.ts"
 import type { Manifest } from "beleglint"
 import type { Unreachable } from "./gates.ts"
 import { impossibleIn } from "./impossible.ts"
 import { unusualVariants } from "./gen/unusual.ts"
 
-const REPO = "LandrixSoftware/validator-configuration-zugferd"
-const TAG = "validation-configuration-zugferd-2.6"
-const SHA256 = "6bfc1cf378930b9a03d4592c5140fe35a878a96fc92704c5f62cb230f0178e44"
+const PUBLISHED: Asset = {
+  repo: "LandrixSoftware/validator-configuration-zugferd",
+  tag: "validation-configuration-zugferd-2.6",
+  asset: "validation-configuration-zugferd-2.6-2027-01-04.zip",
+  sha256: "6bfc1cf378930b9a03d4592c5140fe35a878a96fc92704c5f62cb230f0178e44",
+}
 
 /** The configuration name, which is the `spec` of our rule sets. */
 export const ZUGFERD = "zugferd-2.6"
@@ -66,13 +68,11 @@ export const SCENARIOS = "beleglint-scenarios.xml"
 
 /** Unpacks the published files and writes a configuration that runs them. */
 export const zugferdConfigDir = async (): Promise<string> => {
-  const archive = readFileSync(await fetchAsset(REPO, TAG, /^validation-configuration-zugferd-.*\.zip$/))
-  const found = createHash("sha256").update(archive).digest("hex")
-  if (found !== SHA256) throw new Error(`${TAG} is not the archive that this comparison was made for: sha256 ${found}`)
-  const dir = join(CACHE, "zugferd-config", SHA256)
+  const archive = readFileSync(await fetchAsset(PUBLISHED))
+  const dir = join(CACHE, "zugferd-config", PUBLISHED.sha256)
   unpack(archive, dir, [SCENARIOS])
   const resource = (name: string, location: string) => {
-    if (!existsSync(join(dir, location))) throw new Error(`${TAG} has no ${location}`)
+    if (!existsSync(join(dir, location))) throw new Error(`${PUBLISHED.tag} has no ${location}`)
     return `<resource><name>${name}</name><location>${encodeURI(location)}</location></resource>`
   }
   const scenarios = PROFILES.map(

@@ -26,7 +26,7 @@ import { checksumAt, matchKey, stepKey, syntaxKey } from "../../core/src/checksu
 import { isShippedFile, isShippedForSyntax, isShippedMatch, isShippedStep } from "../../core/src/shipped.ts"
 import { assertKeys, compiled, describe, extraFiles, kositConfigs, loadManifest, RULES_DIR } from "./compare.ts"
 import { retarget, syntaxOfText, upstreamInvoices, type CorpusItem } from "./corpus.ts"
-import { CACHE, fetchAsset, KOSIT_VALIDATOR, kositConfigDir, startDaemon, type Daemon } from "./kosit.ts"
+import { CACHE, KOSIT_VALIDATOR, kositConfigDir, startDaemon, validatorJar, type Daemon } from "./kosit.ts"
 import { isEqual, isReached, PEPPOL_GROUPS } from "./gates.ts"
 import { unusualVariants } from "./gen/unusual.ts"
 import { compareAll, flag, reach, type Pair } from "./run.ts"
@@ -75,7 +75,7 @@ const kositTag = (manifest: Manifest) => {
 const downloadAll = async () => {
   for (const { version } of PEPPOL_VERSIONS) await release(version)
   await schxsltDir()
-  await fetchAsset(KOSIT_VALIDATOR.repo, KOSIT_VALIDATOR.tag, /-standalone\.jar$/)
+  await validatorJar()
   await kositConfigDir(kositTag(loadManifest()))
 }
 
@@ -84,7 +84,7 @@ const xsltOf = async (sch: Uint8Array): Promise<string> => {
   const out = join(CACHE, "peppol", "xslt", `${sha256(sch).slice(0, 16)}.xsl`)
   if (existsSync(out)) return out
   const schxslt = await schxsltDir()
-  const jar = await fetchAsset(KOSIT_VALIDATOR.repo, KOSIT_VALIDATOR.tag, /-standalone\.jar$/)
+  const jar = await validatorJar()
   mkdirSync(dirname(out), { recursive: true })
   writeFileSync(`${out}.sch`, sch)
   const java = process.env.JAVA ?? (process.env.JAVA_HOME ? join(process.env.JAVA_HOME, "bin/java") : "java")

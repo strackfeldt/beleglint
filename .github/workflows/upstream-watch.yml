@@ -76,13 +76,14 @@ jobs:
           add-paths: |
             packages/rules/data/**
             packages/rules/manifest.json
+            packages/conformance/corpus.json
           assignees: ${{ github.repository_owner }}
           labels: upstream
       - name: Enable auto-merge (data-only, all gates green)
         if: steps.pr.outputs.pull-request-number && steps.conformance.outputs.passed == 'true'
         run: |
           files=$(gh pr diff "$PR" --name-only)
-          if echo "$files" | grep -qvE '^packages/rules/(data/|manifest\.json$)'; then
+          if echo "$files" | grep -qvE '^packages/(rules/(data/|manifest\.json$)|conformance/corpus\.json$)'; then
             echo "not data-only; leaving for review"; exit 0
           fi
           gh pr merge "$PR" --auto --squash

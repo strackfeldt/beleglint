@@ -125,8 +125,9 @@ try {
       async (round, settled) => {
         // Nobody is always first.
         for (const v of round % 2 ? validators.toReversed() : validators) {
-          // One look is enough at a package that takes many times as long.
-          if (settled.has(v) || (round > 0 && ms[v][0]! > 5 * ms.beleglint[0]!)) continue
+          // One look is enough at a package that takes many times as long, but not at the build before:
+          // there, a single slow measurement would hide that beleglint has become slower.
+          if (settled.has(v) || (v !== "before" && round > 0 && ms[v][0]! > 5 * ms.beleglint[0]!)) continue
           ms[v].push((await run(v, what, path))[0]!)
         }
       },
