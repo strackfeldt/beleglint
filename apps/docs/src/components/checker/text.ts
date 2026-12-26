@@ -46,7 +46,7 @@ const en = {
   auto: "The rules the invoice names",
   byDate: "version by date",
   date: "Rules valid on (default: issue date)",
-  noRuleSet: (e: NoRuleSet): string => `No rule set matches this document${e.specificationId ? ` (specification identifier “${e.specificationId}”${e.profile ? `, ${e.profile}` : ""})` : ""}.${isPeppol(e) ? " This website has no Peppol rules. The documentation says under “Peppol” how to check such an invoice in UBL on the command line." : ""}`,
+  noRuleSet: (e: NoRuleSet): string => `No rule set matches this document${e.specificationId ? ` (specification identifier “${e.specificationId}”${e.profile ? `, ${e.profile}` : ""})` : ""}.${isPeppol(e) ? " This website has no Peppol rules. beleglint can check such an invoice on the command line if it is in UBL, but not in CII; the documentation says how under “Peppol”." : ""}`,
   error: (e: CheckError): string => {
     if (e.kind === "start") return "The checker could not start. Reload the page and try again."
     if (e.kind === "crash") return "The check stopped unexpectedly. The file may be too large for this browser. Reload the page before you try again."
@@ -102,7 +102,7 @@ export const text: Localized<CheckerText> = {
     auto: "Regeln laut Rechnung",
     byDate: "Version nach Datum",
     date: "Regeln gültig am (sonst: Rechnungsdatum)",
-    noRuleSet: (e) => `Zu diesem Dokument passt kein Regelsatz${e.specificationId ? ` (Spezifikationskennung „${e.specificationId}“${e.profile ? `, ${e.profile}` : ""})` : ""}.${isPeppol(e) ? " Diese Website hat keine Peppol-Regeln. Wie du so eine Rechnung in UBL auf der Kommandozeile prüfst, steht in der Dokumentation unter „Peppol“." : ""}`,
+    noRuleSet: (e) => `Zu diesem Dokument passt kein Regelsatz${e.specificationId ? ` (Spezifikationskennung „${e.specificationId}“${e.profile ? `, ${e.profile}` : ""})` : ""}.${isPeppol(e) ? " Diese Website hat keine Peppol-Regeln. Auf der Kommandozeile kann beleglint so eine Rechnung in UBL prüfen, in CII aber nicht. Wie das geht, steht in der Dokumentation unter „Peppol“." : ""}`,
     error: (e) => {
       if (e.kind === "start") return "Die Prüfung konnte nicht starten. Lade die Seite neu und versuch es noch einmal."
       if (e.kind === "crash") return "Die Prüfung wurde unerwartet beendet. Vielleicht ist die Datei zu groß für diesen Browser. Lade die Seite neu, bevor du es noch einmal versuchst."

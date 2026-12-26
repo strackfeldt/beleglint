@@ -40,6 +40,7 @@ const refused = await createValidator({ rules: shipped }).validate(valid.replace
 assert.ok(refused.kind === "NoMatchingRuleSet")
 for (const locale of ["en", "de"] as const) {
   assert.match(text[locale].error(refused), /„Peppol“|“Peppol”/)
+  assert.match(text[locale].error(refused), /UBL.*CII/) // the error does not say which of them the file is
   assert.doesNotMatch(text[locale].error({ ...refused, specificationId: billing.replace("billing", "selfbilling") }), /UBL/)
 }
 
