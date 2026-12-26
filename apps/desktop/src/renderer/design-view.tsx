@@ -1,5 +1,5 @@
 // How the user's own PDFs look, beside the pages of the invoice in the form.
-import { useEffect, useRef, useState } from "react"
+import { type RefObject, useEffect, useRef, useState } from "react"
 import { ImageIcon } from "lucide-react"
 import type { Design, Draft, PagesPreview } from "../shared/types"
 import type { Locale } from "../shared/decimal"
@@ -17,6 +17,8 @@ interface Props {
   readonly language: Locale
   readonly design: Design
   readonly onChange: ChangeDesign
+  /** Tells the button that saves whether the colour is still being typed. */
+  readonly isColorWrong: RefObject<boolean>
 }
 
 /** A setting without a value is left out. */
@@ -54,7 +56,7 @@ const usePages = (draft: Draft, language: Locale, design: Design) => {
   return pages
 }
 
-export function DesignView({ draft, language, design, onChange }: Props) {
+export function DesignView({ draft, language, design, onChange, isColorWrong }: Props) {
   const { t, locale } = useText()
   const d = t.design
   const pages = usePages(draft, language, design)
@@ -63,14 +65,20 @@ export function DesignView({ draft, language, design, onChange }: Props) {
   useEffect(() => {
     if (pages?.status === "drawn") setDrawn(pages)
   }, [pages])
+  /** The footer is below what the viewer shows at first, so it opens there after a change of it. */
+  const [atFooter, setAtFooter] = useState(false)
+  const change = (next: Parameters<ChangeDesign>[0], isFooter = false) => {
+    setAtFooter(isFooter)
+    onChange(next)
+  }
   const wrong = pages?.status === "design" ? pages.setting : undefined
 
   return (
     <div className="flex min-h-0 flex-1">
       <section aria-label={d.settings} className="flex w-80 shrink-0 flex-col gap-7 overflow-y-auto border-r px-5 py-6">
-        <Layouts value={design.layout} onChange={(layout) => onChange((d) => ({ ...d, layout }))} />
-        <Logo value={design.logo} isWrong={wrong === "logo"} onChange={(logo) => onChange((d) => withSetting(d, "logo", logo))} />
-        <Colour value={design.accentColor} otherwise={PLAIN[design.layout]} onChange={(color) => onChange((d) => withSetting(d, "accentColor", color))} />
+        <Layouts value={design.layout} onChange={(layout) => change((d) => ({ ...d, layout }))} />
+        <Logo value={design.logo} isWrong={wrong === "logo"} onChange={(logo) => change((d) => withSetting(d, "logo", logo))} />
+        <Colour value={design.accentColor} otherwise={PLAIN[design.layout]} onChange={(color) => change((d) => withSetting(d, "accentColor", color))} isWrongRef={isColorWrong} />
         <Field className="gap-1.5" data-invalid={wrong === "footerText" || undefined}>
           <FieldLabel htmlFor="design-footerText">{d.footer}</FieldLabel>
           <Textarea
@@ -80,7 +88,7 @@ export function DesignView({ draft, language, design, onChange }: Props) {
             value={design.footerText ?? ""}
             aria-invalid={wrong === "footerText"}
             aria-describedby="design-footerText-hint"
-            onChange={({ target: { value } }) => onChange((d) => withSetting(d, "footerText", value))}
+            onChange={({ target: { value } }) => change((d) => withSetting(d, "footerText", value), true)}
           />
           {wrong === "footerText" ? (
             <FieldError id="design-footerText-hint" className="text-xs">{d.footerWrong}</FieldError>
@@ -97,7 +105,7 @@ export function DesignView({ draft, language, design, onChange }: Props) {
           {pages?.status === "refused" && <p>{refusalText(pages.refusal, locale)}</p>}
           {pages?.status === "failed" && <p>{d.failed} {pages.message}</p>}
         </div>
-        <Pages pdf={drawn?.pdf} title={d.preview} />
+        <Pages pdf={drawn?.pdf} title={d.preview} atFooter={atFooter} />
       </section>
     </div>
   )
@@ -106,22 +114,26 @@ export function DesignView({ draft, language, design, onChange }: Props) {
 /**
  * The PDF viewer of the browser. A new one loads behind the one that is shown, because loading looks like flickering.
  */
-function Pages({ pdf, title }: { pdf: Uint8Array | undefined; title: string }) {
+function Pages({ pdf, title, atFooter }: { pdf: Uint8Array | undefined; title: string; atFooter: boolean }) {
+  const box = useRef<HTMLDivElement>(null)
+  const isAtFooter = useRef(atFooter)
+  isAtFooter.current = atFooter
   const [frames, setFrames] = useState<ReadonlyArray<{ readonly url: string; readonly isReady: boolean }>>([])
   useEffect(() => {
     if (!pdf) return
-    const url = URL.createObjectURL(new Blob([pdf as Uint8Array<ArrayBuffer>], { type: "application/pdf" }))
+    const blob = URL.createObjectURL(new Blob([pdf as Uint8Array<ArrayBuffer>], { type: "application/pdf" }))
+    const url = `${blob}#toolbar=0&navpanes=0&view=FitH${isAtFooter.current && box.current ? `,${endOfPage(box.current)}` : ""}`
     // At most two: the one that is shown, and the newest.
     setFrames((all) => [...all.filter((f) => f.isReady).slice(-1), { url, isReady: false }])
-    return () => URL.revokeObjectURL(url)
+    return () => URL.revokeObjectURL(blob)
   }, [pdf])
   const show = (url: string) => setTimeout(() => setFrames((all) => (all.some((f) => f.url === url) ? [{ url, isReady: true }] : all)), PAINTED_MS)
   return (
-    <div className="relative min-h-0 flex-1">
+    <div ref={box} className="relative min-h-0 flex-1">
       {frames.map(({ url, isReady }) => (
         <iframe
           key={url}
-          src={`${url}#toolbar=0&navpanes=0&view=FitH`}
+          src={url}
           title={title}
           aria-hidden={!isReady}
           tabIndex={isReady ? 0 : -1}
@@ -134,6 +146,8 @@ function Pages({ pdf, title }: { pdf: Uint8Array | undefined; title: string }) {
 }
 /** The viewer says that it has loaded before the pages can be seen. */
 const PAINTED_MS = 250
+/** How far down the viewer has to start to show the end of the first page (A4, in pixels at full size), which is as wide as the viewer. */
+const endOfPage = ({ clientWidth, clientHeight }: HTMLElement) => Math.max(0, Math.round(1123 - (clientHeight * 794) / clientWidth))
 
 function Layouts({ value, onChange }: { value: Design["layout"]; onChange: (layout: Design["layout"]) => void }) {
   const d = useText().t.design
@@ -228,11 +242,15 @@ function Logo({ value, isWrong, onChange }: { value: string | undefined; isWrong
 /** What the layouts use without an accent colour. */
 const PLAIN: Readonly<Record<Design["layout"], string>> = { letter: "#000000", banner: "#24424a" }
 
-function Colour({ value, otherwise, onChange }: { value: string | undefined; otherwise: string; onChange: (color: string | undefined) => void }) {
+function Colour({ value, otherwise, onChange, isWrongRef }: { value: string | undefined; otherwise: string; onChange: (color: string | undefined) => void; isWrongRef: RefObject<boolean> }) {
   const d = useText().t.design
   /** What is being typed, until it is a colour. */
   const [typed, setTyped] = useState<string>()
   const isWrong = typed !== undefined && typed.trim() !== "" && !HEX.test(typed.trim())
+  useEffect(() => {
+    isWrongRef.current = isWrong
+    return () => void (isWrongRef.current = false)
+  }, [isWrong, isWrongRef])
   return (
     <Field className="gap-1.5" data-invalid={isWrong || undefined}>
       <FieldLabel htmlFor="design-accentColor">{d.color}</FieldLabel>

@@ -25,7 +25,10 @@ const FILLERS: Readonly<Record<string, unknown>> = {
   code: "1", // "not defined"
   vatId: "DE…",
 }
-const filler = (field: string | number | undefined): unknown => (field === "issueDate" ? new Date().toLocaleDateString("sv") : (FILLERS[String(field)] ?? GAP))
+const DATES = new Set<unknown>(["issueDate", "date"]) // Dates cannot be "…".
+const filler = (field: string | number | undefined): unknown => (DATES.has(field) ? new Date().toLocaleDateString("sv") : (FILLERS[String(field)] ?? GAP))
+/** The fields of a line that its amount and its VAT come from. */
+const AMOUNTS = new Set<unknown>(["quantity", "unitPrice", "grossPrice", "priceDiscount", "priceBaseQuantity", "vat", "allowances", "charges"])
 
 /** The XML of the draft with its gaps filled, or undefined if that does not work. */
 const xmlOf = async (draft: Draft): Promise<{ readonly xml: string; readonly hasGaps: boolean } | undefined> => {
@@ -47,7 +50,9 @@ const xmlOf = async (draft: Draft): Promise<{ readonly xml: string; readonly has
         const last = path.at(-1)
         if (group === "lines") {
           if (field === "name" || last === "exemptionReason") set(path, GAP)
-          else without.add(index)
+          else if (last === "exemptionCode") set(path, undefined)
+          else if (field === undefined || AMOUNTS.has(field)) without.add(index)
+          else set(["lines", index!, field], field === "unit" ? newLine().unit : undefined) // The amount still counts.
         } else if (path[1] === "electronicAddress") set(path.slice(0, 2), undefined) // The form chooses its kind before there is one.
         else if (getAt(input, path) !== undefined) {
           // Something wrong is left out, and filled in the next round if it has to be there.

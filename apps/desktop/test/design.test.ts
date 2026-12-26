@@ -53,6 +53,12 @@ describe("the preview", () => {
     expect(texts).not.toContain("Unfinished")
   })
 
+  it("keeps the amount of a line whose description or unit cannot be used", async () => {
+    const lines = [{ ...minimal.lines[0], description: " ", unit: undefined }]
+    const texts = async (d: Draft) => textOf(drawn(await work.previewPages(d, "en", letter)).pdf)
+    expect(await texts({ ...draft, lines })).toEqual(await texts({ ...draft, lines: [{ ...minimal.lines[0], unit: "C62" }] }))
+  })
+
   // Every detail that the form can leave empty, and what is typed on the way to a correct one.
   it.each<[string, Draft]>([
     ["without a customer", { ...draft, buyer: undefined }],
@@ -63,6 +69,8 @@ describe("the preview", () => {
     ["with words as an amount", { ...draft, prepaidAmount: "abc" }],
     ["with a correction just chosen", { ...draft, typeCode: "384" }],
     ...["Z", "E", "AE", "K", "G", "O"].map((category): [string, Draft] => [`with the VAT category ${category} just chosen`, { ...draft, lines: [{ ...minimal.lines[0], vat: { category } }] }]),
+    ...["S", "Z", "E", "AE", "K", "G", "O"].map((category): [string, Draft] => [`that is new, with the VAT category ${category}`, { ...fresh, lines: [{ name: "Example", quantity: "1", unit: "C62", unitPrice: "10", vat: category === "S" ? { category, rate: "19" } : { category } }] }]),
+    ["with a delivery without a date", { ...draft, delivery: { address: { country: "FR" } }, lines: [{ ...minimal.lines[0], vat: { category: "K" } }] }],
     ["with no lines", { ...draft, lines: [] }],
     ["with nothing", {}],
   ])("draws an invoice %s", async (_, unfinished) => {
@@ -110,7 +118,7 @@ describe("the settings", () => {
 
   it("start afresh if the file is damaged or from a newer version", async () => {
     const file = join(dir, "damaged.json")
-    for (const content of ["{", '{"version":2,"layout":"letter"}', '{"version":1,"layout":"other"}', '{"version":1,"layout":"letter","accentColor":"red"}', "null"]) {
+    for (const content of ["{", '{"version":2,"layout":"letter"}', '{"version":1,"layout":"other"}', '{"version":1,"layout":"letter","accentColor":"red"}', '{"version":1,"layout":"letter","extra":true}', "null"]) {
       await writeFile(file, content)
       expect(createDesignStore(file).get()).toEqual(letter)
       expect(await readFile(file, "utf8")).toBe(content)

@@ -7,9 +7,12 @@ import type { Design } from "../shared/types.ts"
 const DEFAULT: Design = { version: 1, layout: "letter" }
 
 const isText = (value: unknown) => value === undefined || typeof value === "string"
+const SETTINGS = new Set(["version", "layout", "logo", "accentColor", "footerText"])
 /** Only the shape. Whether a logo or a text can be drawn turns out when it is. */
 const isDesign = (d: unknown): d is Design => {
   if (typeof d !== "object" || d === null) return false
+  // The engine refuses settings it does not know, so with one of them no invoice could be drawn.
+  if (!Object.keys(d).every((key) => SETTINGS.has(key))) return false
   const { version, layout, logo, accentColor, footerText } = d as Record<string, unknown>
   return version === 1 && (layout === "letter" || layout === "banner") && isText(logo) && isText(footerText) && (accentColor === undefined || /^#[\da-f]{6}$/i.test(String(accentColor)))
 }
