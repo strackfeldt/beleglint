@@ -2,7 +2,7 @@
 import type { Document } from "./dom.ts"
 import { treeOfDocument } from "./fast/documents.ts"
 import { matchKey } from "./checksum.ts"
-import { isDate } from "./dates.ts"
+import { isDate, requireDate } from "./dates.ts"
 import { BAIL, begin, compileXPath, finish, joined, type Expr } from "./fast/xpath.ts"
 import { fontoxpath, Missing } from "./lazy.ts"
 import { shorten } from "./limited.ts"
@@ -121,7 +121,7 @@ export const whyNone = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, { synta
 export const ruleSetKey = (rs: Pick<RuleSet, "id" | "version">) => `${rs.id}@${rs.version}`
 
 export type Selection =
-  | { readonly kind: "selected"; readonly ruleSet: RuleSet; readonly reason: string; readonly unclear?: ReadonlyArray<UnclearMatch> }
+  | { readonly kind: "selected"; readonly ruleSet: RuleSet; readonly reason: string; readonly inForce: boolean; readonly unclear?: ReadonlyArray<UnclearMatch> }
   | { readonly kind: "none"; readonly reason: string; readonly unclear?: ReadonlyArray<UnclearMatch> }
 
 /** A rule set of which it is not known whether it is for the document, because its match could not be evaluated. */
@@ -134,9 +134,10 @@ export interface UnclearMatch {
 /**
  * Among versions of one rule set: the specification version valid on `date`, and within it the
  * newest KoSIT-verified rule release (KoSIT config / CEN release = bugfixes), else the newest release. Before every shipped spec version:
- * the earliest spec version's newest release.
+ * the earliest spec version's newest release. `inForce` says whether the version chosen is valid on `date`.
  */
-export const pickVersion = (versions: ReadonlyArray<RuleSet>, date: string): { ruleSet: RuleSet; note: string } | undefined => {
+export const pickVersion = (versions: ReadonlyArray<RuleSet>, date: string): { ruleSet: RuleSet; note: string; inForce: boolean } | undefined => {
+  requireDate(date)
   if (versions.length === 0) return undefined
   // Within a spec version, releases checked against KoSIT win over newer unchecked ones
   // (e.g. EN 16931 1.3.16 as bundled by KoSIT before a standalone 1.3.17); request others explicitly.
@@ -145,12 +146,12 @@ export const pickVersion = (versions: ReadonlyArray<RuleSet>, date: string): { r
   const newestFirst = (a: RuleSet, b: RuleSet) => later(a.validFrom, b.validFrom) || Number(b.kositComparable) - Number(a.kositComparable) || later(a.releasedAt, b.releasedAt)
   const sorted = [...versions].sort(newestFirst)
   const valid = sorted.find((v) => v.validFrom <= date && (v.validUntil === undefined || date < v.validUntil))
-  if (valid) return { ruleSet: valid, note: `(${valid.spec}, valid on ${date}; newest release)` }
+  if (valid) return { ruleSet: valid, note: `(${valid.spec}, valid on ${date}; newest release)`, inForce: true }
   const started = sorted.find((v) => v.validFrom <= date)
-  if (started) return { ruleSet: started, note: `(${started.spec} ended before ${date}; newest shipped spec version that had started)` }
+  if (started) return { ruleSet: started, note: `(${started.spec} ended before ${date}; newest shipped spec version that had started)`, inForce: false }
   const earliestSpec = sorted.at(-1)!.validFrom
   const fallback = sorted.find((v) => v.validFrom === earliestSpec)!
-  return { ruleSet: fallback, note: `(${date} is before every shipped spec version; using ${fallback.spec})` }
+  return { ruleSet: fallback, note: `(${date} is before every shipped spec version; using ${fallback.spec})`, inForce: false }
 }
 
 const keys = new WeakMap<RuleSet["match"], string>()
@@ -208,5 +209,5 @@ export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, d
   const equals = families.filter(([, v]) => rank(v) === rank(versions)).map(([id]) => id)
   if (equals.length > 1 && rank(versions) !== 1) return { kind: "none", reason: `the document matches several rule sets (${equals.join(", ")}), so the choice is ambiguous; choose one explicitly`, ...notes }
   const picked = pickVersion(versions, date)!
-  return { kind: "selected", ruleSet: picked.ruleSet, reason: `matched ${id}; version ${picked.ruleSet.version} ${picked.note} (${dateSource})`, ...notes }
+  return { kind: "selected", ruleSet: picked.ruleSet, reason: `matched ${id}; version ${picked.ruleSet.version} ${picked.note} (${dateSource})`, inForce: picked.inForce, ...notes }
 }

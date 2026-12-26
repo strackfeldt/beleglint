@@ -202,7 +202,7 @@ function RuleChoice({ t, ruleSets, options, onChange }: { t: CheckerText; ruleSe
       </label>
       <label>
         {t.date}
-        <input type="date" value={options.date} onChange={(e) => onChange({ ...options, date: e.target.value })} />
+        <input type="date" max="9999-12-31" value={options.date} onChange={(e) => onChange({ ...options, date: e.target.value })} />
       </label>
     </div>
   )
