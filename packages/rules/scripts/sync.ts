@@ -71,12 +71,33 @@ interface Release {
 // ---------------------------------------------------------------------------------------------
 // GitHub + downloads
 
+/** Seconds until each next try. GitHub sometimes answers 503 for minutes. */
+const WAITS = [1, 2, 4, 8, 16, 32, 60, 60]
+
+const request = async <T>(what: string, url: string, headers: Record<string, string>, read: (res: Response) => Promise<T>): Promise<T> => {
+  for (let tries = 0; ; tries++) {
+    let problem: unknown
+    let wait = WAITS[tries]
+    try {
+      const res = await fetch(url, { headers: { "user-agent": "beleglint-rules-sync", ...headers } })
+      if (res.ok) return await read(res)
+      problem = `${res.status} ${(await res.text()).slice(0, 500)}`.trim()
+      // What is not there will not be there later.
+      if (res.status < 500 && res.status !== 429) wait = undefined
+    } catch (e) {
+      problem = e
+    }
+    if (wait === undefined) throw new Error(`${what}: ${problem}`)
+    console.warn(`${what}: ${problem}, next try in ${wait} s`)
+    // Not all at once again: several downloads run at the same time.
+    await new Promise((r) => setTimeout(r, wait * 1000 * (1 + Math.random() / 4)))
+  }
+}
+
 const gh = async <T>(path: string): Promise<T> => {
-  const headers: Record<string, string> = { accept: "application/vnd.github+json", "user-agent": "beleglint-rules-sync" }
+  const headers: Record<string, string> = { accept: "application/vnd.github+json" }
   if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`
-  const res = await fetch(`https://api.github.com/${path}`, { headers })
-  if (!res.ok) throw new Error(`GitHub API ${path}: ${res.status} ${await res.text()}`)
-  return (await res.json()) as T
+  return request(`GitHub API ${path}`, `https://api.github.com/${path}`, headers, async (res) => (await res.json()) as T)
 }
 
 const releases = async (repo: string) =>
@@ -85,22 +106,7 @@ const releases = async (repo: string) =>
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex")
 
 const download = async (url: string, expectedDigest: string | null): Promise<{ bytes: Uint8Array; sha256: string; verified: boolean }> => {
-  const get = async (retries: number): Promise<Uint8Array> => {
-    let problem: unknown
-    try {
-      const res = await fetch(url, { headers: { "user-agent": "beleglint-rules-sync" } })
-      if (res.ok) return new Uint8Array(await res.arrayBuffer())
-      problem = res.status
-      // What is not there will not be there later.
-      if (res.status < 500 && res.status !== 429) retries = 0
-    } catch (e) {
-      problem = e
-    }
-    if (retries === 0) throw new Error(`download ${url}: ${problem}`)
-    await new Promise((r) => setTimeout(r, 16_000 / 2 ** retries))
-    return get(retries - 1)
-  }
-  const bytes = await get(4)
+  const bytes = await request(`download ${url}`, url, {}, async (res) => new Uint8Array(await res.arrayBuffer()))
   const hash = sha256(bytes)
   if (expectedDigest) {
     const [algo, want] = expectedDigest.split(":")
