@@ -73,6 +73,8 @@ const SEARCHES = [
   "for $k in k/xs:decimal(.) return l[xs:decimal(p) = $k][c = 'S']/@n/string(.)", "for $k in k/xs:decimal(.) return count(l[xs:decimal(p) = $k]/..)", "for $k in k/xs:decimal(.) return l[xs:decimal(p) = $k]/preceding-sibling::l/@n/string(.)",
   "g/sum(for $k in ../k/xs:decimal(.) return sum(l[c = 'S' and xs:decimal(p) = $k]/xs:decimal(v)))", "g/sum(for $k in ../k/string(.) return count(../g/l[p = $k]))",
 ]
+/** The same from an element next to them: only this way does the fast engine sort them by what is looked for. */
+const FROM_BESIDE = SEARCHES.filter((e) => e.includes(" in k/")).map((e) => `k[1]/(${e.replace(" in k/", " in ../k/").replace(/(?<=[ (])l(?=[[/])/g, "../l").replace(".//l", "..//l")})`)
 /** What the elements hold by turns, and what is looked for: more than what the fast engine still searches one by one. */
 const row = (n: number, rate: string, category = n % 3 ? "S" : "Z") => `<l n="${n}"><c>${category}</c>${rate}<v>${n % 7}.${n}</v></l>`
 const rows = (rates: ReadonlyArray<string>) => Array.from({ length: 48 }, (_, n) => row(n, `<p>${rates[n % rates.length]}</p>`)).join("")
@@ -109,7 +111,7 @@ const GROUPS: ReadonlyArray<Group> = [
   { id: "one", expressions: ONE, cases: values.map((v) => `<a>${escape(v)}</a>`) },
   { id: "two", expressions: TWO, cases: PAIRS.flatMap((a) => PAIRS.map((b) => `<a>${escape(a)}</a><b>${escape(b)}</b>`)) },
   { id: "many", expressions: MANY, cases: LISTS.map((l) => l.map((v) => `<v>${escape(v)}</v>`).join("")) },
-  { id: "searches", expressions: SEARCHES.map((e) => e.replace(/</g, "&lt;")), cases: LOOKUPS },
+  { id: "searches", expressions: [...SEARCHES, ...FROM_BESIDE].map((e) => e.replace(/</g, "&lt;")), cases: LOOKUPS },
 ]
 
 const ERROR = "\u241bERROR"

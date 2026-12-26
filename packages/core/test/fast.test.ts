@@ -4,8 +4,6 @@ import { compileRuleSet, filesOf, type CompiledRuleSet } from "../src/engine.ts"
 import { parseDocument, treeOfDocument } from "../src/fast/documents.ts"
 import { parseTree, treeOf, type Tree } from "../src/fast/tree.ts"
 import { BAIL, begin, compileXPath, enterRule, finish } from "../src/fast/xpath.ts"
-import { createInvoice } from "../src/create.ts"
-import { validate } from "../src/index.ts"
 import { parseInput } from "../src/input.ts"
 import { schemaErrors } from "../src/libxml2.ts"
 import { programOf, namesOf } from "../src/schematron/program.ts"
@@ -120,52 +118,6 @@ describe("compiled XPath", () => {
     const result = compileXPath(expr, names, () => undefined)
     if (result) expect(() => at(0, () => result.one(0))).toThrow(BAIL as never)
     expect(() => evaluateXPathToString(expr, doc as never, null, null, options)).toThrow()
-  })
-})
-
-describe("a search among many elements, again and again", () => {
-  const names = namesOf({ xs: "http://www.w3.org/2001/XMLSchema" })
-  const options = { namespaceResolver: (p: string | null) => (p === "xs" ? "http://www.w3.org/2001/XMLSchema" : null) }
-  const line = (n: number, rate: string) => `<l n="${n}"><c>${n % 3 ? "S" : "Z"}</c>${rate}<v>${n}.${n}</v></l>`
-  const lines = (rates: ReadonlyArray<string>) => Array.from({ length: 60 }, (_, n) => line(n, `<p>${rates[n % rates.length]}</p>`)).join("")
-  const wanted = "<k>19</k><k>7</k><k>3</k>".repeat(4)
-  const evaluate = (expr: string, xml: string) => {
-    const doc = parseDocument(`<r>${xml}${wanted}</r>`)
-    begin(treeOfDocument(doc))
-    try {
-      return [compileXPath(expr, names, () => undefined)!.one(0), evaluateXPath(expr, doc as never, null, null, evaluateXPath.ANY_TYPE, options)]
-    } finally {
-      finish()
-    }
-  }
-
-  it.each([
-    "sum(for $k in /r/k/xs:decimal(.) return sum(/r/l[c = 'S' and xs:decimal(p) = $k]/xs:decimal(v)) * $k)",
-    "sum(for $k in /r/k/xs:decimal(.) return count(/r/l[xs:decimal(p) = $k][c = 'S']))",
-    "sum(for $k in /r/k/string(.) return count(/r/l[p = $k]))",
-    "sum(for $k in /r/k/xs:decimal(.) return sum(/r/l[xs:decimal(p) = $k]/preceding-sibling::l/xs:decimal(v)))",
-    "every $k in /r/k/xs:decimal(.) satisfies exists(/r/l[xs:decimal(p) = $k])",
-  ])("%s gives fontoxpath's result", (expr) => {
-    for (const rates of [["19", "7"], ["19.00", " 7 ", "+3", "019"], ["19", "19.0000000000000001"]]) {
-      const [fast, full] = evaluate(expr, lines(rates))
-      expect(fast).toEqual(full)
-    }
-  })
-
-  it("does not hide a number that cannot be read, nor report one that nobody asks for", () => {
-    const expr = "sum(for $k in /r/k/xs:decimal(.) return count(/r/l[c = 'S' and xs:decimal(p) = $k]))"
-    expect(evaluate(expr, lines(["19", "7"]) + line(60, "<p>x</p>"))).toEqual([160, 160])
-    expect(() => evaluate(expr, lines(["19", "7"]) + line(61, "<p>x</p>"))).toThrow(BAIL as never)
-  })
-
-  it.each(["ubl", "cii"] as const)("takes no longer per line with thousands of VAT rates: %s", { timeout: 60_000 }, async (syntax) => {
-    const party = { name: "A", vatId: "DE123456789", address: { line1: "B 1", postalCode: "10115", city: "Berlin", country: "DE" }, electronicAddress: { scheme: "EM", value: "a@example.com" }, contact: { name: "C", phone: "+49 30 1234567", email: "a@example.com" } }
-    const items = Array.from({ length: 4000 }, (_, i) => ({ name: "D", quantity: 1, unit: "HUR", unitPrice: "10.00", vat: { category: "S" as const, rate: (i + 1) / 100 } }))
-    const { xml } = await createInvoice({ number: "1", issueDate: "2026-12-22", dueDate: "2027-01-05", buyerReference: "1", seller: party, buyer: party, payment: { method: "transfer", iban: "DE02120300000000202051" }, lines: items }, { syntax, validate: false })
-    const start = performance.now()
-    expect((await validate(xml)).valid).toBe(true)
-    // Around half a second. If every rate looked at every line, it would be 10 to 40.
-    expect(performance.now() - start).toBeLessThan(5000)
   })
 })
 

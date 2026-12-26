@@ -1,0 +1,269 @@
+// A search among many elements that is made again and again: after a few times, the fast engine sorts the elements once
+// (`Indexed` in fast/xpath.ts). That may change neither a result nor an error, and may never take more work.
+import { describe, expect, it } from "vitest"
+import { createInvoice } from "../src/create.ts"
+import { parseDocument, treeOfDocument } from "../src/fast/documents.ts"
+import { BAIL, begin, compileXPath, enterRule, finish } from "../src/fast/xpath.ts"
+import type { Tree } from "../src/fast/tree.ts"
+import { validate } from "../src/index.ts"
+import { namesOf } from "../src/schematron/program.ts"
+import { evaluateXPath } from "../src/xpath.ts"
+
+const XS = "http://www.w3.org/2001/XMLSchema"
+/** Counts how often the engine looks at a node, instead of measuring time. */
+const counting = (tree: Tree) => {
+  const work = { count: 0 }
+  const columns = new Map(
+    (["name", "parent", "end", "attrs", "flags"] as const).map((key) => [
+      key as string | symbol,
+      new Proxy(tree[key], {
+        get: (column, i) => {
+          if (typeof i === "string" && /^\d/.test(i)) work.count++
+          const v = Reflect.get(column, i) as unknown
+          return typeof v === "function" ? v.bind(column) : v
+        },
+      }),
+    ]),
+  )
+  return { work, tree: new Proxy(tree, { get: (t, key, self) => columns.get(key) ?? Reflect.get(t, key, self) }) }
+}
+/** The result of an expression in a run of its own, and the work it took. */
+const run = (expr: string, xml: string): { result: unknown; work: number } | undefined => {
+  const e = compileXPath(expr, namesOf({ xs: XS }), () => undefined)
+  if (!e) return undefined
+  const { work, tree } = counting(treeOfDocument(parseDocument(xml)))
+  begin(tree)
+  enterRule(1)
+  // Names that are new to the document were looked for, which is not what is counted.
+  work.count = 0
+  try {
+    return { result: e.all(1).map(String), work: work.count }
+  } catch (error) {
+    if (error !== BAIL) throw error
+    return { result: "left to fontoxpath", work: work.count }
+  } finally {
+    finish()
+  }
+}
+
+const line = (n: number, inside: string) => `<l n="${n}"><c>${n % 3 ? "S" : "Z"}</c>${inside}<v>${n}.${n % 10}</v></l>`
+const lines = (count: number, rates: ReadonlyArray<string>) => Array.from({ length: count }, (_, n) => line(n, `<p>${rates[n % rates.length]}</p>`)).join("")
+const document = (inside: string, wanted: ReadonlyArray<string>) => `<r>${inside}${wanted.map((k) => `<k>${k}</k>`).join("")}</r>`
+
+/** What `for $k in <each of the document's k> return …` yields must be what each search yields that is alone in its run. */
+const compare = (search: string, xml: string, wanted: number, type: "string" | "xs:decimal", wrap = (s: string) => s) => {
+  const together = run(wrap(`for $k in /r/k/${type}(.) return ${search}`), xml)
+  if (!together) return undefined
+  const alone = Array.from({ length: wanted }, (_, i) => run(wrap(`for $k in /r/k[${i + 1}]/${type}(.) return ${search}`), xml)!)
+  const failed = alone.some((a) => a.result === "left to fontoxpath")
+  return {
+    together: together.result,
+    alone: failed ? "left to fontoxpath" : alone.flatMap((a) => a.result as string[]),
+    work: together.work,
+    workAlone: alone.reduce((n, a) => n + a.work, 0),
+  }
+}
+
+describe("a search among many elements, again and again", () => {
+  const names = namesOf({ xs: XS })
+  const options = { namespaceResolver: (p: string | null) => (p === "xs" ? XS : null) }
+  const rows = (rates: ReadonlyArray<string>) => lines(60, rates)
+  const evaluate = (expr: string, inside: string) => {
+    const doc = parseDocument(document(inside, ["19", "7", "3", "19", "7", "3", "19", "7", "3", "19", "7", "3"]))
+    begin(treeOfDocument(doc))
+    try {
+      return [compileXPath(expr, names, () => undefined)!.one(0), evaluateXPath(expr, doc as never, null, null, evaluateXPath.ANY_TYPE, options)]
+    } finally {
+      finish()
+    }
+  }
+
+  it.each([
+    "sum(for $k in /r/k/xs:decimal(.) return sum(/r/l[c = 'S' and xs:decimal(p) = $k]/xs:decimal(v)) * $k)",
+    "sum(for $k in /r/k/xs:decimal(.) return count(/r/l[c = 'S'][xs:decimal(p) = $k]/v))",
+    "sum(for $k in /r/k/xs:decimal(.) return count(/r/l[xs:decimal(p) = $k][c = 'S']))",
+    "sum(for $k in /r/k/string(.) return count(//l[p = $k]))",
+    "sum(for $k in /r/k/xs:decimal(.) return sum(/r/l[xs:decimal(p) = $k]/preceding-sibling::l/xs:decimal(v)))",
+    "every $k in /r/k/xs:decimal(.) satisfies exists(/r/l[xs:decimal(p) = $k])",
+  ])("%s gives fontoxpath's result", (expr) => {
+    for (const rates of [["19", "7"], ["19.00", " 7 ", "+3", "019"], ["19", "19.0000000000000001"]]) {
+      const [fast, full] = evaluate(expr, rows(rates))
+      expect(fast).toEqual(full)
+    }
+  })
+
+  it("does not hide a number that cannot be read, nor report one that nobody asks for", () => {
+    const expr = "sum(for $k in /r/k/xs:decimal(.) return count(/r/l[c = 'S' and xs:decimal(p) = $k]))"
+    expect(evaluate(expr, rows(["19", "7"]) + line(60, "<p>x</p>"))).toEqual([160, 160])
+    expect(() => evaluate(expr, rows(["19", "7"]) + line(61, "<p>x</p>"))).toThrow(BAIL as never)
+  })
+
+  it("starts anew where the search begins at another element", () => {
+    const groups = [["19", "7"], ["7"], ["3", "19"]].map((rates) => `<g>${lines(40, rates)}</g>`).join("")
+    for (const expr of [
+      "sum(for $k in /r/k/string(.) return sum(/r/g/l[@n = '1']/count(../l[p = $k])))",
+      "sum(for $k in /r/k/string(.) return sum(/r/g/l/v/count(../../l[p = $k])))",
+      "sum(/r/g/l[@n = '1']/sum(for $k in /r/k/string(.) return count(../l[p = $k])))",
+    ]) {
+      const [fast, full] = evaluate(expr, groups)
+      expect(fast).toEqual(full)
+    }
+  })
+
+  const WANTED = Array.from({ length: 12 }, (_, i) => String(i))
+  it.each<readonly [string, "string" | "xs:decimal"]>([
+    ["count(/r/l[p = $k])", "string"],
+    ["count(/r/l[$k = xs:decimal(p)]/v)", "xs:decimal"],
+    ["sum(/r/l[c = 'S' and xs:decimal(p) = $k]/xs:decimal(v))", "xs:decimal"],
+    ["sum(/r/l[c = 'S'][p/xs:decimal(.) = $k]/v/xs:decimal(.))", "xs:decimal"],
+    ["count(//l[not(x) and (c = ('S', 'T') or c = 'Z') and normalize-space(p) = $k])", "string"],
+    ["count(/r[l]/l[@n = $k]/v)", "string"],
+    ["exists(/r/l/p[. = $k])", "string"],
+  ])("looks at each node only once: %s", (search, type) => {
+    const { together, alone, work, workAlone } = compare(search, document(lines(200, WANTED), WANTED), 12, type)!
+    expect(together).toEqual(alone)
+    // Six searches as usual, and one for the index.
+    expect(work).toBeLessThan(workAlone * 0.75)
+    // As many searches as lines take work in proportion to their number, not to its square.
+    const values = (n: number) => Array.from({ length: n }, (_, i) => String(i))
+    const workFor = (n: number) => run(`for $k in /r/k/${type}(.) return ${search}`, document(lines(n, values(n)), values(n)))!.work
+    expect(workFor(800) / workFor(200)).toBeLessThan(5)
+  })
+
+  // Found by a review of the first version, which made an index for more than these simple paths.
+  const usual = (s: string) => s
+  const same = ["", "", "", "", "", ""]
+  it.each<readonly [string, string, string, ReadonlyArray<string>, (s: string) => string]>([
+    ["nodes that occur twice", "count((l[1], l)[. = $k])", "<l/>".repeat(31), same, usual],
+    ["nodes that occur twice, as values", "count((l, l)[. = $k]/string(.))", "<l/>".repeat(16), same, usual],
+    ["another focus than a node", "count((if (. = 'A') then () else /r/l)[. = $k])", "<l/>".repeat(32), same, (s) => `'A' ! (${s})`],
+    ["a node that occurs twice next to itself", "count((/r/l, /r/l[last()])[p = $k])", lines(32, ["1"]), ["1", "1", "1", "1", "1", "1", "1", "1"], usual],
+    ["several strings as the focus", "('x', 'y') ! count((if (. = 'x') then () else /r/l)/p[. = $k])", lines(32, ["1"]), ["1", "1", "1", "1", "1", "1", "1", "1"], usual],
+    ["an error in a later predicate", "count(l[. = $k][substring('x', xs:decimal(.))])", "<l>9007199254740993</l>".repeat(32), same, usual],
+    ["steps back up", "count(l[. = $k]/../l)", "<l/>".repeat(300), same, usual],
+    ["a key that reads the neighbours", "exists(l[../l/@n = $k])", lines(300, ["1"]), ["0", "0", "0", "0", "0", "0"], usual],
+  ])("is as usual for %s", (_, search, inside, wanted, wrap) => {
+    for (const from of ["", "/r/"]) {
+      const absolute = search.replace(/\bl(?=\[|, l\))/g, `${from}l`)
+      const c = compare(absolute, document(inside, wanted), wanted.length, "string", wrap)
+      if (!c) continue
+      expect(c.together).toEqual(c.alone)
+      expect(c.work).toBeLessThanOrEqual(c.workAlone * 1.05)
+    }
+    expect(compare(search, document(inside, wanted), wanted.length, "string", wrap)).toBeDefined()
+  })
+
+  it("does not take a long value as a key, of which many would be compared with each other", () => {
+    const long = Array.from({ length: 40 }, (_, i) => "x".repeat(17_000) + i)
+    const work = (values: ReadonlyArray<string>) => {
+      const c = compare("count(/r/l[p = $k])", document(lines(40, values), values.slice(0, 12)), 12, "string")!
+      expect(c.together).toEqual(c.alone)
+      return c.work
+    }
+    expect(work(long)).toBeGreaterThan(work(long.map((s) => s.slice(-9))) * 1.5)
+  })
+
+  // What an index is made for, and what is close to it.
+  const START = ["/r/l", "//l", "/r/g/l", "/r/l/p", "/r/g[c = 'S']/l", "//g/l", "/r/l/@n", "/r/k[1]/../l", "../r/l"]
+  const ODD_START = ["l", ".//l", "../r/l[1]/../l", "../../r/l", "../..//l", "(l[1], l)", "(l, l)", "(/r/l, /r/l)", "/r/(l, l)", "//l/..", "/r/l/../l", "/r/l[1]/../l", "(if (. = 'A') then () else /r/l)", "/r/*", "/r/l/ancestor-or-self::*", "(//l | /r/l)"]
+  const KEY = ["p", ".", "@n", "p/string(.)", "normalize-space(p)", "v", "g/p", "c"]
+  const ODD_KEY = ["../l/@n", "../l/p", "(p, p)", "(p, c)", "*", ".//p", "p[1]", "p[last()]", "following-sibling::l/p", "/r/l/p", "..", "concat(p, c)", "string(position())"]
+  const TEST = ["c = 'S'", "not(x)", "v", "xs:decimal(v) > 3", "c = ('S', 'T')", "true()", "normalize-space(c) = 'S'"]
+  const ODD_TEST = ["position() > 2", "last()", "2", "../l/c = 'S'", "substring('x', xs:decimal(p))", "count(../l) > 3", "xs:decimal(c) = 1", "$k = '7'", "$k != '2'", "p = $k"]
+  const REST = ["", "", "/v", "/p", "/@n", "/string(.)", "/xs:decimal(v)", "/v/xs:decimal(.)", "/g/p"]
+  const ODD_REST = ["/..", "/../l", "/../../r/l", "/ancestor::r/l", "/following-sibling::l", "/preceding-sibling::l/v", "/.//p", "//v", "[1]", "[last()]", "[xs:decimal(p) > 1]", "[substring('x', xs:decimal(.))]", "/(v, v)", "/v[1]", "/string-length(c)"]
+  const WRAP = [(s: string) => `count(${s})`, (s: string) => `exists(${s})`, (s: string) => `empty(${s})`, (s: string) => `sum(${s})`, (s: string) => s, (s: string) => `${s} ! string(.)`, (s: string) => `boolean(${s})`, (s: string) => `not(${s})`]
+  const VALUE = ["19", "7", "19.00", " 7 ", "0", "S", "", "3"]
+
+  it("gives the same result, or the same error, for no more work: one odd part each", { timeout: 60_000 }, () => {
+    // Every rate occurs in elements that are inside each other, too, and in groups. In the second document, elements have several.
+    const inner = (n: number) => `<l n="${n}"><c>S</c><l n="${n}"><c>${n % 2 ? "S" : "Z"}</c><p>${n % 5}</p><v>${n % 9}</v></l><p>${n % 5}</p><v>${n % 7}</v></l>`
+    const several = (n: number) => `<l n="${n}"><c>S</c><p>${n % 5}</p><p>${n % 3}</p><v>${n % 7}</v><v>1</v></l>`
+    // Those from the sixth on are found with the index.
+    const wanted = ["4", "0", "9", "2", "3", "1", "2", "0", "4"]
+    const documents = [inner, several].map((make) => {
+      const some = (count: number) => Array.from({ length: count }, (_, i) => make(count + i)).join("")
+      return document(`<g><c>S</c>${some(33)}</g>${some(34)}<g>${some(5)}</g>`, wanted)
+    })
+    const searches = [
+      ...START.flatMap((start) => ["", "/v"].map((rest) => [start, "", "p", "", rest])),
+      ...REST.map((rest) => ["//l", "", "p", "", rest]),
+      ...ODD_START.map((start) => [start, "", "p", "", ""]),
+      ...[...KEY, ...ODD_KEY].flatMap((key) => ["/r/l", "//l"].map((start) => [start, "", key, "", ""])),
+      ...[...TEST, ...ODD_TEST].flatMap((test) => [[`/r/g[${test}]/l`, "", "p", "", ""], [`//l[${test}]`, "", "p", "", ""], ["//l", `${test} and `, "p", "", ""], ["//l", "", "p", `[${test}]`, ""]]),
+      ...ODD_REST.map((rest) => ["//l", "", "p", "", rest]),
+    ]
+    let compared = 0
+    for (const xml of documents)
+      for (const type of ["string", "xs:decimal"] as const)
+        for (const [start, before, key, after, rest] of searches)
+          for (const make of [(s: string) => `count(${s})`, (s: string) => `${s} ! string(.)`]) {
+            const search = make(`${start}[${before}${type === "string" ? key : `xs:decimal(${key})`} = $k]${after}${rest}`)
+            const c = compare(search, xml, wanted.length, type)
+            if (!c) continue
+            const about = `${search} (${type}) in document ${documents.indexOf(xml)}`
+            expect(c.together, about).toEqual(c.alone)
+            expect(c.work, about).toBeLessThanOrEqual(c.workAlone * 1.05 + 5000)
+            compared++
+          }
+    expect(compared).toBeGreaterThan(400)
+  })
+
+  it("gives the same result, or the same error, for no more work: random paths and documents", { timeout: 60_000 }, () => {
+    let seed = Number(process.env["FUZZ_SEED"] ?? 1)
+    const random = () => {
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff
+      return seed / 0x80000000
+    }
+    const pick = <A>(of: ReadonlyArray<A>): A => of[Math.floor(random() * of.length)]!
+    const often = <A>(usual: ReadonlyArray<A>, other: ReadonlyArray<A>, share = 0.3): A => pick(random() < share ? other : usual)
+    const inside = () => {
+      const p = () => `<p>${often(VALUE, ["x", "9007199254740993", "19<!-- -->0", "<b>7</b>"], 0.02)}</p>`
+      const several = random() < 0.3
+      const rate = () => (several && random() < 0.05 ? p() + p() : p()) + (random() < 0.05 ? `<g>${p()}</g>` : "")
+      const some = (n: number) => Array.from({ length: n }, (_, i) => (random() < 0.05 ? `<l n="${i}"/>` : line(i % 40, random() < 0.05 ? line(i, rate()) : rate()))).join("")
+      return `${some(pick([20, 40, 60]))}<g><c>S</c>${some(pick([5, 40]))}</g><g>${some(40)}</g>`
+    }
+
+    let [compared, failed, faster] = [0, 0, 0]
+    for (let i = 0; i < 40; i++) {
+      const wanted = Array.from({ length: 10 }, () => pick(VALUE.filter((v) => v !== "S" && v !== "")))
+      const xml = document(inside(), wanted)
+      const size = treeOfDocument(parseDocument(xml)).size
+      for (let j = 0; j < 40; j++) {
+        const type = pick(["string", "xs:decimal"] as const)
+        // Half of them have one odd part or several, the others none.
+        const odd = random() < 0.5 ? 0.4 : 0
+        const key = often(KEY, ODD_KEY, odd)
+        const read = type === "string" ? key : `xs:decimal(${key})`
+        const equal = random() < 0.8 ? `${read} = $k` : `$k = ${read}`
+        const test = () => often(TEST, ODD_TEST, odd)
+        const search = `${often(START, ODD_START, odd)}${random() < 0.3 ? `[${test()}]` : ""}[${random() < 0.5 ? `${test()} and ` : ""}${equal}]${random() < odd ? `[${test()}]` : ""}${often(REST, ODD_REST, odd)}`
+        const wrap = random() < odd / 4 ? (s: string) => `'A' ! (${s})` : undefined
+        const c = compare(pick(WRAP)(search), xml, wanted.length, type, wrap)
+        if (!c) continue
+        const about = `${search} (${type}${wrap ? ", 'A'" : ""}) in document ${i}`
+        expect(c.together, about).toEqual(c.alone)
+        // Building the index looks at each node a few times, once.
+        expect(c.work, about).toBeLessThanOrEqual(c.workAlone * 1.05 + 20 * size)
+        compared++
+        if (c.alone === "left to fontoxpath") failed++
+        if (c.work < c.workAlone * 0.85) faster++
+      }
+    }
+    // The comparison is worth something only if all of this occurs.
+    expect(compared).toBeGreaterThan(900)
+    expect(failed).toBeGreaterThan(50)
+    expect(faster).toBeGreaterThan(200)
+  })
+
+  it.each(["ubl", "cii"] as const)("takes no longer per line with thousands of VAT rates: %s", { timeout: 60_000 }, async (syntax) => {
+    const party = { name: "A", vatId: "DE123456789", address: { line1: "B 1", postalCode: "10115", city: "Berlin", country: "DE" }, electronicAddress: { scheme: "EM", value: "a@example.com" }, contact: { name: "C", phone: "+49 30 1234567", email: "a@example.com" } }
+    const items = Array.from({ length: 4000 }, (_, i) => ({ name: "D", quantity: 1, unit: "HUR", unitPrice: "10.00", vat: { category: "S" as const, rate: (i + 1) / 100 } }))
+    const { xml } = await createInvoice({ number: "1", issueDate: "2026-12-22", dueDate: "2027-01-05", buyerReference: "1", seller: party, buyer: party, payment: { method: "transfer", iban: "DE02120300000000202051" }, lines: items }, { syntax, validate: false })
+    const start = performance.now()
+    expect((await validate(xml)).valid).toBe(true)
+    // Around half a second. If every rate looked at every line, it would be 10 to 40.
+    expect(performance.now() - start).toBeLessThan(5000)
+  })
+})

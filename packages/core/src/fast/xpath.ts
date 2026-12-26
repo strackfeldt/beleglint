@@ -1152,89 +1152,132 @@ const path = (steps: ReadonlyArray<Step>, env: Env): Expr => {
 const SEARCHES = 6
 const MANY = 32
 
-/** Where a path has a predicate like `[category = 'S' and rate = $rate]`: the steps before, the parts, and the variable. */
+/**
+ * A path that looks for nodes by a value, such as `/Invoice/InvoiceLine[Category = 'S' and xs:decimal(Percent) = $rate]/Amount`.
+ * This is all that an index is made for. The search begins at the document or, as in `../../InvoiceLine[…]`, so many
+ * parents up. From there it only goes down by name, and so does what is read of a node: whatever is looked at belongs
+ * to one node, and is looked at once. Nothing depends on the order of nodes or how many there are.
+ */
 interface Search {
-  /** How many steps only go up, at the beginning. */
-  readonly up: number
-  readonly absolute: boolean
-  /** The step with the predicate, and which predicate it is. */
-  readonly step: number
-  readonly predicate: number
+  /** How many parents up it begins; undefined: at the document. */
+  readonly up: number | undefined
+  /** Lead to the nodes, with all predicates but the one that searches. */
+  readonly nodes: ReadonlyArray<Step>
   /** What has to hold before the key is even read. */
   readonly before: ReadonlyArray<Ast>
   readonly key: Ast
   readonly value: Ast
+  readonly rest: ReadonlyArray<Step>
+  /** Only the last step can yield something else than nodes. */
+  readonly last: Step | undefined
+}
+const isDown = (s: Step) => s.kind === "axis" && (s.axis === "child" || s.axis === "attribute") && s.test.kind === "name" && s.predicates.length === 0
+const isBelow = (e: Ast) => e.kind === "context" || (e.kind === "path" && e.steps.every(isDown))
+/** Reads what is directly below, for example `a/b`, `a/xs:decimal(b)` or `normalize-space(a)`. */
+const isRead = (e: Ast): boolean => {
+  if (e.kind === "path") {
+    const last = e.steps[e.steps.length - 1]!
+    return e.steps.slice(0, -1).every(isDown) && (isDown(last) || isReadStep(last))
+  }
+  if (e.kind === "call") return e.args.every(isRead) && (e.prefix === "xs" ? e.local === "decimal" : e.prefix === "" && (e.local === "normalize-space" || e.local === "string"))
+  return e.kind === "context"
+}
+const isReadStep = (s: Step) => s.kind === "expr" && s.predicates.length === 0 && isRead(s.expr)
+const isTruth = (e: Ast) => e.kind === "call" && e.prefix === "" && (e.local === "true" || e.local === "false")
+const isLiteral = (e: Ast): boolean => e.kind === "string" || e.kind === "number" || isTruth(e) || (e.kind === "sequence" && e.items.every(isLiteral))
+const isTest = (e: Ast): boolean => {
+  if (e.kind === "and" || e.kind === "or") return e.items.every(isTest)
+  if (e.kind === "compare") return [e.left, e.right].every((side) => isRead(side) || isLiteral(side))
+  if (e.kind === "call") return isTruth(e) || (e.prefix === "" && e.local === "not" && e.args.every(isTest))
+  return e.kind === "absent" || (e.kind === "path" && isBelow(e))
 }
 const searchIn = (steps: ReadonlyArray<Step>): Search | undefined => {
-  for (let step = 0; step < steps.length; step++) {
-    const { predicates } = steps[step]!
-    for (let predicate = 0; predicate < predicates.length; predicate++) {
-      const p = predicates[predicate]!
-      const parts = p.kind === "and" ? p.items : [p]
-      const last = parts[parts.length - 1]!
-      if (last.kind !== "compare" || !last.general || last.op !== "=") continue
-      const [key, value] = last.right.kind === "var" ? [last.left, last.right] : [last.right, last.left]
-      if (value.kind !== "var") continue
-      let up = 0
-      while (up < step && isNodeStep(steps[up]!, "parent")) up++
-      const first = steps[0]!
-      return { up, absolute: first.kind === "expr" && first.expr.kind === "root", step, predicate, before: parts.slice(0, -1), key, value }
-    }
-  }
-  return undefined
+  let start = 0
+  while (start < steps.length && isNodeStep(steps[start]!, "parent")) start++
+  const up = start || undefined
+  const root = steps[0]!
+  if (!up && (root.kind !== "expr" || root.expr.kind !== "root" || root.predicates.length > 0)) return undefined
+  if (!up) start = 1
+  let at = steps.length - 1
+  while (at >= start && steps[at]!.predicates.length === 0) at--
+  if (at < start) return undefined
+  const step = steps[at]!
+  const leadsDown = (s: Step) => isDown({ ...s, predicates: [] })
+  if (!leadsDown(step)) return undefined
+  if (!steps.slice(start, at).every((s) => isNodeStep(s, "descendant-or-self") || (leadsDown(s) && s.predicates.every(isTest)))) return undefined
+  const predicates = step.predicates.slice(0, -1)
+  const searched = step.predicates[step.predicates.length - 1]!
+  const parts = searched.kind === "and" ? searched.items : [searched]
+  const before = parts.slice(0, -1)
+  const last = parts[parts.length - 1]!
+  if (last.kind !== "compare" || !last.general || last.op !== "=") return undefined
+  const [key, value] = last.right.kind === "var" ? [last.left, last.right] : [last.right, last.left]
+  if (value.kind !== "var" || !isRead(key) || ![...predicates, ...before].every(isTest)) return undefined
+  const rest = steps.slice(at + 1)
+  const end = rest.length > 0 && !isDown(rest[rest.length - 1]!) ? rest.pop() : undefined
+  if (!rest.every(isDown) || (end && !isReadStep(end))) return undefined
+  return { up, nodes: [...steps.slice(up ?? 0, at), { ...step, predicates }], before, key, value, rest, last: end }
 }
 
 /**
- * A path that looks for nodes by a value, such as all lines with the VAT rate of a breakdown. A rule that does so
- * for each breakdown would look at all lines every time. So after some searches in the same place, the nodes are
- * sorted by that value once. Where anything is unusual, `plain` does what it always did, also what it bails out of.
+ * A rule that looks for all lines with the VAT rate of a breakdown, for each breakdown, would look at all lines every
+ * time. So after some searches, the nodes are sorted by that value once. Where anything is unusual, be it an error,
+ * several values or a very long one, `plain` does what it always did.
  */
 class Indexed extends Base {
   private readonly plain: Expr
-  private readonly steps: ReadonlyArray<Step>
   private readonly env: Env
   private readonly search: Search
-  /** Undefined: not needed yet; null: not possible. */
-  private parts: { readonly nodes: Expr; readonly before: ReadonlyArray<Expr>; readonly key: Expr; readonly after: ReadonlyArray<Expr>; readonly value: Expr; readonly rest: Expr | undefined; readonly last: Expr | undefined } | null | undefined
+  /** Where the searches began that were counted. */
   private at = -1
   private searches = 0
-  private index: Map<Item, number[]> | undefined
-  constructor(plain: Expr, steps: ReadonlyArray<Step>, env: Env, search: Search) {
+  private index: ReadonlyMap<Item, ReadonlyArray<number>> | undefined
+  private value: Expr | undefined
+  private rest: Expr | undefined
+  private last: Expr | undefined
+  constructor(plain: Expr, env: Env, search: Search) {
     super(plain.type, plain.single, plain)
     this.plain = plain
-    this.steps = steps
     this.env = env
     this.search = search
   }
   override walk(n: number, f: Visit): boolean {
-    const items = this.found(n)
-    if (!items) return this.plain.walk(n, f)
-    for (let i = 0; i < items.length; i++) if (f(items[i] as number)) return true
+    const rows = this.found(n)
+    if (!rows) return this.plain.walk(n, f)
+    const { rest } = this
+    for (let i = 0; i < rows.length; i++) if (rest ? rest.walk(rows[i]!, f) : f(rows[i]!)) return true
     return false
   }
-  all(n: number) {
-    return this.found(n) ?? this.plain.all(n)
+  all(n: number): ReadonlyArray<Item> {
+    const rows = this.found(n)
+    if (!rows) return this.plain.all(n)
+    const { rest, last } = this
+    // Several rows can lead to the same node, which counts once.
+    const ends = rest ? canonical(each(rows, rest) as number[]) : rows
+    return last ? (quietly(() => each(ends, last)) ?? this.plain.all(n)) : ends
   }
   override one(n: number) {
-    const items = this.found(n)
-    return items ? (items.length > 1 ? bail() : items[0]) : this.plain.one(n)
+    if (this.type !== "node") return super.one(n)
+    const outer = first
+    first = -1
+    this.walk(n, only)
+    const row = first
+    first = outer
+    return row < 0 ? undefined : row
   }
   override test(n: number) {
-    const items = this.found(n)
-    return !items ? this.plain.test(n) : this.type === "node" ? items.length > 0 : isTrue(this.type, items.length > 1 ? bail() : items[0])
+    return this.type === "node" ? this.walk(n, yes) : super.test(n)
   }
   clear() {
     this.at = -1
-    this.searches = 0
     this.index = undefined
   }
 
-  /** What the path yields, or undefined if it has to be searched as usual. */
-  private found(n: number): ReadonlyArray<Item> | undefined {
-    if (this.parts === null) return undefined
-    let at = this.search.absolute ? 0 : n
-    for (let i = this.search.up; i > 0; i--) {
-      if (at <= 0) return undefined
+  /** The nodes that the predicate holds for, or undefined if they have to be searched as usual. */
+  private found(n: number): ReadonlyArray<number> | undefined {
+    let at = this.search.up === undefined ? 0 : n
+    for (let i = this.search.up ?? 0; i > 0; i--) {
+      if (at === 0) return undefined
       at = PARENT[at]!
     }
     if (at !== this.at) {
@@ -1243,70 +1286,39 @@ class Indexed extends Base {
       this.searches = 0
       this.index = undefined
     }
-    if (++this.searches < SEARCHES) return undefined
-    if (this.searches === SEARCHES) this.index = quietly(() => this.sorted(at))
-    if (!this.index) return undefined
-    const { value, rest, last } = this.parts!
-    return quietly(() => {
-      const v = value.one(n)
-      if (v === undefined || isLong(v)) return undefined
-      let rows: ReadonlyArray<number> = this.index!.get(v) ?? []
-      // Several rows can lead to the same node, which counts once.
-      if (rest) rows = canonical(each(rows, rest) as number[])
-      return last ? each(rows, last) : rows
-    })
+    if (this.searches < SEARCHES && ++this.searches === SEARCHES) this.index = quietly(() => this.sorted(at))
+    const { index } = this
+    if (!index) return undefined
+    const v = quietly(() => this.value!.one(n))
+    return v === undefined || isLong(v) ? undefined : (index.get(v) ?? [])
   }
-  private sorted(at: number): Map<Item, number[]> | undefined {
-    this.parts ??= quietly(() => this.split()) ?? null
-    if (!this.parts) return undefined
-    const { nodes, before, key, after } = this.parts
+  /** At most one entry for each node. */
+  private sorted(at: number) {
+    const { search, type } = this
+    const inner: Env = { ...this.env, focus: focusOn("node") }
+    const nodes = path(search.nodes, inner)
+    const before = search.before.map((e) => compile(e, inner))
+    const key = atomize(compile(search.key, inner))
+    this.value = atomize(compile(search.value, inner))
+    this.rest = search.rest.length > 0 ? path(search.rest, inner) : undefined
+    this.last = search.last && path([search.last], inner)
+    const comparable = (isDecimal(key.type) && isDecimal(this.value.type)) || (isText(key.type) && isText(this.value.type))
+    if (!comparable || !this.value.single || (this.last ?? nodes).type !== type) return undefined
     const rows = nodes.all(at) as ReadonlyArray<number>
     if (rows.length < MANY) return undefined
     const index = new Map<Item, number[]>()
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]!
       if (!before.every((e) => e.test(row))) continue
-      // In the order of the expression: a key that cannot be read is an error, whatever comes after it.
       const values = key.all(row)
-      if (values.some(isLong)) return undefined
-      if (!after.every((e) => e.test(row))) continue
-      for (const v of values) {
-        const same = index.get(v)
-        if (!same) index.set(v, [row])
-        else if (same[same.length - 1] !== row) same.push(row)
-      }
+      if (values.length === 0) continue
+      const v = values[0]!
+      if (values.length > 1 || isLong(v) || (typeof v === "string" && v.length > PART)) return undefined
+      const same = index.get(v)
+      if (same) same.push(row)
+      else index.set(v, [row])
     }
     return index
-  }
-  private split() {
-    const { up, step, predicate, before, key, value } = this.search
-    const found = this.steps[step]!
-    const inner: Env = { ...this.env, focus: focusOn("node") }
-    // Only the last step can yield something else than nodes.
-    const end = this.type === "node" ? this.steps.length : this.steps.length - 1
-    if (step >= end) return undefined
-    const parts = {
-      nodes: path([...this.steps.slice(up, step), { ...found, predicates: found.predicates.slice(0, predicate) }], inner),
-      before: before.map((e) => compile(e, inner)),
-      key: atomize(compile(key, inner)),
-      after: found.predicates.slice(predicate + 1).map((e) => compile(e, inner)),
-      value: atomize(compile(value, inner)),
-      rest: step + 1 < end ? path(this.steps.slice(step + 1, end), inner) : undefined,
-      last: end < this.steps.length ? path(this.steps.slice(end), inner) : undefined,
-    }
-    // All but the variable must be the same each time: neither positions nor other variables.
-    const isStable = (e: Expr) => (e.depends & ~(FOCUS | FOCUS_NAME)) === 0
-    const kind = isDecimal(parts.key.type) ? isDecimal : isText(parts.key.type) ? isText : undefined
-    return parts.nodes.type === "node" &&
-      (parts.rest?.type ?? "node") === "node" &&
-      (parts.last?.type ?? "node") === this.type &&
-      [parts.nodes, parts.key, ...parts.before, ...parts.after, ...(parts.rest ? [parts.rest] : []), ...(parts.last ? [parts.last] : [])].every(isStable) &&
-      !parts.after.some((e) => isNumber(e.type) || e.type === "mixed") &&
-      kind?.(parts.value.type) &&
-      parts.value.single &&
-      (parts.value.depends & ANY_FOCUS) === 0
-      ? parts
-      : undefined
   }
 }
 const each = (rows: ReadonlyArray<number>, e: Expr): Item[] => {
@@ -1314,22 +1326,21 @@ const each = (rows: ReadonlyArray<number>, e: Expr): Item[] => {
   for (let i = 0; i < rows.length; i++) for (const item of e.all(rows[i]!)) items.push(item)
   return items
 }
-/** Undefined for what cannot be compiled or evaluated here. */
+/** Undefined for whatever goes wrong: the usual way then says what it is, if it matters at all. */
 const quietly = <A>(f: () => A): A | undefined => {
   const outer = [first, found, collected] as const
   try {
     return f()
-  } catch (e) {
+  } catch {
     // Whoever is walking goes on.
     ;[first, found, collected] = outer
-    if (e === BAIL || e === UNSUPPORTED) return undefined
-    throw e
+    return undefined
   }
 }
 const indexed = (steps: ReadonlyArray<Step>, env: Env): Expr => {
   const plain = path(steps, env)
   const search = plain.type === "empty" || plain.type === "text" || plain.type === "mixed" ? undefined : searchIn(steps)
-  return search ? new Indexed(plain, steps, env, search) : plain
+  return search ? new Indexed(plain, env, search) : plain
 }
 
 /** The second time an expression occurs, its value is worth remembering. */
