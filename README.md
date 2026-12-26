@@ -8,10 +8,10 @@ Validate XRechnung, ZUGFeRD, Factur-X and other EN 16931 e-invoices in TypeScrip
 invoices. beleglint gives the same result as the official KoSIT validator on all of the more than 5,000 test invoices for EN 16931 and XRechnung.
 Runs in Node, browsers and Cloudflare Workers. No Java. MIT.
 
-**[Try it in your browser](https://beleglint.vercel.app)** · [Documentation](https://beleglint.vercel.app/docs) ·
+**[Try it in your browser](https://beleglint.tstr.app)** · [Documentation](https://beleglint.tstr.app/docs) ·
 [npm package](packages/core#readme) · [How it compares](packages/core/README.md#how-it-compares) · [Cloudflare Workers example](examples/cloudflare-worker)
 
-Check a file from the command line with `npx beleglint invoice.xml` ([options](https://beleglint.vercel.app/docs/cli)), or use it in code:
+Check a file from the command line with `npx beleglint invoice.xml` ([options](https://beleglint.tstr.app/docs/cli)), or use it in code:
 
 ```sh
 npm install beleglint
@@ -26,13 +26,13 @@ report.ruleSet      // e.g. { id: "xrechnung-cii", version: "2.6.0+kosit.2026-08
 report.findings     // [{ ruleId: "BR-CO-16", severity: "error", message, location, step }]
 ```
 
-To create an invoice, use `createInvoice` from [`beleglint/create`](https://beleglint.vercel.app/docs/create).
+To create an invoice, use `createInvoice` from [`beleglint/create`](https://beleglint.tstr.app/docs/create).
 
 beleglint runs the official rule files for EN 16931, XRechnung and the ZUGFeRD / Factur-X profiles with its own
 engine. Before a change ships, the results for EN 16931 and XRechnung are compared with the KoSIT validator. KoSIT
 has no rules for the ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED; these are compared with the compiled
 rules that the publishers of ZUGFeRD deliver.
-[How the comparison works, and what is not checked](https://beleglint.vercel.app/docs/conformance)
+[How the comparison works, and what is not checked](https://beleglint.tstr.app/docs/conformance)
 
 > beleglint is not the official KoSIT validator and is not affiliated with KoSIT, CEN or FeRD.
 

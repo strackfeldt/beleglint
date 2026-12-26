@@ -192,7 +192,7 @@ function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: Read
                 <InfoIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
                 <span>
                   {accountingText[locale].one(profile)}{" "}
-                  <a href={`https://beleglint.vercel.app${accountingText[locale].path}`} target="_blank" rel="noreferrer" className="whitespace-nowrap text-primary underline-offset-4 hover:underline">
+                  <a href={`https://beleglint.tstr.app${accountingText[locale].path}`} target="_blank" rel="noreferrer" className="whitespace-nowrap text-primary underline-offset-4 hover:underline">
                     {accountingText[locale].link}
                   </a>
                 </span>
@@ -257,7 +257,7 @@ function Findings({ report }: { report: Report }) {
                 <Icon className={`mt-0.5 size-4 ${color}`} role="img" aria-label={t.check.severities[f.severity]} />
                 {/* The rule reference has a page for every business rule, but none for schema errors. */}
                 {schematron.has(f.step) ? (
-                  <a href={`https://beleglint.vercel.app/${locale === "de" ? "de/" : ""}rules/${encodeURIComponent(f.ruleId)}`} target="_blank" rel="noreferrer" className="h-fit text-primary underline-offset-4 [overflow-wrap:anywhere] hover:underline">
+                  <a href={`https://beleglint.tstr.app/${locale === "de" ? "de/" : ""}rules/${encodeURIComponent(f.ruleId)}`} target="_blank" rel="noreferrer" className="h-fit text-primary underline-offset-4 [overflow-wrap:anywhere] hover:underline">
                     {f.ruleId}
                   </a>
                 ) : (

@@ -23,7 +23,7 @@
     "invoice-validation",
     "invoice-generator"
   ],
-  "homepage": "https://beleglint.vercel.app",
+  "homepage": "https://beleglint.tstr.app",
   "bugs": {
     "url": "https://github.com/strackfeldt/beleglint/issues"
   },

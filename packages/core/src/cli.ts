@@ -36,7 +36,7 @@ Exit codes:
   1  At least one invoice is invalid or could not be checked fully
   2  Wrong usage, or a file could not be read or checked at all
 
-Documentation: https://beleglint.vercel.app/docs/cli
+Documentation: https://beleglint.tstr.app/docs/cli
 `
 
 type Status = "valid" | "invalid" | "incomplete" | "error"
@@ -111,7 +111,7 @@ function* format(result: Result): Generator<string> {
     yield `\n  ${severityColor[f.severity](f.severity)} ${bold(clean(f.ruleId))}${place ? ` at ${clean(place)}` : ""}\n`
     yield `    ${clean(f.message.replace(/^\[[^\]]+\]\s*-?\s*/, ""))}\n` // most messages repeat the rule ID
     // The rule reference has a page for every business rule beleglint ships, but none for schema errors.
-    if (steps.some((s) => s.name === f.step && s.kind === "schematron")) yield `${dim(`    https://beleglint.vercel.app/rules/${f.ruleId}`)}\n`
+    if (steps.some((s) => s.name === f.step && s.kind === "schematron")) yield `${dim(`    https://beleglint.tstr.app/rules/${f.ruleId}`)}\n`
   }
   const skipped = steps.filter((s) => s.status === "skipped")
   if (omittedFindings) yield `\n${yellow(`  ${omittedFindings} more findings are not listed`)}\n`

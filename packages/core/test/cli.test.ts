@@ -67,7 +67,7 @@ describe("text output", () => {
     expect(stdout).toContain(`
   error BR-CO-16 at /ubl:Invoice[1]/cac:LegalMonetaryTotal[1]
     Amount due for payment (BT-115) = Invoice total amount with VAT (BT-112) -Paid amount (BT-113) +Rounding amount (BT-114).
-    https://beleglint.vercel.app/rules/BR-CO-16
+    https://beleglint.tstr.app/rules/BR-CO-16
 `)
     expect(stdout).not.toContain("\x1b")
   })
