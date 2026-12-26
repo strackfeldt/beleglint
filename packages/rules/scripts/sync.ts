@@ -73,6 +73,17 @@ interface Release {
 
 /** Seconds until each next try. GitHub sometimes answers 503 for minutes. */
 const WAITS = [1, 2, 4, 8, 16, 32, 60, 60]
+/** Whoever is told to wait longer than this gives up. */
+const MAX_WAIT = 120
+
+/** Seconds that GitHub asks to wait, if it refuses because of too many requests. */
+const askedToWait = ({ headers }: Response): number | undefined => {
+  const after = Number(headers.get("retry-after") ?? Number.NaN)
+  if (after >= 0) return after
+  const reset = Number(headers.get("x-ratelimit-reset") ?? Number.NaN)
+  if (headers.get("x-ratelimit-remaining") === "0" && reset >= 0) return Math.max(0, Math.ceil(reset - Date.now() / 1000) + 1)
+  return undefined
+}
 
 const request = async <T>(what: string, url: string, headers: Record<string, string>, read: (res: Response) => Promise<T>): Promise<T> => {
   for (let tries = 0; ; tries++) {
@@ -81,9 +92,12 @@ const request = async <T>(what: string, url: string, headers: Record<string, str
     try {
       const res = await fetch(url, { headers: { "user-agent": "beleglint-rules-sync", ...headers } })
       if (res.ok) return await read(res)
-      problem = `${res.status} ${(await res.text()).slice(0, 500)}`.trim()
-      // What is not there will not be there later.
-      if (res.status < 500 && res.status !== 429) wait = undefined
+      const asked = askedToWait(res)
+      // What is not there will not be there later. GitHub also answers 403 to too many requests.
+      if (res.status < 500 && res.status !== 429 && !(res.status === 403 && asked !== undefined)) wait = undefined
+      if (wait !== undefined && asked !== undefined) wait = asked > MAX_WAIT ? undefined : Math.max(wait, asked)
+      problem = `${res.status} ${(await res.text().catch(() => "")).slice(0, 500)}`.trim()
+      if (asked !== undefined) problem += ` (asked to wait ${asked} s)`
     } catch (e) {
       problem = e
     }
