@@ -26,7 +26,7 @@ export const isUnofficialPeppol = (report: Pick<Report, "ruleSet" | "steps">): b
 
 /** Why a Peppol invoice that was just written has not been checked. */
 export const uncheckedPeppol = (problem: string): Explained =>
-  explained(problem, "peppol-rules", 'Pass a validator that has them: createValidator({ customRuleSets: await loadPeppolRules() }) with loadPeppolRules from "beleglint/peppol" downloads them from OpenPeppol, readPeppolRules reads them from your files. Or use validate: false to write the invoice without checking it. See https://beleglint.tstr.app/docs/create#peppol')
+  explained(problem, "peppol-rules", 'Pass a validator that has them: createValidator({ customRuleSets: await loadPeppolRules() }) with loadPeppolRules from "beleglint/peppol" downloads them from OpenPeppol, readPeppolRules reads them from your files. Or use validate: false to write the invoice without checking it. See https://beleglint.com/docs/create#peppol')
 
 /** What the report says about an identifier that goes on after Peppol's, like that of EHF in Norway. */
 export const noteFor = (id: string, ruleSet: Pick<RuleSet, "id">): string | undefined =>
@@ -38,7 +38,7 @@ export const hintFor = (id: string, syntax: Syntax | undefined): Explained | und
   if (isPeppolBilling(id))
     return syntax === "cii"
       ? { message: "This is a Peppol BIS Billing 3 invoice in the CII syntax. beleglint checks Peppol invoices only in UBL." }
-      : explained("This is a Peppol BIS Billing 3 invoice.", "peppol-rules", 'The rules of OpenPeppol are not part of beleglint, but it can use them: pass --peppol on the command line, or createValidator({ customRuleSets: await loadPeppolRules() }) with loadPeppolRules from "beleglint/peppol". See https://beleglint.tstr.app/docs/peppol')
+      : explained("This is a Peppol BIS Billing 3 invoice.", "peppol-rules", 'The rules of OpenPeppol are not part of beleglint, but it can use them: pass --peppol on the command line, or createValidator({ customRuleSets: await loadPeppolRules() }) with loadPeppolRules from "beleglint/peppol". See https://beleglint.com/docs/peppol')
   if (/\burn:(fdc:)?peppol\b/.test(id)) return { message: `This invoice uses the Peppol specification ${id}. Of the Peppol specifications, beleglint can check only BIS Billing 3.` }
   const xrechnung = /:xrechnung_(\d+\.\d+)/.exec(id)?.[1]
   if (xrechnung && Number.parseInt(xrechnung) >= 4)
