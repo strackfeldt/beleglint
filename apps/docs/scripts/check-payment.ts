@@ -251,7 +251,7 @@ await test("discounts for early payment", async () => {
     has(await show(xml, "de"), "Skonto 2,5\u00a0% Skonto bei Zahlung bis 15. Dezember 2026 (32,43\u00a0€)".replaceAll("\u00a0", " "))
   }
   const wrong = await show(swap(versions[2]!.xml, ["<ram:ActualDiscountAmount>32.43<", "<ram:ActualDiscountAmount>20.00<"]))
-  has(wrong, "2.5% off if paid by 15 December 2026", "The file also states a discount of €20.00, which the percentage does not give.")
+  has(wrong, "2.5% off if paid by 15 December 2026", "The file also states a discount of €20.00, which does not fit the rest.")
   hasNot(wrong, "€32.43")
 })
 
