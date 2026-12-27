@@ -454,7 +454,7 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
    * The discount of these payment terms in words, from the fields that only EXTENDED has. Marks as read what the
    * words say, and nothing else. Undefined if they cannot say how much it is and until when.
    */
-  const discountOf = (term: Element): { readonly words: string; readonly isCopy: (text: string) => boolean; readonly end?: Element } | undefined => {
+  const discountOf = (term: Element): { readonly words: string; readonly isCopy: (text: string) => boolean; readonly isEnd: boolean } | undefined => {
     const [at, ...others] = r.all(term, "ApplicableTradePaymentDiscountTerms")
     if (!at || others.length || new Set(at.children.map((c) => c.localName)).size < at.children.length) return undefined
     const [percentAt, baseAt, amountAt, periodAt, fromAt, dueAt] = [...["CalculationPercent", "BasisAmount", "ActualDiscountAmount", "BasisPeriodMeasure", "BasisDateTime"].map((name) => r.first(at, name)), r.first(term, "DueDateDateTime")]
@@ -493,11 +493,12 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     return {
       words: t.skontoUntil(short(percent), dateText(until), isPartial ? `${money(base)} ${currency}` : undefined, hasAmount ? `${money(stated)} ${currency}` : undefined, isLater ? { date: dateText(from!), days: short(days) } : undefined),
       isCopy: (text) => isExact && issued !== undefined && [skontoLine(discount, issued, payable), discountSentence(discount, issued, payable, currency)].includes(text.trim()),
-      ...(dueAt && dueDay === until ? { end: dueAt } : {}),
+      // With an amount of its own it is an instalment, and really due on that day.
+      isEnd: dueAt !== undefined && dueDay === until && !r.first(term, "PartialPaymentAmount"),
     }
   }
   const discounted = new Map(terms.map((term) => [term, discountOf(term)]))
-  const dueDates = terms.map((term) => ({ text: date(term, "DueDateDateTime"), isEnd: discounted.get(term)?.end !== undefined })).filter((d) => d.text)
+  const dueDates = terms.map((term) => ({ text: date(term, "DueDateDateTime"), isEnd: discounted.get(term)?.isEnd === true })).filter((d) => d.text)
   // The last day of a discount stands with it, and is not when the rest is due. If there is no other, it may be both.
   const due = (dueDates.some((d) => !d.isEnd) ? dueDates.filter((d) => !d.isEnd) : dueDates).map((d) => d.text).join(", ")
   const payee = other(t.payee, r.first(settlement, "PayeeTradeParty"))

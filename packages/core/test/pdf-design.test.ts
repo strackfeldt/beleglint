@@ -114,6 +114,7 @@ describe("discounts for early payment in EXTENDED", () => {
     ["the end as a date", [[START, ""], [DAYS, ""], [OPEN, END]], { terms: [SAID] }],
     ["the end as a date, and a start without days", [[DAYS, ""], [OPEN, END]], { terms: [SAID], fields: ["Date Time String: 20261222"] }],
     ["another date beside the days", [[OPEN, END.replace("20270105", "20270106")]], { terms: [SAID], due: "06.01.2027, 21.01.2027" }],
+    ["an instalment due on the last day", [[OPEN, END.replace(OPEN, `<ram:PartialPaymentAmount>500.00</ram:PartialPaymentAmount>${OPEN}`)]], { terms: [SAID], due: "05.01.2027, 21.01.2027", fields: ["Partial Payment Amount: 500.00"] }],
     ["no end", [[START, ""], [DAYS, ""]], { terms: [COPY], fields: ["Basis Amount: 1356.60", "Calculation Percent: 2.00", "Actual Discount Amount: 27.13"] }],
     ["only an amount", [[PERCENT, ""]], { terms: [COPY], fields: ["Date Time String: 20261222", "Basis Period Measure: 14 (DAY)", "Basis Amount: 1356.60", "Actual Discount Amount: 27.13"] }],
     ["a more exact percentage than the text", [[PERCENT, "<ram:CalculationPercent>2.001</ram:CalculationPercent>"], [AMOUNT, ""]], { terms: [COPY, "2,001 % Skonto bei Zahlung bis 05.01.2027"] }],
