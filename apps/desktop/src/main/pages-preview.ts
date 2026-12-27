@@ -1,5 +1,5 @@
 // The pages of an invoice that is still being written. What is missing appears as "…", and lines without an amount
-// are left out, as in the totals of the form. Nothing of this reaches a saved invoice, and nobody can take the preview
+// are left out, as in the totals of the form, and so are unfinished discounts. Nothing of this reaches a saved invoice, and nobody can take the preview
 // for one: every page is marked as a draft, and there is no invoice inside.
 import { createInvoice, InvoiceInputError, type InvoiceInput } from "beleglint/create"
 import { PdfDesignError } from "beleglint/pdf"
@@ -43,6 +43,7 @@ const xmlOf = async (draft: Draft): Promise<string | undefined> => {
     } catch (e) {
       if (!(e instanceof InvoiceInputError)) throw e
       const without = new Set<unknown>()
+      const withoutDiscounts = new Set<unknown>()
       // A field can have several issues, but is changed once.
       for (const path of new Map(e.issues.map((issue) => [formatPath(issue.path), issue.path])).values()) {
         const [group, index, field] = path
@@ -52,7 +53,8 @@ const xmlOf = async (draft: Draft): Promise<string | undefined> => {
           else if (last === "exemptionCode") set(path, undefined)
           else if (field === undefined || AMOUNTS.has(field)) without.add(index)
           else set(["lines", index!, field], field === "unit" ? newLine().unit : undefined) // The amount still counts.
-        } else if (path[1] === "electronicAddress") set(path.slice(0, 2), undefined) // The form chooses its kind before there is one.
+        } else if (group === "paymentDiscounts" && index !== undefined) withoutDiscounts.add(index)
+        else if (path[1] === "electronicAddress") set(path.slice(0, 2), undefined) // The form chooses its kind before there is one.
         else if (getAt(input, path) !== undefined) {
           // Something wrong is left out, and filled in the next round if it has to be there.
           set(path, undefined)
@@ -62,6 +64,7 @@ const xmlOf = async (draft: Draft): Promise<string | undefined> => {
       }
       const lines = (Array.isArray(input.lines) ? (input.lines as unknown[]) : []).filter((_, i) => !without.has(i))
       input = { ...input, lines: lines.length ? lines : [{ ...newLine(), name: GAP, quantity: "1", unitPrice: "0" }] }
+      if (withoutDiscounts.size) input = { ...input, paymentDiscounts: (input.paymentDiscounts as unknown[]).filter((_, i) => !withoutDiscounts.has(i)) }
     }
   }
   return undefined

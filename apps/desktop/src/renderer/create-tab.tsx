@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { FilePlusIcon, FileTextIcon, PaletteIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
-import { showDecimal } from "../shared/decimal"
+import { showDecimal, showMoney } from "../shared/decimal"
 import { change, extras, formatPath, getAt, hasRate, newDraft, newLine, withGroups, type Path } from "../shared/draft"
 import { accountNumbers, canPutBack, dropsDetails, putBack, type RemovedDetails } from "../shared/recipient"
 import type { Design, Draft, Format, InvoiceIssue, NoPdf, Preview, Syntax } from "../shared/types"
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner"
 import { type ChangeDesign, DesignView } from "./design-view"
+import { DiscountFields } from "./discounts"
 import { AreaField, DecimalField, FormContext, SelectField, TextField } from "./form"
 import { countryCodes } from "./lib/countries"
 import { today, useStored } from "./lib/hooks"
@@ -103,6 +104,10 @@ export function CreateTab({ draft, onChange, onReplace, design, onDesign }: Prop
     onChange({ ...draft, lines })
     setOutcome(undefined)
   }
+  const setDiscounts = (discounts: ReadonlyArray<unknown>) => {
+    onChange(change(draft, ["paymentDiscounts"], discounts).draft)
+    setOutcome(undefined)
+  }
   const pickPdf = async () => {
     const path = await window.api.pickPages()
     if (path) {
@@ -157,7 +162,7 @@ export function CreateTab({ draft, onChange, onReplace, design, onDesign }: Prop
 
   const lines = Array.isArray(draft.lines) ? draft.lines : []
   const currency = typeof draft.currency === "string" && /^[A-Z]{3}$/.test(draft.currency) ? draft.currency : "EUR"
-  const money = (amount: string) => new Intl.NumberFormat(locale, { style: "currency", currency }).format(amount as `${number}`)
+  const money = (amount: string) => showMoney(amount, currency, locale)
   const { totals } = preview
   const incomplete = totals && preview.lines.includes(null)
   const others = extras(draft)
@@ -324,6 +329,7 @@ export function CreateTab({ draft, onChange, onReplace, design, onDesign }: Prop
 
               <div className="grid grid-cols-2 gap-x-10">
                 <div className="flex flex-col gap-3">
+                  <DiscountFields draft={draft} due={totals?.due} money={money} onChange={setDiscounts} />
                   <AreaField path={["paymentTerms"]} label={c.paymentTerms} />
                   <AreaField path={["notes", 0]} label={c.note} />
                 </div>
@@ -518,6 +524,10 @@ function NoPdfAlert({ reason, onDraw }: { reason: NoPdf; onDraw: () => void }) {
 /** The label of the field in the form, or its path if it has none. */
 const labelOf = (path: Path, c: ReturnType<typeof useText>["t"]["create"]): string => {
   const name = path.filter((p) => typeof p === "string").slice(path[0] === "lines" ? 1 : 0).join(".")
+  if (path[0] === "paymentDiscounts" && typeof path[1] === "number") {
+    const fields: Record<string, string> = { percent: c.discountPercent, days: c.discountDays, until: c.discountUntil, ...c.discountRare }
+    return `${c.discount} ${path[1] + 1}, ${fields[String(path[2])] ?? formatPath(path)}`
+  }
   const labels: Record<string, string> = {
     category: c.vat,
     code: c.paymentCode,
