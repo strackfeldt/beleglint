@@ -125,6 +125,9 @@ const en = {
   debtor: "Debited account (IBAN)",
   terms: "Payment terms",
   skonto: (percent: string, days: string, base?: string) => `${percent} % discount${base ? ` on ${base}` : ""} for payment within ${days} days`,
+  /** `from` is the day that `days` count from, if it is not the issue date. */
+  skontoUntil: (percent: string, until: string, base?: string, amount?: string, from?: { readonly date: string; readonly days: string }) =>
+    `${percent} % discount${base ? ` on ${base}` : ""} for payment by ${until}${from ? `, ${from.days} ${from.days === "1" ? "day" : "days"} from ${from.date}` : ""}${amount ? ` (${amount})` : ""}`,
   interest: (percent: string, days: string, base?: string) => `${percent} % interest${base ? ` on ${base}` : ""} for payment after ${days} days`,
   attachments: "Supporting documents",
   other: "Further information",
@@ -251,6 +254,8 @@ const de: Labels = {
   debtor: "Belastetes Konto (IBAN)",
   terms: "Zahlungsbedingungen",
   skonto: (percent, days, base) => `${percent} % Skonto${base ? ` auf ${base}` : ""} bei Zahlung innerhalb von ${days} Tagen`,
+  skontoUntil: (percent, until, base, amount, from) =>
+    `${percent} % Skonto${base ? ` auf ${base}` : ""} bei Zahlung bis ${until}${from ? `, ${from.days} ${from.days === "1" ? "Tag" : "Tage"} ab ${from.date}` : ""}${amount ? ` (${amount})` : ""}`,
   interest: (percent, days, base) => `${percent} % Verzugszinsen${base ? ` auf ${base}` : ""} bei Zahlung nach ${days} Tagen`,
   attachments: "Anlagen",
   other: "Weitere Angaben",

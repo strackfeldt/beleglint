@@ -65,9 +65,70 @@ describe("orders and delivery notes of EXTENDED", () => {
   })
   it.each([undefined, ...LAYOUTS])("lose nothing in random invoices, with the layout %s", async (layout) => {
     for (let seed = 1; seed <= 25; seed++) {
-      const xml = await extended({ ...randomExtendedInvoice(seed), paymentDiscounts: [] })
+      const xml = await extended({ ...randomExtendedInvoice(seed), ...(seed % 3 ? { paymentDiscounts: [{ percent: 2, days: 7 }, { percent: "1.5", days: seed, baseAmount: "50.00" }].slice(0, seed % 3) } : {}) })
       expectAllShown(xml, await pagesOf(xml, layout, "en"), `invoice ${seed}`)
     }
+  })
+})
+
+describe("discounts for early payment in EXTENDED", () => {
+  const input = { ...core, issueDate: "2026-12-22", dueDate: "2027-01-21", paymentTerms: "Bitte Nummer angeben", paymentDiscounts: [{ percent: 2, days: 14 }, { percent: "1.5", until: "2027-01-12", baseAmount: "100.00" }] }
+  const write = async (more: object = {}) => (await createInvoice<"extended">({ ...input, ...more } as typeof core, { syntax: "cii", profile: "extended" })).xml
+  const viewed = (xml: string, language: "de" | "en" = "de") => {
+    const view = viewOf(parseXmlDocument(xml) as never, language)
+    const pairs = view.sections.flatMap((s) => s.groups.flat())
+    return { due: view.summary.find(([label]) => label === view.labels.due)?.[1], terms: pairs.find(([label]) => label === view.labels.terms)?.[1].split("\n") ?? [], fields: pairs.filter(([label]) => / – /.test(label)).map(([label, value]) => `${label.split(" – ").at(-1)}: ${value}`) }
+  }
+
+  it.each([undefined, ...LAYOUTS])("are said once, in words, with the layout %s", async (layout) => {
+    for (const more of [{}, { paymentDiscounts: input.paymentDiscounts.slice(0, 1) }, { seller: { ...core.seller, address: { country: "DE" } }, buyer: { ...core.buyer, address: { country: "DE" } } }]) {
+      const xml = await write(more)
+      const [both, count] = [!("paymentDiscounts" in more), (s: string, part: string) => s.split(part).length - 1]
+      for (const [language, one, two] of [["de", "2 % Skonto bei Zahlung bis 05.01.2027 (", "1,5 % Skonto auf 100,00 EUR bei Zahlung bis 12.01.2027 (1,50 EUR)"], ["en", "2 % discount for payment by 5 Jan 2027 (", "1.5 % discount on 100.00 EUR for payment by 12 Jan 2027 (1.50 EUR)"]] as const) {
+        const result = await createInvoicePdf(xml, { language, date, ...(layout ? { design: { version: 1, layout } } : {}) })
+        const shown = texts(await shownText(result.pdf)).join(" ")
+        expect(count(shown, one), shown).toBe(1)
+        expect(count(shown, two)).toBe(both ? 1 : 0)
+        expect(count(shown, language === "de" ? "Skonto" : "discount")).toBe(both ? 2 : 1)
+        expect(shown).not.toMatch(/#|early payment|Basis |Trade Payment|Date Time/)
+      }
+    }
+  })
+
+  // What the words do not say must still be there. The changes are to the first discount.
+  const [START, DAYS, BASE, PERCENT, AMOUNT] = [/<ram:BasisDateTime>[^]*?<\/ram:BasisDateTime>\s*/, /<ram:BasisPeriodMeasure[^>]*>14<\/ram:BasisPeriodMeasure>\s*/, /<ram:BasisAmount>1356.60<\/ram:BasisAmount>\s*/, /<ram:CalculationPercent>2.00<\/ram:CalculationPercent>\s*/, /<ram:ActualDiscountAmount>27.13<\/ram:ActualDiscountAmount>\s*/]
+  const TEXT = /<ram:Description>2 %[^<]*<\/ram:Description>/
+  const END = '<ram:DueDateDateTime><udt:DateTimeString format="102">20270105</udt:DateTimeString></ram:DueDateDateTime><ram:ApplicableTradePaymentDiscountTerms>'
+  const OPEN = "<ram:ApplicableTradePaymentDiscountTerms>"
+  const SAID = "2 % Skonto bei Zahlung bis 05.01.2027 (27,13 EUR)"
+  const COPY = "2 % early payment discount if paid by 2027-01-05"
+  it.each<[string, ReadonlyArray<readonly [RegExp | string, string]>, { terms: string[]; fields?: string[]; due?: string }]>([
+    ["nothing changed", [], { terms: [SAID] }],
+    ["another unit", [[DAYS, '<ram:BasisPeriodMeasure unitCode="WEE">2</ram:BasisPeriodMeasure>']], { terms: [COPY], fields: ["Date Time String: 20261222", "Basis Period Measure: 2 (WEE)", "Basis Amount: 1356.60", "Calculation Percent: 2.00", "Actual Discount Amount: 27.13"] }],
+    ["an amount that the percentage does not give", [[AMOUNT, "<ram:ActualDiscountAmount>60.00</ram:ActualDiscountAmount>"]], { terms: ["2 % Skonto bei Zahlung bis 05.01.2027"], fields: ["Actual Discount Amount: 60.00"] }],
+    ["an amount in another currency", [[AMOUNT, '<ram:ActualDiscountAmount currencyID="USD">27.13</ram:ActualDiscountAmount>']], { terms: ["2 % Skonto bei Zahlung bis 05.01.2027"], fields: ["Actual Discount Amount: 27.13 (USD)"] }],
+    ["a base in another currency", [[BASE, '<ram:BasisAmount currencyID="USD">1356.60</ram:BasisAmount>']], { terms: [COPY], fields: ["Date Time String: 20261222", "Basis Period Measure: 14 (DAY)", "Basis Amount: 1356.60 (USD)", "Calculation Percent: 2.00", "Actual Discount Amount: 27.13"] }],
+    ["another text", [[TEXT, "<ram:Description>3 % Skonto</ram:Description>"]], { terms: ["3 % Skonto", SAID] }],
+    ["days from another day", [[TEXT, ""], [START, '<ram:BasisDateTime><udt:DateTimeString format="102">20261227</udt:DateTimeString></ram:BasisDateTime>']], { terms: ["2 % Skonto bei Zahlung bis 10.01.2027, 14 Tage ab 27.12.2026 (27,13 EUR)"] }],
+    ["a start that is no day", [[START, '<ram:BasisDateTime><udt:DateTimeString format="610">202612</udt:DateTimeString></ram:BasisDateTime>']], { terms: [COPY], fields: ["Date Time String: 202612", "Basis Period Measure: 14 (DAY)", "Basis Amount: 1356.60", "Calculation Percent: 2.00", "Actual Discount Amount: 27.13"] }],
+    ["the end as a date", [[START, ""], [DAYS, ""], [OPEN, END]], { terms: [SAID] }],
+    ["the end as a date, and a start without days", [[DAYS, ""], [OPEN, END]], { terms: [SAID], fields: ["Date Time String: 20261222"] }],
+    ["another date beside the days", [[OPEN, END.replace("20270105", "20270106")]], { terms: [SAID], due: "06.01.2027, 21.01.2027" }],
+    ["no end", [[START, ""], [DAYS, ""]], { terms: [COPY], fields: ["Basis Amount: 1356.60", "Calculation Percent: 2.00", "Actual Discount Amount: 27.13"] }],
+    ["only an amount", [[PERCENT, ""]], { terms: [COPY], fields: ["Date Time String: 20261222", "Basis Period Measure: 14 (DAY)", "Basis Amount: 1356.60", "Actual Discount Amount: 27.13"] }],
+    ["a more exact percentage than the text", [[PERCENT, "<ram:CalculationPercent>2.001</ram:CalculationPercent>"], [AMOUNT, ""]], { terms: [COPY, "2,001 % Skonto bei Zahlung bis 05.01.2027"] }],
+    ["a penalty for late payment", [[OPEN, '<ram:ApplicableTradePaymentPenaltyTerms><ram:CalculationPercent>9.00</ram:CalculationPercent></ram:ApplicableTradePaymentPenaltyTerms>$&']], { terms: [SAID], fields: ["Calculation Percent: 9.00"] }],
+  ])("%s", async (_, changes, { terms, fields = [], due = "21.01.2027" }) => {
+    const xml = changes.reduce((s, [from, to]) => {
+      expect(s.search(from), String(from)).toBeGreaterThan(-1)
+      return s.replace(from, to)
+    }, await write())
+    expect(viewed(xml)).toEqual({ due, terms: [...terms, "1,5 % Skonto auf 100,00 EUR bei Zahlung bis 12.01.2027 (1,50 EUR)", "Bitte Nummer angeben"], fields })
+  })
+
+  it("have their last day as the due date only if there is no other", async () => {
+    const xml = (await write({ dueDate: undefined, paymentTerms: undefined, paymentDiscounts: input.paymentDiscounts.slice(0, 1) })).replace(OPEN, END)
+    expect(viewed(xml)).toEqual({ due: "05.01.2027", terms: [SAID], fields: [] })
   })
 })
 

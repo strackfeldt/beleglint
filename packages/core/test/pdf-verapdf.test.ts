@@ -46,7 +46,7 @@ it.skipIf(!command)(
         for (const [name, logo] of Object.entries(logos)) save(`${layout}-${name}`, await createInvoicePdf(await xml(full), { language: "de", design: { version: 1, layout, logo, accentColor: "#ffe100", footerText: "Beispiel" } }))
         for (let seed = 1; seed <= 10; seed++) save(`${layout}-random-${seed}`, await createInvoicePdf((await xml(randomInvoice(seed))).replaceAll("数量", "Menge"), { language: "en", design: { version: 1, layout } }))
       }
-      const extended = await createInvoice<"extended">({ ...full, paymentDiscounts: [{ percent: 2, days: 7 }], deliveryNoteReference: { number: "LS-1", issueDate: "2026-12-18" }, lines: full.lines.map((l) => ({ ...l, orderReference: { number: full.orderReference!, issueDate: "2026-12-01" } })) }, { syntax: "cii", profile: "extended", validate: false })
+      const extended = await createInvoice<"extended">({ ...full, paymentDiscounts: [{ percent: 2, days: 7 }, { percent: "1.5", days: 14, baseAmount: "10.00" }], deliveryNoteReference: { number: "LS-1", issueDate: "2026-12-18" }, lines: full.lines.map((l) => ({ ...l, orderReference: { number: full.orderReference!, issueDate: "2026-12-01" } })) }, { syntax: "cii", profile: "extended", validate: false })
       save("extended", await createInvoicePdf(extended.xml, { language: "de" }))
       for (const layout of ["letter", "banner"] as const) save(`extended-${layout}`, await createInvoicePdf(extended.xml, { language: "de", design: { version: 1, layout } }))
       // PDFs at the edge of the rules: whatever gets the label must have earned it.

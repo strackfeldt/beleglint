@@ -3,9 +3,10 @@
 // nothing in the XML can be missing from the pages, whatever its profile (BR-HYBRID-17).
 import { explained } from "../advice.ts"
 import { INVOICE_CODES, isCreditNote } from "../create/codes.ts"
-import { exact, format, minus } from "../create/decimal.ts"
+import { cents, exact, format, minus } from "../create/decimal.ts"
+import { addDays, discountCents, discountSentence, skontoLine } from "../create/discounts.ts"
 import type { Document, Element } from "../dom.ts"
-import { isVat as isVatCode, prepaidAmount } from "../read/values.ts"
+import { isoDate, isVat as isVatCode, prepaidAmount } from "../read/values.ts"
 import { FACTORED, WITHOUT_CLAIM } from "./claims.ts"
 import { PdfInputError } from "./errors.ts"
 import { LABELS, type Labels, type Language } from "./labels.ts"
@@ -442,7 +443,63 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
       (kind === "SKONTO" ? t.skonto : t.interest)(short(percent), days, base && `${money(base)} ${currency}`),
     )
   const terms = r.all(settlement, "SpecifiedTradePaymentTerms")
-  const due = terms.map((e) => date(e, "DueDateDateTime")).filter(Boolean).join(", ")
+  /** A day in the usual form, without reading it; undefined for any other. */
+  const dayOf = (e: Element | undefined): string | undefined => {
+    const at = r.first(e, "DateTimeString")
+    const [, year, month, day] = /^(\d{4})(\d\d)(\d\d)$/.exec((at?.getAttribute("format") ?? "102") === "102" ? (at?.textContent?.trim() ?? "") : "") ?? []
+    return year === undefined ? undefined : isoDate(`${year}-${month}-${day}`)
+  }
+  const issued = dayOf(r.first(head, "IssueDateTime"))
+  /**
+   * The discount of these payment terms in words, from the fields that only EXTENDED has. Marks as read what the
+   * words say, and nothing else. Undefined if they cannot say how much it is and until when.
+   */
+  const discountOf = (term: Element): { readonly words: string; readonly isCopy: (text: string) => boolean; readonly end?: Element } | undefined => {
+    const [at, ...others] = r.all(term, "ApplicableTradePaymentDiscountTerms")
+    if (!at || others.length || new Set(at.children.map((c) => c.localName)).size < at.children.length) return undefined
+    const [percentAt, baseAt, amountAt, periodAt, fromAt, dueAt] = [...["CalculationPercent", "BasisAmount", "ActualDiscountAmount", "BasisPeriodMeasure", "BasisDateTime"].map((name) => r.first(at, name)), r.first(term, "DueDateDateTime")]
+    const numberIn = (e: Element | undefined) => {
+      const value = e?.textContent?.trim() ?? ""
+      return value.length <= 40 ? decimal(value) : undefined
+    }
+    const isOurs = (e: Element) => [null, "", currency].includes(e.getAttribute("currencyID"))
+    const [percent, base] = [numberIn(percentAt), numberIn(baseAt)]
+    if (percent === undefined || (baseAt && (base === undefined || !isOurs(baseAt)))) return undefined
+
+    const days = periodAt?.getAttribute("unitCode") === "DAY" ? /^\d{1,4}$/.exec(numberIn(periodAt) ?? "")?.[0] : undefined
+    const from = fromAt ? dayOf(fromAt) : issued
+    if (periodAt && (days === undefined || from === undefined)) return undefined
+    const dueDay = dayOf(dueAt)
+    const until = days === undefined ? dueDay : isoDate(addDays(from!, days))
+    if (until === undefined) return undefined
+
+    const payable = numberIn(r.first(sums, "DuePayableAmount"))
+    const calculated = discountCents({ percent, baseAmount: base }, payable)
+    const stated = amountAt && isOurs(amountAt) ? numberIn(amountAt) : undefined
+    // One that the percentage does not give stays a field of its own: it contradicts the words.
+    const hasAmount = stated !== undefined && (calculated === undefined || cents(exact(stated)) === calculated)
+    const isPartial = base !== undefined && (payable === undefined || minus(exact(base), exact(payable)).units !== 0n)
+
+    const isLater = days !== undefined && fromAt !== undefined && from !== issued
+    for (const e of [percentAt, baseAt, ...(hasAmount ? [amountAt] : [])]) r.value(e)
+    if (days !== undefined) {
+      r.value(periodAt)
+      r.attribute(periodAt, "unitCode")
+      if (fromAt) date(fromAt, "DateTimeString")
+    }
+    const discount = { percent, until, baseAmount: base }
+    // createInvoice writes the same as text. It has two decimals, so it does not say more than that.
+    const isExact = [percent, base].every((value) => value === undefined || (value.split(".")[1]?.length ?? 0) <= 2)
+    return {
+      words: t.skontoUntil(short(percent), dateText(until), isPartial ? `${money(base)} ${currency}` : undefined, hasAmount ? `${money(stated)} ${currency}` : undefined, isLater ? { date: dateText(from!), days: short(days) } : undefined),
+      isCopy: (text) => isExact && issued !== undefined && [skontoLine(discount, issued, payable), discountSentence(discount, issued, payable, currency)].includes(text.trim()),
+      ...(dueAt && dueDay === until ? { end: dueAt } : {}),
+    }
+  }
+  const discounted = new Map(terms.map((term) => [term, discountOf(term)]))
+  const dueDates = terms.map((term) => ({ text: date(term, "DueDateDateTime"), isEnd: discounted.get(term)?.end !== undefined })).filter((d) => d.text)
+  // The last day of a discount stands with it, and is not when the rest is due. If there is no other, it may be both.
+  const due = (dueDates.some((d) => !d.isEnd) ? dueDates.filter((d) => !d.isEnd) : dueDates).map((d) => d.text).join(", ")
   const payee = other(t.payee, r.first(settlement, "PayeeTradeParty"))
   /** Longer texts do not have to be on the same page as the account. */
   const isShort = (s: string) => s.length <= 200 && !s.includes("\n")
@@ -487,7 +544,10 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
       [t.reference, r.texts(settlement, "PaymentReference").join("\n")],
       [t.mandate, terms.map((e) => r.text(e, "DirectDebitMandateID")).filter(Boolean).join("\n")],
       [t.creditor, r.text(settlement, "CreditorReferenceID")],
-      [t.terms, terms.map((e) => discount(r.texts(e, "Description").join("\n")).trim()).filter(Boolean).join("\n")],
+      [t.terms, terms.flatMap((e) => {
+        const [text, structured] = [r.texts(e, "Description").join("\n"), discounted.get(e)]
+        return [structured?.isCopy(text) ? "" : discount(text).trim(), structured?.words ?? ""]
+      }).filter(Boolean).join("\n")],
     ]),
   ]
 
