@@ -512,6 +512,32 @@ describe("the logo", () => {
       expect(await reject(higher)).toBe(MISSING)
     })
 
+    it("needs the steps of its pixels in their order", async () => {
+      const file = jpeg("progressive")
+      const scans: Array<readonly [from: number, to: number]> = []
+      for (let at = marker(file, 0xda); at > 0; ) {
+        const next = marker(file, 0xda, at + 2)
+        scans.push([at, Math.min(...[marker(file, 0xc4, at + 2), next, file.length - 2].filter((n) => n > 0))])
+        at = next
+      }
+      const drop = (...which: number[]) => new Uint8Array(Buffer.concat(which.reduceRight<Uint8Array[]>((parts, i) => [parts[0]!.subarray(0, scans[i]![0]), parts[0]!.subarray(scans[i]![1]), ...parts.slice(1)], [file])))
+      expect(scans).toHaveLength(10)
+      // The first scan, and those that a later one refines.
+      const refined = scans.flatMap(([at], i) => (file[at + 4 + 2 * file[at + 4]! + 3]! & 15 ? [i] : []))
+      expect(refined).toContain(0)
+      for (const i of refined) expect(await reject(drop(i))).toBe(MISSING)
+      // Without the last one, it is only less sharp.
+      expect((await embedded(drop(9))).image.dict.get("Width")).toBe(45)
+    })
+
+    it("needs the table for the average colour in a scan that says it has only other values", async () => {
+      const file = Uint8Array.from(jpeg("sequential"))
+      const scan = marker(file, 0xda)
+      file[scan + 6] = 0x30
+      file[scan + 11] = 1
+      expect(await reject(file)).toBe("design.logo is damaged: one of its tables is missing.")
+    })
+
     /** White: each block of 8 × 8 pixels has the bits 00. */
     const white = (width: number, height: number, interval: number, change: (segments: Uint8Array[]) => Uint8Array[] = (s) => s) => {
       const blocks = Math.ceil(width / 8) * Math.ceil(height / 8)
@@ -538,9 +564,9 @@ describe("the logo", () => {
     })
 
     it("is refused quickly if it has very many steps", async () => {
-      const file = jpeg("gray")
+      const file = jpeg("sequential")
       const [scan, end] = [marker(file, 0xda), marker(file, 0xd9)]
-      const many = new Uint8Array(Buffer.concat([file.subarray(0, end), ...Array<Uint8Array>(20_000).fill(file.subarray(scan, end)), file.subarray(end)]))
+      const many = new Uint8Array(Buffer.concat([file.subarray(0, end), ...Array<Uint8Array>(5_000).fill(file.subarray(scan, end)), file.subarray(end)]))
       expect(await reject(many)).toBe("design.logo is stored in more than 100 steps. Save it as a normal JPEG or as PNG.")
     })
   })

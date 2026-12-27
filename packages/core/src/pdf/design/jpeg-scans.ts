@@ -94,7 +94,8 @@ export class Scans {
   private readonly frame: Frame
   private readonly quantization = new Set<number>()
   private readonly codes = new Map<number, Codes>()
-  private readonly seen = new Set<Component>()
+  /** For each component that has begun, how many bits of each of its 64 values are still to come. -1: all of them. */
+  private readonly left = new Map<Component, Int8Array>()
   /** Of a progressive picture: a bit for each value that is not zero so far, as later scans depend on it. */
   private readonly known = new Map<Component, Uint32Array>()
   private interval = 0
@@ -150,9 +151,22 @@ export class Scans {
         if (!found && isNeeded) throw damaged("one of its tables is missing")
         return found!
       }
-      return { component, dc: codes(0, first === 0 && !refines), ac: codes(1, progressive ? first > 0 : true) }
+      return { component, dc: codes(0, progressive ? first === 0 && !refines : true), ac: codes(1, progressive ? first > 0 : true) }
     })
     if (new Set(parts.map((p) => p.component)).size !== size) throw damaged("its header has values that JPEG does not have")
+
+    for (const { component } of parts) {
+      const left = this.left.get(component) ?? new Int8Array(64).fill(-1)
+      if (progressive) {
+        // Every step goes on where the one before ended, and the average colour comes first.
+        if (first && left[0] === -1) throw missing()
+        for (let k = first; k <= last; k++) {
+          if (left[k] === -1 ? high : left[k] !== high || !high) throw missing()
+          left[k] = low
+        }
+      }
+      this.left.set(component, left)
+    }
 
     const { bytes, ends } = withoutMarkers(pixels)
     let segment = 0
@@ -249,12 +263,11 @@ export class Scans {
         for (let p = 0; p < size; p++) for (let n = parts[p]!.component.h * parts[p]!.component.v; n > 0; n--) read[p]!(0)
       }
     }
-    if (first === 0 || !progressive) for (const { component } of parts) this.seen.add(component)
   }
 
   /** A picture that ends after some steps is only less sharp, but every component has to begin. */
   finish() {
-    if (this.seen.size !== this.frame.components.length) throw missing()
+    if (this.left.size !== this.frame.components.length) throw missing()
   }
 }
 
