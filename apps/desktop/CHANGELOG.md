@@ -1,5 +1,25 @@
 # @beleglint/desktop
 
+## 0.4.0
+
+### Minor Changes
+
+- b0683cf: **Your logo and colour on ZUGFeRD PDFs.** In the Create tab, "Layout and preview" shows the pages of your invoice while you choose between a business letter and a banner in your colour, and add a logo, an accent colour and a footer text. The preview is marked as a draft and says if the invoice cannot be saved yet. The settings stay on your computer.
+  
+  **Drawn PDFs look different from before.** Without any settings, invoices from the Create tab are now a business letter with the address placed for a window envelope. PDFs of invoices from others, in the Check tab, and those that assistants create stay as they were.
+- 572301d: **Early payment discounts (Skonto).** When you write an invoice, you can add discounts for early payment, such as 2 % within 14 days. The form shows the last day, the discount and what is then left to pay. AI assistants can add discounts, too, when they create an invoice or prepare a draft.
+- 39b922c: **See when there are no rules for the date.** If beleglint has no version of the rules for the date of an invoice, it uses the latest one that had started by then, or else the earliest. The new field `ruleSet.notInForce` of the report now says so, with the date and when the rules used apply. The command line and the desktop app show it, and the answers of the server have the field. This is normal for older invoices and changes neither `valid` nor the exit code.
+
+### Patch Changes
+
+- Updated dependencies [df3e42d]
+- Updated dependencies [572301d]
+- Updated dependencies [37bd64a]
+- Updated dependencies [d23e004]
+- Updated dependencies [39b922c]
+- Updated dependencies [39b922c]
+  - beleglint@0.8.0
+
 ## 0.3.0
 
 ### Minor Changes
