@@ -1,5 +1,24 @@
 # @beleglint/server
 
+## 0.4.0
+
+### Minor Changes
+
+- 39b922c: **See when there are no rules for the date.** If beleglint has no version of the rules for the date of an invoice, it uses the latest one that had started by then, or else the earliest. The new field `ruleSet.notInForce` of the report now says so, with the date and when the rules used apply. The command line and the desktop app show it, and the answers of the server have the field. This is normal for older invoices and changes neither `valid` nor the exit code.
+- 37bd64a: **Order and delivery note per line.** `/v1/read` returns those of ZUGFeRD EXTENDED invoices in `orderReference` and `deliveryNoteReference` instead of `unmapped`.
+- 572301d: **Early payment discounts (Skonto).** `/v1/create` takes `paymentDiscounts`, and `/v1/read` returns them. `#SKONTO#` lines are no longer in the `paymentTerms` that `/v1/read` returns, but in this field.
+
+### Patch Changes
+
+- 6e57086: **A file that uses up the memory of the container no longer ends the server.** When the container reached its memory limit, the system could end the server, most often in the seconds after a start, or refuse small invoices of others at the same time. Now the server ends the worker with that file shortly before, and only its request fails, with `limit-exceeded`. Keep a restart policy all the same.
+- Updated dependencies [df3e42d]
+- Updated dependencies [572301d]
+- Updated dependencies [37bd64a]
+- Updated dependencies [d23e004]
+- Updated dependencies [39b922c]
+- Updated dependencies [39b922c]
+  - beleglint@0.8.0
+
 ## 0.3.0
 
 ### Minor Changes
