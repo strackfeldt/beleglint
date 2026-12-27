@@ -11,7 +11,7 @@ import { preview } from "./preview.ts"
 import { saveAs } from "./save.ts"
 import { createUpdates } from "./updates.ts"
 
-const WEBSITE = "https://beleglint.tstr.app/"
+const WEBSITE = "https://beleglint.com/"
 
 let window: BrowserWindow | undefined
 let offered: Draft | null = null

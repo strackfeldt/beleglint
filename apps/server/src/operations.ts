@@ -19,7 +19,7 @@ const validator = createValidator({ customRuleSets: (workerData as WorkerData | 
 
 /** What beleglint advises is for programmers: its options and functions. This is what users of the server can do. */
 const advice: Readonly<Record<Advice["code"], string>> = {
-  "peppol-rules": " This server has no rules for it. Whoever runs it can add them with the setting BELEGLINT_PEPPOL_RULES: https://beleglint.tstr.app/docs/server#peppol",
+  "peppol-rules": " This server has no rules for it. Whoever runs it can add them with the setting BELEGLINT_PEPPOL_RULES: https://beleglint.com/docs/server#peppol",
   "raise-max-tags": "",
   "own-pdf": " Use /v1/embed with a PDF of your own.",
   "other-fonts": " Use /v1/embed with a PDF of your own.",

@@ -36,7 +36,7 @@ Exit codes:
   0  ${one}
   2  Wrong usage, or a file could not be read or written
 
-Documentation: https://beleglint.tstr.app/docs/cli
+Documentation: https://beleglint.com/docs/cli
 `
 
 /** What a command has to say, printed as text or with --json as one object. */
@@ -262,7 +262,7 @@ Options:
 ${peppolHelp}${pdfHelp}${sharedHelp}${exitCodes(`The invoice was created
   1  The input has problems, the rules reject the invoice, or no correct PDF
      can be made`)}
-Fields: https://beleglint.tstr.app/docs/create
+Fields: https://beleglint.com/docs/create
 `,
   options: { syntax: { type: "string" }, profile: { type: "string" }, ...peppolOptions, ...pdfOptions },
   check: (values) => formatError("syntax", values) ?? profileError("syntax", values),
