@@ -1,9 +1,9 @@
 // How the pages of the user's own invoices look: the preview of a draft, the settings, and where they apply.
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readdir, readFile, rm, truncate, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { readInvoice } from "beleglint/read"
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { LOGO } from "../../../packages/core/test/helpers/images.ts"
 import { minimal } from "../../../packages/core/test/helpers/invoices.ts"
 import { shownText } from "../../../packages/core/test/helpers/pdf.ts"
@@ -29,25 +29,43 @@ beforeAll(async () => void (dir = await mkdtemp(join(tmpdir(), "beleglint-design
 afterAll(() => rm(dir, { recursive: true }))
 
 describe("the preview", () => {
-  it("has the pages that are saved", async () => {
-    vi.useFakeTimers({ now: new Date("2026-12-27T12:00:00Z"), toFake: ["Date"] })
+  it("has the pages that are saved, marked as a draft and without the invoice", async () => {
     const design = { ...letter, logo, accentColor: "#1f5c46", footerText: "Example" }
     const preview = drawn(await work.previewPages(draft, "de", design))
     const saved = await work.createPdf(draft, { language: "de", design })
-    vi.useRealTimers()
-    expect(preview.hasGaps).toBe(false)
+    expect(preview.isFinished).toBe(true)
     if (saved.status !== "written") throw new Error(saved.status)
-    expect(await textOf(preview.pdf)).toEqual(await textOf(saved.pdf))
+    expect(await textOf(preview.pdf)).toEqual(["Entwurf", ...(await textOf(saved.pdf))])
+    expect(await work.validate(preview.pdf, {})).toMatchObject({ ok: false })
+  })
+
+  it("says that an invoice is unfinished whenever it could not be saved", async () => {
+    const { buyerReference: _, ...withoutReference } = draft
+    const { payment: __, ...withoutPayment } = draft
+    const unfinished: ReadonlyArray<Draft> = [
+      withoutReference,
+      withoutPayment,
+      { ...draft, seller: { ...minimal.seller, contact: undefined } },
+      { ...draft, lines: [...minimal.lines, { unit: "C62", vat: { category: "S", rate: "19" } }] },
+      { ...draft, lines: [...minimal.lines, { ...minimal.lines[0], description: " " }] },
+    ]
+    for (const d of [draft, ...unfinished]) {
+      const { isFinished, pdf } = drawn(await work.previewPages(d, "en", letter))
+      const saved = await work.createPdf(d, { language: "en", design: letter })
+      expect(isFinished).toBe(saved.status === "written")
+      expect(isFinished).toBe(d === draft)
+      expect((await textOf(pdf))[0]).toBe("Draft")
+    }
   })
 
   it("shows gaps in a new invoice, and leaves out lines without an amount", async () => {
     const preview = drawn(await work.previewPages(fresh, "en", letter))
-    expect(preview.hasGaps).toBe(true)
+    expect(preview.isFinished).toBe(false)
     expect((await textOf(preview.pdf)).join(" ")).toContain("Invoice …")
 
     const lines = [...(draft.lines as unknown[]), { name: "Unfinished", unit: "C62", vat: { category: "S", rate: "19" } }]
     const partly = drawn(await work.previewPages({ ...draft, lines }, "en", letter))
-    expect(partly.hasGaps).toBe(true)
+    expect(partly.isFinished).toBe(false)
     const texts = (await textOf(partly.pdf)).join(" ")
     expect(texts).toContain(minimal.lines[0]!.name)
     expect(texts).not.toContain("Unfinished")
@@ -88,45 +106,76 @@ describe("the preview", () => {
 })
 
 describe("a logo", () => {
+  const checkLogo = (logo: string) => work.checkDesign({ ...letter, logo })
+
+  it("is not read if it is too large", async () => {
+    const path = join(dir, "large.png")
+    await writeFile(path, LOGO)
+    await truncate(path, 5 * 1024 * 1024)
+    expect((await readLogo(path)).length).toBeGreaterThan(5 * 1024 * 1024)
+    await truncate(path, 5 * 1024 * 1024 + 1)
+    await expect(readLogo(path)).rejects.toThrow("larger than 5 MB")
+  })
+
   it("is taken as PNG or JPEG", async () => {
-    expect(await work.checkLogo(logo)).toBeUndefined()
-    expect(await work.checkLogo(await readLogo(join(import.meta.dirname, "../../../packages/core/test/fixtures/logo/cmyk.jpg")))).toBeUndefined()
+    expect(await checkLogo(logo)).toBeUndefined()
+    expect(await checkLogo(await readLogo(join(import.meta.dirname, "../../../packages/core/test/fixtures/logo/cmyk.jpg")))).toBeUndefined()
   })
 
   it("is refused if it is something else or damaged", async () => {
     const path = join(dir, "logo.png")
     await writeFile(path, "no picture")
-    expect(await work.checkLogo(await readLogo(path))).toMatchObject({ status: "design", setting: "logo" })
+    expect(await checkLogo(await readLogo(path))).toMatchObject({ status: "design", setting: "logo" })
     await writeFile(path, LOGO.slice(0, -30))
-    expect(await work.checkLogo(await readLogo(path))).toMatchObject({ status: "design", setting: "logo" })
+    expect(await checkLogo(await readLogo(path))).toMatchObject({ status: "design", setting: "logo" })
     await expect(readLogo(join(dir, "logo.svg"))).rejects.toThrow(".png or .jpg")
   })
 })
 
 describe("the settings", () => {
+  const isUsable = async (design: Design) => (await work.checkDesign(design))?.status !== "design"
+
   it("are a letter without logo and colour until they are changed, and survive a restart", async () => {
     const file = join(dir, "kept", "design.json")
-    const store = createDesignStore(file)
-    expect(store.get()).toEqual(letter)
+    const store = createDesignStore(file, isUsable)
+    expect(await store.get()).toEqual(letter)
     const design: Design = { version: 1, layout: "banner", logo, accentColor: "#1f5c46", footerText: "Example" }
     store.set(letter)
     store.set(design)
+    expect(await store.get()).toEqual(design)
     store.flush()
-    expect(createDesignStore(file).get()).toEqual(design)
+    expect(await createDesignStore(file, isUsable).get()).toEqual(design)
     expect(await readdir(join(dir, "kept"))).toEqual(["design.json"])
   })
 
-  it("start afresh if the file is damaged or from a newer version", async () => {
+  const good = { version: 1, layout: "banner", logo, accentColor: "#1f5c46", footerText: "Example" }
+  it.each<[string, unknown, unknown]>([
+    ["no JSON", "{", letter],
+    ["no settings", "null", letter],
+    ["a newer version", { ...good, version: 2 }, letter],
+    ["another layout", { ...good, layout: "other" }, { ...good, layout: "letter" }],
+    ["an empty logo", { ...good, logo: "" }, { ...good, logo: undefined }],
+    ["a damaged logo", { ...good, logo: logo.slice(0, -60) }, { ...good, logo: undefined }],
+    ["a logo of another kind", { ...good, logo: null }, { ...good, logo: undefined }],
+    ["a colour that is none", { ...good, accentColor: "red" }, { ...good, accentColor: undefined }],
+    ["a list of colours", { ...good, accentColor: ["#112233"] }, { ...good, accentColor: undefined }],
+    ["a footer that cannot be shown", { ...good, footerText: "🙂" }, { ...good, footerText: undefined }],
+    ["two that are wrong", { ...good, logo: "", footerText: 5 }, { ...good, logo: undefined, footerText: undefined }],
+    ["one that nobody knows", { ...good, extra: true }, good],
+  ])("keep what can be used of a file with %s, and leave the file alone", async (_, content, expected) => {
     const file = join(dir, "damaged.json")
-    for (const content of ["{", '{"version":2,"layout":"letter"}', '{"version":1,"layout":"other"}', '{"version":1,"layout":"letter","accentColor":"red"}', '{"version":1,"layout":"letter","extra":true}', "null"]) {
-      await writeFile(file, content)
-      expect(createDesignStore(file).get()).toEqual(letter)
-      expect(await readFile(file, "utf8")).toBe(content)
-    }
+    const written = typeof content === "string" ? content : JSON.stringify(content)
+    await writeFile(file, written)
+    const design = await createDesignStore(file, isUsable).get()
+    expect(design).toEqual(JSON.parse(JSON.stringify(expected)))
+    expect(await work.createPdf(draft, { language: "de", design })).toMatchObject({ status: "written" })
+    expect(await readFile(file, "utf8")).toBe(written)
   })
 
-  it("refuse what is not a design", () => {
-    expect(() => createDesignStore(join(dir, "never.json")).set({ layout: "letter" })).toThrow()
+  it("are kept if they could not be checked", async () => {
+    const file = join(dir, "unchecked.json")
+    await writeFile(file, JSON.stringify(good))
+    expect(await createDesignStore(file, async () => true).get()).toEqual(good)
   })
 })
 

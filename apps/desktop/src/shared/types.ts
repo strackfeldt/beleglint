@@ -50,9 +50,9 @@ export interface BadDesign {
 }
 export type LogoResult = { readonly status: "picked"; readonly logo: string } | { readonly status: "cancelled" } | BadDesign | Failed
 
-/** The pages of a draft as they would be saved. Nothing is checked. */
+/** The pages of a draft as they would be saved, marked as a draft. */
 export type PagesPreview =
-  | { readonly status: "drawn"; readonly pdf: Uint8Array; /** Required details are missing, which the pages show as "…". */ readonly hasGaps: boolean }
+  | { readonly status: "drawn"; readonly pdf: Uint8Array; /** Whether the invoice can be saved like this. If not, the pages may lack details and whole lines. */ readonly isFinished: boolean }
   /** So much is missing or wrong that there are no pages. */
   | { readonly status: "incomplete" }
   | { readonly status: "refused"; readonly refusal: Refusal }

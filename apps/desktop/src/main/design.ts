@@ -6,29 +6,32 @@ import type { Design } from "../shared/types.ts"
 /** For someone who has never opened the settings. */
 const DEFAULT: Design = { version: 1, layout: "letter" }
 
-const isText = (value: unknown) => value === undefined || typeof value === "string"
-const SETTINGS = new Set(["version", "layout", "logo", "accentColor", "footerText"])
-/** Only the shape. Whether a logo or a text can be drawn turns out when it is. */
-const isDesign = (d: unknown): d is Design => {
-  if (typeof d !== "object" || d === null) return false
-  // The engine refuses settings it does not know, so with one of them no invoice could be drawn.
-  if (!Object.keys(d).every((key) => SETTINGS.has(key))) return false
-  const { version, layout, logo, accentColor, footerText } = d as Record<string, unknown>
-  return version === 1 && (layout === "letter" || layout === "banner") && isText(logo) && isText(footerText) && (accentColor === undefined || /^#[\da-f]{6}$/i.test(String(accentColor)))
-}
+/** Whether invoices can be drawn with it. */
+type Check = (design: Design) => Promise<boolean>
 
-const load = (file: string): Design => {
+/** What the file says, as far as it can be used: with a damaged logo in it, no invoice could be drawn. */
+const load = async (file: string, isUsable: Check): Promise<Design> => {
+  let saved: { readonly [setting: string]: unknown }
   try {
-    const saved: unknown = JSON.parse(readFileSync(file, "utf8"))
-    if (isDesign(saved)) return saved
+    saved = JSON.parse(readFileSync(file, "utf8")) as typeof saved
   } catch {
-    // not changed yet, or the file is damaged
+    return DEFAULT // not changed yet, or the file is damaged
   }
-  return DEFAULT
+  if (saved?.version !== 1) return DEFAULT
+  const found = (["layout", "logo", "accentColor", "footerText"] as const).filter((setting) => saved[setting] !== undefined)
+  const all = { ...DEFAULT, ...Object.fromEntries(found.map((setting) => [setting, saved[setting]])) } as Design
+  if (await isUsable(all)) return all
+  let design = DEFAULT
+  for (const setting of found) {
+    const next = { ...design, [setting]: saved[setting] } as Design
+    if (await isUsable(next)) design = next
+  }
+  return design
 }
 
-export const createDesignStore = (file: string) => {
-  let design = load(file)
+export const createDesignStore = (file: string, isUsable: Check) => {
+  let design: Design | undefined
+  let loading: Promise<Design> | undefined
   let timer: NodeJS.Timeout | undefined
   const flush = () => {
     if (!timer) return
@@ -44,10 +47,13 @@ export const createDesignStore = (file: string) => {
     }
   }
   return {
-    get: () => design,
+    get: async (): Promise<Design> => {
+      loading ??= load(file, isUsable)
+      const loaded = await loading
+      return (design ??= loaded)
+    },
     /** Typing and choosing a colour change it many times a second, so it is written once that pauses. */
-    set: (next: unknown) => {
-      if (!isDesign(next)) throw new Error("These are not settings for the pages.")
+    set: (next: Design) => {
       design = next
       timer ??= setTimeout(flush, 500)
     },

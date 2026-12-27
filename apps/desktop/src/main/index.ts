@@ -55,7 +55,11 @@ const mcp = createMcp(
   (state) => send("mcp", state),
 )
 
-const designs = createDesignStore(join(app.getPath("userData"), "design.json"))
+const designs = createDesignStore(join(app.getPath("userData"), "design.json"), async (design) => {
+  // If the check itself fails, the settings may still be fine.
+  const problem = await engine.checkDesign(design).catch(() => undefined)
+  return problem?.status !== "design"
+})
 
 const updates = createUpdates((update) => send("update", update))
 
@@ -100,7 +104,7 @@ const pickLogo = async (): Promise<LogoResult> => {
   if (!filePaths[0]) return { status: "cancelled" }
   try {
     const logo = await readLogo(filePaths[0])
-    return (await engine.checkLogo(logo)) ?? { status: "picked", logo }
+    return (await engine.checkDesign({ version: 1, layout: "letter", logo })) ?? { status: "picked", logo }
   } catch (e) {
     return failed(e as Error)
   }

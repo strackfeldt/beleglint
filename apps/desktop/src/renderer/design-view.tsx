@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { createLatest } from "./lib/latest"
 import { refusalText, useText } from "./lib/text"
 
 /** Changes the settings as they are by then: a logo arrives after others may have been changed. */
@@ -27,51 +28,89 @@ const withSetting = (design: Design, setting: "logo" | "accentColor" | "footerTe
   return value ? { ...rest, [setting]: value } : rest
 }
 
-/** Draws again after every change, but one at a time: what comes in between is skipped. */
-const usePages = (draft: Draft, language: Locale, design: Design) => {
-  const [pages, setPages] = useState<PagesPreview>()
-  const wanted = useRef<() => Promise<PagesPreview>>(undefined)
-  const busy = useRef(false)
-  const open = useRef(true)
-  useEffect(() => {
-    open.current = true
-    return () => void (open.current = false)
-  }, [])
-  useEffect(() => {
-    wanted.current = () => window.api.previewPages(draft, language, design)
-    const run = async () => {
-      if (busy.current) return
-      busy.current = true
-      while (wanted.current && open.current) {
-        const draw = wanted.current
-        wanted.current = undefined
-        const next = await draw().catch((e: Error): PagesPreview => ({ status: "failed", message: e.message }))
-        if (open.current) setPages(next)
-      }
-      busy.current = false
-    }
-    const timer = setTimeout(() => void run(), 150)
-    return () => clearTimeout(timer)
-  }, [draft, language, design])
-  return pages
+interface Frame {
+  readonly url: string
+  readonly isReady: boolean
 }
+/** The pages on the screen, and what is said about them. */
+interface Shown {
+  readonly isFinished: boolean
+}
+
+/** The pages as they are now. A new viewer loads behind the one that is shown, because loading looks like flickering. */
+const usePages = (draft: Draft, language: Locale, design: Design, atFooter: boolean) => {
+  const [frames, setFrames] = useState<ReadonlyArray<Frame>>([])
+  const [shown, setShown] = useState<Shown>()
+  /** Why there are no newer pages. The last ones stay while there is something to correct. */
+  const [problem, setProblem] = useState<Exclude<PagesPreview, { status: "drawn" }>>()
+  const box = useRef<HTMLDivElement>(null)
+  const loaded = useRef<() => void>(undefined)
+  const latest = useRef<ReturnType<typeof createLatest<Job, PagesPreview>>>(undefined)
+
+  useEffect(() => {
+    const urls = new Set<string>()
+    const keep = (kept: ReadonlyArray<Frame>) => {
+      for (const url of urls) if (!kept.some((f) => f.url === url)) urls.delete(url) && URL.revokeObjectURL(url.split("#")[0]!)
+      setFrames(kept)
+    }
+    let ready: ReadonlyArray<Frame> = []
+    let next = ""
+    latest.current = createLatest<Job, PagesPreview>({
+      draw: ({ draft, language, design }) => window.api.previewPages(draft, language, design).catch((e: Error) => ({ status: "failed", message: e.message })),
+      load: async (result, { atFooter }) => {
+        if (result.status !== "drawn") return
+        const blob = URL.createObjectURL(new Blob([result.pdf as Uint8Array<ArrayBuffer>], { type: "application/pdf" }))
+        next = `${blob}#toolbar=0&navpanes=0&view=FitH${atFooter && box.current ? `,${endOfPage(box.current)}` : ""}`
+        urls.add(next)
+        await new Promise<void>((resolve) => {
+          loaded.current = () => setTimeout(resolve, PAINTED_MS)
+          setTimeout(resolve, GIVE_UP_MS)
+          keep([...ready, { url: next, isReady: false }])
+        })
+      },
+      show: (result) => {
+        if (result.status !== "drawn") return setProblem(result)
+        ready = [{ url: next, isReady: true }]
+        keep(ready)
+        setShown(result)
+        setProblem(undefined)
+      },
+    })
+    return () => {
+      latest.current?.close()
+      keep([])
+    }
+  }, [])
+  // Where the viewer opens is no reason to draw again.
+  const footer = useRef(atFooter)
+  footer.current = atFooter
+  useEffect(() => latest.current?.want({ draft, language, design, atFooter: footer.current }), [draft, language, design])
+  return { frames, shown, problem, box, onLoad: () => loaded.current?.() }
+}
+interface Job {
+  readonly draft: Draft
+  readonly language: Locale
+  readonly design: Design
+  readonly atFooter: boolean
+}
+/** The viewer says that it has loaded before the pages can be seen. */
+const PAINTED_MS = 250
+/** Later ones must not wait for a viewer that says nothing. */
+const GIVE_UP_MS = 5000
+/** How far down the viewer has to start to show the end of the first page (A4, in pixels at full size), which is as wide as the viewer. */
+const endOfPage = ({ clientWidth, clientHeight }: HTMLElement) => Math.max(0, Math.round(1123 - (clientHeight * 794) / clientWidth))
 
 export function DesignView({ draft, language, design, onChange, isColorWrong }: Props) {
   const { t, locale } = useText()
   const d = t.design
-  const pages = usePages(draft, language, design)
-  /** The last pages stay while there is something to correct. */
-  const [drawn, setDrawn] = useState<Extract<PagesPreview, { status: "drawn" }>>()
-  useEffect(() => {
-    if (pages?.status === "drawn") setDrawn(pages)
-  }, [pages])
   /** The footer is below what the viewer shows at first, so it opens there after a change of it. */
   const [atFooter, setAtFooter] = useState(false)
   const change = (next: Parameters<ChangeDesign>[0], isFooter = false) => {
     setAtFooter(isFooter)
     onChange(next)
   }
-  const wrong = pages?.status === "design" ? pages.setting : undefined
+  const { frames, shown, problem, box, onLoad } = usePages(draft, language, design, atFooter)
+  const wrong = problem?.status === "design" ? problem.setting : undefined
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -100,54 +139,28 @@ export function DesignView({ draft, language, design, onChange, isColorWrong }: 
       </section>
       <section aria-label={d.preview} className="flex min-w-0 flex-1 flex-col bg-muted">
         <div role="status" className="shrink-0 text-muted-foreground empty:hidden *:border-b *:bg-background *:px-4 *:py-2">
-          {pages?.status === "drawn" && pages.hasGaps && <p>{d.gaps}</p>}
-          {pages?.status === "incomplete" && <p>{d.incomplete}</p>}
-          {pages?.status === "refused" && <p>{refusalText(pages.refusal, locale)}</p>}
-          {pages?.status === "failed" && <p>{d.failed} {pages.message}</p>}
+          {shown && !shown.isFinished && <p>{d.unfinished}</p>}
+          {problem?.status === "incomplete" && <p>{d.incomplete}</p>}
+          {problem?.status === "refused" && <p>{refusalText(problem.refusal, locale)}</p>}
+          {problem?.status === "failed" && <p>{d.failed} {problem.message}</p>}
         </div>
-        <Pages pdf={drawn?.pdf} title={d.preview} atFooter={atFooter} />
+        <div ref={box} className="relative min-h-0 flex-1">
+          {frames.map(({ url, isReady }) => (
+            <iframe
+              key={url}
+              src={url}
+              title={d.preview}
+              aria-hidden={!isReady}
+              tabIndex={isReady ? 0 : -1}
+              className={`absolute inset-0 size-full border-0 ${isReady ? "" : "-z-10 opacity-0"}`}
+              onLoad={isReady ? undefined : onLoad}
+            />
+          ))}
+        </div>
       </section>
     </div>
   )
 }
-
-/**
- * The PDF viewer of the browser. A new one loads behind the one that is shown, because loading looks like flickering.
- */
-function Pages({ pdf, title, atFooter }: { pdf: Uint8Array | undefined; title: string; atFooter: boolean }) {
-  const box = useRef<HTMLDivElement>(null)
-  const isAtFooter = useRef(atFooter)
-  isAtFooter.current = atFooter
-  const [frames, setFrames] = useState<ReadonlyArray<{ readonly url: string; readonly isReady: boolean }>>([])
-  useEffect(() => {
-    if (!pdf) return
-    const blob = URL.createObjectURL(new Blob([pdf as Uint8Array<ArrayBuffer>], { type: "application/pdf" }))
-    const url = `${blob}#toolbar=0&navpanes=0&view=FitH${isAtFooter.current && box.current ? `,${endOfPage(box.current)}` : ""}`
-    // At most two: the one that is shown, and the newest.
-    setFrames((all) => [...all.filter((f) => f.isReady).slice(-1), { url, isReady: false }])
-    return () => URL.revokeObjectURL(blob)
-  }, [pdf])
-  const show = (url: string) => setTimeout(() => setFrames((all) => (all.some((f) => f.url === url) ? [{ url, isReady: true }] : all)), PAINTED_MS)
-  return (
-    <div ref={box} className="relative min-h-0 flex-1">
-      {frames.map(({ url, isReady }) => (
-        <iframe
-          key={url}
-          src={url}
-          title={title}
-          aria-hidden={!isReady}
-          tabIndex={isReady ? 0 : -1}
-          className={`absolute inset-0 size-full border-0 ${isReady ? "" : "-z-10 opacity-0"}`}
-          onLoad={() => show(url)}
-        />
-      ))}
-    </div>
-  )
-}
-/** The viewer says that it has loaded before the pages can be seen. */
-const PAINTED_MS = 250
-/** How far down the viewer has to start to show the end of the first page (A4, in pixels at full size), which is as wide as the viewer. */
-const endOfPage = ({ clientWidth, clientHeight }: HTMLElement) => Math.max(0, Math.round(1123 - (clientHeight * 794) / clientWidth))
 
 function Layouts({ value, onChange }: { value: Design["layout"]; onChange: (layout: Design["layout"]) => void }) {
   const d = useText().t.design

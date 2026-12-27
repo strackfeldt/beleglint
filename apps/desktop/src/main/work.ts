@@ -2,8 +2,8 @@
 import { createValidator, InputError, NoMatchingRuleSet, RuleSetNotFound, type RuleSet, type ValidateOptions } from "beleglint"
 import { createInvoice, InvoiceInputError, InvoiceRejectedError, type InvoiceInput, type Profile } from "beleglint/create"
 import { PdfDesignError } from "beleglint/pdf"
-import type { BadDesign, CheckError, CheckResult, CreateResult, Draft, NoPdf, PreparedPdf, Rejected, Syntax, WrittenPdf } from "../shared/types.ts"
-import { badDesign, checkLogo, previewPages } from "./pages-preview.ts"
+import type { BadDesign, CheckError, CheckResult, CreateResult, Design, Draft, NoPdf, PreparedPdf, Rejected, Syntax, WrittenPdf } from "../shared/types.ts"
+import { badDesign, checkDesign, createPagesPreview } from "./pages-preview.ts"
 import { preparePdf, writePdf, type PageSource } from "./pdf.ts"
 
 const validator = createValidator()
@@ -34,10 +34,12 @@ const create = async (draft: Draft, syntax: Syntax, profile: Profile = "xrechnun
 
 const failed = (e: unknown) => ({ status: "failed" as const, message: e instanceof Error ? e.message : String(e) })
 
+const previewPages = createPagesPreview((draft) => create(draft, "cii"))
+
 export const work = {
   validate,
   previewPages: (...args: Parameters<typeof previewPages>) => previewPages(...args).catch(failed),
-  checkLogo: (logo: string) => checkLogo(logo).catch(failed),
+  checkDesign: (design: Design) => checkDesign(design).catch(failed),
   create,
   /** The invoice of a draft as a ZUGFeRD PDF. The rules have accepted it before a page is drawn. */
   createPdf: async (draft: Draft, pages: PageSource): Promise<(WrittenPdf & Pick<Rejected, "issues">) | Exclude<CreateResult, { status: "created" }> | NoPdf | BadDesign> => {

@@ -1,11 +1,12 @@
 // The pages of an invoice that is still being written. What is missing appears as "…", and lines without an amount
-// are left out, as in the totals of the form. Nothing of this reaches a saved invoice.
+// are left out, as in the totals of the form. Nothing of this reaches a saved invoice, and nobody can take the preview
+// for one: every page is marked as a draft, and there is no invoice inside.
 import { createInvoice, InvoiceInputError, type InvoiceInput } from "beleglint/create"
 import { PdfDesignError } from "beleglint/pdf"
+import { drawPdf } from "@beleglint/docs/src/components/viewer/pdf.ts"
 import type { Locale } from "../shared/decimal.ts"
-import { formatPath, getAt, newLine, type Path, put } from "../shared/draft.ts"
-import type { BadDesign, Design, Draft, PagesPreview } from "../shared/types.ts"
-import { writePdf } from "./pdf.ts"
+import { formatPath, getAt, newLine, type Path, put, withGroups } from "../shared/draft.ts"
+import type { BadDesign, CreateResult, Design, Draft, Failed, PagesPreview } from "../shared/types.ts"
 
 const GAP = "…"
 /** One change can lead to the next, but not often. */
@@ -31,18 +32,16 @@ const filler = (field: string | number | undefined): unknown => (DATES.has(field
 const AMOUNTS = new Set<unknown>(["quantity", "unitPrice", "grossPrice", "priceDiscount", "priceBaseQuantity", "vat", "allowances", "charges"])
 
 /** The XML of the draft with its gaps filled, or undefined if that does not work. */
-const xmlOf = async (draft: Draft): Promise<{ readonly xml: string; readonly hasGaps: boolean } | undefined> => {
+const xmlOf = async (draft: Draft): Promise<string | undefined> => {
   let input = draft
-  let hasGaps = false
   const removed = new Set<string>()
   const set = (path: Path, value: unknown) => void (input = put(input, path, value, true) as Draft)
   for (let round = 0; round < MAX_ROUNDS; round++) {
     try {
       const { xml } = await createInvoice(input as unknown as InvoiceInput, { syntax: "cii", profile: "en16931", validate: false })
-      return { xml, hasGaps }
+      return xml
     } catch (e) {
       if (!(e instanceof InvoiceInputError)) throw e
-      hasGaps = true
       const without = new Set<unknown>()
       // A field can have several issues, but is changed once.
       for (const path of new Map(e.issues.map((issue) => [formatPath(issue.path), issue.path])).values()) {
@@ -68,21 +67,32 @@ const xmlOf = async (draft: Draft): Promise<{ readonly xml: string; readonly has
   return undefined
 }
 
-export const previewPages = async (draft: Draft, language: Locale, design: Design): Promise<PagesPreview> => {
-  const invoice = await xmlOf(draft)
-  if (!invoice) return { status: "incomplete" }
+const draw = async (xml: string | undefined, language: Locale, design: Design): Promise<{ readonly pdf: Uint8Array } | Exclude<PagesPreview, { status: "drawn" }>> => {
+  if (xml === undefined) return { status: "incomplete" }
   try {
-    const written = await writePdf(invoice.xml, { language, design })
-    if (written.status === "written") return { status: "drawn", pdf: written.pdf, hasGaps: invoice.hasGaps }
-    return written.status === "refused" ? written : { status: "failed", message: written.message }
+    const drawn = await drawPdf(xml, language, undefined, { design, isDraft: true })
+    return "refusal" in drawn ? { status: "refused", refusal: drawn.refusal } : drawn
   } catch (e) {
     if (e instanceof PdfDesignError) return badDesign(e)
     throw e
   }
 }
 
-/** What is wrong with a logo, if anything. */
-export const checkLogo = async (logo: string) => {
-  const result = await previewPages({}, "en", { version: 1, layout: "letter", logo })
-  return result.status === "design" || result.status === "failed" ? result : undefined
+/** What is wrong with the settings, if anything. */
+export const checkDesign = async (design: Design): Promise<BadDesign | Failed | undefined> => {
+  const result = await draw(await xmlOf({}), "en", design)
+  return "status" in result && (result.status === "design" || result.status === "failed") ? result : undefined
+}
+
+/** `create` is what happens when the invoice is saved: only that tells whether it could be. */
+export const createPagesPreview = (create: (draft: Draft) => Promise<CreateResult>) => {
+  /** While the settings change, the invoice stays the same. */
+  let last: { readonly draft: string; readonly xml: string | undefined; readonly isFinished: boolean } | undefined
+  return async (draft: Draft, language: Locale, design: Design): Promise<PagesPreview> => {
+    const key = JSON.stringify(draft)
+    if (last?.draft !== key) last = { draft: key, xml: await xmlOf(draft), isFinished: (await create(withGroups(draft))).status === "created" }
+    const { xml, isFinished } = last
+    const drawn = await draw(xml, language, design)
+    return "status" in drawn ? drawn : { status: "drawn", pdf: drawn.pdf, isFinished }
+  }
 }

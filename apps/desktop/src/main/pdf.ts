@@ -15,7 +15,7 @@ export type PageSource = { readonly language: "de" | "en"; readonly design?: Pdf
 /** The invoice must be CII and follow the rules; that is for the caller to check. Throws a `PdfDesignError` if the design cannot be used. */
 export const writePdf = async (xml: Uint8Array | string, pages: PageSource, specificationId?: string): Promise<WrittenPdf | NoPdf> => {
   if ("language" in pages) {
-    const drawn = await drawPdf(xml, pages.language, specificationId, pages.design)
+    const drawn = await drawPdf(xml, pages.language, specificationId, { design: pages.design })
     return "refusal" in drawn ? { status: "refused", refusal: drawn.refusal } : { status: "written", pdf: drawn.pdf, changes: [], warnings: [] }
   }
   try {

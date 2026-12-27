@@ -7,7 +7,7 @@ Check and create e-invoices on your own computer. Built with Electron, React and
   converting it from UBL changes something, the app says so first.
 - **Create:** fill in an XRechnung. It is only saved once it passes the official rules, as XML or as a ZUGFeRD PDF. The
   pages of the PDF are drawn, or come from a PDF of your own. Drawn pages have one of two layouts, with your logo, accent
-  colour and footer text and a preview. These settings are kept in `design.json` in the data folder of the app.
+  colour and footer text and a preview, which is marked as a draft and has no invoice inside. These settings are kept in `design.json` in the data folder of the app.
 - **Assistants:** a local MCP server, off until you turn it on.
 
 ## Install
