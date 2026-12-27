@@ -62,10 +62,17 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
     if (working === 0 || closed) return
     if (!ending && isShort!()) {
       // One without a job can also be the largest, after a large file. Then no request is lost.
-      const [[worker, end]] = [...processes].sort(([a], [b]) => sizeOf(b.pid) - sizeOf(a.pid)) as [[ChildProcess, () => void]]
-      ending = worker
-      worker.once("exit", () => (ending = undefined))
-      end()
+      let most = 0
+      let end: (() => void) | undefined
+      for (const [worker, endWorker] of processes) {
+        const size = sizeOf(worker.pid)
+        if (size <= most) continue
+        most = size
+        ending = worker
+        end = endWorker
+      }
+      ending?.once("exit", () => (ending = undefined))
+      end?.()
     }
     watch = setTimeout(look, WATCH_MS)
   }

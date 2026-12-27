@@ -5,27 +5,47 @@
 import { readFileSync } from "node:fs"
 import { totalmem } from "node:os"
 
-/** Memory that Linux takes back by itself before it ends a process: files it has read. Only with cgroup v2. */
-const cached = (): number => {
+const read = (file: string): string | undefined => {
   try {
-    const group = /^0::(.*)$/m.exec(readFileSync("/proc/self/cgroup", "utf8"))![1]!
-    const stat = readFileSync(`/sys/fs/cgroup${group}/memory.stat`, "utf8")
-    return Number(/^active_file (\d+)/m.exec(stat)![1]) + Number(/^inactive_file (\d+)/m.exec(stat)![1])
+    return readFileSync(file, "utf8")
   } catch {
-    return 0
+    return undefined
   }
 }
 
-/** Tells whether the limit is almost reached, or undefined if there is none. */
-export const watchMemory = (): (() => boolean) | undefined => {
-  const limit = process.constrainedMemory()
-  if (!limit || limit >= totalmem()) return undefined
-  // As much as the workers can take between two looks, and while the memory of one is being freed
-  const reserve = limit / 16
-  return () => {
-    const available = process.availableMemory()
-    return available < reserve && available + cached() < reserve
+/**
+ * Tells whether a limit is almost reached, or undefined if there is none. Not with `process.constrainedMemory()`:
+ * that also counts limits at which Linux only slows processes down or asks them for memory back (`memory.high`,
+ * `--memory-reservation`).
+ * @param root For tests: where /proc and /sys are.
+ */
+export const watchMemory = (root = ""): (() => boolean) | undefined => {
+  const mount = `${root}/sys/fs/cgroup`
+  const groups: Array<{ limit: number; used: string; stat: string }> = []
+  const add = (dir: string, max: string, used: string) => {
+    const limit = Number.parseInt(read(`${dir}/${max}`) ?? "", 10) // "max" if there is none
+    if (limit > 0 && limit < totalmem()) groups.push({ limit, used: `${dir}/${used}`, stat: `${dir}/memory.stat` })
   }
+  // The groups above ours can have a limit too, for all in them together
+  let group = /^0::(.*)$/m.exec(read(`${root}/proc/self/cgroup`) ?? "")?.[1]?.replace(/\/$/, "")
+  while (group !== undefined) {
+    add(mount + group, "memory.max", "memory.current")
+    group = group ? group.slice(0, group.lastIndexOf("/")) : undefined
+  }
+  // cgroup v1, as a container sees it
+  add(`${mount}/memory`, "memory.limit_in_bytes", "memory.usage_in_bytes")
+  if (!groups.length) return undefined
+
+  return () =>
+    groups.some(({ limit, used, stat }) => {
+      // A sixteenth is as much as the workers can take between two looks, and while the memory of one is being freed
+      const most = limit - limit / 16
+      const now = Number(read(used) ?? 0)
+      if (now <= most) return false
+      // Linux takes the memory for files it has read back by itself before it ends a process
+      const files = [...(read(stat) ?? "").matchAll(/^(?:in)?active_file (\d+)/gm)]
+      return now - files.reduce((sum, [, bytes]) => sum + Number(bytes), 0) > most
+    })
 }
 
 /** The memory of a process in pages, or 0 if it has ended. */
