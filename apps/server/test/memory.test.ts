@@ -35,8 +35,16 @@ test("does not take the threshold at which Linux only slows processes down for t
     "sys/fs/cgroup/memory.current": 60 * MB,
   })
   expect(watchMemory(root)!()).toBe(false)
-  write({ "sys/fs/cgroup/memory.max": "max" })
-  expect(watchMemory(root)).toBeUndefined()
+})
+
+test("notices when the limit is changed, set or removed while the server runs", () => {
+  write({ "proc/self/cgroup": "0::/", "sys/fs/cgroup/memory.max": "max", "sys/fs/cgroup/memory.current": 155 * MB })
+  const isShort = watchMemory(root)!
+  expect(isShort()).toBe(false)
+  write({ "sys/fs/cgroup/memory.max": 160 * MB })
+  expect(isShort()).toBe(true)
+  write({ "sys/fs/cgroup/memory.max": 320 * MB })
+  expect(isShort()).toBe(false)
 })
 
 test("knows the limit of a group above its own, with what all in it use", () => {
@@ -63,6 +71,21 @@ test("knows the limit of cgroup v1, and not the reservation", () => {
   expect(isShort()).toBe(true)
 })
 
-test("watches nothing without a limit", () => {
+test("knows the limit of a service with cgroup v1", () => {
+  const group = "sys/fs/cgroup/memory/system.slice/beleglint.service"
+  write({
+    "proc/self/cgroup": "6:cpu,cpuacct:/other\n5:memory:/system.slice/beleglint.service\n0::/",
+    "sys/fs/cgroup/memory/memory.limit_in_bytes": "9223372036854771712",
+    "sys/fs/cgroup/memory/memory.usage_in_bytes": 900 * MB,
+    [`${group}/memory.limit_in_bytes`]: 160 * MB,
+    [`${group}/memory.usage_in_bytes`]: 155 * MB,
+  })
+  const isShort = watchMemory(root)!
+  expect(isShort()).toBe(true)
+  write({ [`${group}/memory.stat`]: `active_file 0\ntotal_inactive_file ${10 * MB}\ntotal_active_file 0` })
+  expect(isShort()).toBe(false)
+})
+
+test("watches nothing where the system has no such limits", () => {
   expect(watchMemory(root)).toBeUndefined()
 })

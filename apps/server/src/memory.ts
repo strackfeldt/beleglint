@@ -3,7 +3,6 @@
 // because Docker starts the health check, the largest one left goes, which can be the server. So pool.ts
 // ends a worker before that.
 import { readFileSync } from "node:fs"
-import { totalmem } from "node:os"
 
 const read = (file: string): string | undefined => {
   try {
@@ -14,37 +13,40 @@ const read = (file: string): string | undefined => {
 }
 
 /**
- * Tells whether a limit is almost reached, or undefined if there is none. Not with `process.constrainedMemory()`:
- * that also counts limits at which Linux only slows processes down or asks them for memory back (`memory.high`,
- * `--memory-reservation`).
+ * Tells whether a limit is almost reached, or undefined if the system has none that we can read. Not with
+ * `process.constrainedMemory()`: that also counts limits at which Linux only slows processes down or asks them
+ * for memory back (`memory.high`, `--memory-reservation`).
  * @param root For tests: where /proc and /sys are.
  */
 export const watchMemory = (root = ""): (() => boolean) | undefined => {
-  const mount = `${root}/sys/fs/cgroup`
-  const groups: Array<{ limit: number; used: string; stat: string }> = []
-  const add = (dir: string, max: string, used: string) => {
-    const limit = Number.parseInt(read(`${dir}/${max}`) ?? "", 10) // "max" if there is none
-    if (limit > 0 && limit < totalmem()) groups.push({ limit, used: `${dir}/${used}`, stat: `${dir}/memory.stat` })
+  const own = read(`${root}/proc/self/cgroup`) ?? ""
+  /** Our group and those above it, which can have a limit too, for all in them together. */
+  const groups = (line: RegExp, mount: string, limit: string, used: string, files: RegExp) => {
+    const parts = (line.exec(own)?.[1] ?? "").split("/").filter(Boolean)
+    // Without any part last: in a container, its own group is often mounted there, whatever the path says
+    return [...parts.map((_, i) => `/${parts.slice(0, parts.length - i).join("/")}`), ""]
+      .map((group) => root + mount + group)
+      .map((dir) => ({ limit: `${dir}/${limit}`, used: `${dir}/${used}`, stat: `${dir}/memory.stat`, files }))
+      .filter((group) => read(group.limit) !== undefined)
   }
-  // The groups above ours can have a limit too, for all in them together
-  let group = /^0::(.*)$/m.exec(read(`${root}/proc/self/cgroup`) ?? "")?.[1]?.replace(/\/$/, "")
-  while (group !== undefined) {
-    add(mount + group, "memory.max", "memory.current")
-    group = group ? group.slice(0, group.lastIndexOf("/")) : undefined
-  }
-  // cgroup v1, as a container sees it
-  add(`${mount}/memory`, "memory.limit_in_bytes", "memory.usage_in_bytes")
-  if (!groups.length) return undefined
+  const all = [
+    ...groups(/^0::(.*)$/m, "/sys/fs/cgroup", "memory.max", "memory.current", /^(?:in)?active_file (\d+)/gm),
+    // cgroup v1
+    ...groups(/^\d+:(?:[^:]*,)?memory(?:,[^:]*)?:(.*)$/m, "/sys/fs/cgroup/memory", "memory.limit_in_bytes", "memory.usage_in_bytes", /^total_(?:in)?active_file (\d+)/gm),
+  ]
+  if (!all.length) return undefined
 
   return () =>
-    groups.some(({ limit, used, stat }) => {
+    all.some(({ limit, used, stat, files }) => {
+      // Each time, as `docker update` can change it. "max" if there is none.
+      const max = Number.parseInt(read(limit) ?? "", 10)
       // A sixteenth is as much as the workers can take between two looks, and while the memory of one is being freed
-      const most = limit - limit / 16
+      const most = max - max / 16
       const now = Number(read(used) ?? 0)
-      if (now <= most) return false
+      if (!(now > most)) return false
       // Linux takes the memory for files it has read back by itself before it ends a process
-      const files = [...(read(stat) ?? "").matchAll(/^(?:in)?active_file (\d+)/gm)]
-      return now - files.reduce((sum, [, bytes]) => sum + Number(bytes), 0) > most
+      const cached = [...(read(stat) ?? "").matchAll(files)].reduce((sum, [, bytes]) => sum + Number(bytes), 0)
+      return now - cached > most
     })
 }
 
