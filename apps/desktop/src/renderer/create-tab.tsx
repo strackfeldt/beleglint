@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { FilePlusIcon, FileTextIcon, PaletteIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
-import { showDecimal } from "../shared/decimal"
+import { showDecimal, showMoney } from "../shared/decimal"
 import { change, extras, formatPath, getAt, hasRate, newDraft, newLine, withGroups, type Path } from "../shared/draft"
 import { accountNumbers, canPutBack, dropsDetails, putBack, type RemovedDetails } from "../shared/recipient"
 import type { Design, Draft, Format, InvoiceIssue, NoPdf, Preview, Syntax } from "../shared/types"
@@ -162,7 +162,7 @@ export function CreateTab({ draft, onChange, onReplace, design, onDesign }: Prop
 
   const lines = Array.isArray(draft.lines) ? draft.lines : []
   const currency = typeof draft.currency === "string" && /^[A-Z]{3}$/.test(draft.currency) ? draft.currency : "EUR"
-  const money = (amount: string) => new Intl.NumberFormat(locale, { style: "currency", currency }).format(amount as `${number}`)
+  const money = (amount: string) => showMoney(amount, currency, locale)
   const { totals } = preview
   const incomplete = totals && preview.lines.includes(null)
   const others = extras(draft)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { parseDecimal, showDecimal } from "../src/shared/decimal.ts"
+import { parseDecimal, showDecimal, showMoney } from "../src/shared/decimal.ts"
 import { extras, newDraft, offeredDraft, setAt, withGroups } from "../src/shared/draft.ts"
 import type { Draft } from "../src/shared/types.ts"
 
@@ -23,6 +23,12 @@ describe("decimals", () => {
   it("shows what parseDecimal can read again", () => {
     for (const locale of ["de", "en"] as const) for (const value of ["1234.5", "1.234", "-0.005", "19"]) expect(parseDecimal(showDecimal(value, locale), locale)).toBe(value)
   })
+})
+
+it("shows amounts without rounding them, also in a currency without decimals", () => {
+  const plain = (amount: string, currency: string, locale: "de" | "en") => showMoney(amount, currency, locale).replace(/\s/g, " ")
+  expect(["2975.00", "59.50", "2915.50", "-59.50"].map((a) => plain(a, "JPY", "en"))).toEqual(["¥2,975", "¥59.50", "¥2,915.50", "-¥59.50"])
+  expect(["1190.00", "23.80", "1000"].map((a) => plain(a, "EUR", "de"))).toEqual(["1.190,00 €", "23,80 €", "1.000,00 €"])
 })
 
 describe("setAt", () => {

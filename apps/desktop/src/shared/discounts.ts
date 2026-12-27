@@ -10,7 +10,10 @@ export interface DiscountMeaning {
 }
 
 const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && daysAfter(value, 0) === value
+/** Trailing zeros do not count as decimals, as in createInvoice. */
+const plain = (value: string) => (/^-?\d+\.\d+$/.test(value) ? value.replace(/\.?0+$/, "") : value)
 const isAmount = (value: string) => /^-?\d+(\.\d{1,2})?$/.test(value)
+const MAX_DAYS = 9999
 const inCents = (amount: string) => {
   const [whole = "", fraction = ""] = amount.replace("-", "").split(".")
   return BigInt(whole + fraction.padEnd(2, "0")) * (amount.startsWith("-") ? -1n : 1n)
@@ -20,16 +23,19 @@ const fromCents = (cents: bigint) => {
   return `${cents < 0n ? "-" : ""}${digits.slice(0, -2)}.${digits.slice(-2)}`
 }
 
-/** Undefined while the discount is unfinished or wrong. */
+/** Undefined while the discount is unfinished or wrong: it says nothing about a discount that createInvoice refuses. */
 export const meaningOf = (discount: unknown, issueDate: unknown, due: string | undefined): DiscountMeaning | undefined => {
-  const [percent, days, until, base] = ["percent", "days", "until", "baseAmount"].map((field) => String(getAt(discount, [field]) ?? ""))
+  const field = (name: string) => String(getAt(discount, [name]) ?? "")
+  const [days, until] = [field("days"), field("until")]
+  const [percent, base, stated] = [plain(field("percent")), plain(field("baseAmount")), plain(field("amount"))]
   const start = String(issueDate)
-  if (!/^\d+(\.\d{1,2})?$/.test(percent!) || Number(percent) > 100 || !isDate(start) || (base && !isAmount(base))) return undefined
+  if (!isAmount(percent) || Number(percent) < 0 || Number(percent) > 100 || !isDate(start) || (base && !isAmount(base)) || (stated && !isAmount(stated))) return undefined
   if (days && until) return undefined
-  if (until ? !isDate(until) || until < start : !/^\d{1,4}$/.test(days!)) return undefined
+  if (until ? !isDate(until) || until < start || until > daysAfter(start, MAX_DAYS) : !/^\d{1,4}$/.test(days)) return undefined
   const last = until || daysAfter(start, Number(days))
   if (due === undefined) return { until: last }
-  const amount = percentage(percent!, base || due)
+  const amount = percentage(percent, base || due)
+  if (stated && inCents(stated) !== inCents(amount)) return undefined
   const isPartial = base && inCents(base) !== inCents(due)
   return { until: last, amounts: { discount: amount, payable: fromCents(inCents(due) - inCents(amount)), ...(isPartial ? { base } : {}) } }
 }

@@ -50,6 +50,26 @@ describe("what a discount means", () => {
   ])("is not said of %j", (discount) => expect(meaningOf(discount, "2026-12-22", "1190.00")).toBeUndefined())
   it("is not said without the date of the invoice", () => expect([undefined, "", "2026-1"].map((date) => meaningOf({ percent: "2", days: "14" }, date, "1190.00"))).toEqual([undefined, undefined, undefined]))
 
+  it("is said of exactly those that createInvoice accepts", async () => {
+    const values = {
+      percent: ["2", "2.000", "2.50", "2.505", "0", "-0", "-1", "100.00", "100.01", "", "02", "x", 2.5],
+      end: [{ days: "14" }, { days: 0 }, { days: "9999" }, { days: "10000" }, { days: "14.0" }, { days: "-1" }, { until: "2026-12-22" }, { until: "2026-12-21" }, { until: "2054-05-08" }, { until: "2054-05-09" }, { until: "2027-02-29" }, { until: "" }, {}],
+      more: [{}, { baseAmount: "1000.000" }, { baseAmount: "-50" }, { baseAmount: "1.001" }, { amount: "23.80" }, { amount: "23.8000" }, { amount: "5" }, { amount: "x" }, { baseAmount: "1000", amount: "20" }],
+    }
+    const seen = { accepted: 0, refused: 0 }
+    for (const percent of values.percent)
+      for (const end of values.end)
+        for (const more of values.more) {
+          const discount = { percent, ...end, ...more }
+          const input = { ...minimal, issueDate: "2026-12-22", dueDate: undefined, lines: [{ ...minimal.lines[0], quantity: "1", unitPrice: "1000", vat: { category: "S", rate: "19" } }], paymentDiscounts: [discount] } as unknown as InvoiceInput
+          const isAccepted = await createInvoice(input, { syntax: "ubl", validate: false }).then(() => true, () => false)
+          expect(meaningOf(discount, "2026-12-22", "1190.00") !== undefined, JSON.stringify(discount)).toBe(isAccepted)
+          seen[isAccepted ? "accepted" : "refused"]++
+        }
+    expect(seen.accepted).toBeGreaterThan(100)
+    expect(seen.refused).toBeGreaterThan(1000)
+  })
+
   it("is what createInvoice writes, to the cent", async () => {
     for (const unitPrice of ["0.25", "0.75", "33.33", "1000", "12345.67"])
       for (const discount of [{ percent: "2", days: "14" }, { percent: "2.25", until: "2027-01-05" }, { percent: "0.5", days: "400", baseAmount: "0.99" }, { percent: "100", days: "0" }]) {
