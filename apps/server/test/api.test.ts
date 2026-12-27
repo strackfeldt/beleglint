@@ -266,6 +266,8 @@ describe("/v1/create", () => {
     const { xml } = await createInvoice<"extended">({ ...invoice, ...references } as CoreInvoiceInput, { syntax: "cii", profile: "extended" })
     const { invoice: read } = await body(await server.post("/v1/read", xml))
     expect(read).toMatchObject({ deliveryNoteReference: references.deliveryNoteReference, lines: [{ orderReference: { number: "PO-1" }, deliveryNoteReference: { number: "LS-7", lineId: "3" } }] })
+    for (const more of [{ deliveryNoteReference: { number: "LS-7" } }, ...["orderReference", "deliveryNoteReference"].map((field) => ({ lines: [{ ...invoice.lines[0]!, [field]: { number: "1" } }] }))])
+      for (const profile of ["xrechnung", "en16931"]) expect(described({ syntax: "cii", profile, invoice: { ...invoice, ...more } })).not.toEqual([])
     expect(await failed(await server.create({ syntax: "cii", invoice: { ...invoice, ...references } }))).toMatchObject({
       code: "invalid-input",
       issues: ["deliveryNoteReference", "lines.0.orderReference", "lines.0.deliveryNoteReference"].map((path) => ({ path: path.split(".").map((p) => (p === "0" ? 0 : p)), message: expect.stringContaining("Only ZUGFeRD EXTENDED") })),

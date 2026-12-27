@@ -290,10 +290,9 @@ const payment: Schema = {
 const corePayment: Schema = { oneOf: [...transfersAndCards, coreDirectDebit, other('UNTDID 4461 code, for example "10" for cash.', ["30", "58"])] }
 const period = input<Period>({ start: may(date()), end: may(date()) }, { minProperties: 1 })
 
-const onlyReceived = "Only in received invoices from ZUGFeRD EXTENDED. `/v1/create` refuses it, because its profiles have no field for this."
-const documentReference = { number: must(text()), issueDate: may(date()) }
-
-const line = input<Line>({
+/** Only ZUGFeRD EXTENDED has fields for these, and the server creates none. */
+type OnlyReceived = "orderReference" | "deliveryNoteReference"
+const lineFields = {
   id: may(text('Default "1", "2", … (BT-126)')),
   name: must(text()),
   description: may(text()),
@@ -319,9 +318,8 @@ const line = input<Line>({
   invoicedObject: may(ref("InvoicedObject")),
   accountingReference: may(text("Where the buyer books the line (BT-133).")),
   orderLineId: may(text("Line of the buyer's order (BT-132).")),
-  orderReference: may(input<NonNullable<Line["orderReference"]>>(documentReference, { description: `The buyer's order that the line belongs to. ${onlyReceived}` })),
-  deliveryNoteReference: may(input<NonNullable<Line["deliveryNoteReference"]>>({ ...documentReference, lineId: may(text("Line of the delivery note.")) }, { description: `The delivery note for the line. ${onlyReceived}` })),
-}, { dependentRequired: { priceDiscount: ["grossPrice"] } })
+}
+const line = input<Omit<Line, OnlyReceived>>(lineFields, { dependentRequired: { priceDiscount: ["grossPrice"] } })
 
 const document = { id: must(text()), description: may(text()), url: may(text("Where the document is (BT-124).")) }
 const ofDelivery = { date: may(date("BT-72")), name: may(text("BT-70")), locationId: may(about(ref("Identifier"), "Where the delivery went, for example a GLN (BT-71).")) }
@@ -360,7 +358,6 @@ const coreInvoice = {
   salesOrderReference: may(text("Number the seller gave the order (BT-14).")),
   despatchAdviceReference: may(text("BT-16")),
   receivingAdviceReference: may(text("BT-15")),
-  deliveryNoteReference: may(input<NonNullable<CoreInvoiceInput["deliveryNoteReference"]>>(documentReference, { description: `The delivery note for the invoice. ${onlyReceived}` })),
   tenderReference: may(text("Tender or lot (BT-17).")),
   invoicedObject: may(ref("InvoicedObject")),
   accountingReference: may(text("Where the buyer books the invoice (BT-19).")),
@@ -399,8 +396,8 @@ const coreInvoice = {
   ),
 }
 const oneTaxPoint = { not: { required: ["taxPointDate", "taxPointEvent"] } }
-const en16931Invoice = input<CoreInvoiceInput>(coreInvoice, { ...oneTaxPoint, description: "An invoice for the profile `en16931`: what EN 16931 itself requires." })
-const invoice = input<InvoiceInput>(
+const en16931Invoice = input<Omit<CoreInvoiceInput, "deliveryNoteReference">>(coreInvoice, { ...oneTaxPoint, description: "An invoice for the profile `en16931`: what EN 16931 itself requires." })
+const invoice = input<Omit<InvoiceInput, "deliveryNoteReference">>(
   {
     ...coreInvoice,
     typeCode: typeCode(["326", "380", "381", "384", "389", "875", "876", "877"]),
@@ -475,16 +472,28 @@ const readResult = object<ReadResult>({
   unmapped: must(list(ref("UnmappedContent"), { description: "Everything else the document says, in its order." })),
 })
 
+const documentReference = { number: must(text()), issueDate: may(date()) }
+const receivedLine = object<Line>({
+  ...lineFields,
+  orderReference: may(object<NonNullable<Line["orderReference"]>>(documentReference)),
+  deliveryNoteReference: may(object<NonNullable<Line["deliveryNoteReference"]>>({ ...documentReference, lineId: may(text()) })),
+})
 const receivedName = (name: string) => `Received${name.replace("En16931", "")}`
 const receivedSchemas = Object.fromEntries(
-  Object.entries({ En16931Seller: coreSeller, En16931Buyer: coreBuyer, En16931Address: coreAddress, Identifier: identifier, InvoicedObject: invoicedObject, Line: line, Vat: vat, En16931Payment: corePayment, Period: period }).map(
+  Object.entries({ En16931Seller: coreSeller, En16931Buyer: coreBuyer, En16931Address: coreAddress, Identifier: identifier, InvoicedObject: invoicedObject, Line: receivedLine, Vat: vat, En16931Payment: corePayment, Period: period }).map(
     ([name, schema]) => [receivedName(name), received(schema, receivedName)],
   ),
 )
 const { expectedTotals: _, ...receivable } = coreInvoice
 const receivedInvoice = {
-  ...received(object<Omit<CoreInvoiceInput, "expectedTotals">>(receivable), receivedName),
-  description: "The fields of `En16931Invoice`, as far as the document states them. Any field can be missing, decimals are the text of the document, and codes can have any value.",
+  ...received(
+    object<Omit<CoreInvoiceInput, "expectedTotals">>({
+      ...receivable,
+      deliveryNoteReference: may(object<NonNullable<CoreInvoiceInput["deliveryNoteReference"]>>(documentReference)),
+    }),
+    receivedName,
+  ),
+  description: "The fields of `En16931Invoice` and a few more, as far as the document states them. Any field can be missing, decimals are the text of the document, and codes can have any value. The `deliveryNoteReference`, and the `orderReference` and `deliveryNoteReference` of a line, only come from ZUGFeRD EXTENDED; `/v1/create` does not take them.",
   required: ["lines"],
 }
 
