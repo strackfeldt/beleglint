@@ -278,7 +278,7 @@ Environment variables, for example `docker run -e BELEGLINT_WORKERS=2 …`:
 
 With four workers and small invoices, the server needs up to 500 MB. Give it at least 700 MB: with too little, it loses requests under load. The Peppol rules need about 120 MB more. Allow about 900 MB for each worker for very large ones, PDFs and malicious files. `BELEGLINT_WORKER_MEMORY_MB` is not a guarantee: a file can take more before the worker is stopped. Only the limit of the container is certain (`--memory`).
 
-Each worker is a process of its own. When it runs out of memory, or the container reaches its limit, usually only that worker is ended and replaced, and its request gets `limit-exceeded`. Requests in other workers go on. It cannot be excluded that the system ends the server itself when the container reaches its limit, and Kubernetes may end all processes of a container then. Requests in progress are lost in that case, so always run the server with a restart policy.
+Each worker is a process of its own. When it runs out of memory, only that worker is ended and replaced, and its request gets `limit-exceeded`. Requests in other workers go on. The server does the same with its largest worker shortly before the container reaches its limit. It cannot be excluded that a file is faster than that. Then the system may end the server itself, and Kubernetes all processes of the container, and requests in progress are lost. So always run the server with a restart policy.
 
 ## What happens to the invoices
 

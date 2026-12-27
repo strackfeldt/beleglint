@@ -6,6 +6,7 @@ import { once } from "node:events"
 import { fileURLToPath } from "node:url"
 import type { CustomRuleSet } from "beleglint"
 import { ApiError } from "./errors.ts"
+import { sizeOf, watchMemory } from "./memory.ts"
 import type { Job, Message, WorkerData } from "./worker.ts"
 
 export interface Answer {
@@ -37,16 +38,39 @@ interface Task {
 }
 
 const RESTART_MS = 1000
+/** How often to look at the memory while a worker is busy. Small invoices are done before the first time. */
+const WATCH_MS = 5
 
 export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer, customRuleSets, maxWaiting, onFault }: PoolOptions) => {
   const waiting: Task[] = []
   /** Workers that can take a job, with the function that gives them one. */
   const idle: Array<(task: Task) => void> = []
-  const processes = new Set<ChildProcess>()
+  /** All workers, with the function that ends one because memory is short. */
+  const processes = new Map<ChildProcess, () => void>()
   let closed = false
   /** Workers that have started and can work, or are working. */
   let alive = 0
+  /** How many workers have a job. */
+  let working = 0
 
+  const isShort = watchMemory()
+  /** The worker that was ended for lack of memory, until its memory is free. */
+  let ending: ChildProcess | undefined
+  let watch: NodeJS.Timeout | undefined
+  const look = () => {
+    watch = undefined
+    if (working === 0 || closed) return
+    if (!ending && isShort!()) {
+      // One without a job can also be the largest, after a large file. Then no request is lost.
+      const [[worker, end]] = [...processes].sort(([a], [b]) => sizeOf(b.pid) - sizeOf(a.pid)) as [[ChildProcess, () => void]]
+      ending = worker
+      worker.once("exit", () => (ending = undefined))
+      end()
+    }
+    watch = setTimeout(look, WATCH_MS)
+  }
+
+  const tooMuch = () => new ApiError("limit-exceeded", "Processing the request needs more memory than allowed.")
   const busy = () => new ApiError("busy", "The server is busy. Try again in a moment.")
 
   const next = () => {
@@ -74,7 +98,6 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
       setTimeout(start, RESTART_MS)
       return
     }
-    processes.add(worker)
     // Not before it has started: one that cannot has no send(), only an "error" that is still to come.
     worker.once("spawn", () => worker.send({ memoryMb: workerMemoryMb, maxAnswer, customRuleSets } satisfies WorkerData))
     let ready = false
@@ -88,6 +111,7 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
     const replace = (reason: ApiError) => {
       ended = true
       processes.delete(worker)
+      if (current) working--
       const at = idle.indexOf(take)
       if (at >= 0) idle.splice(at, 1)
       clearTimeout(current?.timer)
@@ -107,12 +131,15 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
     const exhausted = (how: string) => {
       if (!ready) return internal("worker: not enough memory to start")
       if (!current) return internal(`worker: ${how} without a request`)
-      if (!ended && !closed) replace(new ApiError("limit-exceeded", "Processing the request needs more memory than allowed."))
+      if (!ended && !closed) replace(tooMuch())
     }
+    processes.set(worker, () => replace(tooMuch()))
 
     const take = (task: Task) => {
       const taken = performance.now()
       current = task
+      working++
+      if (isShort) watch ??= setTimeout(look, WATCH_MS)
       task.timer = setTimeout(() => replace(new ApiError("limit-exceeded", `Processing the request takes longer than the allowed ${timeoutMs / 1000} seconds.`)), timeoutMs)
       // Most work is done sooner than a new worker is ready, so it may run for as long as that would
       // take. Clients that keep leaving therefore cost at most twice the time of a start each.
@@ -136,6 +163,7 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
       } else {
         clearTimeout(current?.timer)
         current?.resolve(message)
+        if (current) working--
         current = undefined
       }
       idle.push(take)
@@ -173,7 +201,7 @@ export const createPool = ({ workers: size, workerMemoryMb, timeoutMs, maxAnswer
     healthy: () => alive > 0,
     close: async () => {
       closed = true
-      await Promise.all([...processes].map((p) => (p.kill("SIGKILL") ? once(p, "exit") : undefined)))
+      await Promise.all([...processes.keys()].map((p) => (p.kill("SIGKILL") ? once(p, "exit") : undefined)))
     },
   }
 }

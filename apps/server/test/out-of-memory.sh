@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# What the guide promises about the memory limit of the container: when a file uses it up, usually only
-# the worker is ended, and the server is there again in any case. The first argument is the image.
+# What the guide promises about the memory limit of the container: when a file would use it up, only
+# the worker is ended, and the server goes on. The first argument is the image.
 set -euo pipefail
 name=beleglint-out-of-memory
 work=$(mktemp -d)
@@ -22,7 +22,7 @@ node -e '
 ' > "$work/large.pdf"
 
 docker run -d --name "$name" --restart unless-stopped --read-only --cap-drop ALL --memory 400m --memory-swap 400m \
-  -e BELEGLINT_WORKERS=1 -e BELEGLINT_WORKER_MEMORY_MB=8192 -p 127.0.0.1::8080 "$1" >/dev/null
+  --health-interval 200ms --health-start-interval 200ms -e BELEGLINT_WORKERS=1 -e BELEGLINT_WORKER_MEMORY_MB=8192 -p 127.0.0.1::8080 "$1" >/dev/null
 # While the worker is replaced, it may take a moment.
 valid() {
   for _ in $(seq 60); do
@@ -31,19 +31,14 @@ valid() {
   done
 }
 test "$(valid)" = true
-# Sometimes the system ends the server as well: when that needs memory in the moment before the memory of
-# the ended worker is free. It must then start again. Usually only the worker is ended.
-answered=0
+# Docker starts a process in the container for each health check. If one of them asks for memory at the limit, Linux
+# ends the server as soon as the worker is gone. So the server must end the worker before that, every time.
 for _ in 1 2 3 4 5; do
-  if curl -sS --max-time 60 -o "$work/answer" --data-binary @"$work/large.pdf" "http://$(docker port "$name" 8080)/v1/validate"; then
-    head -c 500 "$work/answer"
-    echo
-    jq -e '.error.code == "limit-exceeded"' "$work/answer" >/dev/null
-    answered=$((answered + 1))
-  fi
+  curl -sS --max-time 60 -o "$work/answer" --data-binary @"$work/large.pdf" "http://$(docker port "$name" 8080)/v1/validate"
+  head -c 500 "$work/answer"
+  echo
+  jq -e '.error.code == "limit-exceeded"' "$work/answer" >/dev/null
   test "$(valid)" = true
 done
-restarts=$(docker inspect -f '{{.RestartCount}}' "$name")
-echo "answered: $answered, restarts: $restarts"
-test "$answered" -ge 1
-test "$((answered + restarts))" = 5
+docker inspect -f 'restarts: {{.RestartCount}}, Linux had to end a process: {{.State.OOMKilled}}' "$name"
+test "$(docker inspect -f '{{.RestartCount}}' "$name")" = 0
