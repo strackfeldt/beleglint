@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { BotIcon, DownloadIcon, FileCheckIcon, FilePenLineIcon, SparklesIcon } from "lucide-react"
 import { toast } from "sonner"
 import icon from "../../../../assets/icon.svg"
 import type { Locale } from "../shared/decimal"
 import { getAt, newDraft, offeredDraft } from "../shared/draft"
-import type { Draft, Update } from "../shared/types"
+import type { Design, Draft, Update } from "../shared/types"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Toaster } from "@/components/ui/sonner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CheckTab } from "./check-tab"
 import { CreateTab } from "./create-tab"
+import type { ChangeDesign } from "./design-view"
 import { today, useStored } from "./lib/hooks"
 import { LocaleContext, texts } from "./lib/text"
 import { McpTab } from "./mcp-tab"
@@ -26,6 +27,8 @@ export function App() {
   const [replaced, setReplaced] = useState(0)
   const [offer, setOffer] = useState<Draft | null>(null)
   const [update, setUpdate] = useState<Update | null>(null)
+  const [design, setDesign] = useState<Design>()
+  const latestDesign = useRef<Design>(undefined)
   const [dropped, setDropped] = useState<ReadonlyArray<string>>([])
 
   useEffect(() => void (document.documentElement.lang = locale), [locale])
@@ -40,6 +43,14 @@ export function App() {
   useEffect(() => {
     void window.api.update().then((found) => found && setUpdate(found))
     return window.api.onUpdate(setUpdate)
+  }, [])
+
+  useEffect(() => void window.api.design().then((kept) => setDesign((latestDesign.current = kept))), [])
+  const changeDesign = useCallback<ChangeDesign>((change) => {
+    if (!latestDesign.current) return
+    latestDesign.current = change(latestDesign.current)
+    setDesign(latestDesign.current)
+    void window.api.setDesign(latestDesign.current)
   }, [])
 
   const replaceDraft = useCallback(
@@ -122,7 +133,7 @@ export function App() {
           <CheckTab dropped={dropped} />
         </TabsContent>
         <TabsContent value="create" keepMounted className="min-h-0">
-          <CreateTab key={replaced} draft={draft} onChange={setDraft} onReplace={replaceDraft} />
+          <CreateTab key={replaced} draft={draft} onChange={setDraft} onReplace={replaceDraft} design={design} onDesign={changeDesign} />
         </TabsContent>
         <TabsContent value="mcp" keepMounted className="min-h-0 overflow-y-auto">
           <McpTab />

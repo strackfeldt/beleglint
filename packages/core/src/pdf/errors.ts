@@ -1,5 +1,5 @@
 import type { Advice, Explained } from "../advice.ts"
-import type { PdfProblem } from "./types.ts"
+import type { PdfDesign, PdfProblem } from "./types.ts"
 
 /** The PDF or the XML cannot be used. */
 export class PdfInputError extends Error {
@@ -21,6 +21,21 @@ export class PdfInputError extends Error {
 export class OutputProfileError extends TypeError {
   readonly _tag = "beleglint/OutputProfileError"
   override readonly name = "OutputProfileError"
+}
+
+/** A setting of the option `design` cannot be used. */
+export class PdfDesignError extends TypeError {
+  readonly _tag = "beleglint/PdfDesignError"
+  override readonly name = "PdfDesignError"
+  /** Which one. Undefined if it is the design as a whole. */
+  readonly setting: keyof PdfDesign | undefined
+  /** What is wrong with it, to follow its name. */
+  readonly problem: string
+  constructor(setting: PdfDesignError["setting"], problem: string) {
+    super(`design${setting ? `.${setting}` : ""} ${problem}`)
+    this.setting = setting
+    this.problem = problem
+  }
 }
 
 /** The PDF cannot be made PDF/A-3 without changing how it looks. */

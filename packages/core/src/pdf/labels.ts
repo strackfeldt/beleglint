@@ -20,6 +20,8 @@ const en = {
   } as Readonly<Record<string, string>>, // prettier-ignore
   /** A document with a type that is not in the list above. */
   document: "Document",
+  /** Across pages that are only to be looked at. */
+  draft: "Draft",
   number: "Number",
   date: "Date",
   due: "Due date",
@@ -33,6 +35,11 @@ const en = {
   tender: "Tender or lot",
   object: "Invoiced object",
   despatch: "Despatch advice",
+  /** The same beside a delivery note. */
+  despatchAdvice: "Despatch advice",
+  deliveryNote: "Delivery note",
+  /** Of a delivery note. */
+  noteLine: (id: string) => `line ${id}`,
   receipt: "Receiving advice",
   preceding: "Preceding invoice",
   buyer: "Bill to",
@@ -145,6 +152,7 @@ const de: Labels = {
     "876": "Teilschlussrechnung (Bau)", "877": "Schlussrechnung (Bau)", "935": "Zollrechnung",
   }, // prettier-ignore
   document: "Dokument",
+  draft: "Entwurf",
   number: "Nummer",
   date: "Datum",
   due: "Fällig am",
@@ -158,6 +166,9 @@ const de: Labels = {
   tender: "Vergabe oder Los",
   object: "Abgerechnetes Objekt",
   despatch: "Lieferschein",
+  despatchAdvice: "Lieferavis",
+  deliveryNote: "Lieferschein",
+  noteLine: (id) => `Position ${id}`,
   receipt: "Wareneingang",
   preceding: "Vorherige Rechnung",
   buyer: "Rechnung an",

@@ -323,7 +323,12 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
         return labelled(t.classification, [r.value(code), r.text(c, "ClassName"), list && `(${list})`].filter(Boolean).join(" "))
       }),
       ...labelled(t.origin, country(r.text(product, "OriginTradeCountry/ID"))),
+      ...labelled(t.order, references(terms, "BuyerOrderReferencedDocument")),
       ...labelled(t.orderLine, r.text(terms, "BuyerOrderReferencedDocument/LineID")),
+      ...r.all(line, "SpecifiedLineTradeDelivery/DeliveryNoteReferencedDocument").flatMap((e) => {
+        const id = r.text(e, "LineID")
+        return labelled(t.deliveryNote, [reference(e), id && t.noteLine(id)].filter(Boolean).join(", "))
+      }),
       ...labelled(t.object, r.all(settled, "AdditionalReferencedDocument").map(lineObject).join(", ")),
       ...labelled(t.linePeriod, period(settled, "BillingSpecifiedPeriod")),
       ...(discounts.length || (grossAmount && [money(grossAmount), grossPer].filter(Boolean).join("\n") !== price) ? labelled(t.grossPrice, [money(grossAmount), grossPer].filter(Boolean).join(" ")) : []),
@@ -502,6 +507,7 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
   const project = r.first(agreement, "SpecifiedProcuringProject")
   const projectName = r.text(project, "Name")
   const invoiceNumber = r.text(head, "ID")
+  const deliveryNote = references(delivery, "DeliveryNoteReferencedDocument")
   const summary = present([
     [t.date, date(head, "IssueDateTime")],
     [t.due, due],
@@ -515,7 +521,8 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     [t.project, [r.text(project, "ID"), projectName === "Project reference" ? "" : projectName].filter(Boolean).join(", ")],
     [t.tender, ofKind("50")],
     [t.object, ofKind("130")],
-    [t.despatch, references(delivery, "DespatchAdviceReferencedDocument")],
+    [deliveryNote ? t.despatchAdvice : t.despatch, references(delivery, "DespatchAdviceReferencedDocument")],
+    [t.deliveryNote, deliveryNote],
     [t.receipt, references(delivery, "ReceivingAdviceReferencedDocument")],
     [t.preceding, references(settlement, "InvoiceReferencedDocument")],
     [t.accounting, r.texts(settlement, "ReceivableSpecifiedTradeAccountingAccount/ID").join("\n")],

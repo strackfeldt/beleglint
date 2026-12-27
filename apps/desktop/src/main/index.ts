@@ -1,9 +1,10 @@
 import { basename, dirname, extname, join } from "node:path"
 import { app, BrowserWindow, dialog, ipcMain, session, shell } from "electron"
 import type { Locale } from "../shared/decimal.ts"
-import type { CheckResult, Draft, FileResult, Format, PreparedPdf, SaveResult, ValidateOptions } from "../shared/types.ts"
+import type { CheckResult, Design, Draft, FileResult, Format, LogoResult, PreparedPdf, SaveResult, ValidateOptions } from "../shared/types.ts"
+import { createDesignStore } from "./design.ts"
 import { engine } from "./engine-client.ts"
-import { expand, readInvoice, readPdf } from "./files.ts"
+import { expand, readInvoice, readLogo, readPdf } from "./files.ts"
 import { createMcp } from "./mcp.ts"
 import type { PageSource } from "./pdf.ts"
 import { preview } from "./preview.ts"
@@ -26,7 +27,7 @@ const openWindow = () => {
     title: "beleglint",
     autoHideMenuBar: true,
     icon: join(import.meta.dirname, "../../build/icon.png"),
-    webPreferences: { preload: join(import.meta.dirname, "../preload/index.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: join(import.meta.dirname, "../preload/index.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, plugins: true /* the PDF viewer, for the preview */ },
   })
   window.on("closed", () => (window = undefined))
   // The window shows the app and nothing else. Links to the rule reference open in the browser.
@@ -53,6 +54,12 @@ const mcp = createMcp(
   },
   (state) => send("mcp", state),
 )
+
+const designs = createDesignStore(join(app.getPath("userData"), "design.json"), async (design) => {
+  // If the check itself fails, the settings may still be fine.
+  const problem = await engine.checkDesign(design).catch(() => undefined)
+  return problem?.status !== "design"
+})
 
 const updates = createUpdates((update) => send("update", update))
 
@@ -91,6 +98,18 @@ const save = async (draft: Draft, format: Format, locale: Locale): Promise<SaveR
   return file.status === "saved" ? { ...file, issues: result.issues, changes: result.changes, warnings: result.warnings } : file
 }
 
+const pickLogo = async (): Promise<LogoResult> => {
+  if (!window) return { status: "cancelled" }
+  const { filePaths } = await dialog.showOpenDialog(window, { properties: ["openFile"], filters: [{ name: "PNG, JPEG", extensions: ["png", "jpg", "jpeg"] }] })
+  if (!filePaths[0]) return { status: "cancelled" }
+  try {
+    const logo = await readLogo(filePaths[0])
+    return (await engine.checkDesign({ version: 1, layout: "letter", logo })) ?? { status: "picked", logo }
+  } catch (e) {
+    return failed(e as Error)
+  }
+}
+
 /** Reads the file again: the PDF must be about what is on the disk now, not about what was checked before. */
 const preparePdf = async (path: string, language: Locale): Promise<PreparedPdf> => {
   let bytes
@@ -113,6 +132,10 @@ const handlers = {
   ruleSets: engine.ruleSets,
   preview,
   save,
+  design: designs.get,
+  setDesign: (design: Design) => designs.set(design),
+  pickLogo,
+  previewPages: engine.previewPages,
   pickPages: async () => {
     if (!window) return undefined
     const { filePaths } = await dialog.showOpenDialog(window, { properties: ["openFile"], filters: [{ name: "PDF", extensions: ["pdf"] }] })
@@ -146,6 +169,7 @@ else {
     if (window.isMinimized()) window.restore()
     window.focus()
   })
+  app.on("before-quit", designs.flush)
   app.on("window-all-closed", () => process.platform !== "darwin" && app.quit())
   app.on("activate", () => window ?? openWindow())
   void app.whenReady().then(async () => {
