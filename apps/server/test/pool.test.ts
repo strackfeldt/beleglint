@@ -16,9 +16,13 @@ vi.mock("node:child_process", () => ({
     return child
   },
 }))
+/** Pages of each process, by its number, and whether the memory of the container is almost used up. */
+const memory = { short: false, sizes: {} as Record<number, number> }
+vi.mock("../src/memory.ts", () => ({ watchMemory: () => () => memory.short, sizeOf: (pid: number) => memory.sizes[pid] ?? 0 }))
 beforeEach(() => {
   vi.useFakeTimers()
   failures.length = forks = 0
+  Object.assign(memory, { short: false, sizes: {} })
 })
 afterEach(() => void vi.useRealTimers())
 
@@ -109,5 +113,46 @@ it("says so when a worker ends without a request, and does not start one after t
   await vi.advanceTimersByTimeAsync(5000)
   expect([forks, pool.healthy()]).toEqual([4, true])
   expect(faults).toEqual(Array(3).fill("worker: SIGKILL without a request"))
+  await pool.close()
+})
+
+it("ends the largest worker before the memory of the container is used up, and one at a time", async () => {
+  const children: Array<EventEmitter & { pid: number; killed: boolean }> = []
+  const starts = (child: EventEmitter) => {
+    const own = Object.assign(child, { pid: children.length + 1, killed: false })
+    children.push(Object.assign(own, { kill: () => !(own.killed = true) })) // false: close() need not wait for it
+    queueMicrotask(() => child.emit("message", { ready: true }))
+  }
+  failures.push(starts, starts, starts, starts, starts)
+  const pool = createPool({ ...options, workers: 3, timeoutMs: 60_000, onFault: expect.unreachable })
+  await vi.advanceTimersByTimeAsync(2000)
+  const ended = () => children.flatMap(({ pid, killed }) => (killed ? [pid] : []))
+  const results: string[] = []
+  const run = (name: string) => void pool.run({ path: "/v1/validate", query: "", body: new Uint8Array(1) }, new AbortController().signal).then(() => results.push(`${name}: done`), (e) => results.push(`${name}: ${e.code}`))
+
+  // Nobody works, so nobody takes more.
+  memory.short = true
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(ended()).toEqual([])
+
+  run("first") // in worker 3, the last to be ready
+  run("second") // in worker 2
+  memory.sizes = { 1: 300, 2: 200, 3: 100 }
+  await vi.advanceTimersByTimeAsync(100)
+  // The largest has no request, so none is lost. The memory is still short, but that of worker 1 is not free yet.
+  expect([ended(), results]).toEqual([[1], []])
+
+  memory.sizes = { 2: 200, 3: 100, 4: 50 }
+  children[0]!.emit("exit", null, "SIGKILL")
+  await vi.advanceTimersByTimeAsync(100)
+  expect([ended(), results]).toEqual([[1, 2], ["second: limit-exceeded"]])
+
+  memory.short = false
+  children[1]!.emit("exit", null, "SIGKILL")
+  await vi.advanceTimersByTimeAsync(100)
+  children[2]!.emit("message", { status: 200, body: new Uint8Array(1) })
+  await vi.advanceTimersByTimeAsync(0)
+  expect([ended(), results]).toEqual([[1, 2], ["second: limit-exceeded", "first: done"]])
+  expect(forks).toBe(5)
   await pool.close()
 })
