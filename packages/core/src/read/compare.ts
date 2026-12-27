@@ -2,7 +2,8 @@
 // totals itself and has defaults for some missing fields, so an empty `unmapped` is not enough.
 import { inParts } from "../fast/text.ts"
 import { normalise } from "../create/decimal.ts"
-import { discountMeaning } from "../create/discounts.ts"
+import { discountMeaning, discountSentence } from "../create/discounts.ts"
+import { lines } from "../create/tree.ts"
 import type { ReadResult } from "./types.ts"
 
 export interface Difference {
@@ -89,10 +90,28 @@ const withOwner = (invoice: ReadResult["invoice"]): ReadResult["invoice"] => {
   return { ...invoice, payment: { ...payment, creditorId: payment.creditorId, creditorIdOwner: "seller" } }
 }
 
+/** An invoice whose text has a discount of the other one in the words of createInvoice, with this discount as a field instead. */
+const withSentences = (result: ReadResult, { invoice: { paymentDiscounts, issueDate, currency }, totals: { due } }: ReadResult): ReadResult => {
+  const { invoice } = result
+  if (!paymentDiscounts?.length || invoice.paymentTerms === undefined || issueDate === undefined) return result
+  const rest = lines(invoice.paymentTerms).split("\n")
+  const found = paymentDiscounts.filter((d) => {
+    if (d.percent === undefined || (d.days === undefined && d.until === undefined)) return false
+    const at = rest.lastIndexOf(discountSentence(d, issueDate, due, currency ?? ""))
+    if (at >= 0) rest.splice(at, 1)
+    return at >= 0
+  })
+  if (!found.length) return result
+  const { paymentTerms: _, ...others } = invoice
+  const text = rest.join("\n").trimEnd()
+  return { ...result, invoice: { ...others, ...(text ? { paymentTerms: text } : {}), paymentDiscounts: [...(invoice.paymentDiscounts ?? []), ...found] } }
+}
+
 /** A discount can end after some days or on a date, and state amounts that follow from the others. If all mean the same, they are left out. */
-const withoutSame = (before: ReadResult, after: ReadResult): readonly [ReadResult["invoice"], ReadResult["invoice"]] => {
+const withoutSame = (was: ReadResult, is: ReadResult): readonly [ReadResult["invoice"], ReadResult["invoice"]] => {
+  const [before, after] = [withSentences(was, is), withSentences(is, was)]
   const meaning = ({ invoice, totals }: ReadResult) => (invoice.paymentDiscounts ?? []).map((d) => discountMeaning(d, invoice.issueDate, totals.due)).sort().join()
-  if (meaning(before) !== meaning(after)) return [before.invoice, after.invoice]
+  if (meaning(before) !== meaning(after)) return [was.invoice, is.invoice]
   const { paymentDiscounts: _, ...left } = before.invoice
   const { paymentDiscounts: _after, ...right } = after.invoice
   return [left, right]

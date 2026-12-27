@@ -568,6 +568,13 @@ describe("discounts and --profile extended", () => {
     }
   })
 
+  it("converts EXTENDED to UBL between other countries, too", async () => {
+    save("a.xml", (await run(["create", "--syntax", "cii", "--profile", "extended", "-"], json({ ...core, paymentDiscounts: [{ percent: 2, days: 7 }] }))).stdout)
+    const { code, stdout, stderr } = await run(["convert", "--to", "ubl", "a.xml"])
+    expect(code, stderr).toBe(0)
+    expect(stdout).toContain("2 % early payment discount if paid by")
+  })
+
   it("says if en16931 is enough", async () => {
     expect(await run(["create", "--syntax", "cii", "--profile", "extended", "-"], json(core))).toMatchObject({ code: 0, stderr: expect.stringContaining('Use "en16931" instead') })
   })

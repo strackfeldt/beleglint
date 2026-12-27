@@ -53,12 +53,20 @@ export const ciiTerms = (settlement: At, context: TermsContext, amount: ReadAmou
     const at = term.one("ram:ApplicableTradePaymentDiscountTerms")
     const [percentAt, amountAt, periodAt, basisAt] = [at.one("ram:CalculationPercent"), at.one("ram:ActualDiscountAmount"), at.one("ram:BasisPeriodMeasure"), at.one("ram:BasisDateTime")]
     const percent = percentAt.as(decimal)
+    const only = percent === undefined ? amount(amountAt) : undefined
+    // Without a percentage or an amount it is no discount. What else it says is then reported.
+    if (percent === undefined && only === undefined) {
+      texts.push(text)
+      dueDates.push(...term.all("ram:DueDateDateTime"))
+      return []
+    }
     const baseAmount = amount(at.one("ram:BasisAmount"))
     // An amount that the percentage does not give would be another discount.
     const stated = decimal(amountAt.peek ?? "")
     const calculated = percent === undefined ? undefined : discountCents({ percent, baseAmount }, context.due)
-    if (stated !== undefined && calculated !== undefined && cents(exact(stated)) !== calculated) amountAt.note("conflict")
-    const discountAmount = stated !== undefined && calculated !== undefined && cents(exact(stated)) !== calculated ? undefined : amount(amountAt)
+    const isWrong = stated !== undefined && calculated !== undefined && cents(exact(stated)) !== calculated
+    if (isWrong) amountAt.note("conflict")
+    const discountAmount = isWrong ? undefined : (only ?? amount(amountAt))
 
     const unit = periodAt.one("@unitCode")
     const days = periodAt.as((value) => (unit.peek === "DAY" ? /^(\d{1,4})(?:\.0+)?$/.exec(value)?.[1] : undefined))
@@ -66,21 +74,20 @@ export const ciiTerms = (settlement: At, context: TermsContext, amount: ReadAmou
     // Without a period, it does not say when the discount ends.
     const from = days === undefined ? undefined : date(basisAt)
     const end: Pick<AnyDiscount, "days" | "until"> = days === undefined ? {} : from === undefined || from === context.issueDate ? { days } : { until: addDays(from, days) }
-    const isDiscount = percent !== undefined || discountAmount !== undefined
     const last = end.until ?? (days !== undefined && context.issueDate !== undefined ? addDays(context.issueDate, days) : undefined)
     let until = end.until
-    if (isDiscount && days === undefined) until = date(term.one("ram:DueDateDateTime"))
-    else if (isDiscount && last !== undefined && dayAt(due) === last) date(due.enter())
+    if (days === undefined) until = date(term.one("ram:DueDateDateTime"))
+    else if (last !== undefined && dayAt(due) === last) date(due.enter())
     else dueDates.push(...term.all("ram:DueDateDateTime"))
-    const discount = isDiscount ? fields<ReceivedDiscount>({ percent, baseAmount, amount: discountAmount, days: end.days as string | undefined, until } as never) : undefined
+    const discount = fields<ReceivedDiscount>({ percent, baseAmount, amount: discountAmount, days: end.days as string | undefined, until } as never)!
 
     // The text that createInvoice writes only repeats the fields.
     const { issueDate } = context
-    const isCopy = discount && percent !== undefined && issueDate !== undefined && (discount.days !== undefined || discount.until !== undefined) &&
+    const isCopy = percent !== undefined && issueDate !== undefined && (discount.days !== undefined || discount.until !== undefined) &&
       [skontoLine(discount, issueDate, context.due), discountSentence(discount, issueDate, context.due, context.currency ?? "")].includes(text.peek ?? "")
     if (isCopy) text.token()
     else texts.push(text)
-    return discount ? [discount] : []
+    return [discount]
   })
   const text = list(texts.map((at) => at.text()).filter((value, i, all) => all.indexOf(value) === i))?.join("\n")
   return {

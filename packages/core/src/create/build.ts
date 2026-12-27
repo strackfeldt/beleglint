@@ -46,8 +46,16 @@ export interface Built {
   readonly finish: (report: Report) => CreatedInvoice
 }
 
-/** Whether an invoice has something for which EN 16931 in CII has no field. */
-const needsExtended = (input: CoreInvoiceInput) => Boolean(input.paymentDiscounts?.length) || (input.precedingInvoices?.length ?? 0) > 1
+/** Whether an invoice has something for which EN 16931 in CII has no field, or that its rules refuse. */
+const needsExtended = (input: CoreInvoiceInput) => {
+  if (input.paymentDiscounts?.length) return true
+  try {
+    checked(input, "en16931", "cii")
+    return false
+  } catch {
+    return true
+  }
+}
 
 /** What we wrote ourselves is no attack, however long. */
 export const NO_LIMIT = { maxTags: Infinity } as const

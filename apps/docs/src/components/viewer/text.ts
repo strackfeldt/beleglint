@@ -115,6 +115,7 @@ const en = {
   debtorIban: "Buyer’s account",
   terms: "Terms",
   discount: "Discount",
+  discountConflict: (amount: string) => `The file also states a discount of ${amount}, which the percentage does not give.`,
   discounted: ({ percent, amount, base, days, until }: Discounted) => `${percent ?? amount} off${base ? ` ${base}` : ""}${until ? ` if paid by ${until}` : days ? ` if paid within ${days} ${days === "1" ? "day" : "days"} of the invoice date` : ""}${percent && amount ? ` (${amount})` : ""}`,
   conflict: {
     kind: "The file contradicts itself about whether this is an invoice or a credit note. It is unclear who owes whom.",
@@ -388,6 +389,7 @@ export const text: Localized<ViewerText> = {
     debtorIban: "Konto des Käufers",
     terms: "Bedingungen",
     discount: "Skonto",
+    discountConflict: (amount) => `Die Datei nennt auch ein Skonto von ${amount}, das nicht zum Prozentsatz passt.`,
     discounted: ({ percent, amount, base, days, until }) => `${percent ?? amount} Skonto${base ? ` auf ${base}` : ""}${until ? ` bei Zahlung bis ${until}` : days ? ` bei Zahlung innerhalb von ${days} ${days === "1" ? "Tag" : "Tagen"} nach dem Rechnungsdatum` : ""}${percent && amount ? ` (${amount})` : ""}`,
     conflict: {
       kind: "Die Datei widerspricht sich darin, ob das eine Rechnung oder eine Gutschrift ist. Es ist unklar, wer wem etwas schuldet.",

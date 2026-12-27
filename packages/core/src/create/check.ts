@@ -4,7 +4,9 @@ import { exact, format, minus, normalise, parseDecimal } from "./decimal.ts"
 import { CREDIT_NOTE_CODES, INVOICE_CODES, isCreditNote, PEPPOL_CODES, TRANSFER_CODES, XRECHNUNG_CODES } from "./codes.ts"
 import { InvoiceInputError } from "./errors.ts"
 import { hasRule, nameOf, type ProfileDefinition } from "./profiles.ts"
+import { daysBetween } from "./discounts.ts"
 import { paymentCode, paymentParts } from "./shared.ts"
+import { lines as linesOf } from "./tree.ts"
 import type { Adjustment, Attachment, AttachmentReference, BankAccount, Classification, Contact, CoreAddress, CoreBuyer, CoreInvoiceInput, CorePayment, CoreSeller, Identifier, InvoiceIssue, InvoiceNote, Line, Payee, PaymentDiscount, Period, TaxCurrency, TaxRepresentative, Vat } from "./types.ts"
 
 export type Path = ReadonlyArray<string | number>
@@ -566,9 +568,10 @@ const checkDiscounts = ({ issueDate, paymentTerms, paymentDiscounts }: CoreInvoi
   if (!paymentDiscounts?.length) return
   paymentDiscounts.forEach(({ until }, i) => {
     if (until !== undefined && until < issueDate) issues.add(["paymentDiscounts", i, "until"], `Before the issue date, ${issueDate}.`)
+    else if (until !== undefined && daysBetween(issueDate, until) > 9999) issues.add(["paymentDiscounts", i, "until"], `More than 9999 days after the issue date, ${issueDate}.`)
   })
   // It would state a discount twice, or break the rule for the lines that beleglint writes.
-  if (/(?:^|\n)\s*#/.test(paymentTerms ?? "")) issues.add(["paymentTerms"], "Beside paymentDiscounts, no line of the text can start with #. Give every discount in paymentDiscounts.", "BR-DE-18")
+  if (/(?:^|\n)\s*#/.test(linesOf(paymentTerms ?? ""))) issues.add(["paymentTerms"], "Beside paymentDiscounts, no line of the text can start with #. Give every discount in paymentDiscounts.", "BR-DE-18")
 }
 
 const checkConditions = (invoice: CoreInvoiceInput, issues: Issues) => {

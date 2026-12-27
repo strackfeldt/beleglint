@@ -54,6 +54,7 @@ describe("problems", () => {
     ["part of a day", { percent: 2, days: 7.5 }, ["paymentDiscounts.0.days: Expected a whole number of days after the issue date, at most 9999; got 7.5."]],
     ["negative days", { percent: 2, days: -1 }, ["paymentDiscounts.0.days: Expected a whole number of days after the issue date, at most 9999; got -1."]],
     ["an end before the issue date", { percent: 2, until: "2026-12-21" }, ["paymentDiscounts.0.until: Before the issue date, 2026-12-22."]],
+    ["an end after more than 9999 days", { percent: 2, until: "2055-12-22" }, ["paymentDiscounts.0.until: More than 9999 days after the issue date, 2026-12-22."]],
     ["a third decimal", { percent: "2.125", days: 7 }, ["paymentDiscounts.0.percent: The percentage has at most two decimals, got 2.125."]],
     ["more than everything", { percent: 100.5, days: 7 }, ["paymentDiscounts.0.percent: Expected a percentage from 0 to 100, got 100.5."]],
     ["less than nothing", { percent: -2, days: 7 }, ["paymentDiscounts.0.percent: Expected a percentage from 0 to 100, got -2."]],
@@ -64,7 +65,7 @@ describe("problems", () => {
     for (const profile of ["xrechnung", "en16931", "extended"] as const) expect(await problems({ ...invoice, paymentDiscounts: [discount] }, profile)).toEqual(expected)
   })
   it("a discount in the text as well", async () => {
-    for (const paymentTerms of ["#SKONTO#TAGE=7#PROZENT=3.00#\n", "Text\n #1"]) expect(await problems({ ...invoice, paymentTerms, paymentDiscounts: discounts })).toEqual([expect.stringMatching(/^paymentTerms: Beside paymentDiscounts/)])
+    for (const paymentTerms of ["#SKONTO#TAGE=7#PROZENT=3.00#\n", "Text\n #1", "Net 30\r#SKONTO#TAGE=5#PROZENT=3.00#"]) expect(await problems({ ...invoice, paymentTerms, paymentDiscounts: discounts })).toEqual([expect.stringMatching(/^paymentTerms: Beside paymentDiscounts/)])
     expect(await problems({ ...invoice, paymentTerms: "Auftrag #12 und #13", paymentDiscounts: discounts })).toEqual([])
   })
 })
@@ -145,6 +146,11 @@ describe("profile extended", () => {
     expect((await createInvoice<"en16931">(core, { syntax: "cii", profile: "en16931" })).issues).toEqual([])
   })
 
+  it("does not advise a profile that refuses the invoice", async () => {
+    const input = { ...minimal, lines: [{ ...minimal.lines[0]!, vat: { category: "L", rate: 0 } }] } as CoreInvoiceInput
+    expect((await extended(input)).issues).toEqual([])
+  })
+
   it("does not exist in UBL", async () => {
     await expect(createInvoice(core, { syntax: "ubl" as "cii", profile: "extended" })).rejects.toThrow('The ZUGFeRD profile EXTENDED only exists in CII. Use syntax: "cii".')
   })
@@ -200,6 +206,17 @@ describe("compareInvoices", () => {
     const again = await write((await readInvoice(e)).invoice, "cii")
     expect(again).toBe(x)
   })
+  it("finds it in the English sentence, but no other change of the text", async () => {
+    const abroad = { ...core, issueDate: "2026-12-22", lines: invoice.lines, paymentTerms: "Net 30 days", paymentDiscounts: discounts }
+    const [structured, text] = [await readInvoice(await write(abroad, "cii", "extended")), await write(abroad, "ubl", "en16931")]
+    const both = async (xml: string) => {
+      const other = await readInvoice(xml)
+      return [compareInvoices(structured, other), compareInvoices(other, structured)].map((all) => all.map((d) => d.path.slice(0, 2).join(".")))
+    }
+    expect(await both(text)).toEqual([[], []])
+    expect(await both(text.replace("Net 30", "Net 31"))).toEqual([["invoice.paymentTerms"], ["invoice.paymentTerms"]])
+    for (const [from, to] of [["3 %", "4 %"], ["2026-12-29", "2026-12-30"], ["595.00 EUR", "596.00 EUR"]] as const) for (const paths of await both(text.replace(from, to))) expect(paths).toContain("invoice.paymentDiscounts")
+  })
   it.each<[string, ReadonlyArray<PaymentDiscount>]>([
     ["another percentage", [{ percent: 2, days: 7 }, discounts[1]!]],
     ["another day", [{ percent: 3, days: 8 }, discounts[1]!]],
@@ -234,6 +251,7 @@ describe("documents of others", () => {
     ["the end twice", term(due("20270101") + discount(period("10") + PERCENT)) + term(due("20270121")), { dueDate: "2027-01-21", paymentDiscounts: [{ percent: "2", days: "10" }] }],
     ["another unit", term(discount(period("2", "WEE") + PERCENT)), { paymentDiscounts: [{ percent: "2" }], unmapped: ["2 unsupported-value"] }],
     ["an amount that is wrong", term(discount(`${period("10")}${PERCENT}<ram:ActualDiscountAmount>20.00</ram:ActualDiscountAmount>`)), { paymentDiscounts: [{ percent: "2", days: "10" }], unmapped: ["20.00 conflict"] }],
+    ["neither percentage nor amount", term(due("20270121") + discount(`<ram:BasisDateTime>${at("20261222")}</ram:BasisDateTime>${period("7")}<ram:BasisAmount>100.00</ram:BasisAmount>`)), { dueDate: "2027-01-21", unmapped: ["20261222 no-field", "7 no-field", "100.00 no-field"] }],
     ["several texts", term("<ram:Description>Mit Skonto</ram:Description>" + discount(period("10") + PERCENT)) + term("<ram:Description>Ohne Abzug</ram:Description>"), { paymentTerms: "Mit Skonto\nOhne Abzug", paymentDiscounts: [{ percent: "2", days: "10" }] }],
     ["the same in text and fields", term("<ram:Description>#SKONTO#TAGE=10#PROZENT=2.00#\n#SKONTO#TAGE=20#PROZENT=1.00#\n</ram:Description>" + discount(period("10") + PERCENT)), { paymentDiscounts: [{ percent: "2", days: "10" }, { percent: "1.00", days: "20" }] }],
     ["interest", term(`${due("20270121")}<ram:ApplicableTradePaymentPenaltyTerms>${PERCENT}</ram:ApplicableTradePaymentPenaltyTerms>`), { dueDate: "2027-01-21", unmapped: ["2 no-field"] }],
