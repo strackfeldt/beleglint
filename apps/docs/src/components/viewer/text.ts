@@ -2,6 +2,15 @@ import type { Locale, Localized } from "@/lib/i18n"
 import type { Direction, Topic } from "./payment"
 import type { ReadError } from "./read-file"
 
+/** The parts of a discount for early payment, ready to be shown. With the last day, the number of days is left out. */
+interface Discounted {
+  readonly percent: string | undefined
+  readonly amount: string | undefined
+  readonly base: string | undefined
+  readonly days: string | undefined
+  readonly until: string | undefined
+}
+
 const en = {
   drop: "Drop an invoice here",
   formats: "XRechnung, ZUGFeRD or Factur-X, as XML or PDF",
@@ -105,6 +114,9 @@ const en = {
   creditorOwner: { seller: "of the seller", payee: "of the payee" } as Readonly<Record<string, string>>,
   debtorIban: "Buyer’s account",
   terms: "Terms",
+  discount: "Discount",
+  discountConflict: (amount: string) => `The file also states a discount of ${amount}, which does not fit the rest.`,
+  discounted: ({ percent, amount, base, days, until }: Discounted) => `${percent ?? amount} off${base ? ` ${base}` : ""}${until ? ` if paid by ${until}` : days ? ` if paid within ${days} ${days === "1" ? "day" : "days"} of the invoice date` : ""}${percent && amount ? ` (${amount})` : ""}`,
   conflict: {
     kind: "The file contradicts itself about whether this is an invoice or a credit note. It is unclear who owes whom.",
     amount: "The file contradicts itself about the amount due.",
@@ -376,6 +388,9 @@ export const text: Localized<ViewerText> = {
     creditorOwner: { seller: "des Verkäufers", payee: "des Zahlungsempfängers" },
     debtorIban: "Konto des Käufers",
     terms: "Bedingungen",
+    discount: "Skonto",
+    discountConflict: (amount) => `Die Datei nennt auch ein Skonto von ${amount}, das nicht zu den übrigen Angaben passt.`,
+    discounted: ({ percent, amount, base, days, until }) => `${percent ?? amount} Skonto${base ? ` auf ${base}` : ""}${until ? ` bei Zahlung bis ${until}` : days ? ` bei Zahlung innerhalb von ${days} ${days === "1" ? "Tag" : "Tagen"} nach dem Rechnungsdatum` : ""}${percent && amount ? ` (${amount})` : ""}`,
     conflict: {
       kind: "Die Datei widerspricht sich darin, ob das eine Rechnung oder eine Gutschrift ist. Es ist unklar, wer wem etwas schuldet.",
       amount: "Die Datei widerspricht sich beim fälligen Betrag.",

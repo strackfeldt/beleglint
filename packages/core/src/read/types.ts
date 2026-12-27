@@ -1,6 +1,6 @@
 // Public contracts of beleglint/read. The fields are those of beleglint/create; only what a received
 // document can do differently is defined here.
-import type { Adjustment, Attachment, BankAccount, CoreBuyer, CoreInvoiceInput, CorePayment, CoreSeller, InvoiceTotals, Line, Vat } from "../create/types.ts"
+import type { Adjustment, Attachment, BankAccount, CoreBuyer, CoreInvoiceInput, CorePayment, CoreSeller, InvoiceTotals, Line, PaymentDiscount, Vat } from "../create/types.ts"
 import type { Syntax } from "../types.ts"
 
 /** They say which fields an object has, so an object without one does not exist. */
@@ -30,6 +30,8 @@ export type ReceivedBankAccount = Received<BankAccount>
 /** Without the distinction between a file and a reference, because a document can lack any part. */
 export type ReceivedAttachment = Received<Attachment>
 export type ReceivedAdjustment = Received<Adjustment>
+/** Always with `days` or `until`, as the document has it, if it says when the discount ends. */
+export type ReceivedDiscount = Received<PaymentDiscount>
 export type ReceivedLine = Received<Line>
 
 /** The input of createInvoice, for any profile, as far as the document states it. */

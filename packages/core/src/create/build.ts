@@ -11,7 +11,7 @@ import type { Document } from "./shared.ts"
 import { checkSyntax } from "./syntax.ts"
 import { calculate, type Calculated } from "./totals.ts"
 import { type Serialised, serialise } from "./tree.ts"
-import type { CoreInvoiceInput, CreatedInvoice, CreateOptions, InputFor, InvoiceInput, InvoiceTotals, Profile, ProfileOption } from "./types.ts"
+import type { CoreInvoiceInput, CreatedInvoice, CreateOptions, InputFor, InvoiceInput, InvoiceIssue, InvoiceTotals, Profile, ProfileOption } from "./types.ts"
 import { toUbl } from "./ubl.ts"
 
 const checked = (input: CoreInvoiceInput, profile: Profile | undefined, syntax?: CreateOptions["syntax"]): Calculated => {
@@ -38,10 +38,23 @@ export function calculateTotals(input: CoreInvoiceInput, options?: ProfileOption
 export interface Built {
   readonly xml: string
   readonly totals: InvoiceTotals
+  /** What to say about the input, whatever the rules say about the invoice. */
+  readonly remarks: ReadonlyArray<InvoiceIssue>
   /** Why the invoice cannot be checked, or has not been checked by the rules of its profile. Without a report: with the rules of beleglint alone. */
   readonly unchecked: (report?: Report) => Explained | undefined
   /** The created invoice; throws an InvoiceRejectedError if the report is not a pass. */
   readonly finish: (report: Report) => CreatedInvoice
+}
+
+/** Whether an invoice has something for which EN 16931 in CII has no field, or that its rules refuse. */
+const needsExtended = (input: CoreInvoiceInput) => {
+  if (input.paymentDiscounts?.length) return true
+  try {
+    checked(input, "en16931", "cii")
+    return false
+  } catch {
+    return true
+  }
 }
 
 /** What we wrote ourselves is no attack, however long. */
@@ -52,19 +65,24 @@ export const build = (input: CoreInvoiceInput, options: { readonly syntax: Creat
   if (syntax !== "ubl" && syntax !== "cii") throw new TypeError('createInvoice needs the option syntax: "ubl" or "cii".')
   const profile = profileOf(options?.profile)
   if (profile.isPeppol && syntax !== "ubl") throw new TypeError('Peppol invoices can only be created as UBL. Use syntax: "ubl".')
+  if (profile.isExtended && syntax !== "cii") throw new TypeError('The ZUGFeRD profile EXTENDED only exists in CII. Use syntax: "cii".')
   const calculated = checked(input, options?.profile, syntax)
+  const remarks: ReadonlyArray<InvoiceIssue> = profile.isExtended && !needsExtended(input)
+    ? [{ path: [], exact: false, source: "input", severity: "warning", message: 'Nothing in this invoice needs the profile EXTENDED, which recipients do not have to accept. Use "en16931" instead.' }]
+    : []
   const document: Document = (syntax === "ubl" ? toUbl : toCii)(input, calculated, profile)
   const serialised: Serialised = serialise(document.root, document.namespaces)
   const { xml } = serialised
   return {
     xml,
     totals: calculated.totals,
+    remarks,
     unchecked: (report) => {
       if (!profile.isPeppol || (report && isPeppolReport(report))) return undefined
       return uncheckedPeppol(report ? `The Peppol invoice was checked with other rules (${report.ruleSet?.id ?? "none"}), not with those of OpenPeppol.` : "The rules of OpenPeppol, which a Peppol invoice must follow, are not part of beleglint.")
     },
     finish: (report) => {
-      const issues = issuesOf(report, document.root, serialised)
+      const issues = [...remarks, ...issuesOf(report, document.root, serialised)]
       if (isUnofficialPeppol(report))
         issues.push({ path: [], exact: false, source: "rule", severity: "warning", message: `Not checked with the official rules: ${report.ruleSet!.title}` })
       if (!report.valid || !report.complete) throw new InvoiceRejectedError(issues, xml, report)

@@ -38,6 +38,7 @@ Jeder Pull Request vergleicht damit mehr als 5.000 Dokumente, auf dieselbe Weise
 - die CII-Rechnungen der XRechnung-Testsuite und der Beispiele zu EN 16931
 - eigens erzeugte fehlerhafte Rechnungen, zum Beispiel mit jedem Element, das das Schema eines Profils erlaubt, mit falschen Codes oder mit fehlenden Beträgen
 - dieselben ungewöhnlichen Werte wie oben, abwechselnd in jedem Feld, das es in einem Profil gibt
+- 152 EXTENDED-Rechnungen, die `createInvoice` geschrieben hat; alle müssen akzeptiert werden
 
 Von den 2.431 Regeln in diesen Dateien wurden dabei 1.857 mindestens einmal verletzt. Die übrigen 574 lassen sich in einer Rechnung, die das XML-Schema akzeptiert, nicht verletzen, zum Beispiel weil schon das Schema das Feld verlangt. Das wird [aus den Schemas abgeleitet](https://github.com/strackfeldt/beleglint/blob/main/packages/conformance/src/impossible.ts), und der Build schlägt fehl, wenn eine davon doch verletzt wird.
 

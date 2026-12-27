@@ -64,8 +64,8 @@ try {
     const { metafile } = await build({ absWorkingDir: dist, entryPoints: [entry], bundle: true, splitting: true, format: "esm", write: false, metafile: true, outdir: "out", external: ["node:*", "#*", "*.wasm"], logLevel: "error" })
     const main = Object.values(metafile.outputs).find((o) => o.entryPoint === entry)
     const loaded = main.imports.filter((i) => i.kind === "import-statement" && !i.external).reduce((n, i) => n + metafile.outputs[i.path].bytes, main.bytes)
-    // The reader is about 158 kB. With the full XML parser, the smallest part it must not load, it would be over 195 kB.
-    assert.ok(loaded < 175_000, `${entry} loads ${loaded} bytes at once`)
+    // The reader is about 180 kB. With the full XML parser, the smallest part it must not load, it would be over 215 kB.
+    assert.ok(loaded < 195_000, `${entry} loads ${loaded} bytes at once`)
   }
 
   // The quick start of the README, on the valid fixture and with the change the README suggests.

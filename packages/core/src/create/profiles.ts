@@ -16,6 +16,8 @@ export interface ProfileDefinition {
   readonly noOrder?: string
   /** Peppol exists only in UBL here, has conditions of its own, and its rules come from the caller. */
   readonly isPeppol?: true
+  /** ZUGFeRD EXTENDED exists only in CII, and has fields that EN 16931 does not have. */
+  readonly isExtended?: true
 }
 
 const FAMILIES = ["BR-DE-", "PEPPOL-EN16931-"] as const
@@ -37,6 +39,22 @@ const PROFILES: Readonly<Record<Profile, ProfileDefinition>> = {
     noOrder: NO_ORDER,
     isPeppol: true,
   },
+  extended: { specification: "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended", adds: [], isExtended: true },
+}
+
+/** What the rules of EXTENDED call those of EN 16931 that have another name there; undefined if there is no such rule. A test compares them with the file. */
+const EXTENDED_RULES: Readonly<Record<string, string | undefined>> = {
+  ...Object.fromEntries(["BR-22", "BR-23", "BR-26", "BR-38", "BR-44"].map((id) => [id, `BR-FXEXT-${id}`])),
+  "BR-CO-04": "BR-FXEXT-CO-04",
+  ...Object.fromEntries(["BR-27", "BR-28", "BR-54", "BR-CO-17", "BR-O-02", "BR-O-03", "BR-O-04", "BR-O-11", "BR-CL-01", "BR-CL-08"].map((id) => [id, undefined])),
+}
+/** The name of a rule in this profile. */
+export const nameOf = (profile: ProfileDefinition, ruleId: string): string | undefined => {
+  // Which version of EN 16931 checks a Peppol invoice is up to the validator, and 1.3.17 has other names for the rules on L and M.
+  if (profile.isPeppol) return /^BR-A[FG]-/.test(ruleId) ? undefined : ruleId
+  if (!profile.isExtended) return ruleId
+  if (Object.hasOwn(EXTENDED_RULES, ruleId)) return EXTENDED_RULES[ruleId]
+  return ruleId.replace(/^BR-AF-/, "BR-IG-").replace(/^BR-AG-/, "BR-IP-")
 }
 
 export const profileOf = (name: Profile = "xrechnung"): ProfileDefinition => {

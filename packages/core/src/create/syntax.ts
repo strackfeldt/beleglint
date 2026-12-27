@@ -56,6 +56,9 @@ const checkCii = (invoice: CoreInvoiceInput, { totals, groups }: Calculated, iss
   for (const party of ["seller", "buyer", "taxRepresentative"] as const)
     if (/^\s/.test(invoice[party]?.vatId ?? "")) issues.add([party, "vatId"], "The official CII rules do not accept a space before the VAT ID. Remove it.", "BR-CO-09")
 
+  // The rules of EXTENDED accept everything below, and it holds several preceding invoices.
+  if (issues.profile.isExtended) return
+
   checkLowRates(groups, "cii", issues)
 
   if ((invoice.precedingInvoices?.length ?? 0) > 1) issues.add(["precedingInvoices", 1], "CII holds one preceding invoice. Use UBL to refer to several.")

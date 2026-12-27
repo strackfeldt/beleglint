@@ -93,6 +93,7 @@ const build = (draft: boolean) => {
   const accountNumber = { iban: z.string().optional(), accountId: z.string().optional().describe("Account number, only if there is no IBAN"), ...bank }
   /** Where an account must be given: by its IBAN or by another number. */
   const withAccount = <T extends z.ZodObject>(schema: T) => (draft ? schema : needs(schema, "oneOf", ["iban"], ["accountId"]))
+  const withEnd = <T extends z.ZodObject>(schema: T) => (draft ? schema : needs(schema, "oneOf", ["days"], ["until"]))
   const furtherAccounts = z.array(withAccount(z.strictObject(accountNumber))).optional().describe("More accounts of the seller to choose from")
   const contact = z.strictObject({ name: z.string().optional(), phone: z.string().optional(), email: z.string().optional() }).optional()
   const adjustment = <T extends z.ZodRawShape>(more: T) => {
@@ -170,7 +171,17 @@ const build = (draft: boolean) => {
       .describe("Only if VAT is declared in another currency than that of the invoice"),
     buyerReference: z.string().optional().describe(`${XRECHNUNG}; for German authorities the Leitweg-ID`),
     dueDate: date.optional(),
-    paymentTerms: z.string().optional(),
+    paymentTerms: z.string().optional().describe("Free text. Discounts for early payment belong in paymentDiscounts"),
+    paymentDiscounts: z
+      .array(withEnd(z.strictObject({
+        percent: must(decimal).describe("At most two decimals"),
+        days: decimal.optional().describe("Whole days after the issue date. Either this or until"),
+        until: date.optional().describe("The last day"),
+        baseAmount: decimal.optional().describe("What the percentage applies to, including VAT, only if it is not the amount due"),
+        amount: decimal.optional().describe("Only to check the discount against the percentage"),
+      })))
+      .optional()
+      .describe("Discounts for early payment (Skonto). They do not change the amount due"),
     // The form of the app shows notes as text.
     notes: z.array(draft ? z.string() : z.union([z.string(), z.strictObject({ text: z.string(), subjectCode: z.string().optional().describe("UNTDID 4451 code") })])).optional(),
     orderReference: z.string().optional().describe("The buyer's order number"),

@@ -68,6 +68,12 @@ An allowance or charge has `percent` and `baseAmount` only if they give the stat
 
 The reason for a VAT exemption is part of the VAT breakdown. `readInvoice` also sets it on the lines with that category, where `createInvoice` expects it.
 
+## Early payment discounts
+
+`paymentDiscounts` has the discounts (Skonto) from the fields of ZUGFeRD EXTENDED and from lines such as `#SKONTO#TAGE=7#PROZENT=2.00#` in the payment terms. `paymentTerms` is then only the rest of the text. The lines count in an XRechnung, and in any invoice whose seller and buyer are both in Germany. If a line of the text is only similar to the form, the whole text stays in `paymentTerms`.
+
+A discount ends `days` after the issue date or on the day `until`, as the document says it. An `amount` that the percentage does not give is in `unmapped`. This needs beleglint 0.8.0 or later; before, the lines were part of `paymentTerms`.
+
 ## What does not fit
 
 The object has a field for every term of EN 16931. An invoice can still say more, or say it in a way that no field can hold. All of that is in `unmapped`:
@@ -113,9 +119,9 @@ const differences = compareInvoices(received, await readInvoice(xml))
 if (differences.length) throw new Error(`Not the same invoice: ${JSON.stringify(differences)}`)
 ```
 
-An empty list means that both documents state the same invoice: every field, line amount, VAT amount and total. A difference has the `path` of the value and what it was `before` and is `after`, for example `{ path: ["invoice", "typeCode"], after: "380" }` for a credit note without a type code. Everything in `unmapped` counts as a difference. So does what the other syntax cannot state: `creditorIdOwner` is lost in CII, which matters if the invoice names a payee. If CII cannot hold something else, such as a second preceding invoice, [`createInvoice` rejects it](/docs/create#differences-between-ubl-and-cii). `document` is not compared, because the syntax and the specification are meant to change. Only if neither document has a type code, `document.syntax` counts: in UBL, it is all that tells an invoice from a credit note.
+An empty list means that both documents state the same invoice: every field, line amount, VAT amount and total. A difference has the `path` of the value and what it was `before` and is `after`, for example `{ path: ["invoice", "typeCode"], after: "380" }` for a credit note without a type code. Everything in `unmapped` counts as a difference. So does what the other syntax cannot state: `creditorIdOwner` is lost in CII, which matters if the invoice names a payee. If CII cannot hold something else, such as a second preceding invoice, [`createInvoice` rejects it](/docs/create#differences-between-ubl-and-cii). `document` is not compared, because the syntax and the specification are meant to change. Discounts for early payment are the same if they give the same amount until the same day, whether a document has them as text or as fields. Only if neither document has a type code, `document.syntax` counts: in UBL, it is all that tells an invoice from a credit note.
 
-`createInvoice` writes XRechnung and requires its mandatory fields. If the received invoice lacks one, the error names it. With `profile: "en16931"` it writes plain EN 16931, which needs fewer. In TypeScript, assert the type first: `invoice as InvoiceInput`, or `invoice as CoreInvoiceInput` for plain EN 16931. `createInvoice` checks every field when it runs.
+`createInvoice` writes XRechnung and requires its mandatory fields. If the received invoice lacks one, the error names it. With `profile: "en16931"` it writes plain EN 16931, which needs fewer, and with `profile: "extended"` [ZUGFeRD EXTENDED](/docs/create#zugferd-extended). In TypeScript, assert the type first: `invoice as InvoiceInput`, or `invoice as CoreInvoiceInput` for plain EN 16931. `createInvoice` checks every field when it runs.
 
 ## Errors
 

@@ -1,6 +1,7 @@
 // UN/CEFACT Cross Industry Invoice → object: the reverse of create/cii.ts.
 import type { Classification, Contact, CoreAddress, CoreInvoiceInput, CoreSeller, Identifier, InvoiceNote, Line, Payee, Period, TaxRepresentative } from "../create/types.ts"
 import type { At } from "./cursor.ts"
+import { ciiTerms } from "./discounts.ts"
 import type { Body } from "./read.ts"
 import type { Received, ReceivedAttachment, ReceivedBuyer, ReceivedInvoice, ReceivedLine, ReceivedSeller, ReceivedVat, StatedTotals } from "./types.ts"
 import { adjustment, adjustmentsOf, amountIn, base64, canBeVat, decimal, equals, fields, isoDate, isVat, list, payment, prepaidAmount, priceOf, taxCurrency, totalsIn, vatWith } from "./values.ts"
@@ -124,12 +125,18 @@ export const fromCii = (root: At): Body => {
       return category ? { ...read, vat: category } : read
     })
 
-  const terms = settlement.all("ram:SpecifiedTradePaymentTerms")
-  /** Several payment terms are allowed in newer versions, and each may state something else. */
-  const term = (name: string) => settlement.oneOf(terms.flatMap((t) => t.enter().all(name)))
+  const specificationId = context.one("ram:GuidelineSpecifiedDocumentContextParameter").one("ram:ID").token()
+  const issueDate = date(header.one("ram:IssueDateTime"))
+  const sums = settlement.one("ram:SpecifiedTradeSettlementHeaderMonetarySummation")
+  const countryOf = (name: string) => agreement.look(name).look("ram:PostalTradeAddress").look("ram:CountryID").peek
+  const { mandateId, dueDate, paymentTerms, paymentDiscounts } = ciiTerms(
+    settlement,
+    { specificationId, issueDate, currency, due: decimal(sums.look("ram:DuePayableAmount").peek ?? ""), seller: countryOf("ram:SellerTradeParty"), buyer: countryOf("ram:BuyerTradeParty") },
+    amount,
+    date,
+  )
   const creditorId = settlement.one("ram:CreditorReferenceID")
   const reference = settlement.one("ram:PaymentReference")
-  const mandateId = term("ram:DirectDebitMandateID")
   const means = "ram:SpecifiedTradeSettlementPaymentMeans"
   const readMeans = (at: At) => {
     const account = at.one("ram:PayeePartyCreditorFinancialAccount")
@@ -246,7 +253,6 @@ export const fromCii = (root: At): Body => {
   const seller = party(sellerAt)
   const buyerAt = agreement.one("ram:BuyerTradeParty")
   const shipTo = shipment.one("ram:ShipToTradeParty")
-  const sums = settlement.one("ram:SpecifiedTradeSettlementHeaderMonetarySummation")
   const { own: ours, converted } = totalsIn(currency, settlement.look("ram:TaxCurrencyCode").peek, sums.all("ram:TaxTotalAmount"), (total) => total)
   const vatTotal = sums.oneOf(ours)
   // The total includes all taxes, so with another one it is not the VAT.
@@ -272,14 +278,15 @@ export const fromCii = (root: At): Body => {
   const invoice: ReceivedInvoice = {
     ...fields<Omit<ReceivedInvoice, "lines">>({
       number: header.one("ram:ID").token(),
-      issueDate: date(header.one("ram:IssueDateTime")),
+      issueDate,
       typeCode: header.one("ram:TypeCode").token(),
       businessProcess: context.one("ram:BusinessProcessSpecifiedDocumentContextParameter").one("ram:ID").token(),
       currency,
       taxCurrency: taxCurrency(settlement.one("ram:TaxCurrencyCode"), currency, sums.oneOf(isAllVat ? converted : [])),
       buyerReference: agreement.one("ram:BuyerReference").token(),
-      dueDate: date(term("ram:DueDateDateTime")),
-      paymentTerms: term("ram:Description").text(),
+      dueDate,
+      paymentTerms,
+      paymentDiscounts,
       notes: list(header.all("ram:IncludedNote").map((n) => note(n.enter()))),
       orderReference: idIn(agreement.one("ram:BuyerOrderReferencedDocument")),
       salesOrderReference: idIn(agreement.one("ram:SellerOrderReferencedDocument")),
@@ -334,7 +341,7 @@ export const fromCii = (root: At): Body => {
     lines,
   }
   return {
-    specificationId: context.one("ram:GuidelineSpecifiedDocumentContextParameter").one("ram:ID").token(),
+    specificationId,
     invoice,
     totals: {
       lines: lineTotals,

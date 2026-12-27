@@ -137,7 +137,7 @@ curl --data-binary @invoice.json http://127.0.0.1:8080/v1/create
 
 Die Antwort enthält die Rechnung in `xml`, die berechneten Summen in `totals`, Warnungen in `issues` und den Prüfbericht in `report`. Die Datei eines Anhangs (`content`) wird als Base64 gesendet. Sende Beträge als Strings, zum Beispiel `"95.00"`; eine JSON-Zahl mit mehr Stellen, als JavaScript fassen kann, wird abgelehnt und nicht gerundet.
 
-Normalerweise entsteht eine XRechnung. Für Rechnungen an Unternehmen außerhalb der öffentlichen Verwaltung erzeugt `"profile": "en16931"` neben `syntax` eine reine EN-16931-Rechnung, die [weniger Felder braucht](/de/docs/create#profile).
+Normalerweise entsteht eine XRechnung. Für Rechnungen an Unternehmen außerhalb der öffentlichen Verwaltung erzeugt `"profile": "en16931"` neben `syntax` eine reine EN-16931-Rechnung, die [weniger Felder braucht](/de/docs/create#profile). Peppol- und EXTENDED-Rechnungen erstellt der Server nicht, aber die [Kommandozeile](/de/docs/cli).
 
 ## 5. ZUGFeRD-PDF erstellen
 

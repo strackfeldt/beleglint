@@ -288,6 +288,22 @@ export interface InvoiceNote {
   readonly subjectCode?: string
 }
 
+/**
+ * A discount for early payment, "Skonto". It does not change the amount due. The end is a number of days after the
+ * issue date, or a date. ZUGFeRD EXTENDED has fields for it; everywhere else it becomes a line of the payment terms.
+ */
+export type PaymentDiscount = {
+  /** 0 to 100, with at most two decimals. */
+  readonly percent: Decimal
+  /** What the percentage applies to, including VAT, if it is not the amount due. */
+  readonly baseAmount?: Decimal
+  /** The discount in your own system. Any difference to the percentage, even one cent, is an error. */
+  readonly amount?: Decimal
+} & (
+  | { /** Whole days after the issue date. */ readonly days: Decimal; readonly until?: undefined }
+  | { /** The last day. */ readonly until: IsoDate; readonly days?: undefined }
+)
+
 export interface Delivery {
   /** BT-72 */
   readonly date?: IsoDate
@@ -324,8 +340,11 @@ export interface CoreInvoiceInput {
   readonly taxCurrency?: TaxCurrency
   /** BT-10; for German authorities the Leitweg-ID. */
   readonly buyerReference?: string
+  /** When the full amount is due, without any discount (BT-9). */
   readonly dueDate?: IsoDate
+  /** Free text (BT-20). */
   readonly paymentTerms?: string
+  readonly paymentDiscounts?: ReadonlyArray<PaymentDiscount>
   readonly notes?: ReadonlyArray<string | InvoiceNote>
   /** Number of the buyer's order (BT-13). */
   readonly orderReference?: string
@@ -347,7 +366,7 @@ export interface CoreInvoiceInput {
   readonly taxPointDate?: IsoDate
   /** The event that makes the VAT due, if its date is not known yet (BT-8). */
   readonly taxPointEvent?: "issue" | "delivery" | "payment"
-  /** The invoices this one corrects or credits (BG-3). CII holds one at most. */
+  /** The invoices this one corrects or credits (BG-3). CII holds one at most, except in the profile `extended`. */
   readonly precedingInvoices?: ReadonlyArray<{ readonly number: string; readonly issueDate?: IsoDate }>
   readonly seller: CoreSeller
   readonly buyer: CoreBuyer
@@ -406,6 +425,8 @@ export interface ProfileInputs {
   readonly en16931: CoreInvoiceInput
   /** Peppol BIS Billing 3, only in UBL. */
   readonly peppol: PeppolInvoiceInput
+  /** The ZUGFeRD/Factur-X profile EXTENDED, only in CII. */
+  readonly extended: CoreInvoiceInput
 }
 export type Profile = keyof ProfileInputs
 /** The input for a profile. If the profile is only known at run time, that of XRechnung, which has the fields of all. */
@@ -451,8 +472,8 @@ export interface InvoiceIssue {
 /** Which specification the invoice follows. Default "xrechnung"; every other profile must be named. */
 export type ProfileOption<P extends Profile = Profile> = "xrechnung" extends P ? { readonly profile?: P } : { readonly profile: P }
 
-/** Peppol invoices are only written as UBL. */
-export type SyntaxOption<P extends Profile = Profile> = { readonly syntax: [P] extends ["peppol"] ? "ubl" : "ubl" | "cii" }
+/** Peppol invoices are only written as UBL, and EXTENDED only exists in CII. */
+export type SyntaxOption<P extends Profile = Profile> = { readonly syntax: [P] extends ["peppol"] ? "ubl" : [P] extends ["extended"] ? "cii" : "ubl" | "cii" }
 
 interface CheckOptions {
   /** Check the result with the official rules. Default true. Input checks always run. */

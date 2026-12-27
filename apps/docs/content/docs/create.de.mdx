@@ -1,9 +1,9 @@
 ---
 title: Rechnung erstellen
-description: Rechnungen nach XRechnung, EN 16931 und Peppol als UBL oder CII aus einem einfachen Objekt erstellen, mit exakten Summen und Fehlern, die das Eingabefeld nennen.
+description: Rechnungen nach XRechnung, EN 16931, Peppol und ZUGFeRD EXTENDED als UBL oder CII aus einem einfachen Objekt erstellen, mit exakten Summen und Fehlern, die das Eingabefeld nennen.
 ---
 
-`createInvoice` aus `beleglint/create` schreibt eine Rechnung nach XRechnung 3.0, reiner EN 16931 oder Peppol BIS Billing 3 und prüft sie mit den offiziellen Regeln, bevor du sie bekommst.
+`createInvoice` aus `beleglint/create` schreibt eine Rechnung nach XRechnung 3.0, reiner EN 16931, Peppol BIS Billing 3 oder ZUGFeRD EXTENDED und prüft sie mit den offiziellen Regeln, bevor du sie bekommst.
 
 ```js title="create.mjs"
 import { createInvoice } from "beleglint/create"
@@ -49,6 +49,7 @@ Will er ein ZUGFeRD- oder Factur-X-PDF, nimm `"cii"` und [mach aus dem XML ein P
 | `"xrechnung"` (Standard) | XRechnung 3.0 |
 | `"en16931"` | Reine EN 16931. Als CII ist das auch das XML des ZUGFeRD- und Factur-X-Profils EN 16931 (COMFORT) |
 | `"peppol"` | [Peppol BIS Billing 3](#peppol), nur als UBL |
+| `"extended"` | [ZUGFeRD und Factur-X EXTENDED](#zugferd-extended), nur als CII |
 
 Reine EN 16931 verlangt weniger Felder als XRechnung. Käuferreferenz, Kontakt des Verkäufers, elektronische Adressen, Postleitzahlen und Orte sowie die Zahlung dürfen fehlen, auch in den TypeScript-Typen:
 
@@ -116,6 +117,30 @@ Was anders ist als bei reiner EN 16931:
 - **Befreiungsgründe werden auf Deutsch eingetragen.** Setze `exemptionReason`, wenn der Käufer eine andere Sprache braucht.
 
 Der Typ heißt `PeppolInvoiceInput`. Fehler nennen das Eingabefeld, auch solche, die erst die Regeln von OpenPeppol finden. Deutsche Behörden, die Rechnungen über Peppol empfangen, wollen meist eine XRechnung; nimm dafür das Standardprofil.
+
+## ZUGFeRD EXTENDED
+
+EXTENDED hat Felder, die in EN 16931 fehlen. Mit beleglint sind das [Skonto](#skonto), mit dem die Software des Empfängers dann rechnen kann, und mehr als ein Eintrag in `precedingInvoices`. Du brauchst beleglint 0.8.0 oder neuer.
+
+**Sprich es vorher mit dem Empfänger ab.** Wer E-Rechnungen annimmt, muss deshalb nicht auch EXTENDED annehmen. Braucht nichts in der Rechnung das Profil, steht in `issues` eine Warnung, und `"en16931"` ist die bessere Wahl.
+
+```js
+const { xml, issues } = await createInvoice(
+  {
+    number: "RE-2026-0045",
+    issueDate: "2026-12-22",
+    dueDate: "2027-01-21",
+    paymentDiscounts: [{ percent: 2, days: 14 }],
+    seller: { name: "Muster GmbH", vatId: "DE123456789", address: { country: "DE" } },
+    buyer: { name: "Beispiel AG", address: { country: "DE" } },
+    delivery: { date: "2026-12-18" },
+    lines: [{ name: "Beratung", quantity: 12, unit: "HUR", unitPrice: "95.00", vat: { category: "S", rate: 19 } }],
+  },
+  { syntax: "cii", profile: "extended" },
+)
+```
+
+Die Felder und ihre Typen sind die der reinen EN 16931. Fehlen `delivery`, `despatchAdviceReference` und Ähnliches, warnen die offiziellen Regeln vor einem leeren Element, das das Format nicht weglassen kann.
 
 ## Was du bekommst
 
@@ -200,11 +225,29 @@ allowances: [
 
 Statt `reason` oder zusätzlich kannst du einen `reasonCode` aus UNTDID 5189 (Nachlässe) oder 7161 (Zuschläge) angeben.
 
-Skonto gehört zu den Zahlungsbedingungen und ändert die Summen nicht. XRechnung schreibt dafür ein festes Format vor, [BR-DE-18](/de/rules/BR-DE-18):
+## Skonto
+
+`paymentDiscounts` enthält das Skonto, auch mehrere Stufen. `dueDate` bleibt das Datum für den vollen Betrag, und keine Summe ändert sich:
 
 ```js
-paymentTerms: "#SKONTO#TAGE=7#PROZENT=2.00#\n"
+dueDate: "2027-01-21",
+paymentDiscounts: [
+  { percent: 3, days: 7 }, // Tage nach dem Rechnungsdatum
+  { percent: "1.5", until: "2027-01-10", baseAmount: "500.00" }, // oder der letzte Tag
+]
 ```
+
+`percent` hat höchstens zwei Nachkommastellen. Der Prozentsatz gilt für den fälligen Betrag oder für `baseAmount`, einen Betrag mit Umsatzsteuer. Hat dein System das Skonto schon berechnet, gib es als `amount` an: Jede Abweichung, auch um einen Cent, ist ein Fehler. Du brauchst beleglint 0.8.0 oder neuer.
+
+Nur [EXTENDED](#zugferd-extended) hat Felder für Skonto. Sonst wird daraus eine Zeile der Zahlungsbedingungen, nach deinen eigenen `paymentTerms`:
+
+| Profil | Aus dem Skonto wird |
+| --- | --- |
+| `"xrechnung"` | `#SKONTO#TAGE=7#PROZENT=3.00#`, das Format, das XRechnung vorschreibt ([BR-DE-18](/de/rules/BR-DE-18)) |
+| `"en16931"`, `"peppol"` | Dasselbe Format, wenn Verkäufer und Käufer beide in Deutschland sind. Sonst ein englischer Satz: `3 % early payment discount if paid by 2026-12-29` |
+| `"extended"` | Felder mit Beginn, Tagen, Grundbetrag, Prozentsatz und Betrag, dazu derselbe Text für Menschen |
+
+Für einen Satz in einer anderen Sprache lass `paymentDiscounts` weg und schreib ihn in `paymentTerms`. Nutzt du beides, darf keine Zeile von `paymentTerms` mit `#` beginnen.
 
 ## Zahlung
 
@@ -296,11 +339,13 @@ Nicht in UBL:
 
 Nicht in CII:
 
-- Mehr als ein Eintrag in `precedingInvoices`
+- Mehr als ein Eintrag in `precedingInvoices`, außer in EXTENDED
 - Ein Leerzeichen vor einer `vatId`
 - Ein Satz von 0 bei Steuerkategorie `L`
 - `taxCurrency.vat` von 0 bei negativer Umsatzsteuer oder umgekehrt (nur XRechnung)
 - Ein Zahlungsempfänger mit dem Wert der `registrationId` des Verkäufers, auch in einem anderen Schema
+
+Bis auf das Leerzeichen vor einer `vatId` akzeptieren die Regeln von EXTENDED all das.
 
 Ein Fall ist kein Fehler: CII hat keinen Platz für `creditorIdOwner` und sagt deshalb nicht, wem die Gläubiger-ID gehört.
 
@@ -343,6 +388,7 @@ Mit `validate: false` wird nur die Eingabe geprüft, und es werden keine Regeln 
 
 ## Nicht unterstützt
 
-- Die ZUGFeRD- und Factur-X-Profile MINIMUM, BASIC WL, BASIC und EXTENDED.
+- Die ZUGFeRD- und Factur-X-Profile MINIMUM, BASIC WL und BASIC
+- Von EXTENDED alles außer Skonto und mehreren vorausgegangenen Rechnungen, zum Beispiel Gruppen und Unterpositionen
 - Peppol-Rechnungen in CII, Self-Billing, PINT und nationale Erweiterungen von Peppol wie EHF
 - Die XRechnung-Extension, zum Beispiel mit Unterpositionen

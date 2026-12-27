@@ -68,6 +68,12 @@ Ein Nachlass oder Zuschlag hat nur dann `percent` und `baseAmount`, wenn sie auf
 
 Der Grund einer Steuerbefreiung steht in der Umsatzsteueraufschlüsselung. `readInvoice` setzt ihn auch an den Positionen dieser Kategorie, wo `createInvoice` ihn erwartet.
 
+## Skonto
+
+`paymentDiscounts` enthält das Skonto aus den Feldern von ZUGFeRD EXTENDED und aus Zeilen wie `#SKONTO#TAGE=7#PROZENT=2.00#` in den Zahlungsbedingungen. In `paymentTerms` steht dann nur der übrige Text. Die Zeilen zählen in einer XRechnung und in jeder Rechnung, bei der Verkäufer und Käufer beide in Deutschland sind. Ähnelt eine Zeile dem Format nur, bleibt der ganze Text in `paymentTerms`.
+
+Ein Skonto endet `days` Tage nach dem Rechnungsdatum oder am Tag `until`, je nachdem, was im Dokument steht. Ein `amount`, der nicht zum Prozentsatz passt, steht in `unmapped`. Das gilt ab beleglint 0.8.0; vorher gehörten die Zeilen zu `paymentTerms`.
+
 ## Was nicht hineinpasst
 
 Das Objekt hat für jeden Begriff aus EN 16931 ein Feld. Eine Rechnung kann trotzdem mehr enthalten, oder etwas, das in kein Feld passt. All das steht in `unmapped`:
@@ -113,9 +119,9 @@ const differences = compareInvoices(received, await readInvoice(xml))
 if (differences.length) throw new Error(`Nicht dieselbe Rechnung: ${JSON.stringify(differences)}`)
 ```
 
-Eine leere Liste heißt, dass beide Dokumente dieselbe Rechnung enthalten: jedes Feld, jeder Positionsbetrag, jeder Steuerbetrag und jede Summe. Ein Unterschied hat den `path` des Werts und was er vorher (`before`) war und nachher (`after`) ist, zum Beispiel `{ path: ["invoice", "typeCode"], after: "380" }` bei einer Gutschrift ohne Typcode. Alles in `unmapped` zählt als Unterschied. Dasselbe gilt für das, was die andere Syntax nicht ausdrücken kann: `creditorIdOwner` geht in CII verloren, was eine Rolle spielt, wenn die Rechnung einen abweichenden Zahlungsempfänger nennt. Kann CII etwas anderes nicht aufnehmen, etwa eine zweite vorausgegangene Rechnung, [lehnt `createInvoice` es ab](/de/docs/create#unterschiede-zwischen-ubl-und-cii). `document` wird nicht verglichen, denn Syntax und Spezifikation sollen sich ja ändern. Nur wenn beide Dokumente keinen Typcode haben, zählt `document.syntax`: In UBL unterscheidet dann nichts anderes eine Rechnung von einer Gutschrift.
+Eine leere Liste heißt, dass beide Dokumente dieselbe Rechnung enthalten: jedes Feld, jeder Positionsbetrag, jeder Steuerbetrag und jede Summe. Ein Unterschied hat den `path` des Werts und was er vorher (`before`) war und nachher (`after`) ist, zum Beispiel `{ path: ["invoice", "typeCode"], after: "380" }` bei einer Gutschrift ohne Typcode. Alles in `unmapped` zählt als Unterschied. Dasselbe gilt für das, was die andere Syntax nicht ausdrücken kann: `creditorIdOwner` geht in CII verloren, was eine Rolle spielt, wenn die Rechnung einen abweichenden Zahlungsempfänger nennt. Kann CII etwas anderes nicht aufnehmen, etwa eine zweite vorausgegangene Rechnung, [lehnt `createInvoice` es ab](/de/docs/create#unterschiede-zwischen-ubl-und-cii). `document` wird nicht verglichen, denn Syntax und Spezifikation sollen sich ja ändern. Skonto ist gleich, wenn es bis zum selben Tag denselben Betrag ergibt, egal ob es als Text oder in Feldern steht. Nur wenn beide Dokumente keinen Typcode haben, zählt `document.syntax`: In UBL unterscheidet dann nichts anderes eine Rechnung von einer Gutschrift.
 
-`createInvoice` schreibt XRechnungen und verlangt deren Pflichtfelder. Fehlt der empfangenen Rechnung eines, nennt der Fehler es. Mit `profile: "en16931"` schreibt es reines EN 16931, das weniger verlangt. In TypeScript musst du den Typ vorher angeben: `invoice as InvoiceInput` oder für reines EN 16931 `invoice as CoreInvoiceInput`. `createInvoice` prüft jedes Feld zur Laufzeit.
+`createInvoice` schreibt XRechnungen und verlangt deren Pflichtfelder. Fehlt der empfangenen Rechnung eines, nennt der Fehler es. Mit `profile: "en16931"` schreibt es reines EN 16931, das weniger verlangt, und mit `profile: "extended"` [ZUGFeRD EXTENDED](/de/docs/create#zugferd-extended). In TypeScript musst du den Typ vorher angeben: `invoice as InvoiceInput` oder für reines EN 16931 `invoice as CoreInvoiceInput`. `createInvoice` prüft jedes Feld zur Laufzeit.
 
 ## Fehler
 

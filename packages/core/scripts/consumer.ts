@@ -21,6 +21,12 @@ await createInvoice(plain, { syntax: "cii", profile: "en16931" })
 // @ts-expect-error The profile must be named.
 await createInvoice(plain, { syntax: "cii" })
 
+await createInvoice(plain, { syntax: "cii", profile: "extended" })
+await createInvoice({ ...plain, paymentDiscounts: [{ percent: 2, days: 14 }, { percent: "1.5", until: "2027-01-31", baseAmount: "100.00" }] }, { syntax: "cii", profile: "extended" })
+// @ts-expect-error EXTENDED only exists in CII.
+await createInvoice(plain, { syntax: "ubl", profile: "extended" })
+// @ts-expect-error A discount ends after some days or on a date.
+await createInvoice({ ...plain, paymentDiscounts: [{ percent: 2 }] }, { syntax: "cii", profile: "extended" })
 const options: CreateOptions = { syntax: "cii", profile: "en16931" }
 await createInvoice(invoice, options)
 const plainOptions: CreateOptions<"en16931"> = { syntax: "cii", profile: "en16931" }
