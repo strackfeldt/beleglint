@@ -507,7 +507,7 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
   const project = r.first(agreement, "SpecifiedProcuringProject")
   const projectName = r.text(project, "Name")
   const invoiceNumber = r.text(head, "ID")
-  const deliveryNote = references(delivery, "DeliveryNoteReferencedDocument")
+  const hasDeliveryNote = [delivery, ...r.all(trade, "IncludedSupplyChainTradeLineItem/SpecifiedLineTradeDelivery")].some((e) => r.first(e, "DeliveryNoteReferencedDocument"))
   const summary = present([
     [t.date, date(head, "IssueDateTime")],
     [t.due, due],
@@ -521,8 +521,8 @@ export const viewOf = (doc: Document, language: Language): InvoiceView => {
     [t.project, [r.text(project, "ID"), projectName === "Project reference" ? "" : projectName].filter(Boolean).join(", ")],
     [t.tender, ofKind("50")],
     [t.object, ofKind("130")],
-    [deliveryNote ? t.despatchAdvice : t.despatch, references(delivery, "DespatchAdviceReferencedDocument")],
-    [t.deliveryNote, deliveryNote],
+    [hasDeliveryNote ? t.despatchAdvice : t.despatch, references(delivery, "DespatchAdviceReferencedDocument")],
+    [t.deliveryNote, references(delivery, "DeliveryNoteReferencedDocument")],
     [t.receipt, references(delivery, "ReceivingAdviceReferencedDocument")],
     [t.preceding, references(settlement, "InvoiceReferencedDocument")],
     [t.accounting, r.texts(settlement, "ReceivableSpecifiedTradeAccountingAccount/ID").join("\n")],

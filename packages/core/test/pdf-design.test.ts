@@ -54,6 +54,10 @@ describe("orders and delivery notes of EXTENDED", () => {
     const view = viewOf(parseXmlDocument(xml) as never, "de")
     expect(view.lines.map((l) => l.details)).toEqual([["Bestellung: PO-1, 01.10.2026", "Bestellposition: 10", "Lieferschein: LS-7, 07.11.2026, Position 3"], ["Bestellung: PO-2", "Lieferschein: LS-7"], ["Bestellposition: 30"]])
     expect(view.summary).toEqual(expect.arrayContaining([["Lieferavis", "DA-1"], ["Lieferschein", "LS-7, 07.11.2026"]]))
+    // Also if only a line has a delivery note.
+    const summaryOf = async (input: object) => viewOf(parseXmlDocument(await extended({ ...core, despatchAdviceReference: "DA-1", ...input })) as never, "de").summary
+    expect(await summaryOf({ lines })).toContainEqual(["Lieferavis", "DA-1"])
+    expect(await summaryOf({})).toContainEqual(["Lieferschein", "DA-1"])
     const shown = texts(await pagesOf(xml, layout, "de")).join(" ")
     for (const part of [...view.lines.flatMap((l) => l.details), "Lieferavis", "LS-7, 07.11.2026"]) expect(shown).toContain(part)
     expect(shown).not.toContain("Referenced Document")
