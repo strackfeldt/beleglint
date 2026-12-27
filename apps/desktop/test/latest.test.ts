@@ -26,12 +26,12 @@ const watch = (drawing: number, loading: number) => {
 }
 
 it("shows what was typed last, and nothing that it has replaced", async () => {
-  for (const [drawing, loading] of [[20, 270], [100, 270], [400, 270]] as const) {
+  for (const [drawing, loading] of [[20, 270], [100, 270], [400, 270], [900, 270], [3000, 270]] as const) {
     const { latest, shown } = watch(drawing, loading)
     latest.want(1)
     await vi.advanceTimersByTimeAsync(245)
     latest.want(2)
-    await vi.advanceTimersByTimeAsync(5000)
+    await vi.advanceTimersByTimeAsync(10_000)
     expect(shown.map(([job]) => job)).toEqual([2])
   }
 })
