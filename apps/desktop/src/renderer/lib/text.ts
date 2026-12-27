@@ -182,6 +182,16 @@ const en = {
     debtorIban: "Customer’s IBAN",
     paymentCode: "UNTDID 4461 code, e.g. 10 for cash",
     paymentTerms: "Payment terms",
+    discount: "Early payment discount",
+    addDiscount: "Add early payment discount",
+    addAnotherDiscount: "Add another discount",
+    removeDiscount: "Remove early payment discount",
+    discountPercent: "Discount in %",
+    discountDays: "Days from issue date",
+    discountUntil: "Last day",
+    discountRare: { baseAmount: "Applies to, with VAT", amount: "Discount amount" },
+    discountMeaning: (until: string, discount: string, payable: string, base: string | undefined) => `Until ${until}: ${discount}${base ? ` off (on ${base})` : " off"}, ${payable} to pay`,
+    discountEnd: (until: string) => `Until ${until}`,
     note: "Note",
     extras: "Also in this invoice",
     extrasHint: "These fields have no input here but will be part of the XML.",
@@ -226,7 +236,7 @@ const en = {
     footerHint: "On the first page, such as the names of the managing directors",
     footerWrong: "At most 5 lines, and only letters and signs that the font has. It lacks emoji and Chinese, for example.",
     kept: "These settings apply to the PDFs of all invoices you write here. They are kept on this computer. The word across the pages is only in the preview, not in the PDF you save.",
-    unfinished: "Not finished: this invoice cannot be saved yet. Missing details appear as “…”, and lines without an amount are left out. “Check and save” tells you what is missing.",
+    unfinished: "Not finished: this invoice cannot be saved yet. Missing details appear as “…”, and lines without an amount and unfinished discounts are left out. “Check and save” tells you what is missing.",
     incomplete: "There is no preview yet, because too much of the invoice is missing.",
     failed: "The preview could not be drawn.",
     unsaved: "Not saved: one of the settings for the pages cannot be used.",
@@ -440,6 +450,16 @@ const de: Text = {
     debtorIban: "IBAN des Kunden",
     paymentCode: "Code nach UNTDID 4461, z. B. 10 für bar",
     paymentTerms: "Zahlungsbedingungen",
+    discount: "Skonto",
+    addDiscount: "Skonto hinzufügen",
+    addAnotherDiscount: "Weiteres Skonto hinzufügen",
+    removeDiscount: "Skonto entfernen",
+    discountPercent: "Skonto in %",
+    discountDays: "Tage ab Rechnungsdatum",
+    discountUntil: "Letzter Tag",
+    discountRare: { baseAmount: "Bezogen auf (brutto)", amount: "Skontobetrag" },
+    discountMeaning: (until, discount, payable, base) => `Bis ${until}: ${discount} Skonto${base ? ` auf ${base}` : ""}, zu zahlen ${payable}`,
+    discountEnd: (until) => `Bis ${until}`,
     note: "Bemerkung",
     extras: "Außerdem in dieser Rechnung",
     extrasHint: "Für diese Angaben gibt es hier kein Eingabefeld, sie kommen aber in die XML.",
@@ -484,7 +504,7 @@ const de: Text = {
     footerHint: "Auf der ersten Seite, zum Beispiel die Namen der Geschäftsführung",
     footerWrong: "Höchstens 5 Zeilen und nur Zeichen, die die Schrift enthält. Emojis und Chinesisch fehlen ihr zum Beispiel.",
     kept: "Die Einstellungen gelten für die PDFs aller Rechnungen, die du hier schreibst. Sie bleiben auf diesem Computer. Der Schriftzug quer über den Seiten steht nur in der Vorschau, nicht im gespeicherten PDF.",
-    unfinished: "Noch nicht fertig: Diese Rechnung lässt sich noch nicht speichern. Fehlende Angaben erscheinen als „…“, Positionen ohne Betrag fehlen. „Prüfen und speichern“ zeigt dir, was fehlt.",
+    unfinished: "Noch nicht fertig: Diese Rechnung lässt sich noch nicht speichern. Fehlende Angaben erscheinen als „…“, Positionen ohne Betrag und unvollständiges Skonto fehlen. „Prüfen und speichern“ zeigt dir, was fehlt.",
     incomplete: "Es gibt noch keine Vorschau, weil zu viel in der Rechnung fehlt.",
     failed: "Die Vorschau konnte nicht gezeichnet werden.",
     unsaved: "Nicht gespeichert: Eine Einstellung für die Seiten lässt sich nicht verwenden.",
@@ -536,8 +556,56 @@ export const refusalText = (refusal: Refusal, locale: Locale): string => {
 /** What is wrong when a rule fires, in a few words. Schema errors and new rules have no title. */
 export const ruleTitle = (ruleId: string | undefined, locale: Locale): string | undefined => (ruleId ? { en: englishTitles, de: germanTitles }[locale][ruleId] : undefined)
 
+const discountIssues = {
+  en: {
+    missing: "This is missing.",
+    range: "A percentage from 0 to 100.",
+    decimals: "At most two decimals.",
+    days: "A whole number of days, at most 9999.",
+    both: "Either a number of days or a last day, not both.",
+    early: "This is before the issue date.",
+    late: "This is more than 9999 days after the issue date.",
+    date: "This is not a date.",
+    number: "This is not an amount.",
+    differs: "This does not match the percentage. Leave it empty to have it calculated.",
+    terms: "With an early payment discount above, no line here can start with #.",
+  },
+  de: {
+    missing: "Diese Angabe fehlt.",
+    range: "Ein Prozentsatz von 0 bis 100.",
+    decimals: "Höchstens zwei Nachkommastellen.",
+    days: "Eine ganze Zahl von Tagen, höchstens 9999.",
+    both: "Entweder Tage oder ein letzter Tag, nicht beides.",
+    early: "Das ist vor dem Rechnungsdatum.",
+    late: "Das ist mehr als 9999 Tage nach dem Rechnungsdatum.",
+    date: "Das ist kein Datum.",
+    number: "Das ist kein Betrag.",
+    differs: "Das passt nicht zum Prozentsatz. Lass das Feld leer, dann wird der Betrag berechnet.",
+    terms: "Wenn oben ein Skonto steht, darf hier keine Zeile mit # beginnen.",
+  },
+} satisfies Record<Locale, Record<string, string>>
+
+/** What is wrong with a discount, in the words of the form: createInvoice speaks of fields that the user does not see. */
+const discountIssue = ({ path, message, source }: InvoiceIssue): keyof (typeof discountIssues)["en"] | undefined => {
+  if (source !== "input") return undefined
+  if (path[0] === "paymentTerms") return message.startsWith("Beside paymentDiscounts") ? "terms" : undefined
+  if (path[0] !== "paymentDiscounts") return undefined
+  if (message.startsWith("Missing ") || message.endsWith(' got "".')) return "missing"
+  if (message.includes("at most two decimals")) return "decimals"
+  const field = path[2]
+  if (field === "percent") return "range"
+  if (field === "days") return message.startsWith("Give either") ? "both" : "days"
+  if (field === "until") return message.startsWith("Before") ? "early" : message.startsWith("More than") ? "late" : "date"
+  if (field === "baseAmount") return "number"
+  if (field === "amount") return message.startsWith("Expected") ? "number" : "differs"
+  return undefined
+}
+
 /** Input checks answer in English only; the rule title says the same in German where there is one. */
-export const issueText = ({ message, ruleId, source }: InvoiceIssue, locale: Locale): string => {
+export const issueText = (issue: InvoiceIssue, locale: Locale): string => {
+  const { message, ruleId, source } = issue
+  const discount = discountIssue(issue)
+  if (discount) return discountIssues[locale][discount]
   if (locale === "en") return source === "rule" ? (ruleTitle(ruleId, "en") ?? message) : message
   if (message.startsWith("Missing ")) return "Diese Angabe fehlt."
   if (message.startsWith("Expected ")) return "Dieser Wert ist nicht gültig."
