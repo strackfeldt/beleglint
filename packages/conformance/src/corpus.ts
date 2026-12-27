@@ -6,7 +6,7 @@ import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { RuleSet } from "beleglint"
 import { createInvoice } from "beleglint/create"
-import { full, minimal, peppol, peppolFull, randomCoreInvoice, randomInvoice, randomPeppolInvoice } from "../../core/test/helpers/invoices.ts"
+import { full, minimal, peppol, peppolFull, randomCoreInvoice, randomExtendedInvoice, randomInvoice, randomPeppolInvoice } from "../../core/test/helpers/invoices.ts"
 
 export const CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), "../corpus")
 
@@ -113,10 +113,10 @@ export const createdInvoices = async (count: number): Promise<CorpusItem[]> => {
   return items
 }
 
-/** The same for the ZUGFeRD profile EXTENDED, which KoSIT has no rules for. */
+/** The same for the ZUGFeRD profile EXTENDED, which KoSIT has no rules for: `count` that EN 16931 can hold, too, and `count` with what only EXTENDED has. */
 export const createdExtendedInvoices = async (count: number): Promise<CorpusItem[]> =>
   Promise.all(
-    [minimal, full, ...Array.from({ length: count }, (_, i) => randomCoreInvoice(i + 1, "cii"))].map(async (input, i): Promise<CorpusItem> => {
+    [minimal, full, ...Array.from({ length: count }, (_, i) => randomCoreInvoice(i + 1, "cii")), ...Array.from({ length: count }, (_, i) => randomExtendedInvoice(i + 1))].map(async (input, i): Promise<CorpusItem> => {
       const { xml } = await createInvoice<"extended">(input, { syntax: "cii", profile: "extended", validate: false })
       return { name: `created/${String(i).padStart(4, "0")}.extended.cii.xml`, origin: "created", bytes: enc.encode(xml) }
     }),

@@ -74,6 +74,12 @@ The reason for a VAT exemption is part of the VAT breakdown. `readInvoice` also 
 
 A discount ends `days` after the issue date or on the day `until`, as the document says it. An `amount` that the percentage does not give is in `unmapped`. This needs beleglint 0.8.0 or later; before, the lines were part of `paymentTerms`.
 
+## Order and delivery note per line
+
+From ZUGFeRD EXTENDED, a line has its order in `orderReference` and its delivery note in `deliveryNoteReference`, as `{ number, issueDate }`; the delivery note can also have a `lineId`. The invoice can have a `deliveryNoteReference`, too. The `orderReference` of the invoice is only the number. A date without a number is in `unmapped`. This needs beleglint 0.8.0 or later.
+
+XRechnung and plain EN 16931 have no fields for these. To convert such an invoice, take them out first; `compareInvoices` then lists them. [`beleglint convert`](/docs/cli#convert) lists them itself, and writes the result only with `--allow-differences`.
+
 ## What does not fit
 
 The object has a field for every term of EN 16931. An invoice can still say more, or say it in a way that no field can hold. All of that is in `unmapped`:

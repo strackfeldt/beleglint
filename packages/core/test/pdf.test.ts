@@ -558,6 +558,17 @@ describe("createInvoicePdf()", () => {
     expect(shown).toContain("3 % early payment discount if paid by 2026-12-29")
   })
 
+  it("shows the orders and delivery notes of EXTENDED", async () => {
+    const lines = ["1", "2"].map((n) => ({ ...core.lines[0]!, orderLineId: `POS-${n}`, orderReference: { number: `PO-${n}`, issueDate: `2026-10-0${n}` }, deliveryNoteReference: { number: "LS-7", lineId: `LP-${n}`, issueDate: "2026-11-07" } }))
+    const { xml } = await createInvoice<"extended">({ ...core, lines, deliveryNoteReference: { number: "LS-7", issueDate: "2026-11-07" } }, { syntax: "cii", profile: "extended" })
+    for (const language of ["de", "en"] as const) {
+      const result = await createInvoicePdf(xml, { language })
+      expect(result).toMatchObject({ pdfa: "PDF/A-3b", problems: [], warnings: [] })
+      const shown = (await shownText(result.pdf)).flat().map((p) => p.text).join(" ")
+      for (const part of ["PO-1", "PO-2", "POS-1", "POS-2", "LS-7", "LP-1", "LP-2", "20261001", "20261002", "20261107"]) expect(shown, language).toContain(part)
+    }
+  })
+
   it("names every type of invoice, and never calls a credit note an invoice", async () => {
     const xml = (await createInvoice(core, { syntax: "cii", validate: false, profile: "en16931" })).xml
     for (const language of ["de", "en"] as const) {

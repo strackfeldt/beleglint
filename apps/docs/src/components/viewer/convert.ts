@@ -1,7 +1,7 @@
 // The conversion itself, as strict as `beleglint convert`: the result is read again and compared, and every
 // difference is reported. Whether the result follows the rules is checked by the caller.
 import { createInvoice, InvoiceInputError, type InvoiceInput, type InvoiceIssue } from "beleglint/create"
-import { compareInvoices, readInvoice, type Difference, type ReadResult } from "beleglint/read"
+import { compareInvoices, readInvoice, type Difference, type ReadResult, type ReceivedInvoice } from "beleglint/read"
 import { paymentFacts, placeOf, type Topic } from "./payment.ts"
 
 export type Target = "ubl" | "cii"
@@ -39,6 +39,9 @@ const changedPayment = (before: ReadResult, after: ReadResult, differences: Read
   return [...changed]
 }
 
+/** Neither XRechnung nor plain EN 16931 has fields for them. The comparison then says that they are missing. */
+const withoutExtended = ({ deliveryNoteReference: _, ...invoice }: ReceivedInvoice): ReceivedInvoice => ({ ...invoice, lines: invoice.lines.map(({ orderReference: _order, deliveryNoteReference: _note, ...line }) => line) })
+
 export const convertInvoice = async (bytes: Uint8Array, to: Target): Promise<Converted> => {
   const before = await readInvoice(bytes)
   const { specificationId, otherFiles } = before.document
@@ -47,7 +50,7 @@ export const convertInvoice = async (bytes: Uint8Array, to: Target): Promise<Con
   let xml: string
   try {
     // createInvoice checks the input itself.
-    ;({ xml } = await createInvoice(before.invoice as unknown as InvoiceInput, { syntax: to, profile: (specificationId?.includes("xrechnung") ? "xrechnung" : "en16931") as "xrechnung", validate: false }))
+    ;({ xml } = await createInvoice(withoutExtended(before.invoice) as unknown as InvoiceInput, { syntax: to, profile: (specificationId?.includes("xrechnung") ? "xrechnung" : "en16931") as "xrechnung", validate: false }))
   } catch (e) {
     if (!(e instanceof InvoiceInputError)) throw e
     return { issues: e.issues.map(({ path, message }) => ({ path, message })), differences: [...files, ...before.unmapped.map((content, i): Difference => ({ path: ["unmapped", i], before: content }))] }

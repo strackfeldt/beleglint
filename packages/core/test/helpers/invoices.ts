@@ -379,6 +379,26 @@ export const randomCoreInvoice = (seed: number, syntax?: Syntax): CoreInvoiceInp
   }
 }
 
+/** What only ZUGFeRD EXTENDED has fields for: some lines name an order and a delivery note, and some invoices, too. */
+export const randomExtendedInvoice = (seed: number): CoreInvoiceInput => {
+  const { paymentDiscounts: _, paymentTerms: __, ...invoice } = randomCoreInvoice(seed, "cii")
+  const random = seeded(seed + 0.5)
+  const keep = () => random() < 0.5
+  const dated = <T extends object>(reference: T) => ({ ...reference, ...(keep() ? { issueDate: "2026-11-30" } : {}) })
+  const number = (kind: string, own: string | undefined) => own ?? `${kind}-${Math.floor(random() * 3)} <&>`
+  const note = keep() ? dated({ number: "LS 1" }) : undefined
+  return {
+    ...invoice,
+    ...(note ? { deliveryNoteReference: note } : {}),
+    ...(keep() ? { paymentDiscounts: [{ percent: 2, days: 7 }] } : {}),
+    lines: invoice.lines.map((line) => ({
+      ...line,
+      ...(keep() ? { orderReference: dated({ number: number("PO", invoice.orderReference) }) } : {}),
+      ...(keep() ? { deliveryNoteReference: dated({ number: number("LS", note?.number), ...(keep() ? { lineId: "10" } : {}) }) } : {}),
+    })),
+  }
+}
+
 /** What Peppol requires everywhere, and nothing more. */
 export const peppol: PeppolInvoiceInput = {
   number: "RE-2026-0045",

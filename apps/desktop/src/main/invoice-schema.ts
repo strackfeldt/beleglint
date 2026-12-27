@@ -134,7 +134,8 @@ const build = (draft: boolean) => {
     orderLineId: z.string().optional(),
     invoicedObject,
     accountingReference: z.string().optional().describe("Where the buyer books the line"),
-  } satisfies Record<keyof Line, z.ZodType>
+    // The app creates no EXTENDED, and nothing else has a field for these.
+  } satisfies Record<Exclude<keyof Line, "orderReference" | "deliveryNoteReference">, z.ZodType>
 
   const anyPayment = { text: z.string().optional().describe("The payment means in words"), reference: z.string().optional().describe("For the bank statement") }
   const transfer = { method: z.literal("transfer"), code: z.enum(TRANSFER_CODES).optional().describe('"58" SEPA (default for an IBAN), "30" any other, or another UNTDID 4461 code of a transfer'), ...accountNumber, furtherAccounts, ...anyPayment }
@@ -233,7 +234,7 @@ const build = (draft: boolean) => {
       .array(z.strictObject({ id: must(z.string()), description: z.string().optional(), url: z.string().optional() }))
       .optional()
       .describe("Supporting documents by reference or link. Files cannot be embedded with this tool"),
-  } satisfies Record<keyof CoreInvoiceInput, z.ZodType>)
+  } satisfies Record<Exclude<keyof CoreInvoiceInput, "deliveryNoteReference">, z.ZodType>)
 }
 
 export const invoiceSchema = build(false)

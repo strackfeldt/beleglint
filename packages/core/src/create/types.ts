@@ -149,6 +149,12 @@ export interface Classification {
   readonly listVersion?: string
 }
 
+/** An order or a delivery note. */
+export interface DocumentReference {
+  readonly number: string
+  readonly issueDate?: IsoDate
+}
+
 export interface Line {
   /** BT-126, default "1", "2", … */
   readonly id?: string
@@ -183,6 +189,13 @@ export interface Line {
   readonly attributes?: ReadonlyArray<{ readonly name: string; readonly value: string }>
   /** Line of the buyer's order (BT-132). */
   readonly orderLineId?: string
+  /**
+   * The buyer's order that the line belongs to. Only in the profile `extended`; elsewhere an invoice has one order,
+   * its own `orderReference`. If both are given, they must name the same order.
+   */
+  readonly orderReference?: DocumentReference
+  /** The delivery note for the line, and the line in it. Only in the profile `extended`. If the invoice names one, too, it must be the same. */
+  readonly deliveryNoteReference?: DocumentReference & { readonly lineId?: string }
   /** What the line is about, e.g. a meter (BT-128). The scheme is a UNTDID 1153 code. */
   readonly invoicedObject?: Identifier
   /** Where the buyer books the line (BT-133). */
@@ -354,6 +367,8 @@ export interface CoreInvoiceInput {
   readonly despatchAdviceReference?: string
   /** BT-15 */
   readonly receivingAdviceReference?: string
+  /** The delivery note for the whole invoice. Only in the profile `extended`. */
+  readonly deliveryNoteReference?: DocumentReference
   /** Tender or lot (BT-17). */
   readonly tenderReference?: string
   readonly contractReference?: string

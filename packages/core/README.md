@@ -131,7 +131,7 @@ console.log(totals.net, totals.vat, totals.due) // 1140.00 216.60 1356.60
 
 If something is missing or wrong, it throws and names the input field, for example `lines[0].unit: Missing unit code (BT-130) […] [BR-23]`. Amounts are calculated exactly, never with floating point. Pass the totals of your own system as `expectedTotals` to have any difference rejected, even one cent.
 
-For plain EN 16931, which is also the ZUGFeRD/Factur-X profile EN 16931 (COMFORT), add `profile: "en16931"`. Fields that only XRechnung requires, such as the buyer reference and the seller's contact, are optional then. `profile: "extended"` writes [ZUGFeRD EXTENDED](https://beleglint.tstr.app/docs/create#zugferd-extended), with fields for early payment discounts (Skonto); agree on it with the recipient first.
+For plain EN 16931, which is also the ZUGFeRD/Factur-X profile EN 16931 (COMFORT), add `profile: "en16931"`. Fields that only XRechnung requires, such as the buyer reference and the seller's contact, are optional then. `profile: "extended"` writes [ZUGFeRD EXTENDED](https://beleglint.tstr.app/docs/create#zugferd-extended), with fields for early payment discounts (Skonto) and for the order and delivery note of each line; agree on it with the recipient first.
 
 [Guide with all fields](https://beleglint.tstr.app/docs/create)
 

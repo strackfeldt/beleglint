@@ -74,6 +74,12 @@ Der Grund einer Steuerbefreiung steht in der Umsatzsteueraufschlüsselung. `read
 
 Ein Skonto endet `days` Tage nach dem Rechnungsdatum oder am Tag `until`, je nachdem, was im Dokument steht. Ein `amount`, der nicht zum Prozentsatz passt, steht in `unmapped`. Das gilt ab beleglint 0.8.0; vorher gehörten die Zeilen zu `paymentTerms`.
 
+## Bestellung und Lieferschein je Position
+
+Aus ZUGFeRD EXTENDED hat eine Position ihre Bestellung in `orderReference` und ihren Lieferschein in `deliveryNoteReference`, jeweils als `{ number, issueDate }`; der Lieferschein kann auch eine `lineId` haben. Auch die Rechnung kann eine `deliveryNoteReference` haben. Die `orderReference` der Rechnung ist nur die Nummer. Ein Datum ohne Nummer steht in `unmapped`. Du brauchst beleglint 0.8.0 oder neuer.
+
+XRechnung und reines EN 16931 haben dafür keine Felder. Um eine solche Rechnung umzuwandeln, nimm sie vorher heraus; `compareInvoices` nennt sie dann. [`beleglint convert`](/de/docs/cli#convert) nennt sie von selbst und schreibt das Ergebnis nur mit `--allow-differences`.
+
 ## Was nicht hineinpasst
 
 Das Objekt hat für jeden Begriff aus EN 16931 ein Feld. Eine Rechnung kann trotzdem mehr enthalten, oder etwas, das in kein Feld passt. All das steht in `unmapped`:

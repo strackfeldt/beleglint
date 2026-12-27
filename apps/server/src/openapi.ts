@@ -290,6 +290,9 @@ const payment: Schema = {
 const corePayment: Schema = { oneOf: [...transfersAndCards, coreDirectDebit, other('UNTDID 4461 code, for example "10" for cash.', ["30", "58"])] }
 const period = input<Period>({ start: may(date()), end: may(date()) }, { minProperties: 1 })
 
+const onlyReceived = "Only in received invoices from ZUGFeRD EXTENDED. `/v1/create` refuses it, because its profiles have no field for this."
+const documentReference = { number: must(text()), issueDate: may(date()) }
+
 const line = input<Line>({
   id: may(text('Default "1", "2", … (BT-126)')),
   name: must(text()),
@@ -316,6 +319,8 @@ const line = input<Line>({
   invoicedObject: may(ref("InvoicedObject")),
   accountingReference: may(text("Where the buyer books the line (BT-133).")),
   orderLineId: may(text("Line of the buyer's order (BT-132).")),
+  orderReference: may(input<NonNullable<Line["orderReference"]>>(documentReference, { description: `The buyer's order that the line belongs to. ${onlyReceived}` })),
+  deliveryNoteReference: may(input<NonNullable<Line["deliveryNoteReference"]>>({ ...documentReference, lineId: may(text("Line of the delivery note.")) }, { description: `The delivery note for the line. ${onlyReceived}` })),
 }, { dependentRequired: { priceDiscount: ["grossPrice"] } })
 
 const document = { id: must(text()), description: may(text()), url: may(text("Where the document is (BT-124).")) }
@@ -355,6 +360,7 @@ const coreInvoice = {
   salesOrderReference: may(text("Number the seller gave the order (BT-14).")),
   despatchAdviceReference: may(text("BT-16")),
   receivingAdviceReference: may(text("BT-15")),
+  deliveryNoteReference: may(input<NonNullable<CoreInvoiceInput["deliveryNoteReference"]>>(documentReference, { description: `The delivery note for the invoice. ${onlyReceived}` })),
   tenderReference: may(text("Tender or lot (BT-17).")),
   invoicedObject: may(ref("InvoicedObject")),
   accountingReference: may(text("Where the buyer books the invoice (BT-19).")),

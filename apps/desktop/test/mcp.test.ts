@@ -145,6 +145,13 @@ describe("tools", () => {
     expect(await call("create_invoice", { invoice: discounted, profile: "extended", syntax: "cii" })).toMatchObject({ isError: true, text: expect.stringContaining("profile") })
   })
 
+  it("names the fields that only EXTENDED has", async () => {
+    const references = { deliveryNoteReference: { number: "LS-7" }, lines: [{ ...invoice.lines[0]!, orderReference: { number: "PO-1" } }] }
+    const { isError, text } = await call("create_invoice", { invoice: { ...invoice, ...references } })
+    expect(isError).toBe(true)
+    for (const field of ["deliveryNoteReference", "orderReference"]) expect(text).toContain(field)
+  })
+
   it("takes every field but the content of files", async () => {
     const { attachments, ...rest } = full
     const links = attachments!.map(({ id, description, url }) => ({ id, ...(description ? { description } : {}), ...(url ? { url } : {}) }))

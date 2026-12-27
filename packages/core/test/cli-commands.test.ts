@@ -575,6 +575,24 @@ describe("discounts and --profile extended", () => {
     expect(stdout).toContain("2 % early payment discount if paid by")
   })
 
+  it("keeps the orders and delivery notes of the lines, and says what is lost elsewhere", async () => {
+    const input = { ...core, delivery: { date: "2026-12-21" }, deliveryNoteReference: { number: "LS-7" }, lines: [{ ...core.lines[0]!, orderLineId: "10", orderReference: { number: "PO-1", issueDate: "2026-12-01" }, deliveryNoteReference: { number: "LS-7", lineId: "3" } }] }
+    expect(await run(["create", "--syntax", "cii", "--profile", "en16931", "-"], json(input))).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining('lines[0].orderReference: Only ZUGFeRD EXTENDED, the profile "extended", has a field for this.') })
+    const created = await run(["create", "--syntax", "cii", "--profile", "extended", "-"], json(input))
+    expect(created).toMatchObject({ code: 0, stderr: "" })
+    save("a.xml", created.stdout)
+    expect(await run(["convert", "--to", "cii", "a.xml"])).toMatchObject({ code: 0, stdout: created.stdout, stderr: "" })
+    for (const args of [["ubl"], ["cii", "--profile", "en16931"]]) {
+      const refused = await run(["convert", "--to", ...args, "a.xml"])
+      expect(refused).toMatchObject({ code: 1, stdout: "" })
+      for (const lost of ["deliveryNoteReference", "lines[0].orderReference", "lines[0].deliveryNoteReference"]) expect(refused.stderr).toContain(`invoice.${lost}`)
+      const allowed = await run(["convert", "--to", ...args, "--allow-differences", "a.xml"])
+      expect(allowed.code).toBe(0)
+      expect(allowed.stdout).not.toMatch(/PO-1|LS-7/)
+      expect(allowed.stderr).toContain("PO-1")
+    }
+  })
+
   it("says if en16931 is enough", async () => {
     expect(await run(["create", "--syntax", "cii", "--profile", "extended", "-"], json(core))).toMatchObject({ code: 0, stderr: expect.stringContaining('Use "en16931" instead') })
   })

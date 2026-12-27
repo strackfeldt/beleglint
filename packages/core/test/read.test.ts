@@ -24,8 +24,8 @@ const corpus = existsSync(CORPUS)
 
 /** Every field of T, e.g. "lines.vat.rate"; items of lists have the path of the list. */
 type Fields<T> = T extends string | number | Uint8Array ? "" : T extends ReadonlyArray<infer Item> ? Fields<Item> : { [K in keyof T & string]-?: `.${K}${Fields<Exclude<T[K], undefined>>}` }[keyof T & string]
-/** Those that createInvoice writes. */
-type InputField = Exclude<Fields<CoreInvoiceInput>, `.expectedTotals.${string}`>
+/** Those that createInvoice writes in every profile. references.test.ts has the ones that only EXTENDED has. */
+type InputField = Exclude<Fields<CoreInvoiceInput>, `.expectedTotals.${string}` | `${".lines" | ""}.deliveryNoteReference.${string}` | `.lines.orderReference.${string}`>
 
 describe("create → read → create", () => {
   const same = async (input: CoreInvoiceInput, syntax: Syntax, profile: "xrechnung" | "en16931" = "xrechnung") => {
