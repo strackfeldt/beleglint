@@ -2,7 +2,10 @@ import { readdir, readFile, stat, writeFile } from "node:fs/promises"
 import { extname, isAbsolute, join } from "node:path"
 
 const isInvoice = (path: string) => [".xml", ".pdf"].includes(extname(path).toLowerCase())
-const MAX_BYTES = 100 * 1024 * 1024
+const MB = 1024 * 1024
+const MAX_BYTES = 100 * MB
+/** More is refused when it is drawn. */
+const MAX_LOGO_BYTES = 5 * MB
 
 export const readInvoice = (path: string) => read(path, isInvoice, "Only .xml and .pdf files can be checked.")
 const isXml = (path: string) => extname(path).toLowerCase() === ".xml"
@@ -10,12 +13,19 @@ export const readXml = (path: string) => read(path, isXml, "The invoice must be 
 const isPdf = (path: string) => extname(path).toLowerCase() === ".pdf"
 export const readPdf = (path: string) => read(path, isPdf, "The pages must come from a .pdf file.")
 
-const read = async (path: string, isAllowed: (path: string) => boolean, otherwise: string): Promise<Uint8Array> => {
+const isPicture = (path: string) => [".png", ".jpg", ".jpeg"].includes(extname(path).toLowerCase())
+/** As a data URL. Whether it really is a picture is checked when it is drawn. */
+export const readLogo = async (path: string) => {
+  const bytes = await read(path, isPicture, "The logo must be a .png or .jpg file.", MAX_LOGO_BYTES)
+  return `data:image/${extname(path).toLowerCase() === ".png" ? "png" : "jpeg"};base64,${Buffer.from(bytes).toString("base64")}`
+}
+
+const read = async (path: string, isAllowed: (path: string) => boolean, otherwise: string, max = MAX_BYTES): Promise<Uint8Array> => {
   if (!isAbsolute(path)) throw new Error("Give an absolute path.")
   if (!isAllowed(path)) throw new Error(otherwise)
   const { size, isFile } = await stat(path).then((s) => ({ size: s.size, isFile: s.isFile() }))
   if (!isFile) throw new Error("This is not a regular file.") // reading a named pipe could wait forever
-  if (size > MAX_BYTES) throw new Error("The file is larger than 100 MB.")
+  if (size > max) throw new Error(`The file is larger than ${max / MB} MB.`)
   return new Uint8Array(await readFile(path))
 }
 

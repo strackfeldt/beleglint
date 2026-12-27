@@ -1,15 +1,16 @@
 // The form is laid out like the invoice it writes.
 import { useEffect, useMemo, useRef, useState } from "react"
-import { FilePlusIcon, FileTextIcon, PlusIcon, Trash2Icon } from "lucide-react"
+import { FilePlusIcon, FileTextIcon, PaletteIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 import { showDecimal } from "../shared/decimal"
 import { change, extras, formatPath, getAt, hasRate, newDraft, newLine, withGroups, type Path } from "../shared/draft"
 import { accountNumbers, canPutBack, dropsDetails, putBack, type RemovedDetails } from "../shared/recipient"
-import type { Draft, Format, InvoiceIssue, NoPdf, Preview, Syntax } from "../shared/types"
+import type { Design, Draft, Format, InvoiceIssue, NoPdf, Preview, Syntax } from "../shared/types"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner"
+import { type ChangeDesign, DesignView } from "./design-view"
 import { AreaField, DecimalField, FormContext, SelectField, TextField } from "./form"
 import { countryCodes } from "./lib/countries"
 import { today, useStored } from "./lib/hooks"
@@ -30,6 +31,9 @@ interface Props {
   readonly draft: Draft
   readonly onChange: (draft: Draft) => void
   readonly onReplace: (draft: Draft, message: string) => void
+  /** How drawn pages look; missing until it is read. */
+  readonly design: Design | undefined
+  readonly onDesign: ChangeDesign
 }
 
 /** What the user chooses first; for a PDF, also where its pages come from. */
@@ -40,7 +44,7 @@ const isPages = (v: unknown): v is Pages => v === "de" || v === "en" || v === "o
 
 const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path
 
-export function CreateTab({ draft, onChange, onReplace }: Props) {
+export function CreateTab({ draft, onChange, onReplace, design, onDesign }: Props) {
   const { t, locale } = useText()
   const c = t.create
   const [kind, setKind] = useStored<Kind>("syntax", () => "ubl", isKind)
@@ -50,6 +54,14 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
   const [preview, setPreview] = useState<Preview>({ lines: [], totals: null })
   const [outcome, setOutcome] = useState<Outcome>()
   const [saving, setSaving] = useState(false)
+  /** The settings of the pages are open, in place of the form. */
+  const [designing, setDesigning] = useState(false)
+  /** Why saving failed; an object, so that the same one gets the focus again. */
+  const [wrongSetting, setWrongSetting] = useState<{ readonly name: string }>()
+  /** A colour is being typed that is none yet, so the settings still have the one before. */
+  const isColorWrong = useRef(false)
+  /** Set to show the messages above the form; an object, so that each one counts. */
+  const [toTop, setToTop] = useState<object>()
   const [removed, setRemoved] = useState<RemovedDetails>()
   const notice = useRef<HTMLDivElement>(null)
   const pagesSelect = useRef<HTMLSelectElement>(null)
@@ -62,6 +74,11 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
     void window.api.preview(draft).then((p) => current && setPreview(p))
     return () => void (current = false)
   }, [draft])
+
+  useEffect(() => void (wrongSetting && document.getElementById(`design-${wrongSetting.name}`)?.focus()), [wrongSetting])
+
+  // Only now, because the form cannot scroll while the settings are in its place.
+  useEffect(() => void (toTop && scroller.current?.scrollTo({ top: 0 })), [toTop])
 
   // The button that removed the payee is gone. The notice takes the focus, not its button, which a held key would press.
   useEffect(() => removed && notice.current?.focus(), [removed])
@@ -94,10 +111,18 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
     }
     return path
   }
+  const refuseSetting = (name: string) => {
+    setOutcome(undefined)
+    setDesigning(true) // which says what is wrong at the setting
+    setWrongSetting({ name })
+    // Not above the settings.
+    toast.error(t.design.unsaved, { position: "bottom-right" })
+  }
   const save = async (from: Pages = pages) => {
+    if (isColorWrong.current) return refuseSetting("accentColor")
     let format: Format
     if (kind !== "pdf") format = { syntax: kind }
-    else if (from !== "own") format = { language: from }
+    else if (from !== "own") format = { language: from, design: design ?? (await window.api.design()) }
     else {
       const path = ownPdf ?? (await pickPdf())
       if (!path) return
@@ -106,14 +131,22 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
     setSaving(true)
     const result = await window.api.save(withGroups(draft), format, locale).finally(() => setSaving(false))
     if (result.status === "cancelled") return setOutcome(undefined)
+    if (result.status === "design") return refuseSetting(result.setting)
     if (result.status === "saved") {
       toast.success(c.saved, { action: { label: c.show, onClick: () => void window.api.showInFolder(result.path) }, duration: 10_000 })
       const notes = [...result.changes, ...result.warnings]
+      if (result.issues.length || notes.length) setDesigning(false)
       setOutcome((result.issues.length || notes.length) && latest.current === draft ? { saved: true, issues: result.issues, notes } : undefined)
-    } else if (result.status === "refused" || result.status === "unsuitable") setOutcome({ saved: false, issues: [], noPdf: result })
+      return setToTop({})
+    }
+    setDesigning(false) // The messages belong to the form.
+    if (result.status === "refused" || result.status === "unsuitable") setOutcome({ saved: false, issues: [], noPdf: result })
     else setOutcome({ saved: false, issues: result.status === "rejected" ? result.issues : [], ...(result.status === "failed" ? { message: result.message } : {}) })
-    scroller.current?.scrollTo({ top: 0 })
+    setToTop({})
   }
+  const isDrawn = kind === "pdf" && pages !== "own"
+  const showDesign = isDrawn && designing && design !== undefined
+
   const drawInstead = () => {
     setPages(locale)
     setOutcome(undefined)
@@ -194,11 +227,18 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
               </>
             )}
             <p id="pages-hint" className="min-w-0 flex-1 text-xs text-muted-foreground">
-              {pages === "own" ? c.ownHint : c.drawnHint}
+              {pages === "own" ? c.ownHint : showDesign ? "" : c.drawnHint}
             </p>
+            {isDrawn && design && (
+              <Button variant="outline" size="sm" onClick={() => setDesigning(!designing)}>
+                <PaletteIcon /> {designing ? t.design.close : t.design.open}
+              </Button>
+            )}
           </div>
         )}
-        <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto px-8">
+        {showDesign && <DesignView draft={draft} language={pages} design={design} onChange={onDesign} isColorWrong={isColorWrong} />}
+        {/* Only hidden, so that it stays where it was. */}
+        <div ref={scroller} hidden={showDesign} className="relative min-h-0 flex-1 overflow-y-auto px-8">
           <div className="mx-auto flex max-w-4xl flex-col gap-6 py-8">
             {outcome && (outcome.message || outcome.issues.length > 0) && <OutcomeAlert outcome={outcome} />}
             {outcome?.noPdf && <NoPdfAlert reason={outcome.noPdf} onDraw={drawInstead} />}

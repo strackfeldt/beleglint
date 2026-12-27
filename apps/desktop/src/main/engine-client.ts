@@ -38,5 +38,5 @@ const call =
     })
 
 /** `work`, run in the engine process. */
-export const engine = { validate: call("validate"), create: call("create"), createPdf: call("createPdf"), preparePdf: call("preparePdf"), ruleSets: call("ruleSets") } satisfies Record<keyof Work, unknown>
+export const engine = { validate: call("validate"), create: call("create"), createPdf: call("createPdf"), previewPages: call("previewPages"), checkDesign: call("checkDesign"), preparePdf: call("preparePdf"), ruleSets: call("ruleSets") } satisfies Record<keyof Work, unknown>
 export type Engine = typeof engine

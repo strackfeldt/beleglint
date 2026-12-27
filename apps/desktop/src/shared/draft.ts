@@ -14,7 +14,7 @@ const isEmpty = (value: unknown) => value === undefined || value === "" || (isCo
 
 export const getAt = (value: unknown, path: Path): unknown => path.reduce<unknown>((v, key) => (isContainer(v) ? v[key] : undefined), value)
 
-const put = (container: unknown, [key, ...rest]: Path, value: unknown, keepItems: boolean): unknown => {
+export const put = (container: unknown, [key, ...rest]: Path, value: unknown, keepItems: boolean): unknown => {
   if (key === undefined) return value
   const child = put(isContainer(container) ? container[key] : undefined, rest, value, false)
   if (typeof key === "number") {
