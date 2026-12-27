@@ -15,7 +15,7 @@ import { compareInvoices, type Difference, readInvoice, type ReadResult, type Un
 import type { Report } from "../types.ts"
 import { checkTarget, chunks, clean, colorsFor, errorOf, escape, isSameFile, isTerminal, jsonOf, maxTagsError, optionError, print, usageError, writeTarget } from "./output.ts"
 
-const PROFILES: ReadonlyArray<string> = ["xrechnung", "en16931", "peppol"] satisfies Profile[]
+const PROFILES: ReadonlyArray<string> = ["xrechnung", "en16931", "peppol", "extended"] satisfies Profile[]
 const FORMATS: ReadonlyArray<string> = ["ubl", "cii", "pdf"]
 const LANGUAGES: ReadonlyArray<string> = ["de", "en"]
 
@@ -101,6 +101,7 @@ const peppolOptions = { peppol: { type: "string" }, download: { type: "boolean" 
 const profileError = (name: string, { [name]: format, profile, peppol, download }: Values): string | undefined => {
   const wrong = oneOf("profile", profile, PROFILES)
   if (wrong !== undefined) return wrong
+  if (profile === "extended" && format === "ubl") return `the ZUGFeRD profile EXTENDED only exists in CII; use --${name} cii or --${name} pdf`
   if (profile !== "peppol") return peppol === undefined && download === undefined ? undefined : `--${peppol === undefined ? "download" : "peppol"} is only for Peppol invoices; use it with --profile peppol`
   if (format !== "ubl") return `Peppol invoices can only be created as UBL; use --${name} ubl`
   if (peppol === undefined) return "a Peppol invoice is checked with the rules of OpenPeppol, which are not part of beleglint; name their file or directory with --peppol, and add --download to get them from OpenPeppol first"
@@ -255,8 +256,9 @@ ZUGFeRD/Factur-X file (PDF/A-3b) with the invoice as CII inside.
 
 Options:
       --syntax <ubl|cii|pdf>  Format of the invoice (required)
-      --profile <name>        xrechnung (default), en16931, or peppol for Peppol
-                              BIS Billing 3, which is only UBL
+      --profile <name>        xrechnung (default), en16931, peppol for Peppol BIS
+                              Billing 3, which is only UBL, or extended for the
+                              ZUGFeRD profile EXTENDED, which is only CII or PDF
 ${peppolHelp}${pdfHelp}${sharedHelp}${exitCodes(`The invoice was created
   1  The input has problems, the rules reject the invoice, or no correct PDF
      can be made`)}
@@ -332,6 +334,10 @@ const wrap = async (input: Uint8Array, before: ReadResult, values: Values, pages
   return { ...outcome, ...(differences.length ? { title: "converted, with differences" } : hasRemarks(outcome) ? { title: "converted, with remarks" } : {}) }
 }
 
+/** Keeps the kind of invoice, as far as the format has it. */
+const defaultProfile = (specificationId: string | undefined, to: Values[string]): Profile =>
+  specificationId?.includes("xrechnung") ? "xrechnung" : to !== "ubl" && /:(?:factur-x\.eu:1p0|zugferd\.de:2p0):extended$/.test(specificationId ?? "") ? "extended" : "en16931"
+
 const DIFFERENT = { name: "DifferenceError", message: "The result would differ from the invoice. Use --allow-differences to write it anyway." }
 
 const convert: Command = {
@@ -350,9 +356,11 @@ invoice that is CII already is put into it unchanged.
 
 Options:
       --to <ubl|cii|pdf>      Format of the result (required)
-      --profile <name>        xrechnung, en16931 or peppol (default: xrechnung
-                              for an XRechnung, otherwise en16931). peppol is
-                              Peppol BIS Billing 3, which is only UBL
+      --profile <name>        xrechnung, en16931, peppol (Peppol BIS Billing 3,
+                              only UBL) or extended (ZUGFeRD EXTENDED, only CII
+                              or PDF). Default: xrechnung for an XRechnung,
+                              extended for an EXTENDED invoice if the result is
+                              CII, otherwise en16931
       --allow-differences     Write the result even if it differs. It must still
                               follow the rules
 ${peppolHelp}${pdfHelp}${maxTagsHelp}${sharedHelp}${exitCodes(`The invoice was converted. Any differences were allowed
@@ -365,7 +373,7 @@ ${peppolHelp}${pdfHelp}${maxTagsHelp}${sharedHelp}${exitCodes(`The invoice was c
     const before = await readInvoice(bytes, readOptions(values))
     if (to === "pdf" && before.document.syntax === "cii") return wrap(bytes, before, values, pages)
     const { specificationId } = before.document
-    const created = await tryCreate(before.invoice, to === "pdf" ? "cii" : String(to), String(profile ?? (specificationId?.includes("xrechnung") ? "xrechnung" : "en16931")), validator)
+    const created = await tryCreate(before.invoice, to === "pdf" ? "cii" : String(to), String(profile ?? defaultProfile(specificationId, to)), validator)
     const xml = created.ok ? created.invoice.xml : created.xml
     const after = xml === undefined ? undefined : await readInvoice(xml, NO_LIMIT)
     const result: Outcome | undefined = !created.ok ? undefined : to === "pdf" ? await toPdf(created.invoice.xml, values, pages, NO_LIMIT) : { code: 0, output: [created.invoice.xml] }

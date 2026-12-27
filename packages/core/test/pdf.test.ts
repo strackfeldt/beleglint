@@ -488,6 +488,25 @@ describe("createInvoicePdf()", () => {
     }
   })
 
+  it("says a discount for early payment in words, also in the profile extended", async () => {
+    const input = { ...minimal, issueDate: "2026-12-22", dueDate: "2027-01-21", paymentTerms: "Bitte Rechnungsnummer angeben", paymentDiscounts: [{ percent: 3, days: 7 }, { percent: "2.5", until: "2027-01-05", baseAmount: "10.00" }] } as const
+    const inGermany = ["3 % Skonto bei Zahlung innerhalb von 7 Tagen", "2,5 % Skonto auf 10,00 EUR bei Zahlung innerhalb von 14 Tagen", "Bitte Rechnungsnummer angeben"]
+    for (const [profile, expected] of [["xrechnung", inGermany], ["en16931", inGermany], ["extended", inGermany]] as const) {
+      const { xml } = await createInvoice<"en16931">(input, { syntax: "cii", profile: profile as "en16931" })
+      const result = await createInvoicePdf(xml, { language: "de", date })
+      expect(result).toMatchObject({ pdfa: "PDF/A-3b", problems: [], warnings: [] })
+      expect((await validate(result.pdf)).valid).toBe(true)
+      const shown = (await shownText(result.pdf)).flat().map((p) => p.text).join(" ")
+      for (const part of expected) expect(shown, profile).toContain(part)
+      expect(shown).not.toContain("#")
+      expect(shown).toContain("21.01.2027")
+      expect(shown).not.toContain("05.01.2027")
+    }
+    const { xml } = await createInvoice<"extended">({ ...core, issueDate: "2026-12-22", paymentDiscounts: input.paymentDiscounts }, { syntax: "cii", profile: "extended" })
+    const shown = (await shownText((await createInvoicePdf(xml, { language: "en" })).pdf)).flat().map((p) => p.text).join(" ")
+    expect(shown).toContain("3 % early payment discount if paid by 2026-12-29")
+  })
+
   it("names every type of invoice, and never calls a credit note an invoice", async () => {
     const xml = (await createInvoice(core, { syntax: "cii", validate: false, profile: "en16931" })).xml
     for (const language of ["de", "en"] as const) {

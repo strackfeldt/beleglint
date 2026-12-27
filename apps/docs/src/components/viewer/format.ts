@@ -53,6 +53,8 @@ export const formats = (locale: Locale) => {
 }
 export type Formats = ReturnType<typeof formats>
 
+export const daysAfter = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
+
 /** In groups of four, as on a bank card. */
 export const iban = (value: string) => value.replace(/\s+/g, "").replace(/(.{4})(?=.)/g, "$1 ")
 

@@ -241,6 +241,20 @@ await test("5. the due date", async () => {
   has(await show(swap(ubl, [DUE, ""])), "No due date stated")
 })
 
+await test("discounts for early payment", async () => {
+  const input = { ...invoice, issueDate: "2026-12-01", paymentTerms: "Please state the number", paymentDiscounts: [{ percent: "2.5", days: 14 }, { percent: 3, until: "2026-12-05", baseAmount: "100.00" }] } as unknown as InvoiceInput
+  const versions = [await createInvoice(input, { syntax: "ubl", validate: false }), await createInvoice(input, { syntax: "cii", validate: false }), await createInvoice<"extended">(input, { syntax: "cii", profile: "extended", validate: false })]
+  for (const { xml } of versions) {
+    const page = await show(xml)
+    has(page, "€1,297.00", "by 31 December 2026", "Discount 2.5% off if paid by 15 December 2026 (€32.43)", "Discount 3% off €100.00 if paid by 5 December 2026 (€3.00)", "Terms Please state the number")
+    hasNot(page, "SKONTO", "contradicts")
+    has(await show(xml, "de"), "Skonto 2,5\u00a0% Skonto bei Zahlung bis 15. Dezember 2026 (32,43\u00a0€)".replaceAll("\u00a0", " "))
+  }
+  const wrong = await show(swap(versions[2]!.xml, ["<ram:ActualDiscountAmount>32.43<", "<ram:ActualDiscountAmount>20.00<"]))
+  has(wrong, "2.5% off if paid by 15 December 2026", "The file also states a discount of €20.00, which does not fit the rest.")
+  hasNot(wrong, "€32.43")
+})
+
 await test("the amount, the account and the method", async () => {
   for (const [change, ...values] of [
     [[PAYABLE, `${PAYABLE}${PAYABLE.replace("1297.00", "5.00")}`], "€1,297.00", "€5.00"],

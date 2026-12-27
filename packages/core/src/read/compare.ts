@@ -2,6 +2,8 @@
 // totals itself and has defaults for some missing fields, so an empty `unmapped` is not enough.
 import { inParts } from "../fast/text.ts"
 import { normalise } from "../create/decimal.ts"
+import { discountMeaning, discountSentence } from "../create/discounts.ts"
+import { lines } from "../create/tree.ts"
 import type { ReadResult } from "./types.ts"
 
 export interface Difference {
@@ -12,7 +14,7 @@ export interface Difference {
   readonly after?: unknown
 }
 
-const DECIMALS = new Set("quantity unitPrice grossPrice priceDiscount priceBaseQuantity rate percent amount baseAmount prepaidAmount roundingAmount net taxable tax lineTotal allowances charges vat gross prepaid rounding due".split(" "))
+const DECIMALS = new Set("quantity unitPrice grossPrice priceDiscount priceBaseQuantity rate percent amount baseAmount days prepaidAmount roundingAmount net taxable tax lineTotal allowances charges vat gross prepaid rounding due".split(" "))
 /** createInvoice leaves these out if there is nothing to state, which is the same as stating 0. No other missing value is, except for the rate of `RATELESS`. */
 const ZERO_IF_MISSING = new Set("allowances charges prepaid rounding prepaidAmount roundingAmount priceDiscount".split(" "))
 /** VAT categories that always have the rate 0. */
@@ -88,6 +90,33 @@ const withOwner = (invoice: ReadResult["invoice"]): ReadResult["invoice"] => {
   return { ...invoice, payment: { ...payment, creditorId: payment.creditorId, creditorIdOwner: "seller" } }
 }
 
+/** An invoice whose text has a discount of the other one in the words of createInvoice, with this discount as a field instead. */
+const withSentences = (result: ReadResult, { invoice: { paymentDiscounts, issueDate, currency }, totals: { due } }: ReadResult): ReadResult => {
+  const { invoice } = result
+  if (!paymentDiscounts?.length || invoice.paymentTerms === undefined || issueDate === undefined) return result
+  const rest = lines(invoice.paymentTerms).split("\n")
+  const found = paymentDiscounts.filter((d) => {
+    if (d.percent === undefined || (d.days === undefined && d.until === undefined)) return false
+    const at = rest.lastIndexOf(discountSentence(d, issueDate, due, currency ?? ""))
+    if (at >= 0) rest.splice(at, 1)
+    return at >= 0
+  })
+  if (!found.length) return result
+  const { paymentTerms: _, ...others } = invoice
+  const text = rest.join("\n").trimEnd()
+  return { ...result, invoice: { ...others, ...(text ? { paymentTerms: text } : {}), paymentDiscounts: [...(invoice.paymentDiscounts ?? []), ...found] } }
+}
+
+/** A discount can end after some days or on a date, and state amounts that follow from the others. If all mean the same, they are left out. */
+const withoutSame = (was: ReadResult, is: ReadResult): readonly [ReadResult["invoice"], ReadResult["invoice"]] => {
+  const [before, after] = [withSentences(was, is), withSentences(is, was)]
+  const meaning = ({ invoice, totals }: ReadResult) => (invoice.paymentDiscounts ?? []).map((d) => discountMeaning(d, invoice.issueDate, totals.due)).sort().join()
+  if (meaning(before) !== meaning(after)) return [was.invoice, is.invoice]
+  const { paymentDiscounts: _, ...left } = before.invoice
+  const { paymentDiscounts: _after, ...right } = after.invoice
+  return [left, right]
+}
+
 /**
  * Everything in which two documents differ, after reading both; empty if they state the same invoice.
  * Compares `invoice` and `totals`. Content in `unmapped` always counts as a difference, because it
@@ -98,7 +127,8 @@ export const compareInvoices = (before: ReadResult, after: ReadResult): Readonly
   const found: Difference[] = []
   const { vatBreakdown, ...totals } = before.totals
   const { vatBreakdown: otherBreakdown, ...otherTotals } = after.totals
-  compare({ invoice: withOwner(before.invoice), totals }, { invoice: withOwner(after.invoice), totals: otherTotals }, [], found)
+  const [invoice, other] = withoutSame(before, after)
+  compare({ invoice: withOwner(invoice), totals }, { invoice: withOwner(other), totals: otherTotals }, [], found)
   compareBreakdown(vatBreakdown, otherBreakdown, found)
   // Without a type code, only the root tells an invoice from a credit note.
   if (before.invoice.typeCode === undefined && after.invoice.typeCode === undefined && rootOf(before) !== rootOf(after)) found.push({ path: ["document", "syntax"], before: before.document.syntax, after: after.document.syntax })

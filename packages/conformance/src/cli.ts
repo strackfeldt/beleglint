@@ -16,7 +16,7 @@
 //                reaches the rules in the reference, which accepts official samples of each kind
 //   selection    with all rule sets together, beleglint chooses the one of KoSIT, or else that of the publisher,
 //                if the whole identifier of the document names it (selection.ts)
-//   created      KoSIT accepts every invoice written by createInvoice
+//   created      KoSIT accepts every invoice written by createInvoice, and the publisher's rules every one in the profile EXTENDED
 //   calibration  each deliberately broken engine variant produces at least one difference
 //   zugferd      parity, reach and calibration for the ZUGFeRD profiles, with a corpus and a
 //                reach-baseline-zugferd.json of their own
@@ -27,7 +27,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Effect } from "effect"
 import { parseXmlDocument, serializeToWellFormedString, type Element } from "slimdom"
-import { CORPUS_DIR, createdInvoices, manyOfAKind, manyRates, retargetedVariants, scenarioIdsByRoot, upstreamInvoices, type CorpusItem } from "./corpus.ts"
+import { CORPUS_DIR, createdExtendedInvoices, createdInvoices, manyOfAKind, manyRates, retargetedVariants, scenarioIdsByRoot, upstreamInvoices, type CorpusItem } from "./corpus.ts"
 import { cdataVariants, malformedVariants, nationalVariants } from "./gen/malformed.ts"
 import { unusualVariants } from "./gen/unusual.ts"
 import { isEqual, isReached, KOSIT_GROUPS, partOf, ZUGFERD_GROUPS, type Group } from "./gates.ts"
@@ -93,7 +93,7 @@ const program = Effect.gen(function* () {
   let zfCorpus = [...zugferdCorpus([...base, ...many]), ...extraCorpus("mutated-zugferd", "mutated")]
   const zfCases = zugferdCases(zfCorpus)
   const zfIdentifiers = identifiers.filter((i) => i.name.startsWith("identifiers/cii/"))
-  zfCorpus.push(...zugferdUnusual(zfCorpus.filter((i) => i.origin !== "retargeted"), turns), ...zfIdentifiers, ...zfCases)
+  zfCorpus.push(...zugferdUnusual(zfCorpus.filter((i) => i.origin !== "retargeted"), turns), ...zfIdentifiers, ...zfCases, ...(yield* Effect.promise(() => createdExtendedInvoices(150))))
   if (filter) zfCorpus = zfCorpus.filter((c) => c.name.includes(filter))
   if (limit) zfCorpus = zfCorpus.slice(0, Number(limit))
   zfCorpus = partOf(zfCorpus, opt("--part"))
@@ -115,7 +115,9 @@ const program = Effect.gen(function* () {
   // Parity only says that both agree. Invoices from createInvoice must also be accepted.
   const created = pairs.filter(({ item }) => item.origin === "created")
   const createdRejected = created.filter(({ key }) => !kosit.get(key)!.accept).map(({ key }) => key)
-  yield* Effect.log(`created: KoSIT accepts ${created.length - createdRejected.length}/${created.length}${createdRejected.length ? `; rejected: ${createdRejected.slice(0, 20).join(", ")}` : ""}`)
+  const zfCreated = zfCorpus.filter((item) => item.origin === "created").map((item) => `${zfConfig}|${item.name}`)
+  const zfRejected = zfCreated.filter((key) => !zf.expected.get(key)!.accept)
+  yield* Effect.log(`created: KoSIT accepts ${created.length - createdRejected.length}/${created.length}, the published rules of EXTENDED ${zfCreated.length - zfRejected.length}/${zfCreated.length}${createdRejected.length + zfRejected.length ? `; rejected: ${[...createdRejected, ...zfRejected].slice(0, 20).join(", ")}` : ""}`)
 
   // Reach: every assert of every comparable rule set held and failed at least once.
   const exceptions = existsSync(join(HERE, "../reach-exceptions.json"))
@@ -139,7 +141,7 @@ const program = Effect.gen(function* () {
   const gates = {
     compared: comparisons + zf.comparisons > 0,
     parity: isEqual(comparisons, diffs.length, isPartial),
-    created: createdRejected.length === 0,
+    created: createdRejected.length + zfRejected.length === 0,
     coverage: isCovered && zf.isCovered,
     selection: isEqual(selection.compared, selection.differences.length, isPartial),
     reach: isReached(kositReach, allAsserts.size),
@@ -167,6 +169,7 @@ const program = Effect.gen(function* () {
       config: zfConfig,
       corpus: { documents: zfCorpus.length, byOrigin: countBy(zfCorpus, (c) => c.origin) },
       comparisons: zf.comparisons,
+      created: { documents: zfCreated.length, rejected: zfRejected },
       groups: zf.groups,
       accepted: [...zf.expected.values()].filter((r) => r.accept).length,
       schematronRan: [...zf.expected.values()].filter((r) => r.steps.has("val-sch.1")).length,
@@ -235,6 +238,7 @@ const markdown = (r: {
   zugferd: {
     config: string
     comparisons: number
+    created: { documents: number; rejected: string[] }
     groups: Record<string, Group>
     diffs: Array<{ name: string; config: string; text: string }>
     reach: { asserts: number; failed: number; cannotFail: number; neverFailed: string[]; neverHeld: string[] }
@@ -250,7 +254,7 @@ const markdown = (r: {
     `| Gate | Result |`,
     `|---|---|`,
     `| Parity | ${ok(r.gates.parity!)} ${r.comparisons - r.diffs.length}/${r.comparisons} comparisons match (${(r.matchRate * 100).toFixed(2)} %) |`,
-    `| Created | ${ok(r.gates.created!)} KoSIT accepts ${r.created.documents - r.created.rejected.length}/${r.created.documents} invoices written by createInvoice${r.created.rejected.length ? `; rejected: ${r.created.rejected.slice(0, 20).join(", ")}` : ""} |`,
+    `| Created | ${ok(r.created.rejected.length === 0)} KoSIT accepts ${r.created.documents - r.created.rejected.length}/${r.created.documents} invoices written by createInvoice${r.created.rejected.length ? `; rejected: ${r.created.rejected.slice(0, 20).join(", ")}` : ""} |`,
     `| Reach | ${ok(r.gates.reach!)} ${r.reach.reached}/${r.reach.asserts} asserts held and failed; never failed: ${r.reach.neverFailed.length}, never held: ${r.reach.neverHeld.length} |`,
     `| Selection from all rule sets | ${ok(r.gates.selection!)} ${r.selection.compared - r.selection.differences.length}/${r.selection.compared} documents as expected${r.selection.differences.length ? `; not: ${r.selection.differences.slice(0, 20).join("; ")}` : ""} |`,
     `| Calibration | ${ok(r.gates.calibration!)} ${r.calibration.map((c) => `${c.fault}: ${c.detectedIn}`).join(", ") || "skipped"} |`,
@@ -271,6 +275,7 @@ const markdown = (r: {
     `| Gate | Result |`,
     `|---|---|`,
     `| Parity | ${ok(r.gates.zugferdParity!)} ${r.zugferd.comparisons - r.zugferd.diffs.length}/${r.zugferd.comparisons} documents match |`,
+    `| Created | ${ok(r.zugferd.created.rejected.length === 0)} ${r.zugferd.created.documents - r.zugferd.created.rejected.length}/${r.zugferd.created.documents} EXTENDED invoices written by createInvoice are accepted${r.zugferd.created.rejected.length ? `; rejected: ${r.zugferd.created.rejected.slice(0, 20).join(", ")}` : ""} |`,
     `| Reach | ${ok(r.gates.zugferdReach!)} ${r.zugferd.reach.failed} of ${r.zugferd.reach.asserts} asserts failed at least once, ${r.zugferd.reach.cannotFail} cannot in an invoice that is valid against the schema; not tested: ${r.zugferd.reach.neverFailed.length} never failed, ${r.zugferd.reach.neverHeld.length} never held |`,
     `| Calibration | ${ok(r.gates.zugferdCalibration!)} ${r.zugferd.calibration.map((c) => `${c.fault}: ${c.detectedIn}`).join(", ") || "skipped"} |`,
     ``,

@@ -1,9 +1,9 @@
 ---
 title: Create an invoice
-description: Write XRechnung, EN 16931 and Peppol invoices as UBL or CII from a plain object, with exact totals and errors that name the input field.
+description: Write XRechnung, EN 16931, Peppol and ZUGFeRD EXTENDED invoices as UBL or CII from a plain object, with exact totals and errors that name the input field.
 ---
 
-`createInvoice` from `beleglint/create` writes an XRechnung 3.0, plain EN 16931 or Peppol BIS Billing 3 invoice and checks it with the official rules before you get it.
+`createInvoice` from `beleglint/create` writes an XRechnung 3.0, plain EN 16931, Peppol BIS Billing 3 or ZUGFeRD EXTENDED invoice and checks it with the official rules before you get it.
 
 ```js title="create.mjs"
 import { createInvoice } from "beleglint/create"
@@ -49,6 +49,7 @@ If they want a ZUGFeRD or Factur-X PDF, choose `"cii"` and [make a PDF from the 
 | `"xrechnung"` (default) | XRechnung 3.0 |
 | `"en16931"` | Plain EN 16931. As CII, this is also the XML of the ZUGFeRD and Factur-X profile EN 16931 (COMFORT) |
 | `"peppol"` | [Peppol BIS Billing 3](#peppol), only as UBL |
+| `"extended"` | [ZUGFeRD and Factur-X EXTENDED](#zugferd-extended), only as CII |
 
 Plain EN 16931 requires fewer fields than XRechnung. The buyer reference, the seller's contact, the electronic addresses, post codes and cities, and the payment may be missing, also in the TypeScript types:
 
@@ -116,6 +117,30 @@ What differs from plain EN 16931:
 - **Exemption reasons are filled in in German.** Set `exemptionReason` if the buyer needs another language.
 
 The type is `PeppolInvoiceInput`. Problems name the input field, also those that only OpenPeppol's rules find. German authorities that receive invoices over Peppol usually want an XRechnung; for them, use the default profile.
+
+## ZUGFeRD EXTENDED
+
+EXTENDED has fields that EN 16931 lacks. With beleglint, these are the [early payment discounts](#early-payment-discounts), which the recipient's software can then calculate with, and more than one entry in `precedingInvoices`. You need beleglint 0.8.0 or later.
+
+**Agree on it with the recipient first.** Nobody has to accept EXTENDED just because they accept e-invoices. If nothing in the invoice needs it, `issues` has a warning, and `"en16931"` is the better choice.
+
+```js
+const { xml, issues } = await createInvoice(
+  {
+    number: "RE-2026-0045",
+    issueDate: "2026-12-22",
+    dueDate: "2027-01-21",
+    paymentDiscounts: [{ percent: 2, days: 14 }],
+    seller: { name: "Muster GmbH", vatId: "DE123456789", address: { country: "DE" } },
+    buyer: { name: "Beispiel AG", address: { country: "DE" } },
+    delivery: { date: "2026-12-18" },
+    lines: [{ name: "Beratung", quantity: 12, unit: "HUR", unitPrice: "95.00", vat: { category: "S", rate: 19 } }],
+  },
+  { syntax: "cii", profile: "extended" },
+)
+```
+
+The fields and their types are those of plain EN 16931. Without `delivery` or `despatchAdviceReference` and the like, the official rules add a warning about an empty element, which the format cannot leave out.
 
 ## What you get
 
@@ -200,11 +225,29 @@ allowances: [
 
 Instead of `reason`, or in addition to it, you can give a `reasonCode` from UNTDID 5189 (allowances) or 7161 (charges).
 
-Early payment discounts (Skonto) are payment terms and do not change the totals. XRechnung has a fixed form for them, [BR-DE-18](/rules/BR-DE-18):
+## Early payment discounts
+
+`paymentDiscounts` holds the discounts for early payment (Skonto). `dueDate` stays the date for the full amount, and no total changes:
 
 ```js
-paymentTerms: "#SKONTO#TAGE=7#PROZENT=2.00#\n"
+dueDate: "2027-01-21",
+paymentDiscounts: [
+  { percent: 3, days: 7 }, // days after the issue date
+  { percent: "1.5", until: "2027-01-10", baseAmount: "500.00" }, // or the last day
+]
 ```
+
+`percent` has at most two decimals. It applies to the amount due, or to `baseAmount`, which includes VAT. If your own system has calculated the discount, pass it as `amount`: any difference, even one cent, is an error. You need beleglint 0.8.0 or later.
+
+Only [EXTENDED](#zugferd-extended) has fields for a discount. Everywhere else it becomes a line of the payment terms, after your own `paymentTerms`:
+
+| Profile | A discount becomes |
+| --- | --- |
+| `"xrechnung"` | `#SKONTO#TAGE=7#PROZENT=3.00#`, the form that XRechnung prescribes ([BR-DE-18](/rules/BR-DE-18)) |
+| `"en16931"`, `"peppol"` | The same form if seller and buyer are both in Germany. Otherwise a sentence: `3 % early payment discount if paid by 2026-12-29` |
+| `"extended"` | Fields with the start, the days, the base, the percentage and the amount, and the same text for people |
+
+For a sentence in another language, leave `paymentDiscounts` out and write it in `paymentTerms`. If you use both, no line of `paymentTerms` can start with `#`.
 
 ## Payment
 
@@ -296,11 +339,13 @@ Not in UBL:
 
 Not in CII:
 
-- More than one entry in `precedingInvoices`
+- More than one entry in `precedingInvoices`, except in EXTENDED
 - A space before a `vatId`
 - Rate 0 for VAT category `L`
 - `taxCurrency.vat` of 0 if the VAT total is negative, or the other way round (XRechnung only)
 - A payee with the value of the seller's `registrationId`, even in another scheme
+
+Except for the space before a `vatId`, the rules of EXTENDED accept these.
 
 One case is no error: CII has no place for `creditorIdOwner`, so it does not say whose creditor identifier it is.
 
@@ -343,6 +388,7 @@ With `validate: false` only the input checks run, and no rules are loaded or nee
 
 ## Not supported
 
-- The ZUGFeRD and Factur-X profiles MINIMUM, BASIC WL, BASIC and EXTENDED.
+- The ZUGFeRD and Factur-X profiles MINIMUM, BASIC WL and BASIC
+- Of EXTENDED, everything but discounts and several preceding invoices, for example groups and sub-lines
 - Peppol invoices in CII, self-billing, PINT and the national extensions of Peppol, such as EHF
 - The XRechnung extension, for example sub-lines

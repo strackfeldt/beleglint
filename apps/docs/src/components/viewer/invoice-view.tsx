@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode, type Ref } from "react"
 import { flushSync } from "react-dom"
 import type { ReadResult, ReceivedAdjustment, ReceivedAttachment, ReceivedBankAccount, ReceivedInvoice, ReceivedLine, ReceivedPayment, ReceivedVat, UnmappedContent } from "beleglint/read"
 import type { Locale } from "@/lib/i18n"
-import { formats, iban, isNegative, isPositive, opposite, percentage, sameNumber, type Formats } from "./format"
+import { daysAfter, formats, iban, isNegative, isPositive, opposite, percentage, sameNumber, type Formats } from "./format"
 import { dateIn, isSeller, paymentFacts, placeOf, type Doubt, type PaymentFacts, type Topic } from "./payment"
 import { codeInWords, kindOf, own, pathOf, termOf, text, unitOf, type ViewerText } from "./text"
 import { safeFileName, save, webAddress } from "./untrusted"
@@ -190,6 +190,7 @@ function Payment({ result, facts: { doubts, direction, withoutClaim, debt, lacks
   // Only if nothing in the file says otherwise.
   const seller = !payee && !doubts.payee && owes ? invoice.seller?.name : undefined
   const ways = payment ? waysToPay(payment, seller, words) : []
+  const wrongDiscounts = conflictingDiscounts(result)
   const doubt = (topic: Topic, read: ReadonlyArray<Fact> = []) => doubts[topic] && <Doubtful topic={topic} doubt={doubts[topic]} read={read} words={words} />
   return (
     <section className="pay" aria-label={t.payBy}>
@@ -225,6 +226,12 @@ function Payment({ result, facts: { doubts, direction, withoutClaim, debt, lacks
         {lacksPayee && <Facts items={[[t.payee, missing]]} />}
         {isSure("account") ? payment ? <Facts items={ways} /> : !doubts.account && <p>{t.noPayment}</p> : null}
         {doubt("account", isSure("account") ? [] : ways)}
+        <Facts items={(invoice.paymentDiscounts ?? []).map((d): Fact => [t.discount, discountIn(d, result, words)])} />
+        {wrongDiscounts.slice(0, DOUBTS).map((u, i) => (
+          <p key={i} className="aside doubt">
+            {t.discountConflict(f.money(u.value, u.attributes?.currencyID ?? invoice.currency))}
+          </p>
+        ))}
         <Facts items={[[t.terms, termsUnclear ? missing : invoice.paymentTerms && <span className="text">{invoice.paymentTerms}</span>]]} />
       </div>
     </section>
@@ -274,6 +281,24 @@ const accountFacts = ({ iban: number, accountId, bic, accountName }: ReceivedBan
   [t.account, accountId],
   [t.bic, bic],
 ]
+
+/** Amounts of discounts that contradict the percentage beside them. */
+const conflictingDiscounts = ({ unmapped }: ReadResult) => unmapped.filter((u) => u.reason === "conflict" && placeOf(u.location) === "SpecifiedTradePaymentTerms/ApplicableTradePaymentDiscountTerms/ActualDiscountAmount")
+
+/** With the last day and the amount if they follow from what the file says. */
+const discountIn = ({ percent, amount, baseAmount, days, until }: NonNullable<ReceivedInvoice["paymentDiscounts"]>[number], result: ReadResult, { t, f }: Words) => {
+  const { invoice, totals } = result
+  const money = (value: string | undefined) => (value === undefined ? undefined : f.money(value, invoice.currency))
+  const base = baseAmount ?? totals.due
+  const last = until ?? (days === undefined || invoice.issueDate === undefined ? undefined : daysAfter(invoice.issueDate, Number(days)))
+  return t.discounted({
+    percent: percent === undefined ? undefined : `${f.number(percent)}${f.percent}`,
+    amount: money(amount ?? (percent === undefined || base === undefined || conflictingDiscounts(result).length ? undefined : percentage(percent, base))),
+    base: baseAmount === undefined || (totals.due !== undefined && sameNumber(baseAmount, totals.due)) ? undefined : money(baseAmount),
+    days,
+    until: last && f.date(last),
+  })
+}
 
 const waysToPay = (payment: ReceivedPayment, seller: string | undefined, { t, missing }: Words): Fact[] => {
   const { method, code } = payment

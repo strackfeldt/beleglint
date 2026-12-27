@@ -1,4 +1,4 @@
-// beleglint/create: write XRechnung, EN 16931 and Peppol invoices from plain objects. Does not load the rules or the
+// beleglint/create: write XRechnung, EN 16931, Peppol and ZUGFeRD EXTENDED invoices from plain objects. Does not load the rules or the
 // engine until an invoice is validated.
 import { build, NO_LIMIT } from "./create/build.ts"
 import { publicError } from "./public-errors.ts"
@@ -18,14 +18,14 @@ const refuse = (reason: Explained | undefined) => {
 /**
  * Write an XRechnung 3.0 invoice, or a plain EN 16931 one with `profile: "en16931"`, and check it with
  * the official rules. With `profile: "peppol"`, a Peppol BIS Billing 3 invoice; the `validator` must then have
- * the rules of OpenPeppol.
+ * the rules of OpenPeppol. With `profile: "extended"`, a ZUGFeRD/Factur-X invoice of the profile EXTENDED, in CII.
  *
  * Rejects with an `InvoiceInputError` if the input is wrong, with an `InvoiceRejectedError` if the
  * rules reject the invoice, and with a `ValidationError` if the rules are missing or cannot be loaded.
  */
 export const createInvoice = async <P extends Profile = "xrechnung">(input: InputFor<P>, options: CreateOptions<P>): Promise<CreatedInvoice> => {
-  const { xml, totals, unchecked, finish } = build(input, options)
-  if (options.validate === false) return { xml, totals, issues: [] }
+  const { xml, totals, remarks, unchecked, finish } = build(input, options)
+  if (options.validate === false) return { xml, totals, issues: remarks }
   if (!options.validator) refuse(unchecked())
   const validator = options.validator ?? (await import("./index.ts"))
   const report = await validator.validate(xml, NO_LIMIT)

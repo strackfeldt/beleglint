@@ -46,6 +46,8 @@ it.skipIf(!command)(
         for (const [name, logo] of Object.entries(logos)) save(`${layout}-${name}`, await createInvoicePdf(await xml(full), { language: "de", design: { version: 1, layout, logo, accentColor: "#ffe100", footerText: "Beispiel" } }))
         for (let seed = 1; seed <= 10; seed++) save(`${layout}-random-${seed}`, await createInvoicePdf((await xml(randomInvoice(seed))).replaceAll("数量", "Menge"), { language: "en", design: { version: 1, layout } }))
       }
+      const extended = await createInvoice<"extended">({ ...full, paymentDiscounts: [{ percent: 2, days: 7 }] }, { syntax: "cii", profile: "extended", validate: false })
+      save("extended", await createInvoicePdf(extended.xml, { language: "de" }))
       // PDFs at the edge of the rules: whatever gets the label must have earned it.
       const sources: Array<readonly [string, Uint8Array]> = []
       for (const [name, pdf] of Object.entries(CASES)) {

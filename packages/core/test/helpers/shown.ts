@@ -8,7 +8,9 @@ const digits = (s: string) => s.replace(/^-/, "").replace(/(\.\d*?)0+$/, "$1").r
 const words = (s: string) => s.replace(/[\s,]/g, "")
 const labels = LABELS.en
 /** What stands on the page for a value, or undefined with a reason if nothing does. */
-const expected = (name: string, value: string, parent: string, amounts: string): string | undefined => {
+const expected = (name: string, value: string, parent: string, amounts: string, isSplit: boolean): string | undefined => {
+  // With split payment, the VAT in it and the rest stand apart. They have their own test.
+  if (name === "TotalPrepaidAmount" && isSplit) return undefined
   // Technical identifiers of the format and the process, for programs.
   if (parent.endsWith("ContextParameter")) return undefined
   // The content of attached files, their type, and how a date is written.
@@ -35,8 +37,8 @@ const expected = (name: string, value: string, parent: string, amounts: string):
   if (name === "DateTimeString" || name === "DateString") return `${Number(value.slice(6))} ${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[Number(value.slice(4, 6)) - 1]} ${value.slice(0, 4)}`
   if (name === "unitCode") return labels.one[value] ?? labels.units[value] ?? value
   if (name === "schemeID") return ({ "0088": "GLN", "0060": "D-U-N-S", "0204": "Leitweg-ID", "0160": "GTIN" } as Record<string, string>)[value] ?? value
-  const discount = /#SKONTO#TAGE=(\d+)#PROZENT=(\d+)/.exec(value)
-  if (discount) return labels.skonto(discount[2]!, discount[1]!)
+  if (value.includes("#SKONTO#"))
+    return value.replace(/#SKONTO#TAGE=(\d+)#PROZENT=([\d.]+)(?:#BASISBETRAG=([-\d.]+))?#/g, (_, days: string, percent: string, base?: string) => labels.skonto(digits(percent), days, base && `${base} ${amounts}`))
   return /^-?\d+(\.\d+)?$/.test(value) ? digits(value) : value
 }
 
@@ -49,7 +51,7 @@ export const expectAllShown = (xml: string, pages: ReadonlyArray<ReadonlyArray<S
   const doc = parseXmlDocument(xml)
   const amounts = /<ram:InvoiceCurrencyCode>(\w+)/.exec(xml)![1]!
   const check = (name: string, value: string, parent: string) => {
-    const text = value.trim() && expected(name, value.trim(), parent, amounts)
+    const text = value.trim() && expected(name, value.trim(), parent, amounts, xml.includes("<ram:CategoryCode>B<"))
     if (text) expect(shown, `${parent}/${name} of ${which}`).toContain(words(text))
   }
   const visit = (e: Element, parent = "") => {
