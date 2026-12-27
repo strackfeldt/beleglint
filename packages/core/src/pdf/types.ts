@@ -56,12 +56,41 @@ export interface InvoicePdf {
   readonly fileName: "factur-x.xml" | "xrechnung.xml"
 }
 
-export interface CreatePdfOptions {
+/**
+ * How the pages of `createInvoicePdf` look. Plain data, so it can be kept as JSON.
+ */
+export interface PdfDesign {
+  /** The version of this format. */
+  readonly version: 1
+  /**
+   * `letter`: a business letter, with the address where a window envelope shows it (DIN 5008, form B).
+   * `banner`: a band of colour across the first page with the amount and the date it is due.
+   */
+  readonly layout: "letter" | "banner"
+  /** PNG or JPEG: its bytes, or a data URL, such as `data:image/png;base64,…`. At most 5 MB and 10 million pixels. */
+  readonly logo?: Uint8Array | string
+  /** Such as `#0b6e4f`. Text on it is black or white, whichever is easier to read. */
+  readonly accentColor?: string
+  /** At the bottom of the first page, such as the names of the managing directors. At most 500 characters and 5 lines. */
+  readonly footerText?: string
+}
+
+/** Of `createDraftPdf`. */
+export interface DraftPdfOptions {
   readonly language: "de" | "en"
   /** TrueType fonts to use instead of the built-in Noto Sans, e.g. for other scripts. */
   readonly fonts?: { readonly regular: Uint8Array; readonly bold: Uint8Array }
-  /** Time of creation, default now. Set it to get the same bytes for the same input. */
-  readonly date?: Date
+  /** Layout, logo, accent colour and footer text. Without it, all sections follow in one column. */
+  readonly design?: PdfDesign
   /** How many tags and attributes the invoice may have, default 1,500,000. More need more memory, around 1 GB for each million. */
   readonly maxTags?: number
+}
+export interface CreatePdfOptions extends DraftPdfOptions {
+  /** Time of creation, default now. Set it to get the same bytes for the same input. */
+  readonly date?: Date
+}
+
+/** Pages to look at, not an invoice. */
+export interface DraftPdf {
+  readonly pdf: Uint8Array
 }

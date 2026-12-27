@@ -5,9 +5,12 @@
 import { spawnSync } from "node:child_process"
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
+import { deflateSync } from "node:zlib"
 import { join } from "node:path"
 import { expect, it } from "vitest"
 import { createInvoice } from "../src/create.ts"
+import { sRgbProfile } from "../src/pdf/icc.ts"
+import { chunk, LOGO, makePng } from "./helpers/images.ts"
 import { createInvoicePdf, embedInvoice, PdfInputError } from "../src/pdf.ts"
 import { full, minimal, randomInvoice } from "./helpers/invoices.ts"
 import { makePdf } from "./helpers/pdf.ts"
@@ -35,6 +38,13 @@ it.skipIf(!command)(
       for (const language of ["de", "en"] as const) {
         save(`full-${language}`, await createInvoicePdf(await xml(full), { language }))
         for (let seed = 1; seed <= 15; seed++) save(`random-${seed}-${language}`, await createInvoicePdf((await xml(randomInvoice(seed))).replaceAll("数量", "Menge"), { language }))
+      }
+      for (const layout of ["letter", "banner"] as const) {
+        const png = (type: number, pixel: number[], more: Uint8Array[] = []) => makePng({ width: 9, height: 7, bits: 8, type, pixel: () => pixel, more })
+        const profile = chunk("iCCP", Buffer.concat([Buffer.from("sRGB\0\0", "latin1"), deflateSync(sRgbProfile())]))
+        const logos = { alpha: LOGO, grey: png(4, [90, 90]), profile: png(6, [1, 2, 3, 90], [profile]), ...Object.fromEntries(["rgb", "gray", "cmyk"].map((name) => [name, new Uint8Array(readFileSync(new URL(`fixtures/logo/${name}.jpg`, import.meta.url)))])) }
+        for (const [name, logo] of Object.entries(logos)) save(`${layout}-${name}`, await createInvoicePdf(await xml(full), { language: "de", design: { version: 1, layout, logo, accentColor: "#ffe100", footerText: "Beispiel" } }))
+        for (let seed = 1; seed <= 10; seed++) save(`${layout}-random-${seed}`, await createInvoicePdf((await xml(randomInvoice(seed))).replaceAll("数量", "Menge"), { language: "en", design: { version: 1, layout } }))
       }
       const extended = await createInvoice<"extended">({ ...full, paymentDiscounts: [{ percent: 2, days: 7 }] }, { syntax: "cii", profile: "extended", validate: false })
       save("extended", await createInvoicePdf(extended.xml, { language: "de" }))
