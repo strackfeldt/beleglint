@@ -54,7 +54,18 @@ export const expectAllShown = (xml: string, pages: ReadonlyArray<ReadonlyArray<S
     const text = value.trim() && expected(name, value.trim(), parent, amounts, xml.includes("<ram:CategoryCode>B<"))
     if (text) expect(shown, `${parent}/${name} of ${which}`).toContain(words(text))
   }
+  /** The discount of EXTENDED as createInvoice writes it: in fields, and the same as text. The page has it once, in words. */
+  const discount = (term: Element) => {
+    const at = term.children.find((c) => c.localName === "ApplicableTradePaymentDiscountTerms")!
+    const of = (name: string) => at.children.find((c) => c.localName === name)!.textContent!.trim()
+    const [percent, days, base, amount, issued] = [of("CalculationPercent"), of("BasisPeriodMeasure"), of("BasisAmount"), of("ActualDiscountAmount"), of("BasisDateTime")]
+    const until = new Date(Date.UTC(Number(issued.slice(0, 4)), Number(issued.slice(4, 6)) - 1, Number(issued.slice(6)) + Number(days))).toISOString().slice(0, 10).replaceAll("-", "")
+    const isPartial = !new RegExp(`<ram:DuePayableAmount>${base.replace(".", "\\.")}<`).test(xml)
+    const text = `${digits(percent)} % discount${isPartial ? ` on ${base} ${amounts}` : ""} for payment by ${expected("DateTimeString", until, "", amounts, false)} (${amount} ${amounts})`
+    expect(shown.replaceAll("−", "-"), `discount of ${which}`).toContain(words(text))
+  }
   const visit = (e: Element, parent = "") => {
+    if (e.localName === "SpecifiedTradePaymentTerms" && e.children.some((c) => c.localName === "ApplicableTradePaymentDiscountTerms")) return discount(e)
     for (const a of e.attributes) if (a.prefix !== "xmlns") check(a.localName, a.value, e.localName)
     if (e.children.length) return e.children.forEach((c) => visit(c, e.localName))
     check(e.localName, e.textContent!, parent)
