@@ -219,6 +219,9 @@ export const fromUbl = (root: At, credit: boolean): Body => {
         originCountry: item.one("cac:OriginCountry").one("cbc:IdentificationCode").token(),
         attributes: list(item.all("cac:AdditionalItemProperty").map((a) => fields<Received<NonNullable<Line["attributes"]>[number]>>({ name: a.enter().one("cbc:Name").text(), value: a.one("cbc:Value").text() }))),
         orderLineId: line.one("cac:OrderLineReference").one("cbc:LineID").token(),
+        // Only ZUGFeRD EXTENDED has these two, and EXTENDED is only CII.
+        orderReference: undefined,
+        deliveryNoteReference: undefined,
         invoicedObject: invoicedObject(line.oneOf(line.all("cac:DocumentReference").filter((r) => typeOf(r) === "130"))),
         accountingReference: line.one("cbc:AccountingCost").text(),
       }) ?? {}
@@ -263,6 +266,7 @@ export const fromUbl = (root: At, credit: boolean): Body => {
       salesOrderReference: order.one("cbc:SalesOrderID").token(),
       despatchAdviceReference: root.one("cac:DespatchDocumentReference").one("cbc:ID").token(),
       receivingAdviceReference: root.one("cac:ReceiptDocumentReference").one("cbc:ID").token(),
+      deliveryNoteReference: undefined,
       tenderReference: root.one("cac:OriginatorDocumentReference").one("cbc:ID").token(),
       contractReference: root.one("cac:ContractDocumentReference").one("cbc:ID").token(),
       projectReference: project.one("cbc:ID").token(),

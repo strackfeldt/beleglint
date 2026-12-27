@@ -28,14 +28,14 @@ const labels = (locale: Locale): Readonly<Record<string, string>> => {
   return {
     ...MORE[locale],
     issueDate: t.issued, delivery: t.delivery, period: t.period, buyerReference: t.yourReference, orderReference: t.order, salesOrderReference: t.salesOrder, contractReference: t.contract,
-    projectReference: t.project, tenderReference: t.tender, despatchAdviceReference: t.despatch, receivingAdviceReference: t.receiving, invoicedObject: t.object, accountingReference: t.booking, paymentDiscounts: t.discount,
+    projectReference: t.project, tenderReference: t.tender, despatchAdviceReference: t.despatch, receivingAdviceReference: t.receiving, deliveryNoteReference: t.deliveryNote, invoicedObject: t.object, accountingReference: t.booking, paymentDiscounts: t.discount,
     taxPointDate: t.taxPoint, taxPointEvent: t.taxPoint, precedingInvoices: t.preceding, businessProcess: t.process, currency: t.currency, notes: t.note, note: t.note,
     seller: t.seller, buyer: t.buyer, payee: t.payee, taxRepresentative: t.taxRepresentative, tradingName: t.tradingName, vatId: t.vatId, taxNumber: t.taxNumber, registrationId: t.registration,
     electronicAddress: t.electronicAddress, contact: t.contact, phone: t.phone, email: t.email, identifier: t.identifier, identifiers: t.identifier, legalInfo: t.legal, locationId: t.location,
     payment: t.payBy, paymentTerms: t.terms, iban: t.iban, accountId: t.account, accountName: t.accountName, bic: t.bic, furtherAccounts: t.furtherAccount, reference: t.paymentReference,
     cardNumber: t.card, cardholder: t.cardholder, mandateId: t.mandate, creditorId: t.creditorId, debtorIban: t.debtorIban, attachments: t.attachments,
     quantity: t.quantity, unitPrice: t.price, grossPrice: t.grossPrice, priceDiscount: t.priceDiscount, sellerItemId: t.sellerItem, buyerItemId: t.buyerItem, standardItemId: t.standardItem,
-    classifications: t.classification, originCountry: t.origin, orderLineId: t.orderLine, vat: t.vatTotal, rate: t.rate, exemptionReason: t.exemption, net: t.net,
+    classifications: t.classification, originCountry: t.origin, orderLineId: t.orderLine, lineId: t.lineId, vat: t.vatTotal, rate: t.rate, exemptionReason: t.exemption, net: t.net,
     lineTotal: t.sum, allowances: t.allowances, charges: t.charges, gross: t.gross, prepaid: t.prepaid, prepaidAmount: t.prepaid, rounding: t.rounding, roundingAmount: t.rounding, due: t.due, taxable: t.taxable, tax: t.tax,
     otherFiles: t.otherFiles, syntax: t.syntax,
   }

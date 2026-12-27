@@ -12,7 +12,7 @@ import { LABELS } from "../src/pdf/labels.ts"
 import { viewOf } from "../src/pdf/view.ts"
 import { parseXmlDocument } from "../src/xml.ts"
 import { chunk, header, LOGO, makePng, type PngOptions, SIGNATURE } from "./helpers/images.ts"
-import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomInvoice } from "./helpers/invoices.ts"
+import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomExtendedInvoice, randomInvoice } from "./helpers/invoices.ts"
 import { type ShownText, shownText } from "./helpers/pdf.ts"
 import { expectAllShown } from "./helpers/shown.ts"
 
@@ -35,6 +35,41 @@ const rowsOf = (page: ShownText[]) => {
 }
 const withLines = (count: number, more: object = {}) => ({ ...minimal, lines: Array.from({ length: count }, () => minimal.lines[0]!), ...more })
 const mm = (n: number) => (n * 72) / 25.4
+
+describe("orders and delivery notes of EXTENDED", () => {
+  const extended = async (input: object) => (await createInvoice<"extended">(input as typeof core, { syntax: "cii", profile: "extended", validate: false })).xml.replaceAll("数量", "Menge")
+  const pagesOf = async (xml: string, layout: PdfDesign["layout"] | undefined, language: "de" | "en") => {
+    const result = await createInvoicePdf(xml, { language, date, ...(layout ? { design: { version: 1, layout } } : {}) })
+    expect(result).toMatchObject({ pdfa: "PDF/A-3b", problems: [], warnings: [] })
+    return shownText(result.pdf)
+  }
+  it.each([undefined, ...LAYOUTS])("stand at their line, with the layout %s", async (layout) => {
+    const line = core.lines[0]!
+    const lines = [
+      { ...line, orderLineId: "10", orderReference: { number: "PO-1", issueDate: "2026-10-01" }, deliveryNoteReference: { number: "LS-7", lineId: "3", issueDate: "2026-11-07" } },
+      { ...line, orderReference: { number: "PO-2" }, deliveryNoteReference: { number: "LS-7" } },
+      { ...line, orderLineId: "30" },
+    ]
+    const xml = await extended({ ...core, lines, deliveryNoteReference: { number: "LS-7", issueDate: "2026-11-07" }, despatchAdviceReference: "DA-1" })
+    const view = viewOf(parseXmlDocument(xml) as never, "de")
+    expect(view.lines.map((l) => l.details)).toEqual([["Bestellung: PO-1, 01.10.2026", "Bestellposition: 10", "Lieferschein: LS-7, 07.11.2026, Position 3"], ["Bestellung: PO-2", "Lieferschein: LS-7"], ["Bestellposition: 30"]])
+    expect(view.summary).toEqual(expect.arrayContaining([["Lieferavis", "DA-1"], ["Lieferschein", "LS-7, 07.11.2026"]]))
+    // Also if only a line has a delivery note.
+    const summaryOf = async (input: object) => viewOf(parseXmlDocument(await extended({ ...core, despatchAdviceReference: "DA-1", ...input })) as never, "de").summary
+    expect(await summaryOf({ lines })).toContainEqual(["Lieferavis", "DA-1"])
+    expect(await summaryOf({})).toContainEqual(["Lieferschein", "DA-1"])
+    const shown = texts(await pagesOf(xml, layout, "de")).join(" ")
+    for (const part of [...view.lines.flatMap((l) => l.details), "Lieferavis", "LS-7, 07.11.2026"]) expect(shown).toContain(part)
+    expect(shown).not.toContain("Referenced Document")
+    expect(texts(await pagesOf(xml, layout, "en")).join(" ")).toContain("Delivery note: LS-7, 7 Nov 2026, line 3")
+  })
+  it.each([undefined, ...LAYOUTS])("lose nothing in random invoices, with the layout %s", async (layout) => {
+    for (let seed = 1; seed <= 25; seed++) {
+      const xml = await extended({ ...randomExtendedInvoice(seed), paymentDiscounts: [] })
+      expectAllShown(xml, await pagesOf(xml, layout, "en"), `invoice ${seed}`)
+    }
+  })
+})
 
 describe.each(LAYOUTS)("the layout %s", (layout) => {
   it("makes a valid invoice, and the same file for the same input", async () => {

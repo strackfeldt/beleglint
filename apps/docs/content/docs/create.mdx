@@ -120,7 +120,7 @@ The type is `PeppolInvoiceInput`. Problems name the input field, also those that
 
 ## ZUGFeRD EXTENDED
 
-EXTENDED has fields that EN 16931 lacks. With beleglint, these are the [early payment discounts](#early-payment-discounts), which the recipient's software can then calculate with, and more than one entry in `precedingInvoices`. You need beleglint 0.8.0 or later.
+EXTENDED has fields that EN 16931 lacks. With beleglint, these are the [early payment discounts](#early-payment-discounts), which the recipient's software can then calculate with, the [order and delivery note of each line](#order-and-delivery-note-per-line), and more than one entry in `precedingInvoices`. You need beleglint 0.8.0 or later.
 
 **Agree on it with the recipient first.** Nobody has to accept EXTENDED just because they accept e-invoices. If nothing in the invoice needs it, `issues` has a warning, and `"en16931"` is the better choice.
 
@@ -307,6 +307,27 @@ A line can describe its item in more detail:
 
 Lines have `orderLineId`, `invoicedObject` and `accountingReference`, too. A note can be `{ text, subjectCode }` with a code from UNTDID 4451.
 
+### Order and delivery note per line
+
+If an invoice covers several orders or deliveries, each line can name its own. Only [EXTENDED](#zugferd-extended) has fields for this; the other profiles refuse them:
+
+```js
+lines: [
+  {
+    // …
+    orderReference: { number: "PO-4711", issueDate: "2026-12-01" },
+    orderLineId: "10",
+    deliveryNoteReference: { number: "LS-0815", lineId: "3", issueDate: "2026-12-18" },
+  },
+],
+```
+
+Only the `number` is required. `orderLineId` is the line of the order and works in every profile. A delivery note for the whole invoice belongs in the `deliveryNoteReference` of the invoice, also only in EXTENDED.
+
+Name an order or a delivery note either for the invoice or on its lines. Both together are possible if the number is the same; with different ones, you get an error.
+
+### Attachments
+
 `attachments` holds supporting documents. Each has an `id` and is a file in the invoice, a link, both, or only a reference:
 
 ```js
@@ -389,6 +410,6 @@ With `validate: false` only the input checks run, and no rules are loaded or nee
 ## Not supported
 
 - The ZUGFeRD and Factur-X profiles MINIMUM, BASIC WL and BASIC
-- Of EXTENDED, everything but discounts and several preceding invoices, for example groups and sub-lines
+- Of EXTENDED, everything but discounts, order and delivery note per line, and several preceding invoices, for example groups and sub-lines
 - Peppol invoices in CII, self-billing, PINT and the national extensions of Peppol, such as EHF
 - The XRechnung extension, for example sub-lines

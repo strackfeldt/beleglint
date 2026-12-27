@@ -1,5 +1,5 @@
 // UN/CEFACT Cross Industry Invoice → object: the reverse of create/cii.ts.
-import type { Classification, Contact, CoreAddress, CoreInvoiceInput, CoreSeller, Identifier, InvoiceNote, Line, Payee, Period, TaxRepresentative } from "../create/types.ts"
+import type { Classification, Contact, CoreAddress, CoreInvoiceInput, CoreSeller, DocumentReference, Identifier, InvoiceNote, Line, Payee, Period, TaxRepresentative } from "../create/types.ts"
 import type { At } from "./cursor.ts"
 import { ciiTerms } from "./discounts.ts"
 import type { Body } from "./read.ts"
@@ -28,6 +28,13 @@ const address = (at: At) =>
   })
 
 const identifier = (at: At) => fields<Received<Identifier>>({ value: at.token(), scheme: at.one("@schemeID").token() })
+
+/** A document with a number. Without one, a date or a line says nothing about which it is, and stays in `unmapped`. */
+const documentReference = (at: At, withLine = false) => {
+  const number = at.one("ram:IssuerAssignedID").token()
+  if (number === undefined) return undefined
+  return fields<Received<DocumentReference & { readonly lineId?: string }>>({ number, lineId: withLine ? at.one("ram:LineID").token() : undefined, issueDate: date(at.one("ram:FormattedIssueDateTime"), "qdt:DateTimeString") })
+}
 
 /** The first of several elements that EN 16931 uses for one term; the others are reported. */
 const firstOf = (at: At, ...names: ReadonlyArray<string>) => at.one(names.find((name) => at.look(name).peek !== undefined) ?? names[0]!)
@@ -196,7 +203,9 @@ export const fromCii = (root: At): Body => {
     const terms = line.one("ram:SpecifiedLineTradeAgreement")
     const settled = line.one("ram:SpecifiedLineTradeSettlement")
     const id = about.one("ram:LineID").token()
-    const quantity = line.one("ram:SpecifiedLineTradeDelivery").one("ram:BilledQuantity")
+    const order = terms.one("ram:BuyerOrderReferencedDocument")
+    const delivered = line.one("ram:SpecifiedLineTradeDelivery")
+    const quantity = delivered.one("ram:BilledQuantity")
     const unit = quantity.one("@unitCode").token()
     // EXTENDED can state other prices as well, each with a type. Only the one without applies (BR-FXEXT-13 and 14).
     const applies = (at: At) => !at.all("ram:TypeCode").length
@@ -242,7 +251,9 @@ export const fromCii = (root: At): Body => {
         attributes: list(
           product.all("ram:ApplicableProductCharacteristic").map((a) => fields<Received<NonNullable<Line["attributes"]>[number]>>({ name: a.enter().one("ram:Description").text(), value: a.one("ram:Value").text() })),
         ),
-        orderLineId: terms.one("ram:BuyerOrderReferencedDocument").one("ram:LineID").token(),
+        orderLineId: order.one("ram:LineID").token(),
+        orderReference: documentReference(order),
+        deliveryNoteReference: documentReference(delivered.one("ram:DeliveryNoteReferencedDocument"), true),
         invoicedObject: invoicedObject(ofType(settled, settled.all("ram:AdditionalReferencedDocument"), "130")),
         accountingReference: settled.one("ram:ReceivableSpecifiedTradeAccountingAccount").one("ram:ID").text(),
       }) ?? {},
@@ -292,6 +303,7 @@ export const fromCii = (root: At): Body => {
       salesOrderReference: idIn(agreement.one("ram:SellerOrderReferencedDocument")),
       despatchAdviceReference: idIn(shipment.one("ram:DespatchAdviceReferencedDocument")),
       receivingAdviceReference: idIn(shipment.one("ram:ReceivingAdviceReferencedDocument")),
+      deliveryNoteReference: documentReference(shipment.one("ram:DeliveryNoteReferencedDocument")),
       tenderReference,
       contractReference: idIn(agreement.one("ram:ContractReferencedDocument")),
       projectReference: project.one("ram:ID").token(),

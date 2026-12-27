@@ -7,7 +7,7 @@ import { hasRule, nameOf, type ProfileDefinition } from "./profiles.ts"
 import { daysBetween } from "./discounts.ts"
 import { paymentCode, paymentParts } from "./shared.ts"
 import { lines as linesOf } from "./tree.ts"
-import type { Adjustment, Attachment, AttachmentReference, BankAccount, Classification, Contact, CoreAddress, CoreBuyer, CoreInvoiceInput, CorePayment, CoreSeller, Identifier, InvoiceIssue, InvoiceNote, Line, Payee, PaymentDiscount, Period, TaxCurrency, TaxRepresentative, Vat } from "./types.ts"
+import type { Adjustment, Attachment, AttachmentReference, BankAccount, Classification, Contact, CoreAddress, CoreBuyer, CoreInvoiceInput, CorePayment, CoreSeller, DocumentReference, Identifier, InvoiceIssue, InvoiceNote, Line, Payee, PaymentDiscount, Period, TaxCurrency, TaxRepresentative, Vat } from "./types.ts"
 
 export type Path = ReadonlyArray<string | number>
 
@@ -297,6 +297,9 @@ const period = (emptyRule: string, orderRule: string): Check => {
   }
 }
 
+const ORDER = { number: required("number of the order", text), issueDate: optional(date) }
+const DELIVERY_NOTE = { number: required("number of the delivery note", text), issueDate: optional(date) }
+
 const line = object<Line>({
   id: optional(text),
   name: required("item name (BT-153)", text, "BR-25"),
@@ -329,6 +332,8 @@ const line = object<Line>({
     array(object<NonNullable<Line["attributes"]>[number]>({ name: required("attribute name (BT-160)", text, "BR-54"), value: required("attribute value (BT-161)", text, "BR-54") })),
   ),
   orderLineId: optional(text),
+  orderReference: optional(object<DocumentReference>(ORDER)),
+  deliveryNoteReference: optional(object<NonNullable<Line["deliveryNoteReference"]>>({ ...DELIVERY_NOTE, lineId: optional(text) })),
   invoicedObject: optional(invoicedObject),
   accountingReference: optional(text),
 })
@@ -466,6 +471,7 @@ const input = object<CoreInvoiceInput>({
   salesOrderReference: optional(text),
   despatchAdviceReference: optional(text),
   receivingAdviceReference: optional(text),
+  deliveryNoteReference: optional(object<DocumentReference>(DELIVERY_NOTE)),
   tenderReference: optional(text),
   contractReference: optional(text),
   projectReference: optional(text),
@@ -574,6 +580,21 @@ const checkDiscounts = ({ issueDate, paymentTerms, paymentDiscounts }: CoreInvoi
   if (/(?:^|\n)\s*#/.test(linesOf(paymentTerms ?? ""))) issues.add(["paymentTerms"], "Beside paymentDiscounts, no line of the text can start with #. Give every discount in paymentDiscounts.", "BR-DE-18")
 }
 
+/** XRechnung 4.0 will want a reference either in the invoice or on its lines. Invoices usually repeat it, which contradicts nothing. */
+const checkReferences = ({ orderReference, deliveryNoteReference, lines }: CoreInvoiceInput, issues: Issues) => {
+  const check = (reference: DocumentReference | undefined, path: Path, ofInvoice: string | undefined, what: string) => {
+    if (reference === undefined) return
+    if (!issues.profile.isExtended) issues.add(path, 'Only ZUGFeRD EXTENDED, the profile "extended", has a field for this.')
+    else if (ofInvoice !== undefined && ofInvoice !== reference.number)
+      issues.add([...path, "number"], `The invoice names another ${what}, ${JSON.stringify(ofInvoice)}. If the lines have different ones, leave ${String(path.at(-1))} of the invoice out.`)
+  }
+  check(deliveryNoteReference, ["deliveryNoteReference"], undefined, "delivery note")
+  lines.forEach((l, i) => {
+    check(l.orderReference, ["lines", i, "orderReference"], orderReference, "order")
+    check(l.deliveryNoteReference, ["lines", i, "deliveryNoteReference"], deliveryNoteReference?.number, "delivery note")
+  })
+}
+
 const checkConditions = (invoice: CoreInvoiceInput, issues: Issues) => {
   const { seller, buyer, taxRepresentative, delivery, period, lines } = invoice
   const entries = vatEntries(invoice)
@@ -612,6 +633,7 @@ const checkConditions = (invoice: CoreInvoiceInput, issues: Issues) => {
       if (account?.accountId !== undefined) issues.add([...path, "accountId"], 'A SEPA transfer (code 58) needs an IBAN. Use code "30" for other accounts.')
   if (invoice.taxPointDate !== undefined && invoice.taxPointEvent !== undefined) issues.add(["taxPointEvent"], "Give either taxPointDate or taxPointEvent.", "BR-CO-03")
   checkDiscounts(invoice, issues)
+  checkReferences(invoice, issues)
   checkSplitPayment(invoice, issues)
   checkPayee(invoice, issues)
   if (invoice.taxCurrency && invoice.taxCurrency.currency === (invoice.currency ?? "EUR"))

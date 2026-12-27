@@ -6,7 +6,7 @@ import type { ProfileDefinition } from "./profiles.ts"
 import { compactIban, type Document, noteOf, paymentCode, paymentParts, percentPart, prepaidOf, toBase64 } from "./shared.ts"
 import { adjustmentCents, type Calculated, rateOf } from "./totals.ts"
 import { attr, group, leaf } from "./tree.ts"
-import type { Adjustment, CoreAddress, CoreBuyer, CoreInvoiceInput, CoreSeller, Identifier, Period, Vat } from "./types.ts"
+import type { Adjustment, CoreAddress, CoreBuyer, CoreInvoiceInput, CoreSeller, DocumentReference, Identifier, Period, Vat } from "./types.ts"
 
 const date = (name: string, iso: string | undefined, path: Path, type = "udt:DateTimeString") => group(name, [leaf(type, iso?.replaceAll("-", ""), path, { format: attr("102") })], path)
 
@@ -101,6 +101,10 @@ const adjustments = (list: ReadonlyArray<Adjustment & { readonly vat?: Vat }> | 
     )
   })
 
+/** An order or a delivery note, and the line in it. */
+const document = (name: string, reference: DocumentReference | undefined, path: Path, lineId?: string, lineIdPath: Path = [...path, "lineId"]) =>
+  group(name, [leaf("ram:IssuerAssignedID", reference?.number, [...path, "number"]), leaf("ram:LineID", lineId, lineIdPath), date("ram:FormattedIssueDateTime", reference?.issueDate, [...path, "issueDate"], "qdt:DateTimeString")], reference && path)
+
 export const toCii = (invoice: CoreInvoiceInput, { lineNets, groups, totals }: Calculated, profile: ProfileDefinition): Document => {
   const currency = invoice.currency ?? "EUR"
   const { payment, payee, taxRepresentative, taxCurrency, delivery } = invoice
@@ -133,7 +137,7 @@ export const toCii = (invoice: CoreInvoiceInput, { lineNets, groups, totals }: C
           group("ram:OriginTradeCountry", [leaf("ram:ID", l.originCountry, [...at, "originCountry"])]),
         ]),
         group("ram:SpecifiedLineTradeAgreement", [
-          group("ram:BuyerOrderReferencedDocument", [leaf("ram:LineID", l.orderLineId, [...at, "orderLineId"])]),
+          document("ram:BuyerOrderReferencedDocument", l.orderReference, [...at, "orderReference"], l.orderLineId, [...at, "orderLineId"]),
           l.grossPrice === undefined
             ? undefined
             : group("ram:GrossPriceProductTradePrice", [
@@ -148,7 +152,10 @@ export const toCii = (invoice: CoreInvoiceInput, { lineNets, groups, totals }: C
               ]),
           group("ram:NetPriceProductTradePrice", [leaf("ram:ChargeAmount", String(l.unitPrice), [...at, "unitPrice"]), baseQuantity]),
         ]),
-        group("ram:SpecifiedLineTradeDelivery", [leaf("ram:BilledQuantity", String(l.quantity), [...at, "quantity"], { unitCode: attr(l.unit, [...at, "unit"]) })]),
+        group("ram:SpecifiedLineTradeDelivery", [
+          leaf("ram:BilledQuantity", String(l.quantity), [...at, "quantity"], { unitCode: attr(l.unit, [...at, "unit"]) }),
+          document("ram:DeliveryNoteReferencedDocument", l.deliveryNoteReference, [...at, "deliveryNoteReference"], l.deliveryNoteReference?.lineId),
+        ]),
         group("ram:SpecifiedLineTradeSettlement", [
           tax("ram:ApplicableTradeTax", l.vat, [...at, "vat"]),
           period(l.period, [...at, "period"]),
@@ -213,6 +220,7 @@ export const toCii = (invoice: CoreInvoiceInput, { lineNets, groups, totals }: C
     group("ram:ActualDeliverySupplyChainEvent", [date("ram:OccurrenceDateTime", delivery?.date, ["delivery", "date"])], ["delivery", "date"]),
     reference("ram:DespatchAdviceReferencedDocument", invoice.despatchAdviceReference, ["despatchAdviceReference"]),
     reference("ram:ReceivingAdviceReferencedDocument", invoice.receivingAdviceReference, ["receivingAdviceReference"]),
+    document("ram:DeliveryNoteReferencedDocument", invoice.deliveryNoteReference, ["deliveryNoteReference"]),
   ]) ?? { name: "ram:ApplicableHeaderTradeDelivery", path: ["delivery"], attributes: {}, children: [] }
 
   const settlement = group("ram:ApplicableHeaderTradeSettlement", [

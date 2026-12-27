@@ -120,7 +120,7 @@ Der Typ heißt `PeppolInvoiceInput`. Fehler nennen das Eingabefeld, auch solche,
 
 ## ZUGFeRD EXTENDED
 
-EXTENDED hat Felder, die in EN 16931 fehlen. Mit beleglint sind das [Skonto](#skonto), mit dem die Software des Empfängers dann rechnen kann, und mehr als ein Eintrag in `precedingInvoices`. Du brauchst beleglint 0.8.0 oder neuer.
+EXTENDED hat Felder, die in EN 16931 fehlen. Mit beleglint sind das [Skonto](#skonto), mit dem die Software des Empfängers dann rechnen kann, [Bestellung und Lieferschein je Position](#bestellung-und-lieferschein-je-position) und mehr als ein Eintrag in `precedingInvoices`. Du brauchst beleglint 0.8.0 oder neuer.
 
 **Sprich es vorher mit dem Empfänger ab.** Wer E-Rechnungen annimmt, muss deshalb nicht auch EXTENDED annehmen. Braucht nichts in der Rechnung das Profil, steht in `issues` eine Warnung, und `"en16931"` ist die bessere Wahl.
 
@@ -307,6 +307,27 @@ Eine Position kann ihren Artikel genauer beschreiben:
 
 Auch Positionen haben `orderLineId`, `invoicedObject` und `accountingReference`. Eine Bemerkung in `notes` kann `{ text, subjectCode }` sein, mit einem Code aus UNTDID 4451.
 
+### Bestellung und Lieferschein je Position
+
+Umfasst eine Rechnung mehrere Bestellungen oder Lieferungen, kann jede Position ihre eigene nennen. Nur [EXTENDED](#zugferd-extended) hat Felder dafür; die anderen Profile lehnen sie ab:
+
+```js
+lines: [
+  {
+    // …
+    orderReference: { number: "PO-4711", issueDate: "2026-12-01" },
+    orderLineId: "10",
+    deliveryNoteReference: { number: "LS-0815", lineId: "3", issueDate: "2026-12-18" },
+  },
+],
+```
+
+Pflicht ist nur `number`. `orderLineId` ist die Position der Bestellung und geht in jedem Profil. Ein Lieferschein für die ganze Rechnung gehört in `deliveryNoteReference` der Rechnung, auch das nur in EXTENDED.
+
+Nenne eine Bestellung oder einen Lieferschein entweder für die Rechnung oder an den Positionen. Beides zusammen geht, wenn die Nummer dieselbe ist; bei verschiedenen bekommst du einen Fehler.
+
+### Anhänge
+
 `attachments` enthält rechnungsbegründende Unterlagen. Jede hat eine `id` und ist eine Datei in der Rechnung, ein Link, beides oder nur ein Verweis:
 
 ```js
@@ -389,6 +410,6 @@ Mit `validate: false` wird nur die Eingabe geprüft, und es werden keine Regeln 
 ## Nicht unterstützt
 
 - Die ZUGFeRD- und Factur-X-Profile MINIMUM, BASIC WL und BASIC
-- Von EXTENDED alles außer Skonto und mehreren vorausgegangenen Rechnungen, zum Beispiel Gruppen und Unterpositionen
+- Von EXTENDED alles außer Skonto, Bestellung und Lieferschein je Position und mehreren vorausgegangenen Rechnungen, zum Beispiel Gruppen und Unterpositionen
 - Peppol-Rechnungen in CII, Self-Billing, PINT und nationale Erweiterungen von Peppol wie EHF
 - Die XRechnung-Extension, zum Beispiel mit Unterpositionen

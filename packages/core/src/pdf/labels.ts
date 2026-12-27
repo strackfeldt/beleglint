@@ -35,6 +35,11 @@ const en = {
   tender: "Tender or lot",
   object: "Invoiced object",
   despatch: "Despatch advice",
+  /** The same beside a delivery note. */
+  despatchAdvice: "Despatch advice",
+  deliveryNote: "Delivery note",
+  /** Of a delivery note. */
+  noteLine: (id: string) => `line ${id}`,
   receipt: "Receiving advice",
   preceding: "Preceding invoice",
   buyer: "Bill to",
@@ -161,6 +166,9 @@ const de: Labels = {
   tender: "Vergabe oder Los",
   object: "Abgerechnetes Objekt",
   despatch: "Lieferschein",
+  despatchAdvice: "Lieferavis",
+  deliveryNote: "Lieferschein",
+  noteLine: (id) => `Position ${id}`,
   receipt: "Wareneingang",
   preceding: "Vorherige Rechnung",
   buyer: "Rechnung an",

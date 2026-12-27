@@ -143,6 +143,16 @@ function AddressLines({ address: a, f }: { address: NonNullable<ReceivedInvoice[
   )
 }
 
+/** Another document by its number, with the line in it and its date. */
+const documentOf = (reference: ReceivedInvoice["lines"][number]["deliveryNoteReference"], { t, f, missing }: Words) =>
+  reference && (
+    <>
+      <bdi>{reference.number ?? missing}</bdi>
+      {reference.lineId && t.documentLine(reference.lineId)}
+      {reference.issueDate && ` ${t.dated(f.date(reference.issueDate))}`}
+    </>
+  )
+
 /** What someone needs to file the invoice and to match it with an order. */
 const references = (invoice: ReceivedInvoice, words: Words): Fact[] => {
   const { t, f, missing } = words
@@ -158,17 +168,12 @@ const references = (invoice: ReceivedInvoice, words: Words): Fact[] => {
     [t.tender, invoice.tenderReference],
     [t.despatch, invoice.despatchAdviceReference],
     [t.receiving, invoice.receivingAdviceReference],
+    [t.deliveryNote, documentOf(invoice.deliveryNoteReference, words)],
     [t.object, identifier(invoice.invoicedObject, t)],
     [t.booking, invoice.accountingReference],
     [t.taxPoint, invoice.taxPointDate && f.date(invoice.taxPointDate)],
     [t.taxPoint, invoice.taxPointEvent && t.taxPointEvent[invoice.taxPointEvent]],
-    ...(invoice.precedingInvoices ?? []).map(({ number, issueDate }): Fact => [
-      t.preceding,
-      <>
-        <bdi>{number ?? missing}</bdi>
-        {issueDate && ` ${t.dated(f.date(issueDate))}`}
-      </>,
-    ]),
+    ...(invoice.precedingInvoices ?? []).map((preceding): Fact => [t.preceding, documentOf(preceding, words)]),
   ]
 }
 
@@ -435,7 +440,9 @@ const lineFacts = (line: ReceivedLine, { invoice: { currency }, totals }: ReadRe
     ...(line.classifications ?? []).map((c): Fact => [t.classification, joined(c.code, c.list, c.listVersion && t.version(c.listVersion))]),
     ...(line.attributes ?? []).map((a): Fact => [a.name ?? "", a.value ?? ""]),
     [t.origin, line.originCountry && f.country(line.originCountry)],
+    [t.order, documentOf(line.orderReference, words)],
     [t.orderLine, line.orderLineId],
+    [t.deliveryNote, documentOf(line.deliveryNoteReference, words)],
     [t.object, identifier(line.invoicedObject, t)],
     [t.booking, line.accountingReference],
     [t.note, line.note && <span className="text">{line.note}</span>],

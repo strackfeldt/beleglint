@@ -38,7 +38,7 @@ Every pull request compares more than 5,000 documents with it, in the same way a
 - the CII invoices of the XRechnung test suite and the EN 16931 examples
 - broken invoices made for this, for example with every element that a profile's schema allows, with wrong codes, or with missing amounts
 - the same unusual values as above, by turns in every field that a profile has
-- 152 EXTENDED invoices that `createInvoice` wrote; all must be accepted
+- 302 EXTENDED invoices that `createInvoice` wrote; all must be accepted
 
 Of the 2,431 rules in these files, 1,857 were broken at least once in this comparison. The other 574 cannot be broken in an invoice that the XML Schema accepts, for example because the schema already demands the field. This is [derived from the schemas](https://github.com/strackfeldt/beleglint/blob/main/packages/conformance/src/impossible.ts), and the build fails if one of them is broken after all.
 

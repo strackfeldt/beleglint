@@ -11,7 +11,7 @@ import { toBase64 } from "../create/shared.ts"
 import type { Advice, PdfProblem, PdfProblemCode } from "../pdf.ts"
 import { type Attachment, extractInvoiceFromPdf, listAttachments } from "../pdf/extract.ts"
 import { isPdfInput } from "../input.ts"
-import { compareInvoices, type Difference, readInvoice, type ReadResult, type UnmappedContent } from "../read.ts"
+import { compareInvoices, type Difference, readInvoice, type ReadResult, type ReceivedInvoice, type UnmappedContent } from "../read.ts"
 import type { Report } from "../types.ts"
 import { checkTarget, chunks, clean, colorsFor, errorOf, escape, isSameFile, isTerminal, jsonOf, maxTagsError, optionError, print, usageError, writeTarget } from "./output.ts"
 
@@ -338,6 +338,9 @@ const wrap = async (input: Uint8Array, before: ReadResult, values: Values, pages
 const defaultProfile = (specificationId: string | undefined, to: Values[string]): Profile =>
   specificationId?.includes("xrechnung") ? "xrechnung" : to !== "ubl" && /:(?:factur-x\.eu:1p0|zugferd\.de:2p0):extended$/.test(specificationId ?? "") ? "extended" : "en16931"
 
+/** For a profile without fields for them. The comparison then says that they are missing. */
+const withoutExtended = ({ deliveryNoteReference: _, ...invoice }: ReceivedInvoice): ReceivedInvoice => ({ ...invoice, lines: invoice.lines.map(({ orderReference: _order, deliveryNoteReference: _note, ...line }) => line) })
+
 const DIFFERENT = { name: "DifferenceError", message: "The result would differ from the invoice. Use --allow-differences to write it anyway." }
 
 const convert: Command = {
@@ -373,7 +376,8 @@ ${peppolHelp}${pdfHelp}${maxTagsHelp}${sharedHelp}${exitCodes(`The invoice was c
     const before = await readInvoice(bytes, readOptions(values))
     if (to === "pdf" && before.document.syntax === "cii") return wrap(bytes, before, values, pages)
     const { specificationId } = before.document
-    const created = await tryCreate(before.invoice, to === "pdf" ? "cii" : String(to), String(profile ?? defaultProfile(specificationId, to)), validator)
+    const target = String(profile ?? defaultProfile(specificationId, to))
+    const created = await tryCreate(target === "extended" ? before.invoice : withoutExtended(before.invoice), to === "pdf" ? "cii" : String(to), target, validator)
     const xml = created.ok ? created.invoice.xml : created.xml
     const after = xml === undefined ? undefined : await readInvoice(xml, NO_LIMIT)
     const result: Outcome | undefined = !created.ok ? undefined : to === "pdf" ? await toPdf(created.invoice.xml, values, pages, NO_LIMIT) : { code: 0, output: [created.invoice.xml] }
