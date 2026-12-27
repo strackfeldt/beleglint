@@ -93,6 +93,10 @@ follows KoSIT; the few corrections are listed in [`errata.ts`](packages/core/src
 Installed desktop apps find the new release themselves. If building the app fails, run `desktop-release` again
 from the Actions tab.
 
+The macOS app is signed and notarized with the secrets listed in [`desktop-release.yml`](.github/workflows/desktop-release.yml).
+macOS accepts an update only from the Apple team that signed the installed version, so another team's certificate would
+make everyone install by hand once.
+
 ## Languages
 
 The website is in English and German. Every guide in `apps/docs/content/docs` has a German version beside
