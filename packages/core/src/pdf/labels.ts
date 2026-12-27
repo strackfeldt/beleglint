@@ -20,6 +20,8 @@ const en = {
   } as Readonly<Record<string, string>>, // prettier-ignore
   /** A document with a type that is not in the list above. */
   document: "Document",
+  /** Across pages that are only to be looked at. */
+  draft: "Draft",
   number: "Number",
   date: "Date",
   due: "Due date",
@@ -145,6 +147,7 @@ const de: Labels = {
     "876": "Teilschlussrechnung (Bau)", "877": "Schlussrechnung (Bau)", "935": "Zollrechnung",
   }, // prettier-ignore
   document: "Dokument",
+  draft: "Entwurf",
   number: "Nummer",
   date: "Datum",
   due: "Fällig am",

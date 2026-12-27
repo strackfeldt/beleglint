@@ -68,9 +68,21 @@ const { pdf } = await createInvoicePdf(xml, {
 
 Das alles sind einfache Daten. Mit dem Logo als Data-URL kannst du sie als JSON speichern.
 
-Ein Layout ordnet die Rechnung nur an. Alle Beträge und Texte kommen aus dem XML, und was an seinem üblichen Platz nicht passt, rückt dorthin, wo Platz ist. Zwei Dinge sind anders als auf den Seiten ohne `design`: Der Satz, wer den Betrag schuldet, erscheint nur, wenn das nicht offensichtlich ist, etwa bei einer Gutschrift. Und `letter` hat keine Überschrift über der Anschrift, weil sie im Fenster zu sehen wäre. Ins Fenster passen zwölf Zeilen Anschrift; eine längere geht darunter weiter.
+Ein Layout ordnet die Rechnung nur an. Alle Beträge und Texte kommen aus dem XML, und was an seinem üblichen Platz nicht passt, rückt dorthin, wo Platz ist. Zwei Dinge sind anders als auf den Seiten ohne `design`: Der Satz, wer den Betrag schuldet, erscheint nur, wenn das nicht offensichtlich ist, etwa bei einer Gutschrift. Und `letter` hat keine Überschrift über der Anschrift, weil sie im Fenster zu sehen wäre. Ins Fenster passen zwölf Zeilen Anschrift; eine längere geht darunter weiter. Ist der Name des Verkäufers so lang, dass er die Anschrift aus dem Fenster schieben würde, steht oben nur sein Anfang und der ganze Name bei den Angaben zum Verkäufer.
+
+Ein beschädigtes Logo wird abgelehnt: ein PNG anhand seiner Prüfsummen, ein JPEG, wenn ein nötiger Teil oder ein Teil der Bildpunkte fehlt. JPEG hat keine Prüfsummen, einzelne falsche Bildpunkte fallen deshalb nicht auf.
 
 SVG-Logos werden nicht unterstützt; exportiere sie als PNG, etwa 1.000 Pixel breit. Die Farben eines CMYK-Logos ohne Farbprofil sind nur angenähert. Eine Einstellung, die nicht verwendbar ist, führt zu einem `PdfDesignError`; `error.setting` nennt sie.
+
+### Vorschau
+
+`createDraftPdf` zeichnet dieselben Seiten für eine Vorschau, zum Beispiel während jemand noch ein Layout auswählt. Quer über jeder Seite steht „Entwurf“ oder „Draft“, und die Rechnung ist nicht eingebettet. So kann niemand die Datei für eine Rechnung halten:
+
+```js
+import { createDraftPdf } from "beleglint/pdf"
+
+const { pdf } = await createDraftPdf(xml, { language: "de", design })
+```
 
 ## Wenn ein PDF nicht PDF/A-3 werden kann
 

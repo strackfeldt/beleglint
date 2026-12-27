@@ -29,6 +29,8 @@ const VISITS_PER_UNPACKED_BYTE = 5
 const MAX_VISITS = 400_000_000
 /** Filters of one part. Real PDFs have one or two. */
 export const MAX_FILTERS = 16
+/** Of the file with the logo. */
+export const MAX_LOGO = 5 * MB
 /** Attached files. */
 export const MAX_FILES = 1000
 

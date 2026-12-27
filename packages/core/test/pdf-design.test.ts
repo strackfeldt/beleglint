@@ -1,10 +1,10 @@
 // The layouts of createInvoicePdf. test/pdf-verapdf.test.ts has veraPDF check some of them, too.
 import { readFileSync } from "node:fs"
 import { deflateSync } from "node:zlib"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { createInvoice } from "../src/create.ts"
 import { validate } from "../src/index.ts"
-import { createInvoicePdf, type PdfDesign, PdfDesignError, PdfInputError } from "../src/pdf.ts"
+import { createDraftPdf, createInvoicePdf, type PdfDesign, PdfDesignError, PdfInputError } from "../src/pdf.ts"
 import { contrast, inksOf, parseColor } from "../src/pdf/design/color.ts"
 import { nameOf, openPdf, type PdfDocument, type Stream } from "../src/pdf/document.ts"
 import { sRgbProfile } from "../src/pdf/icc.ts"
@@ -268,6 +268,23 @@ describe("the layout letter", () => {
     expect(Math.max(...heights)).toBeLessThan(mm(90))
   })
 
+  it("keeps the address in the window below a name of any length, and shows all of the name", async () => {
+    for (const count of [7, 8, 9, 16, 60]) {
+      const name = Array.from({ length: count }, (_, i) => `Company line ${i}.`).join("\n")
+      const xml = (await cii()).replace(/(<ram:SellerTradeParty>[\s\S]*?<ram:Name>)[^<]*/, `$1${name}`)
+      const pages = await drawn(xml, "letter")
+      const [page] = pages
+      const { y } = page!.find((p) => p.text === minimal.buyer.name && p.x > mm(24) && p.x < mm(26))!
+      expect(841.89 - y).toBeGreaterThan(mm(62.7))
+      expect(841.89 - y).toBeLessThan(mm(70))
+      // Above the window. What stands in it are only the sender and the recipient.
+      const above = page!.filter((p) => p.text.startsWith("Company line") && p.size >= 8 && p.y > 841.89 - mm(60) && !p.text.includes(","))
+      for (const p of above) expect(841.89 - p.y).toBeLessThan(mm(45))
+      for (let i = 0; i < count; i++) expect(texts(pages).some((t) => t === `Company line ${i}.` || t.includes(`Company line ${i}. `) || t.endsWith(`Company line ${i}.`))).toBe(true)
+      expectAllShown(xml, pages, `${count} lines`)
+    }
+  })
+
   it("has the first detail of a seller without name and address", async () => {
     const xml = (await cii()).replace(/<ram:SellerTradeParty>[\s\S]*?<\/ram:SellerTradeParty>/, '<ram:SellerTradeParty><ram:ID>S-77</ram:ID><ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">DE123456789</ram:ID></ram:SpecifiedTaxRegistration></ram:SellerTradeParty>')
     for (const layout of LAYOUTS) expect(texts(await drawn(xml, layout)).join(" ")).toContain("S-77")
@@ -322,6 +339,17 @@ describe("the settings", () => {
     const result = make(xml, { version: 1, layout: "letter", logo })
     logo.fill(0)
     expect(await result).toEqual(await make(xml, { version: 1, layout: "letter", logo: LOGO }))
+  })
+
+  it("does not copy a logo that is too large", async () => {
+    const xml = await cii()
+    const from = vi.spyOn(Uint8Array, "from")
+    try {
+      expect(await fail(make(xml, { version: 1, layout: "letter", logo: new Uint8Array(8 * 1024 * 1024) }))).toMatchObject({ setting: "logo" })
+      expect(from.mock.calls.some(([source]) => (source as unknown as ArrayLike<number>)?.length > 5 * 1024 * 1024)).toBe(false)
+    } finally {
+      from.mockRestore()
+    }
   })
 
   it("keeps text legible on and in every colour", () => {
@@ -393,11 +421,11 @@ describe("the logo", () => {
     }
   })
 
-  it.each(["rgb", "gray", "cmyk"])("may be a JPEG: %s", async (name) => {
+  it.each(["rgb", "gray", "cmyk", "progressive", "sequential"])("may be a JPEG: %s", async (name) => {
     const { doc, image } = await embedded(jpeg(name))
     expect(nameOf(image.dict.get("Filter"))).toBe("DCTDecode")
     const space = image.dict.get("ColorSpace")
-    expect(nameOf(space) ?? nameOf(doc.array(space)![0])).toBe({ rgb: "DeviceRGB", gray: "DeviceGray", cmyk: "DeviceN" }[name])
+    expect(nameOf(space) ?? nameOf(doc.array(space)![0])).toBe({ rgb: "DeviceRGB", progressive: "DeviceRGB", sequential: "DeviceRGB", gray: "DeviceGray", cmyk: "DeviceN" }[name])
     expect(image.dict.has("Decode")).toBe(name === "cmyk")
   })
 
@@ -452,6 +480,71 @@ describe("the logo", () => {
     expect((await make(xml, design(file(header(4, 4, 8, 2), data(300_000_000))))).pdfa).toBe("PDF/A-3b")
   }, 20_000)
 
+  describe("as a JPEG", () => {
+    const reject = async (logo: Uint8Array) => (await fail(make(await cii(), design(logo)))).message
+    const MISSING = "design.logo is damaged: some of its pixels are missing."
+    const marker = (b: Uint8Array, code: number, from = 0) => Buffer.from(b).indexOf(Buffer.from([0xff, code]), from)
+    const without = (b: Uint8Array, at: number) => new Uint8Array(Buffer.concat([b.subarray(0, at), b.subarray(at + 2 + ((b[at + 2]! << 8) | b[at + 3]!))]))
+
+    it("needs every table that its pixels use", async () => {
+      for (const name of ["rgb", "gray", "cmyk", "progressive", "sequential"]) {
+        const file = jpeg(name)
+        for (const table of [0xdb, 0xc4]) expect(await reject(without(file, marker(file, table)))).toBe("design.logo is damaged: one of its tables is missing.")
+        const empty = Uint8Array.from(file)
+        empty[marker(file, 0xdb) + 9] = 0
+        expect(await reject(empty)).toBe("design.logo is damaged: one of its tables is wrong.")
+      }
+    })
+
+    it("needs all of its pixels", async () => {
+      for (const name of ["rgb", "gray", "cmyk", "progressive", "sequential"]) {
+        const file = jpeg(name)
+        const scan = marker(file, 0xda)
+        const pixels = scan + 2 + ((file[scan + 2]! << 8) | file[scan + 3]!)
+        // Of the first scan. The other parts stay as they are.
+        const end = marker(file, name === "sequential" ? 0xd9 : 0xc4, pixels)
+        for (const kept of [1, Math.floor((end - pixels) / 2), end - pixels - 2]) expect(await reject(new Uint8Array(Buffer.concat([file.subarray(0, pixels + kept), file.subarray(end)])))).toMatch(/damaged: (some of its pixels are missing|its pixels cannot be unpacked)/)
+      }
+      // Every component has to be there, not only the first one.
+      const file = jpeg("sequential")
+      const higher = Uint8Array.from(file)
+      higher[marker(file, 0xc0) + 6]! += 64
+      expect(await reject(higher)).toBe(MISSING)
+    })
+
+    /** White: each block of 8 × 8 pixels has the bits 00. */
+    const white = (width: number, height: number, interval: number, change: (segments: Uint8Array[]) => Uint8Array[] = (s) => s) => {
+      const blocks = Math.ceil(width / 8) * Math.ceil(height / 8)
+      const segments = Array.from({ length: Math.ceil(blocks / interval) }, (_, i) => {
+        const bits = 2 * Math.min(interval, blocks - i * interval)
+        const bytes = new Uint8Array(Math.ceil(bits / 8))
+        if (bits % 8) bytes[bytes.length - 1] = 0xff >> bits % 8
+        return bytes
+      })
+      const code = (id: number) => segment(0xc4, Uint8Array.from([id, 1, ...Array<number>(15).fill(0), 0]))
+      const pixels = change(segments).flatMap((s, i) => (i ? [Uint8Array.of(0xff, 0xd0 + ((i - 1) % 8)), s] : [s]))
+      return new Uint8Array(
+        Buffer.concat([
+          Uint8Array.of(0xff, 0xd8), segment(0xdb, new Uint8Array(65).fill(1, 1)), code(0), code(0x10), segment(0xdd, Uint8Array.of(interval >> 8, interval & 255)),
+          segment(0xc0, Uint8Array.of(8, height >> 8, height & 255, width >> 8, width & 255, 1, 1, 0x11, 0)), segment(0xda, Uint8Array.of(1, 1, 0, 0, 63, 0)), ...pixels, Uint8Array.of(0xff, 0xd9),
+        ]), // prettier-ignore
+      )
+    }
+
+    it("may be of one colour, and may have points to begin again at", async () => {
+      for (const interval of [1, 3, 7, 5000]) expect((await embedded(white(200, 90, interval))).image.dict.get("Width")).toBe(200)
+      expect(await reject(white(200, 90, 7, (s) => s.slice(0, -1)))).toBe(MISSING)
+      expect(await reject(white(200, 90, 7, ([a, , ...rest]) => [a!, new Uint8Array(0), ...rest]))).toBe(MISSING)
+    })
+
+    it("is refused quickly if it has very many steps", async () => {
+      const file = jpeg("gray")
+      const [scan, end] = [marker(file, 0xda), marker(file, 0xd9)]
+      const many = new Uint8Array(Buffer.concat([file.subarray(0, end), ...Array<Uint8Array>(20_000).fill(file.subarray(scan, end)), file.subarray(end)]))
+      expect(await reject(many)).toBe("design.logo is stored in more than 100 steps. Save it as a normal JPEG or as PNG.")
+    })
+  })
+
   it("gives either a PDF/A or an error that names it, whatever is changed in the file", async () => {
     const xml = await cii()
     let seed = 7
@@ -469,4 +562,32 @@ describe("the logo", () => {
     }
     expect(accepted).toBeGreaterThan(20)
   }, 60_000)
+})
+
+describe("createDraftPdf", () => {
+  it("draws the same pages, marked and without the invoice", async () => {
+    for (const input of [minimal, withLines(80)]) {
+      const xml = await cii(input)
+      for (const design of [undefined, ...LAYOUTS.map((layout) => ({ version: 1, layout, logo: LOGO }) as const)]) {
+        for (const [language, word] of [["de", "Entwurf"], ["en", "Draft"]] as const) {
+          const options = { language, ...(design ? { design } : {}) }
+          const { pdf } = await createDraftPdf(xml, options)
+          const pages = await shownText(pdf)
+          const invoice = await shownText((await createInvoicePdf(xml, { ...options, date })).pdf)
+          expect(pages).toHaveLength(invoice.length)
+          pages.forEach((page, i) => {
+            expect(page[0]!.text).toBe(word)
+            expect(page.slice(1).map((p) => p.text)).toEqual(invoice[i]!.map((p) => p.text))
+          })
+          expect((await fail(validate(pdf))).message).toMatch(/PDF/)
+          expect(Buffer.from(pdf).includes("EmbeddedFile")).toBe(false)
+        }
+      }
+    }
+  })
+
+  it("rejects like createInvoicePdf", async () => {
+    expect(await fail(createDraftPdf(await cii(), { language: "en", design: { version: 1, layout: "letter", logo: "" } }))).toBeInstanceOf(PdfDesignError)
+    expect(await fail(createDraftPdf(await cii(), {} as never))).toMatchObject({ message: 'createDraftPdf needs the option language: "de" or "en".' })
+  })
 })

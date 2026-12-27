@@ -75,14 +75,22 @@ export interface PdfDesign {
   readonly footerText?: string
 }
 
-export interface CreatePdfOptions {
+/** Of `createDraftPdf`. */
+export interface DraftPdfOptions {
   readonly language: "de" | "en"
   /** TrueType fonts to use instead of the built-in Noto Sans, e.g. for other scripts. */
   readonly fonts?: { readonly regular: Uint8Array; readonly bold: Uint8Array }
   /** Layout, logo, accent colour and footer text. Without it, all sections follow in one column. */
   readonly design?: PdfDesign
-  /** Time of creation, default now. Set it to get the same bytes for the same input. */
-  readonly date?: Date
   /** How many tags and attributes the invoice may have, default 1,500,000. More need more memory, around 1 GB for each million. */
   readonly maxTags?: number
+}
+export interface CreatePdfOptions extends DraftPdfOptions {
+  /** Time of creation, default now. Set it to get the same bytes for the same input. */
+  readonly date?: Date
+}
+
+/** Pages to look at, not an invoice. */
+export interface DraftPdf {
+  readonly pdf: Uint8Array
 }

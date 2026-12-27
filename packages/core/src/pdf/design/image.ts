@@ -13,8 +13,6 @@ export interface Logo {
 }
 
 export const MB = 1024 * 1024
-/** Of the file. */
-export const MAX_BYTES = 5 * MB
 /** Printed 8 cm wide, 1,900 pixels are 600 dpi. Unpacked, this many take up 40 MB. */
 export const MAX_PIXELS = 10_000_000
 

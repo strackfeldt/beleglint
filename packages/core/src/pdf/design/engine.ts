@@ -244,10 +244,10 @@ export class Engine {
     return (bold ? this.words.bold : this.words.regular).width(s, size)
   }
 
-  /** A text of more than four lines as its first three. */
-  beginning(s: string, width: number, size: number): string {
-    const lines = this.words.wrap(s, width, { size })
-    return lines.length > 4 ? `${lines.slice(0, 3).join("\n")}\n…` : s
+  /** A text that has more lines than this as the first of them, with the last one for "…". */
+  beginning(s: string, width: number, size: number, { lines: most = 4, bold = false } = {}): string {
+    const lines = this.words.wrap(s, width, { size, ...(bold ? { bold } : {}) })
+    return lines.length > most ? `${lines.slice(0, most - 1).join("\n")}\n…` : s
   }
 
   private table(width: number, t: Extract<Block, { type: "table" }>): Part {

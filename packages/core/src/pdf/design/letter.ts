@@ -10,6 +10,9 @@ import { factLabel, isOwedToSeller, lineTable, pair, pairs, totals, vatTable } f
 import type { Design } from "./settings.ts"
 
 const LEFT = mm(25)
+const TOP = mm(14)
+/** Where the field for the address begins. */
+const WINDOW = mm(45)
 const WIDTH = mm(165)
 /** From the left margin to 125 mm. */
 const AXIS = mm(100)
@@ -22,9 +25,10 @@ export const letter = (v: InvoiceView, { logo, footerText }: Design, engine: Eng
   const { name } = v.seller
 
   // --- Letterhead ----------------------------------------------------------------------------------
-  // A long name gets smaller type, so that the address stays in its place.
+  // A long name gets smaller type, and is cut if even that is too high: nothing may move the address out of the window.
+  // All of it stands in the footer, or below among the details of the seller.
   const nameSize = (logo ? [11, 9] : [18, 14, 11, 9]).find((size) => engine.height(text(name, { size, bold: true }), ADDRESS) <= mm(25)) ?? 8
-  const head = row(AXIS - ADDRESS, { width: ADDRESS, block: text(name, { size: nameSize, bold: true, leading: nameSize * 1.25, ...(logo ? {} : { ink: "accentText" as const }) }) }, { block: logo ? { type: "logo", width: FACTS, height: mm(24) } : space(0) })
+  const head = row(AXIS - ADDRESS, { width: ADDRESS, block: text(engine.beginning(name, ADDRESS, nameSize, { lines: Math.floor((WINDOW - TOP) / (nameSize * 1.25)), bold: true }), { size: nameSize, bold: true, leading: nameSize * 1.25, ...(logo ? {} : { ink: "accentText" as const }) }) }, { block: logo ? { type: "logo", width: FACTS, height: mm(24) } : space(0) })
 
   // --- Address -------------------------------------------------------------------------------------
   const lines = [{ s: v.buyer.name, bold: true }, ...v.buyer.address.map((s) => ({ s, bold: false }))]
@@ -33,7 +37,7 @@ export const letter = (v: InvoiceView, { logo, footerText }: Design, engine: Eng
   const [size, leading] = count(10) <= 8 ? [10, 12.9] : count(8) <= 10 ? [8, 10.6] : [7, 8.6]
   const above = Math.max(0, Math.min(mm(12.7) - 3, count(size) * leading - mm(27.3)))
   const address = stack([
-    space(ADDRESS_TOP - above - 12.8 - mm(45)),
+    space(ADDRESS_TOP - above - 12.8 - WINDOW),
     text([name, ...v.seller.address].filter(Boolean).join(", "), { size: 7, ink: "muted", cut: true }),
     space(3),
     ...lines.map(({ s, bold }) => text(s, { size, leading, bold })),
@@ -71,7 +75,7 @@ export const letter = (v: InvoiceView, { logo, footerText }: Design, engine: Eng
   const sums = totals(engine, v, WIDTH, FACTS, 11, stack([text(t.vatBreakdown, { bold: true }), space(3), vatTable(v)]))
   const body = stack([
     head,
-    { type: "from", y: mm(45) },
+    { type: "from", y: WINDOW },
     row(AXIS - ADDRESS, { width: ADDRESS, block: address }, { block: facts }),
     space(mm(8.46)),
     { type: "from", y: mm(98.46) },
@@ -93,7 +97,7 @@ export const letter = (v: InvoiceView, { logo, footerText }: Design, engine: Eng
   return {
     left: LEFT,
     width: WIDTH,
-    top: mm(14),
+    top: TOP,
     nextTop: mm(20),
     bottom: mm(280),
     body,

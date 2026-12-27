@@ -5,18 +5,26 @@ import { FIRST, dict, pdfName, PdfDocument, PdfRef, text } from "./document.ts"
 import { finish, readInvoice } from "./embed.ts"
 import { PdfInputError } from "./errors.ts"
 import { decodeStream, type PdfValue } from "./extract.ts"
-import { Budget } from "./limits.ts"
+import { Budget, MAX_LOGO } from "./limits.ts"
 import { Typeface } from "./typeface.ts"
-import type { CreatePdfOptions, InvoicePdf } from "./types.ts"
+import type { CreatePdfOptions, DraftPdf, DraftPdfOptions, InvoicePdf } from "./types.ts"
 import { checkText, type InvoiceView, type LineView, OWN_PDF, type Pairs, type Section, viewOf } from "./view.ts"
 import { MAX_PAGES, type Style, Words } from "./words.ts"
 
 export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): Promise<InvoicePdf> => {
-  if (options?.language !== "de" && options?.language !== "en") throw new TypeError('createInvoicePdf needs the option language: "de" or "en".')
-  const date = options.date ?? new Date()
-  // Copied before anything is awaited, as the caller may reuse the buffer.
+  const date = options?.date ?? new Date()
+  const { doc, invoice, view } = await drawInvoice(xml, options, "createInvoicePdf")
+  const now = `${date.toISOString().slice(0, 19)}Z`
+  return finish(doc, invoice, { date }, { title: [view.seller.name, view.title].filter(Boolean).join(": "), author: view.seller.name, producer: "beleglint", creator: "beleglint", created: now })
+}
+
+export const createDraftPdf = async (xml: Input, options: DraftPdfOptions): Promise<DraftPdf> => ({ pdf: (await drawInvoice(xml, options, "createDraftPdf", true)).doc.write() })
+
+const drawInvoice = async (xml: Input, options: DraftPdfOptions, caller: string, isDraft = false) => {
+  if (options?.language !== "de" && options?.language !== "en") throw new TypeError(`${caller} needs the option language: "de" or "en".`)
+  // Copied before anything is awaited, as the caller may reuse the buffer. One that is too large is refused later.
   const { design: given } = options
-  const design = given?.logo instanceof Uint8Array ? { ...given, logo: Uint8Array.from(given.logo) } : given
+  const design = given?.logo instanceof Uint8Array && given.logo.length <= MAX_LOGO ? { ...given, logo: Uint8Array.from(given.logo) } : given
   const invoice = await readInvoice(xml, options)
   const view = viewOf(invoice.doc, options.language)
   const fonts = await loadFonts(options.fonts)
@@ -30,17 +38,29 @@ export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): P
   const pages = dict({ Type: pdfName("Pages") })
   const parent = doc.add(pages)
   const { contents, images } = design !== undefined ? await (await import("./design/draw.ts")).drawDesign(doc, words, view, design) : { contents: draw(words, view), images: undefined }
+  const mark = isDraft ? `${draftMark(words, view.labels.draft)}\n` : ""
   // Damage in a single glyph only shows now.
   const embed = (name: "regular" | "bold") => fonts[name].embed(doc).catch((e: unknown) => unusable(name, e))
   const resources = doc.add(dict({ Font: dict({ F1: await embed("regular"), F2: await embed("bold") }), XObject: images }))
   const kids: PdfRef[] = []
   for (const content of contents)
-    kids.push(doc.add(dict({ Type: pdfName("Page"), Parent: parent, MediaBox: [0, 0, WIDTH, HEIGHT], Resources: resources, Contents: await doc.addCompressed(new Map(), new TextEncoder().encode(content)) })))
+    kids.push(doc.add(dict({ Type: pdfName("Page"), Parent: parent, MediaBox: [0, 0, WIDTH, HEIGHT], Resources: resources, Contents: await doc.addCompressed(new Map(), new TextEncoder().encode(mark + content)) })))
   pages.set("Kids", kids)
   pages.set("Count", kids.length)
   root.set("Pages", parent)
-  const now = `${date.toISOString().slice(0, 19)}Z`
-  return finish(doc, invoice, { date }, { title: [view.seller.name, view.title].filter(Boolean).join(": "), author: view.seller.name, producer: "beleglint", creator: "beleglint", created: now })
+  return { doc, invoice, view }
+}
+
+/** Large and light across the page, below everything else, so that every text stays legible. */
+const draftMark = (words: Words, label: string): string => {
+  words.clean(label)
+  words.check()
+  const { bold } = words
+  const size = 560 / bold.width(label, 1)
+  const [cos, sin] = [Math.cos(Math.PI / 3.6), Math.sin(Math.PI / 3.6)]
+  // Capital letters are about 0.7 high.
+  const at = [WIDTH / 2 - 280 * cos + size * 0.35 * sin, HEIGHT / 2 - 280 * sin - size * 0.35 * cos]
+  return `q ${[cos, sin, -sin, cos].map((n) => n.toFixed(4)).join(" ")} ${at.map((n) => n.toFixed(2)).join(" ")} cm BT 0.9 g /F2 ${size.toFixed(2)} Tf 0 0 Td ${bold.encode(label)} Tj ET Q`
 }
 
 const unusable = (name: string, e: unknown): never => {

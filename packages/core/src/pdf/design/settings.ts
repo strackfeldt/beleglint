@@ -1,9 +1,10 @@
 // Checks the design. It may come from a file that somebody wrote by hand, so every message names the setting.
 import { PdfDesignError } from "../errors.ts"
 import type { PdfDesign } from "../types.ts"
+import { MAX_LOGO } from "../limits.ts"
 import type { Words } from "../words.ts"
 import { parseColor } from "./color.ts"
-import { type Logo, LogoError, MAX_BYTES, MB } from "./image.ts"
+import { type Logo, LogoError, MB } from "./image.ts"
 import { readLogo } from "./logo.ts"
 
 export interface Design {
@@ -30,7 +31,7 @@ const bytesOf = (logo: unknown): Uint8Array => {
   if (typeof logo !== "string") throw new LogoError(`${what}, not ${shown(logo)}.`)
   const start = /^data:image\/(?:png|jpe?g|svg\+xml);base64,/i.exec(logo)?.[0]
   if (!start) throw new LogoError(`${what}.`)
-  if (logo.length > (MAX_BYTES * 4) / 3 + 100) throw new LogoError(`is too long. At most ${MAX_BYTES / MB} MB are allowed.`)
+  if (logo.length > (MAX_LOGO * 4) / 3 + 100) throw new LogoError(`is too long. At most ${MAX_LOGO / MB} MB are allowed.`)
   try {
     return Uint8Array.from(atob(logo.slice(start.length)), (c) => c.charCodeAt(0))
   } catch {
