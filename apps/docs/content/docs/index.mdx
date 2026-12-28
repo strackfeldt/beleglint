@@ -46,6 +46,8 @@ The sample has three mistakes: an amount due that does not match the totals ([BR
 | ZUGFeRD or Factur-X PDF | The embedded XML, in every ZUGFeRD 2 and Factur-X profile |
 | Peppol BIS Billing 3 in UBL | XML Schema, EN 16931 and Peppol rules. Not with `validate` alone: [download the rules and pass them to `createValidator`](/docs/peppol#javascript) |
 
+What is not checked, such as the visible pages of a PDF, is listed under [What is checked, and how](/docs/conformance).
+
 ## Validate many files
 
 `validate` shares one validator for the whole process. The first invoice of a kind loads and compiles its rules; later ones reuse them. To choose where rules come from, or to add your own, create a validator once and keep it:
@@ -58,3 +60,11 @@ await validator.warmUp("xrechnung-ubl-invoice") // optional: compile before the 
 
 const report = await validator.validate(bytes)
 ```
+
+## Next steps
+
+- [Read the report](/docs/report): decide whether to accept an invoice, and find what to fix
+- Set it up in [Node.js](/docs/node), the [browser](/docs/browser) or [Cloudflare Workers](/docs/cloudflare-workers)
+- [Create an invoice](/docs/create) or [read a received one](/docs/read) as a plain object
+- Without JavaScript: the [command line](/docs/cli), or the [server](/docs/server) for any other language
+- [For coding agents](/docs/agents): instructions to copy into your project

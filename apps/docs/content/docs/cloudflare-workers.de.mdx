@@ -42,6 +42,8 @@ export default {
 } satisfies ExportedHandler<{ ASSETS: Fetcher }>
 ```
 
+Der Worker antwortet mit dem [Prüfbericht](/de/docs/report) als JSON. Lässt sich eine Datei nicht prüfen, wirft `validate` einen Fehler: siehe [welche du abfangen solltest](/de/docs/errors).
+
 Im Repository liegt das [vollständige Beispiel](https://github.com/strackfeldt/beleglint/tree/main/examples/cloudflare-worker) mit Fehlerbehandlung und Test.
 
 Bei der ersten Rechnung einer Art werden auch ihre Regeln kompiliert. Das braucht mehr CPU-Zeit als spätere Prüfungen, und das CPU-Limit des kostenlosen Tarifs kann dafür zu niedrig sein.

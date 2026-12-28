@@ -397,6 +397,8 @@ try {
 
 Die Meldungen sind auf Englisch; für eigene Texte richte dich nach `path` und `ruleId`. Ist `exact` gleich `false`, nennt `path` nur das nächstgelegene bekannte Feld. Ein unbekanntes Feld ist ein Fehler, weil sein Inhalt sonst in der Rechnung fehlen würde.
 
+Scheitert die Prüfung selbst, zum Beispiel weil sich eine Regeldatei nicht laden ließ, bekommst du einen der [Fehler der Prüfung](/de/docs/errors).
+
 ## Browser und Workers
 
 Für die Prüfung braucht es die Regeldateien. Erstelle einen Validator wie für [Browser](/de/docs/browser) oder [Cloudflare Workers](/de/docs/cloudflare-workers) beschrieben und übergib ihn:

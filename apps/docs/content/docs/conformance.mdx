@@ -1,9 +1,19 @@
 ---
-title: Conformance and limits
-description: How beleglint is compared with the official KoSIT validator, and what it does not check.
+title: What is checked, and how
+description: What beleglint does not check, and how its results are compared with the official KoSIT validator.
 ---
 
-beleglint is not the official validator. The [KoSIT validator](https://github.com/itplr-kosit/validator) is, and beleglint is built to give the same result.
+beleglint is not the official validator. The [KoSIT validator](https://github.com/itplr-kosit/validator) is, and beleglint is built to give the same result. [Rule sets and versions](/docs/rule-sets#available-rule-sets) lists the specifications it checks.
+
+## What it does not check
+
+- **PDF/A-3.** From a PDF that you check, only the embedded XML is validated. Use [veraPDF](https://verapdf.org) for the file itself. PDFs that beleglint creates are [checked while they are made](/docs/pdf#what-the-label-rests-on).
+- **Visible content.** beleglint does not compare the PDF pages with the XML.
+- **Extra Factur-X rules for the profile EN 16931.** Such invoices are checked with the EN 16931 rules that KoSIT uses.
+- **ZUGFeRD 1.0.** Such files are rejected with [`NoMatchingRuleSet`](/docs/errors).
+- **The facts.** A valid invoice can still have the wrong price, tax rate or recipient.
+
+Technical limits: at most 256 nested elements, no `DOCTYPE`, and no numbers with more than 5,000 digits in rule expressions (the report is then marked incomplete).
 
 ## Same rules
 
@@ -52,13 +62,3 @@ The KoSIT configuration for XRechnung does not cover [Peppol BIS Billing 3](/doc
 - the same rules compiled to XSLT with [SchXslt](https://github.com/schxslt/schxslt) and run with Saxon, in about 5,000 comparisons: OpenPeppol's examples and tests, the other test invoices with the Peppol identifier, broken variants, and invoices that `createInvoice` wrote
 
 About 70 % of the rules fired at least once on these invoices.
-
-## What it does not check
-
-- **PDF/A-3.** From a PDF that you check, only the embedded XML is validated. Use [veraPDF](https://verapdf.org) for the file itself. PDFs that beleglint creates are [checked while they are made](/docs/pdf#what-the-label-rests-on).
-- **Visible content.** beleglint does not compare the PDF pages with the XML.
-- **Extra Factur-X rules for the profile EN 16931.** Such invoices are checked with the EN 16931 rules that KoSIT uses.
-- **ZUGFeRD 1.0.** Such files are rejected with [`NoMatchingRuleSet`](/docs/errors).
-- **The facts.** A valid invoice can still have the wrong price, tax rate or recipient.
-
-Technical limits: at most 256 nested elements, no `DOCTYPE`, and no numbers with more than 5,000 digits in rule expressions (the report is then marked incomplete).

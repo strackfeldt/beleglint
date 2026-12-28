@@ -5,6 +5,7 @@ import { DocsBody, DocsDescription, DocsPage, DocsTitle, MarkdownCopyButton, Vie
 import { createRelativeLink } from "fumadocs-ui/mdx"
 import type { ReactNode } from "react"
 import { getMDXComponents } from "@/components/mdx"
+import { SidebarItem } from "@/components/sidebar-item"
 import { alternates, i18n, type Locale } from "@/lib/i18n"
 import { baseOptions } from "@/lib/layout.shared"
 import { docsRoute, getPageImageUrl, gitConfig, repoUrl } from "@/lib/shared"
@@ -16,8 +17,10 @@ interface Props {
 
 /** The layout of the guides and of the rule reference. */
 export function SidebarLayout({ locale, children }: { locale: Locale; children: ReactNode }) {
+  const { links, ...options } = baseOptions(locale)
   return (
-    <DocsLayout tree={source.getPageTree(locale)} {...baseOptions(locale)}>
+    // Only the icons: the other links of the header lead away from the docs or repeat the sidebar.
+    <DocsLayout tree={source.getPageTree(locale)} {...options} links={links?.filter((item) => item.type === "icon")} sidebar={{ components: { Item: SidebarItem } }}>
       {children}
     </DocsLayout>
   )

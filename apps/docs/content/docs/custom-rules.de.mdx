@@ -37,9 +37,9 @@ const custom = await validator.validate(invoice, { ruleSet: "acme" })
 console.log(official.valid && custom.valid, custom.findings)
 ```
 
-Ein eigener Regelsatz läuft anstelle der offiziellen Regeln, nicht zusätzlich. Prüfe deshalb zweimal, wie oben.
+Ein eigener Regelsatz läuft anstelle der offiziellen Regeln, nicht zusätzlich. Prüfe deshalb zweimal, wie oben. Beide Aufrufe liefern einen normalen [Prüfbericht](/de/docs/report).
 
 - `flag="fatal"` und `flag="error"` machen die Rechnung ungültig, `warning` und `information` nicht.
 - `severityOverrides` ändert den Schweregrad je Regel-ID.
-- `match` wählt den Regelsatz automatisch, über einen XPath-Ausdruck auf dem Dokument. Ohne `match` wählst du ihn über die ID.
+- `match` wählt den Regelsatz automatisch, über einen XPath-Ausdruck auf dem Dokument. Ohne `match` [wählst du ihn über die ID](/de/docs/rule-sets#selbst-wählen).
 - Bei `<include>` nimm die eingebundenen Dateien unter dem Namen aus `href` in `schematron` auf.

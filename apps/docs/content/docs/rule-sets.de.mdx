@@ -54,6 +54,8 @@ import { createValidator } from "beleglint"
 for (const { id, version, title } of await createValidator().ruleSets()) console.log(`${id}@${version}`, title)
 ```
 
+Für eigene Anforderungen kannst du einen [eigenen Regelsatz](/de/docs/custom-rules) ergänzen.
+
 ## ZUGFeRD und Factur-X
 
 Das Profil steht in der Spezifikationskennung. beleglint wählt es deshalb selbst, auch bei Dateien mit den Kennungen aus ZUGFeRD 2.0:
