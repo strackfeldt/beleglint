@@ -3,6 +3,10 @@ import { createMDX } from "fumadocs-mdx/next"
 /** @type {import("next").NextConfig} */
 const config = {
   reactStrictMode: true,
+  async redirects() {
+    // Many invoices had a page of their own.
+    return ["", "/de"].map((prefix) => ({ source: `${prefix}/batch`, destination: `${prefix || "/"}#checker`, permanent: true }))
+  },
   async rewrites() {
     return [
       ["", "en"],

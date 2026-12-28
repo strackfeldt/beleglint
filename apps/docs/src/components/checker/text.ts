@@ -8,8 +8,9 @@ type NoRuleSet = Extract<CheckError, { kind: "NoMatchingRuleSet" }>
 export const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 const en = {
-  drop: "Drop your invoice to check it",
-  choose: "Check your invoice",
+  drop: "Drop invoices or a folder to check them",
+  choose: "Choose files",
+  folder: "Choose a folder",
   sample: "Sample invoice",
   samples: { broken: "Sample with mistakes", valid: "Corrected" },
   sheets: {
@@ -17,7 +18,7 @@ const en = {
     valid: "The corrected sample invoice: with a buyer reference, the unit code HUR, and 1,297.00 euros due",
   },
   reset: "Back to the sample",
-  another: "Check another",
+  another: "Check others",
   read: "Read the invoice",
   busy: "Checking…",
   busyText: "The first check loads the rules and takes a little longer.",
@@ -65,8 +66,9 @@ export type CheckerText = typeof en
 export const text: Localized<CheckerText> = {
   en,
   de: {
-    drop: "Loslassen, um die Rechnung zu prüfen",
-    choose: "Rechnung prüfen",
+    drop: "Loslassen zum Prüfen",
+    choose: "Dateien wählen",
+    folder: "Ordner wählen",
     sample: "Beispielrechnung",
     samples: { broken: "Beispiel mit Fehlern", valid: "Korrigiert" },
     sheets: {
@@ -74,7 +76,7 @@ export const text: Localized<CheckerText> = {
       valid: "Die korrigierte Beispielrechnung: mit Käuferreferenz, dem Einheitencode HUR und 1.297,00 Euro zu zahlen",
     },
     reset: "Zurück zum Beispiel",
-    another: "Weitere prüfen",
+    another: "Andere prüfen",
     read: "Rechnung lesen",
     busy: "Wird geprüft …",
     busyText: "Die erste Prüfung lädt die Regeln und dauert etwas länger.",

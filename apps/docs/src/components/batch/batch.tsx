@@ -1,21 +1,19 @@
 "use client"
 
-// Checks many invoices in the browser and lists the results. Reports and texts are those of the checker
-// on the home page.
-import { memo, useEffect, useMemo, useRef, useState, type DragEvent } from "react"
+// The results of many invoices, in the panel of the checker. Reports and texts are those of a single one.
+import { memo, useEffect, useMemo, useRef, useState } from "react"
+import { Choose, FILE_INPUT } from "@/components/checker/choose"
 import { bySeverity } from "@/components/checker/severity"
 import { NotInForceNote, ProfileNote, ProfileNoteText } from "@/components/checker/profile-note"
-import { countsOf, Facts, FindingList, textOf, useTitles, verdictOf, type Titles } from "@/components/checker/report"
+import { countsOf, Facts, FindingList, textOf, verdictOf, type Titles } from "@/components/checker/report"
 import { text as checkerText } from "@/components/checker/text"
 import { accountingProfileOf, accountingText } from "@/lib/accounting-profiles"
-import { takeOver } from "@/lib/hand-over"
 import type { Locale } from "@/lib/i18n"
 import type { Outcome } from "./check-file"
 import { download, toCsv } from "./csv"
-import { sourcesOf, type Source } from "./files"
+import type { Source } from "./files"
 import { reasonOf, text, type Status } from "./text"
-import { useBatch, type Batch } from "./use-batch"
-import "@/components/checker/checker.css"
+import type { Batch, BatchControls } from "./use-batch"
 import "./batch.css"
 
 /** What needs attention comes first. */
@@ -55,30 +53,30 @@ export const csvOf = ({ files, outcomes }: Pick<Batch, "files" | "outcomes">, lo
   return toCsv([t.columns, ...rows], t.separator)
 }
 
-export function BatchChecker({ locale }: { locale: Locale }) {
+interface Props {
+  readonly controls: BatchControls
+  readonly locale: Locale
+  readonly titles: Titles
+  readonly onChoose: (sources: ReadonlyArray<Source>) => void
+  /** Back to the sample. */
+  readonly onClose: () => void
+}
+
+export function BatchResults({ controls: { batch, resume, cancel }, locale, titles, onChoose, onClose }: Props) {
   const t = text[locale]
-  const { batch, open, resume, cancel, clear } = useBatch()
+  const c = checkerText[locale]
   const { phase, files, outcomes, skipped, problem } = batch
-  const titles = useTitles(locale, {})
-  const [dragging, setDragging] = useState(false)
   const [filter, setFilter] = useState<Status | "all">("all")
   const [shown, setShown] = useState(PAGE)
   const heading = useRef<HTMLParagraphElement>(null)
 
-  const start = (sources: ReadonlyArray<Source>) => {
-    if (!sources.length) return
-    setFilter("all")
-    setShown(PAGE)
-    void open(sources)
-  }
-  useEffect(() => {
-    const sources = takeOver("batch")
-    if (sources) void open(sources)
-  }, [open])
-
   // The button that was pressed is gone in the next phase; continue at the heading with the keyboard.
-  const before = useRef(phase)
+  const before = useRef<Batch["phase"]>("idle")
   useEffect(() => {
+    if (phase === "collecting") {
+      setFilter("all")
+      setShown(PAGE)
+    }
     if (before.current !== phase && document.activeElement === document.body) heading.current?.focus({ preventScroll: true })
     before.current = phase
   }, [phase])
@@ -98,7 +96,7 @@ export function BatchChecker({ locale }: { locale: Locale }) {
   const rows = groups[filter]
 
   const title = {
-    idle: t.drop,
+    idle: "",
     collecting: t.collecting,
     running: t.running,
     stopped: t.stopped(files.length - checked),
@@ -114,118 +112,89 @@ export function BatchChecker({ locale }: { locale: Locale }) {
   )
 
   return (
-    <div
-      className="checker batch"
-      data-dragging={(dragging && !busy) || undefined}
-      onDragOver={(e) => (e.preventDefault(), setDragging(true))}
-      onDragLeave={(e: DragEvent<HTMLDivElement>) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragging(false)}
-      onDrop={(e) => {
-        e.preventDefault()
-        setDragging(false)
-        if (!busy) start(sourcesOf(e.dataTransfer))
-      }}
-    >
-      <div className="panel">
-        {!files.length && !busy ? (
-          <div className="start">
-            {status}
-            <p className="muted">{skipped > 0 ? t.skipped(skipped) : t.formats}</p>
-            <div className="choices">
-              <Choose label={t.files} primary onChoose={start} />
-              <Choose label={t.folder} folder onChoose={start} />
-            </div>
-            <p className="muted native">{t.native}</p>
+    <>
+      {!files.length && !busy ? (
+        <div className="start">
+          {status}
+          <p className="muted">{skipped > 0 ? t.skipped(skipped) : t.formats}</p>
+          <div className="choices">
+            <Choose id={FILE_INPUT} label={t.files} primary onChoose={onChoose} />
+            <Choose label={t.folder} folder onChoose={onChoose} />
+            <button type="button" className="button" onClick={onClose}>
+              {c.reset}
+            </button>
           </div>
-        ) : (
-          <>
-            <div className="head">
-              <div className="summary">
-                {status}
-                {phase === "running" && (
-                  <div className="progress">
-                    <progress value={checked} max={files.length} aria-label={t.running} />
-                    <span className="muted">{t.progress(checked, files.length)}</span>
-                  </div>
-                )}
-                {problem && <p className="error">{reasonOf(problem, locale)}</p>}
-                {skipped > 0 && !busy && <p className="muted">{t.skipped(skipped)}</p>}
-                {/* Once for all of them; in the list, a few words mark each file. The element is always there, so that
-                    screen readers announce the note when it appears. */}
-                <div role="status">{accounting > 0 && !busy && <ProfileNoteText text={accountingText[locale].many(accounting)} locale={locale} />}</div>
-              </div>
-              <div className="actions">
-                {busy ? (
-                  <button type="button" className="button outline" onClick={cancel}>
-                    {t.cancel}
-                  </button>
-                ) : (
-                  <>
-                    <button type="button" className="button" onClick={clear}>
-                      {t.clear}
-                    </button>
-                    {phase === "stopped" && (
-                      <button type="button" className="button outline" onClick={() => void resume()}>
-                        {t.resume}
-                      </button>
-                    )}
-                    <button type="button" className="button primary" onClick={() => download(`${t.file}-${new Date().toLocaleDateString("sv")}.csv`, csvOf(batch, locale, titles))}>
-                      {t.csv}
-                    </button>
-                  </>
-                )}
-              </div>
+        </div>
+      ) : (
+        <>
+          <div className="head">
+            <div className="summary">
+              {status}
+              {phase === "running" && (
+                <div className="progress">
+                  <progress value={checked} max={files.length} aria-label={t.running} />
+                  <span className="muted">{t.progress(checked, files.length)}</span>
+                </div>
+              )}
+              {problem && <p className="error">{reasonOf(problem, locale)}</p>}
+              {skipped > 0 && !busy && <p className="muted">{t.skipped(skipped)}</p>}
+              {/* Once for all of them; in the list, a few words mark each file. The element is always there, so that
+                  screen readers announce the note when it appears. */}
+              <div role="status">{accounting > 0 && !busy && <ProfileNoteText text={accountingText[locale].many(accounting)} locale={locale} />}</div>
             </div>
-
-            {phase !== "collecting" && (
-              <div className="switch" role="group" aria-label={t.show}>
-                {(["all", ...STATUSES] as const).map((name) => (
-                  <button key={name} type="button" aria-pressed={filter === name} onClick={() => (setFilter(name), setShown(PAGE))}>
-                    {name === "all" ? t.all : t.statuses[name]} <span className="number">{groups[name].length}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {rows.length > 0 ? (
-              <ul className="files">
-                {rows.slice(0, shown).map((i) => (
-                  <Row key={i} path={files[i]!.path} outcome={outcomes[i]!} locale={locale} titles={titles} />
-                ))}
-              </ul>
-            ) : (
-              phase !== "collecting" && <p className="none muted">{t.none}</p>
-            )}
-            {rows.length > shown && (
-              <p className="more">
-                <button type="button" className="button outline" onClick={() => setShown(shown + PAGE)}>
-                  {t.more(Math.min(PAGE, rows.length - shown))}
+            <div className="actions">
+              {busy ? (
+                <button type="button" className="button outline" onClick={cancel}>
+                  {t.cancel}
                 </button>
-              </p>
-            )}
-          </>
-        )}
-        <p className="drop-hint" aria-hidden={!dragging}>
-          {t.dropNow}
-        </p>
-      </div>
-    </div>
-  )
-}
+              ) : (
+                <>
+                  <button type="button" className="button" onClick={onClose}>
+                    {c.reset}
+                  </button>
+                  <Choose id={FILE_INPUT} label={t.others} onChoose={onChoose} />
+                  {phase === "stopped" && (
+                    <button type="button" className="button outline" onClick={() => void resume()}>
+                      {t.resume}
+                    </button>
+                  )}
+                  <button type="button" className="button primary" onClick={() => download(`${t.file}-${new Date().toLocaleDateString("sv")}.csv`, csvOf(batch, locale, titles))}>
+                    {t.csv}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
 
-function Choose({ label, primary = false, folder = false, onChoose }: { label: string; primary?: boolean; folder?: boolean; onChoose: (files: ReadonlyArray<File>) => void }) {
-  return (
-    <label className={`button ${primary ? "primary" : "outline"}`}>
-      <input
-        type="file"
-        multiple
-        {...(folder ? { webkitdirectory: "" } : { accept: ".xml,.pdf,application/xml,text/xml,application/pdf" })}
-        onChange={(e) => {
-          onChoose([...(e.target.files ?? [])])
-          e.target.value = "" // so that the same files can be chosen again after a fix
-        }}
-      />
-      {label}
-    </label>
+          {phase !== "collecting" && (
+            <div className="switch" role="group" aria-label={t.show}>
+              {(["all", ...STATUSES] as const).map((name) => (
+                <button key={name} type="button" aria-pressed={filter === name} onClick={() => (setFilter(name), setShown(PAGE))}>
+                  {name === "all" ? t.all : t.statuses[name]} <span className="number">{groups[name].length}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {rows.length > 0 ? (
+            <ul className="files">
+              {rows.slice(0, shown).map((i) => (
+                <Row key={i} path={files[i]!.path} outcome={outcomes[i]!} locale={locale} titles={titles} />
+              ))}
+            </ul>
+          ) : (
+            phase !== "collecting" && <p className="none muted">{t.none}</p>
+          )}
+          {rows.length > shown && (
+            <p className="more">
+              <button type="button" className="button outline" onClick={() => setShown(shown + PAGE)}>
+                {t.more(Math.min(PAGE, rows.length - shown))}
+              </button>
+            </p>
+          )}
+        </>
+      )}
+    </>
   )
 }
 

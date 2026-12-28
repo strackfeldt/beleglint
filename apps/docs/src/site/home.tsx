@@ -48,9 +48,8 @@ const en = {
   intro: "beleglint checks XRechnung, ZUGFeRD and Factur-X invoices against the official rules, and shows what is wrong and where. Free and open source.",
   check: "Check your invoice",
   getApp: "Get the desktop app",
-  privacy: "XML or PDF. Your invoice is checked in this browser tab and never uploaded.",
-  many: "Check many at once",
-  read: "Just read one",
+  privacy: "XML or PDF, one file, many or a whole folder. Everything is checked in this browser tab and never uploaded, even if your browser calls opening a folder “uploading”.",
+  read: "Just read an invoice",
   desktop: "On your computer",
   desktopText: "The desktop app does the same without a browser, for whole folders at once. It also writes invoices, turns XML into ZUGFeRD PDFs, and works with your AI assistant.",
   tour: "Parts of the desktop app",
@@ -98,9 +97,8 @@ const text: Localized<typeof en> = {
     intro: "beleglint prüft XRechnung, ZUGFeRD und Factur-X mit den offiziellen Regeln und zeigt dir, was falsch ist und wo. Kostenlos und quelloffen.",
     check: "Rechnung prüfen",
     getApp: "Desktop-App holen",
-    privacy: "XML oder PDF. Deine Rechnung wird in diesem Browser-Tab geprüft und nie hochgeladen.",
-    many: "Viele auf einmal prüfen",
-    read: "Nur eine lesen",
+    privacy: "XML oder PDF, eine Datei, viele oder ein ganzer Ordner. Alles wird in diesem Browser-Tab geprüft und nie hochgeladen, auch wenn dein Browser beim Öffnen eines Ordners von „Hochladen“ spricht.",
+    read: "Eine Rechnung nur lesen",
     desktop: "Auf deinem Computer",
     desktopText: "Die Desktop-App kann dasselbe ohne Browser, auch für ganze Ordner auf einmal. Sie schreibt außerdem Rechnungen, macht aus XML ZUGFeRD-PDFs und arbeitet mit deinem KI-Assistenten zusammen.",
     tour: "Bereiche der Desktop-App",
@@ -172,12 +170,9 @@ export function Home({ locale }: { locale: Locale }) {
         <div className="mt-10 max-sm:-mx-2">
           <Checker locale={locale} sampleTitles={sampleTitles} />
         </div>
-        <p className="mt-4 text-center text-sm text-fd-muted-foreground">
+        <p className="mx-auto mt-4 max-w-3xl text-center text-sm text-balance text-fd-muted-foreground">
           {t.privacy}{" "}
-          <Link href={localize(locale, "/batch")} className={`${link} whitespace-nowrap`}>
-            {t.many}
-          </Link>{" "}
-          <Link href={localize(locale, "/viewer")} className={`${link} ms-2 whitespace-nowrap`}>
+          <Link href={localize(locale, "/viewer")} className={`${link} whitespace-nowrap`}>
             {t.read}
           </Link>
         </p>
