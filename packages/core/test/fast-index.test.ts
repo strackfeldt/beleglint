@@ -143,6 +143,52 @@ describe("a search among many elements, again and again", () => {
     expect(workFor(800) / workFor(200)).toBeLessThan(5)
   })
 
+  // The rules for the VAT categories without a rate, for a rate, and for a line with several categories.
+  const numbers = (n: number) => Array.from({ length: n }, (_, i) => String(i))
+  const taxes = (n: number, rates: (i: number) => string) => `<l><v>1</v>${numbers(n).map((_, i) => `<t><c>S</c><p>${rates(i)}</p></t>`).join("")}</l>`
+  it.each<readonly [string, string, (n: number) => string]>([
+    ["a sum that is the same for all", "for $s in /r/k return $s/sum(../l[c = 'S']/xs:decimal(v))", (n) => document(lines(n, ["19"]), numbers(n))],
+    ["a sum from further up", "/r/g/k/sum(../../l[c = 'S'][x = 'y' or not(x)]/xs:decimal(v))", (n) => `<r>${lines(n, ["19"])}<g>${"<k>1</k>".repeat(n)}</g></r>`],
+    ["the same rate", "for $k in /r/k/xs:decimal(.) return sum(/r/l[c = 'S' and xs:decimal(p) = $k]/xs:decimal(v))", (n) => document(lines(n, ["19"]), Array<string>(n).fill("19"))],
+    ["rates of which there is always one, but late", "for $k in /r/k/xs:decimal(.) return exists(/r/l[c = 'S'][xs:decimal(p) = $k])", (n) => document(lines(n, ["99"]) + lines(n, numbers(n)), numbers(n))],
+    ["many rates in one line", "for $k in /r/k/xs:decimal(.) return exists(/r/l[t/c = 'S'][t/xs:decimal(p) = $k])", (n) => document(taxes(n, String), numbers(n))],
+    ["many rates in one line, none of which is looked for", "for $k in /r/k/xs:decimal(.) return sum(/r/l[t/c = 'S'][t/xs:decimal(p) = $k]/xs:decimal(v))", (n) => document(taxes(n, () => "99"), numbers(n))],
+  ])("takes work in proportion to the size for %s", (_, expr, xml) => {
+    const works = [400, 1600].map((n) => run(expr, xml(n))!.work)
+    expect(works[1]! / works[0]!).toBeLessThan(5)
+    const doc = parseDocument(xml(90))
+    const full = evaluateXPath(expr, doc as never, null, null, evaluateXPath.ANY_TYPE, options) as unknown[]
+    expect(run(expr, xml(90))!.result).toEqual([full].flat().map(String))
+  })
+
+  it("finds each line once for each of its rates, and in order", () => {
+    const some = numbers(40).map((n) => `<l n="${n}"><p>${+n % 3}</p><p>1.0</p><p>${+n % 5}</p><p>1</p></l>`).join("")
+    const { together, alone } = compare("/r/l[xs:decimal(p) = $k]/string(@n)", document(some, numbers(20)), 20, "xs:decimal")!
+    expect(together).toEqual(alone)
+  })
+
+  it("goes on as usual if a line has an unreadable rate behind the one that is looked for", () => {
+    // `//g` collects its nodes while each of them searches. An index that is given up must not disturb that.
+    const groups = "<g><g><g/></g></g>".repeat(40)
+    const xml = (last: string) => `<r><l><p>1</p><p>${last}</p></l><l><p>2</p></l>${groups}</r>`
+    const expr = "count(//g[every $k in xs:decimal('1') satisfies count(/r/l[xs:decimal(p) = $k]) = 1]/ancestor::g)"
+    const search = "for $k in (1, 1, 1, 1, 1, 1, 1, 1, 1) return count(/r/l[xs:decimal(p) = $k])"
+    for (const last of ["2", "x", "1".repeat(5001)]) {
+      const once = run("count(/r/l[xs:decimal(p) = 1])", xml(last))!.result
+      expect(run(search, xml(last))!.result).toEqual(Array.isArray(once) ? Array(9).fill("1") : once)
+      expect(run(expr, xml(last))!.result).toEqual(Array.isArray(once) ? ["80"] : once)
+    }
+  })
+
+  it("adds up again for another place or another rate", () => {
+    const places = numbers(3).map((n) => `<g>${lines(10 + +n, ["1", "2"])}<k>1</k><k>2</k><k>1</k></g>`).join("")
+    for (const expr of ["/r/g/k/sum(../l[c = 'S']/xs:decimal(v))", "for $k in ('1', '2', '1', '3') return /r/g/k/sum(../l[p = $k]/xs:decimal(v))", "(/r/g[1]/k[1], /r/g[2]/k[1], /r/g[1]/k[2]) ! sum(../l/xs:decimal(v))"]) {
+      const full = evaluateXPath(expr, parseDocument(`<r>${places}</r>`) as never, null, null, evaluateXPath.ANY_TYPE, options) as unknown[]
+      const fast = run(expr, `<r>${places}</r>`)
+      if (fast) expect(fast.result).toEqual(full.map(String))
+    }
+  })
+
   it("does not search all nodes again if few or none of them are of the kind that is looked for", () => {
     const values = (n: number) => Array.from({ length: n }, (_, i) => String(i))
     const workFor = (n: number) => run("for $k in /r/k/string(.) return count(/r/l[c = 'X'][p = $k])", document(lines(n, values(n)), values(n)))!
