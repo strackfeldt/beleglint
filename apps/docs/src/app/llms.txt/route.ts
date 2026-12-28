@@ -6,11 +6,10 @@ export const revalidate = false
 
 export async function GET() {
   // In English only, like llms-full.txt; the German pages have Markdown versions, too.
-  // Sidebar separators become headings; the link to the rule reference is described below instead.
+  // Sidebar separators become headings.
   const docs = (await (await docsLlms.serve("/llms.txt", "en"))!.text())
     .replace(/^# .*\n+/, "")
     .replace(/^- \*\*(.+)\*\*$/gm, "## $1\n")
-    .replace(/^- \[Rule reference\].*\n?/m, "")
     .trim()
   const text = `# beleglint
 

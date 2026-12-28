@@ -57,11 +57,12 @@ const en = {
   viewerLink: "To the viewer",
   viewerPicture: "The sample invoice as XML, and as the viewer shows it: invoice 2026-0042 from Musterbüro GmbH, 1,297.00 euros due by 31 December 2026",
   desktop: "On your computer",
-  desktopText: "The desktop app does the same without a browser, for whole folders at once. It also writes invoices, turns XML into ZUGFeRD PDFs, and works with your AI assistant.",
+  desktopText: "The desktop app also writes invoices: fill in a form and save an XRechnung, or a ZUGFeRD PDF with your logo. It works offline and with your AI assistant.",
+  desktopLink: "More about the app",
   tour: "Parts of the desktop app",
   stops: [
-    { id: "check", title: "Check a folder", text: "Drop files or folders and see which invoices would be rejected.", alt: "The Check tab with a list of invoices and the findings of the selected one" },
     { id: "create", title: "Create an XRechnung", text: "Fill in a form. It only saves once the invoice passes the rules, as XML or as a ZUGFeRD PDF.", alt: "The Create tab with a form laid out like an invoice" },
+    { id: "check", title: "Check without a browser", text: "The same check as here. The rules come with the app, so it works offline.", alt: "The Check tab with a list of invoices and the findings of the selected one" },
     { id: "assistants", title: "Work with an assistant", text: "A local MCP server lets Claude and others check invoices and prepare drafts.", alt: "The Assistants tab with the local MCP server switched on" },
   ] satisfies ReadonlyArray<Stop>,
   code: "In your software",
@@ -110,11 +111,12 @@ const text: Localized<typeof en> = {
     viewerLink: "Zum Viewer",
     viewerPicture: "Die Beispielrechnung als XML und so, wie der Viewer sie zeigt: Rechnung 2026-0042 von Musterbüro GmbH, 1.297,00 Euro fällig bis 31. Dezember 2026",
     desktop: "Auf deinem Computer",
-    desktopText: "Die Desktop-App kann dasselbe ohne Browser, auch für ganze Ordner auf einmal. Sie schreibt außerdem Rechnungen, macht aus XML ZUGFeRD-PDFs und arbeitet mit deinem KI-Assistenten zusammen.",
+    desktopText: "Die Desktop-App schreibt auch Rechnungen: Füll ein Formular aus und speichere eine XRechnung oder ein ZUGFeRD-PDF mit deinem Logo. Sie funktioniert offline und arbeitet mit deinem KI-Assistenten zusammen.",
+    desktopLink: "Mehr über die App",
     tour: "Bereiche der Desktop-App",
     stops: [
-      { id: "check", title: "Ordner prüfen", text: "Zieh Dateien oder Ordner hinein und sieh, welche Rechnungen abgelehnt würden.", alt: "Der Tab „Prüfen“ mit einer Liste von Rechnungen und den Fehlern der ausgewählten" },
       { id: "create", title: "XRechnung erstellen", text: "Füll ein Formular aus. Gespeichert wird erst, wenn die Rechnung die Regeln erfüllt, als XML oder als ZUGFeRD-PDF.", alt: "Der Tab „Erstellen“ mit einem Formular, das wie eine Rechnung aufgebaut ist" },
+      { id: "check", title: "Ohne Browser prüfen", text: "Dieselbe Prüfung wie hier. Die Regeln sind in der App enthalten, sie funktioniert also offline.", alt: "Der Tab „Prüfen“ mit einer Liste von Rechnungen und den Fehlern der ausgewählten" },
       { id: "assistants", title: "Mit Assistenten arbeiten", text: "Über einen lokalen MCP-Server prüfen Claude und andere Rechnungen und bereiten Entwürfe vor.", alt: "Der Tab „Assistenten“ mit eingeschaltetem lokalem MCP-Server" },
     ],
     code: "In deiner Software",
@@ -171,9 +173,9 @@ export function Home({ locale }: { locale: Locale }) {
           <p className={`max-w-xl ${lead}`}>{t.intro}</p>
           <div className="flex flex-wrap gap-2">
             <CheckButton>{t.check}</CheckButton>
-            <a href="#desktop" className={button.secondary}>
+            <Link href={localize(locale, "/desktop")} className={button.secondary}>
               {t.getApp}
-            </a>
+            </Link>
           </div>
         </div>
         <div className="mt-10 max-sm:-mx-2">
@@ -210,6 +212,11 @@ export function Home({ locale }: { locale: Locale }) {
           <div>
             <p className={`mb-6 ${lead}`}>{t.desktopText}</p>
             <Downloads locale={locale} />
+            <p className="mt-4">
+              <Link href={localize(locale, "/desktop")} className={link}>
+                {t.desktopLink}
+              </Link>
+            </p>
           </div>
         </div>
         <div className="mt-14">

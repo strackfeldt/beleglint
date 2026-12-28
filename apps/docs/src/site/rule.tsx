@@ -58,7 +58,7 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
   ]
 
   return (
-    <DocsPage toc={toc}>
+    <DocsPage toc={toc} breadcrumb={{ enabled: false }}>
       <p className="flex flex-wrap items-center gap-1.5 text-sm text-fd-muted-foreground">
         <Link href={localize(locale, "/rules")} className="transition-colors hover:text-fd-foreground">
           {t.reference}

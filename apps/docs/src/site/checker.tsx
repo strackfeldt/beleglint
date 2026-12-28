@@ -25,7 +25,7 @@ const en = {
     failed: "There is no result: the file is damaged, is a PDF without an embedded invoice, or names a standard that beleglint has no rules for.",
   } satisfies Record<Status, string>,
   more: "Do you do this often?",
-  moreText: "The desktop app checks folders without a browser. The command line fits scripts and automated checks.",
+  moreText: "The desktop app checks without a browser and also writes invoices. The command line fits scripts and automated checks.",
   app: "Desktop app",
   cli: "Command line",
 }
@@ -46,7 +46,7 @@ const text: Localized<typeof en> = {
       failed: "Es gibt kein Ergebnis: Die Datei ist beschädigt, ist ein PDF ohne eingebettete Rechnung oder nennt einen Standard, für den beleglint keine Regeln hat.",
     },
     more: "Machst du das öfter?",
-    moreText: "Die Desktop-App prüft Ordner ohne Browser. Die Kommandozeile passt zu Skripten und automatischen Prüfungen.",
+    moreText: "Die Desktop-App prüft ohne Browser und schreibt auch Rechnungen. Die Kommandozeile passt zu Skripten und automatischen Prüfungen.",
     app: "Desktop-App",
     cli: "Kommandozeile",
   },
@@ -98,7 +98,7 @@ export function CheckerPage({ locale }: { locale: Locale }) {
             </h2>
             <p className="mt-5 text-[15px] text-fd-muted-foreground">{t.moreText}</p>
             <p className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-[15px]">
-              <Link href={`${localize(locale, "/")}#desktop`} className={link}>
+              <Link href={localize(locale, "/desktop")} className={link}>
                 {t.app}
               </Link>
               <Link href={localize(locale, "/docs/cli")} className={link}>
