@@ -946,10 +946,10 @@ class Search {
       return false
     }
     const { variable, after } = this.parts as SearchParts
-    const v = variable.one(0)!
-    // What is long is not in the index, or there would be none.
-    if (isLongKey(v)) return false
-    for (const row of index.get(v) ?? []) if (after.every((e) => e.test(row)) && f(row)) return true
+    const wanted = mapKey(variable.one(0)!)
+    // A text that is too long is not in the index, or there would be none.
+    if (wanted === undefined) return false
+    for (const row of index.get(wanted) ?? []) if (after.every((e) => e.test(row)) && f(row)) return true
     return false
   }
   clear() {
@@ -966,9 +966,10 @@ class Search {
       for (const row of nodes.all(n) as ReadonlyArray<number>) {
         if (!before.every((e) => e.test(row))) continue
         for (const v of key.all(row)) {
-          if (isLongKey(v)) return undefined
-          const same = index.get(v)
-          if (!same) index.set(v, [row])
+          const k = mapKey(v)
+          if (k === undefined) return undefined
+          const same = index.get(k)
+          if (!same) index.set(k, [row])
           else if (same[same.length - 1] !== row) same.push(row)
         }
       }
@@ -1021,8 +1022,9 @@ class FromAbove {
       if (at === 0) return this.plain.one(n)
       at = PARENT[at]!
     }
-    const key = this.variable?.one(0)
-    if (key !== undefined && isLongKey(key)) return this.plain.one(n)
+    const wanted = this.variable?.one(0)
+    const key = wanted === undefined ? undefined : mapKey(wanted)
+    if (key === undefined && wanted !== undefined) return this.plain.one(n)
     if (at !== this.at) {
       if (this.at < 0) filled.push(this)
       this.values.clear()
@@ -1049,7 +1051,8 @@ const fromAbove = (plain: Expr, of: Ast, env: Env): Expr => {
   const kept = new FromAbove(plain, up, variable)
   return atom(plain.type, (n) => kept.one(n), plain)
 }
-const isLongKey = (v: Item) => isLong(v) || (typeof v === "string" && v.length > PART)
+/** What stands for a value in a Map of values of one type. None for a text so long that comparing many takes time. */
+const mapKey = (v: Item): Exclude<Item, Long> | undefined => (isLong(v) ? String(v) : typeof v === "string" && v.length > PART ? undefined : v)
 
 const valueComparison = (left: Expr, op: Comparison, right: Expr): Expr => {
   const l = atomize(left)
