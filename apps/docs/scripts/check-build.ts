@@ -1,5 +1,5 @@
 // Runs after `next build`: every page must link to the legal notice and the privacy policy, also the pages for
-// errors, and a test build must be recognisable as one.
+// errors, and a test build must be recognisable as one. "Open in GitHub" must lead to a file that exists.
 import assert from "node:assert/strict"
 import { existsSync, globSync, readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -13,7 +13,10 @@ const pages = globSync(isMoved ? ["functions/**/*.html", "static/**/*.html"] : [
 const isTestBuild = process.env.OPERATOR_TEST_VALUES === "1"
 const paths = { en: ["/legal-notice", "/privacy"], de: ["/de/legal-notice", "/de/privacy"] }
 
+const sources = new Set<string>()
 for (const page of pages) {
+  // The menu with the link is closed, so the link is only in the data for the page's code.
+  for (const [, file] of readFileSync(join(folder, page), "utf8").matchAll(/\/blob\/[^/"\\]+\/(apps\/docs\/content\/docs\/[^"\\]+)/g)) sources.add(decodeURI(file!))
   // Not the data for the page's code, which mentions the links, too.
   const html = readFileSync(join(folder, page), "utf8").replace(/<script\b.*?<\/script>/gs, "")
   const isError = /(^|\/)(_not-found|404|500)\.(prerender-fallback\.)?html$/.test(page)
@@ -24,6 +27,9 @@ for (const page of pages) {
   if (isTestBuild) assert.match(html, /<meta name="robots" content="noindex/, page)
   else assert.doesNotMatch(html, /TEST BUILD|TODO: /, page)
 }
+const missing = [...sources].filter((file) => !existsSync(join(import.meta.dirname, "../../..", file)))
+assert.deepEqual(missing, [], "links to GitHub without a file")
+assert.equal(sources.size, globSync("**/*.mdx", { cwd: join(import.meta.dirname, "../content/docs") }).length, "each guide links to its file on GitHub")
 const wantedPages = isMoved
   ? [...["index", "de", "legal-notice", "de/privacy"].map((name) => `functions/${name}.prerender-fallback.html`), "static/404.html", "static/500.html"]
   : ["app/index.html", "app/de.html", "app/_not-found.html", "pages/404.html", "pages/500.html", "app/legal-notice.html", "app/de/privacy.html"]
