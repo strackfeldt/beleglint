@@ -75,7 +75,7 @@ const en = {
   createPdf: "Make it a ZUGFeRD PDF",
   terminal: "Check files from the command line",
   trust: "Tested against the official validator",
-  trustText: "beleglint does not rewrite the rules. It runs the published rule files for EN 16931, XRechnung and ZUGFeRD. Every change is compared with the official KoSIT validator on more than 5,000 invoices, and a single difference stops it. KoSIT does not cover the ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED. For them, the rules that ZUGFeRD’s publishers deliver ready to run are the benchmark. Nor does it cover Peppol: there, OpenPeppol’s own tests are.",
+  trustText: "beleglint does not rewrite the rules. It runs the published rule files for EN 16931, XRechnung and ZUGFeRD. Every change to the validation is compared with the official KoSIT validator on more than 5,000 invoices, and a single difference stops it. KoSIT does not cover the ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED. For them, the rules that ZUGFeRD’s publishers deliver ready to run are the benchmark. Nor does it cover Peppol: there, OpenPeppol’s own tests are.",
   conformance: "How the comparison works",
   conformanceAnchor: "compared-on-every-change",
   checkedTitle: "Checked",
@@ -132,7 +132,7 @@ const text: Localized<typeof en> = {
     terminal: "Dateien auf der Kommandozeile prüfen",
     trust: "Mit dem offiziellen Validator abgeglichen",
     trustText:
-      "beleglint schreibt die Regeln nicht neu. Es führt die veröffentlichten Regeldateien zu EN 16931, XRechnung und ZUGFeRD aus. Jede Änderung wird an mehr als 5.000 Rechnungen mit dem offiziellen KoSIT-Validator verglichen, und schon eine einzige Abweichung hält sie auf. Die ZUGFeRD-Profile MINIMUM, BASIC WL, BASIC und EXTENDED deckt KoSIT nicht ab. Dort sind die fertig ausführbaren Regeln der ZUGFeRD-Herausgeber der Maßstab. Auch Peppol deckt KoSIT nicht ab, dort sind es die Tests von OpenPeppol.",
+      "beleglint schreibt die Regeln nicht neu. Es führt die veröffentlichten Regeldateien zu EN 16931, XRechnung und ZUGFeRD aus. Jede Änderung an der Prüfung wird an mehr als 5.000 Rechnungen mit dem offiziellen KoSIT-Validator verglichen, und schon eine einzige Abweichung hält sie auf. Die ZUGFeRD-Profile MINIMUM, BASIC WL, BASIC und EXTENDED deckt KoSIT nicht ab. Dort sind die fertig ausführbaren Regeln der ZUGFeRD-Herausgeber der Maßstab. Auch Peppol deckt KoSIT nicht ab, dort sind es die Tests von OpenPeppol.",
     conformance: "So funktioniert der Vergleich",
     conformanceAnchor: "bei-jeder-änderung-verglichen",
     checkedTitle: "Geprüft",

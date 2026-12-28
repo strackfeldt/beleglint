@@ -21,9 +21,9 @@ Die Regeldateien sind die, die auch KoSIT verwendet, unverändert übernommen au
 
 An wenigen Stellen weicht KoSITs Build einer Regel von der veröffentlichten Datei ab. beleglint richtet sich dann nach KoSIT; jeder Fall steht mit Begründung in [`errata.ts`](https://github.com/strackfeldt/beleglint/blob/main/packages/core/src/schematron/errata.ts).
 
-## Bei jeder Änderung verglichen
+## Bei jeder Änderung an der Prüfung verglichen [#bei-jeder-änderung-verglichen]
 
-Bei jedem Pull Request laufen beleglint und der KoSIT-Validator über mehr als 5.000 Dokumente: die XRechnung-Testsuite, die Beispiele zu EN 16931, generierte und veränderte Rechnungen sowie Rechnungen mit ungewöhnlichen Werten, etwa geschützten Leerzeichen, sehr langen Zahlen und Daten, die es nicht gibt. Bei jedem Dokument muss übereinstimmen:
+Bei jedem Pull Request, der ein Ergebnis ändern könnte, laufen beleglint und der KoSIT-Validator über mehr als 5.000 Dokumente: die XRechnung-Testsuite, die Beispiele zu EN 16931, generierte und veränderte Rechnungen sowie Rechnungen mit ungewöhnlichen Werten, etwa geschützten Leerzeichen, sehr langen Zahlen und Daten, die es nicht gibt. Bei jedem Dokument muss übereinstimmen:
 
 - der gewählte Regelsatz
 - ob das XML-Schema es akzeptiert
@@ -42,7 +42,7 @@ Steht in der Spezifikationskennung ein Kommentar oder eine Verarbeitungsanweisun
 
 KoSIT hat für die Profile MINIMUM, BASIC WL, BASIC und EXTENDED keine Regeln und kann diese Ergebnisse deshalb nicht bestätigen. Verglichen wird mit dem, was die Herausgeber von ZUGFeRD und Factur-X, FeRD und FNFE-MPE, selbst mitliefern: dieselben Regeln als XSLT, ausgeführt mit Saxon, und ihre XML-Schemas, ausgeführt mit Xerces.
 
-Jeder Pull Request vergleicht damit mehr als 5.000 Dokumente, auf dieselbe Weise wie oben:
+Jeder solche Pull Request vergleicht damit mehr als 5.000 Dokumente, auf dieselbe Weise wie oben:
 
 - die offiziellen Beispielrechnungen zu ZUGFeRD 2.6 und 2.5, auch mit den Kennungen der anderen Profile
 - die CII-Rechnungen der XRechnung-Testsuite und der Beispiele zu EN 16931
@@ -56,7 +56,7 @@ Die Dateien stammen aus [einer öffentlichen Kopie](https://github.com/LandrixSo
 
 ## Peppol
 
-Die KoSIT-Konfiguration für XRechnung deckt [Peppol BIS Billing 3](/de/docs/peppol) nicht ab, ihr Validator bestätigt also auch diese Ergebnisse nicht. Jeder Pull Request vergleicht die Versionen 3.0.22 und 3.1.0 mit zwei Referenzen:
+Die KoSIT-Konfiguration für XRechnung deckt [Peppol BIS Billing 3](/de/docs/peppol) nicht ab, ihr Validator bestätigt also auch diese Ergebnisse nicht. Jeder solche Pull Request vergleicht die Versionen 3.0.22 und 3.1.0 mit zwei Referenzen:
 
 - den Unit-Tests von OpenPeppol, rund 1.400 Fälle, die sagen, welche Regel anschlagen muss und welche nicht
 - denselben Regeln, mit [SchXslt](https://github.com/schxslt/schxslt) in XSLT übersetzt und mit Saxon ausgeführt, in rund 5.000 Vergleichen: den Beispielen und Tests von OpenPeppol, den anderen Testrechnungen mit der Peppol-Kennung, fehlerhaften Varianten und Rechnungen, die `createInvoice` geschrieben hat

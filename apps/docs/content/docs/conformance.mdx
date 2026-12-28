@@ -21,9 +21,9 @@ The rule files are the ones KoSIT uses, copied unchanged from the releases of [E
 
 In a few places the KoSIT build of a rule differs from the published file. beleglint then follows KoSIT; each case is listed in [`errata.ts`](https://github.com/strackfeldt/beleglint/blob/main/packages/core/src/schematron/errata.ts) with the reason.
 
-## Compared on every change
+## Compared on every change to the validation [#compared-on-every-change]
 
-Every pull request runs beleglint and the KoSIT validator on more than 5,000 documents: the XRechnung test suite, the EN 16931 examples, generated and mutated invoices, and invoices with unusual values such as no-break spaces, very long numbers and dates that do not exist. For each document, these must agree:
+Every pull request that could change a result runs beleglint and the KoSIT validator on more than 5,000 documents: the XRechnung test suite, the EN 16931 examples, generated and mutated invoices, and invoices with unusual values such as no-break spaces, very long numbers and dates that do not exist. For each document, these must agree:
 
 - the rule set chosen
 - whether the XML Schema accepts it
@@ -42,7 +42,7 @@ If a comment or a processing instruction divides the specification identifier, K
 
 KoSIT has no rules for the profiles MINIMUM, BASIC WL, BASIC and EXTENDED, so it cannot confirm these results. The reference is what the publishers of ZUGFeRD and Factur-X, FeRD and FNFE-MPE, deliver themselves: the same rules compiled to XSLT, run with Saxon, and their XML Schemas, run with Xerces.
 
-Every pull request compares more than 5,000 documents with it, in the same way as above:
+Every such pull request compares more than 5,000 documents with it, in the same way as above:
 
 - the official sample invoices of ZUGFeRD 2.6 and 2.5, also with the identifiers of the other profiles
 - the CII invoices of the XRechnung test suite and the EN 16931 examples
@@ -56,7 +56,7 @@ The files come from [a public copy](https://github.com/LandrixSoftware/validator
 
 ## Peppol
 
-The KoSIT configuration for XRechnung does not cover [Peppol BIS Billing 3](/docs/peppol), so its validator does not confirm these results either. Every pull request compares the versions 3.0.22 and 3.1.0 with two references:
+The KoSIT configuration for XRechnung does not cover [Peppol BIS Billing 3](/docs/peppol), so its validator does not confirm these results either. Every such pull request compares the versions 3.0.22 and 3.1.0 with two references:
 
 - OpenPeppol's own unit tests, about 1,400 cases that say which rule must fire and which must not
 - the same rules compiled to XSLT with [SchXslt](https://github.com/schxslt/schxslt) and run with Saxon, in about 5,000 comparisons: OpenPeppol's examples and tests, the other test invoices with the Peppol identifier, broken variants, and invoices that `createInvoice` wrote

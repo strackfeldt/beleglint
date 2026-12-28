@@ -2,7 +2,7 @@
 
 Validate **XRechnung, ZUGFeRD, Factur-X** and other EN 16931 e-invoices in TypeScript, without Java and without uploading them, and create XRechnung invoices that pass the official KoSIT validator, also as ZUGFeRD PDFs, and Peppol invoices.
 
-- **Same result as KoSIT for EN 16931 and XRechnung.** On all of the more than 5,000 test documents, beleglint and the [KoSIT validator](https://github.com/itplr-kosit/validator) choose the same rules, report the same findings with the same severity, and accept or reject the same invoices. Every change is compared again, and one difference fails the build. KoSIT has no rules for the ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED, so it cannot confirm those; they are compared with the compiled rules that the publishers of ZUGFeRD deliver. [How it works](https://beleglint.com/docs/conformance)
+- **Same result as KoSIT for EN 16931 and XRechnung.** On all of the more than 5,000 test documents, beleglint and the [KoSIT validator](https://github.com/itplr-kosit/validator) choose the same rules, report the same findings with the same severity, and accept or reject the same invoices. Every change to the validation is compared again, and one difference fails the build. KoSIT has no rules for the ZUGFeRD profiles MINIMUM, BASIC WL, BASIC and EXTENDED, so it cannot confirm those; they are compared with the compiled rules that the publishers of ZUGFeRD deliver. [How it works](https://beleglint.com/docs/conformance)
 - **Official rules.** It runs the published EN 16931, XRechnung and ZUGFeRD Schematron files and XML Schemas, not a rewrite of them.
 - **Node, browsers and Cloudflare Workers.** Types included, 11.7 MB installed.
 

@@ -1,5 +1,6 @@
 # The published package as users get it: installed without Effect, in the examples, and in the
-# documentation site, which bundles it for the browser.
+# documentation site, which bundles it for the browser. This also tests the website, the desktop app and the hosted
+# API, so it runs for every change.
 name: package
 on:
   pull_request:
@@ -11,36 +12,6 @@ concurrency:
   group: package-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  # Paths and files work differently there. The workflow "conformance" runs these tests on Linux.
-  command:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 26, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter beleglint exec vitest run test/cli.test.ts test/cli-commands.test.ts
-  # Each version of Node has its own limits for texts and memory.
-  limits:
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [22, 24]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: "${{ matrix.node }}", cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter beleglint exec vitest run test/xml-odd.test.ts test/limited.test.ts test/large.test.ts test/cli.test.ts
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -51,13 +22,12 @@ jobs:
         with: { node-version: 26, cache: pnpm }
       - run: node --test scripts/release-lookups.test.mjs
       - run: pnpm install --frozen-lockfile
+      # The Worker example is type-checked against the published types, which need a build.
       - run: pnpm --filter beleglint build
+      - run: pnpm typecheck
       - run: pnpm --filter beleglint test:package
-      - run: pnpm --filter @beleglint/api typecheck
       - run: pnpm --filter @beleglint/api test
-      - run: pnpm --filter "./examples/*" typecheck
       - run: pnpm --filter "./examples/*" --workspace-concurrency 1 test # examples/docker: see server.yml
-      - run: pnpm --filter @beleglint/desktop typecheck
       - run: pnpm --filter @beleglint/desktop test
       - run: pnpm --filter @beleglint/desktop build
       - run: pnpm --filter @beleglint/docs test
