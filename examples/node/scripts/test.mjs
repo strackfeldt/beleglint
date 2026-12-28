@@ -14,7 +14,7 @@ try {
   writeFileSync(join(folder, "letter.pdf"), "%PDF-1.7\n")
 
   const output = run("check.ts", folder)
-  assert.match(output, /RE-2026-0042\.pdf: valid\n  RE-2026-0042 from Muster GmbH, 1356\.60 EUR due 2027-01-05/)
+  assert.match(output, /RE-2026-0042\.pdf: valid\n  RE-2026-0042 from Muster GmbH, 1356\.60 EUR, due 2027-01-05/)
   assert.match(output, /broken\.xml: invalid\n  error BR-/)
   assert.match(output, /letter\.pdf: cannot be checked\. /)
   console.log("ok create and check")

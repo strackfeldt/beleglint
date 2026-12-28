@@ -9,7 +9,7 @@ node src/check.ts invoices    # checks and reads every XML and PDF file in a fol
 
 ```text
 RE-2026-0042.pdf: valid
-  RE-2026-0042 from Muster GmbH, 1356.60 EUR due 2027-01-05
+  RE-2026-0042 from Muster GmbH, 1356.60 EUR, due 2027-01-05
 ```
 
 - [`src/create.ts`](src/create.ts) creates the invoice from a plain object, checks it with the official rules and draws the PDF.

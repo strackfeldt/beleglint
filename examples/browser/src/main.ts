@@ -29,13 +29,16 @@ worker.onmessage = ({ data }: MessageEvent<Answer>) => {
     findings.map(({ severity, ruleId, message }) => `${severity} ${ruleId}: ${message}`),
   )
 }
-worker.onerror = () => show("The checker could not be started")
+worker.onerror = () => {
+  input.disabled = true // it would wait forever
+  show("The checker could not be started. Reload the page to try again.")
+}
 
 input.onchange = async () => {
   const file = input.files?.[0]
   if (!file) return
   const id = ++latest
   show("Checking …")
-  await ready.promise
+  await ready.promise // an earlier message could be lost
   worker.postMessage({ id, file } satisfies Request)
 }

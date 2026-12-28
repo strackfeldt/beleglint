@@ -17,3 +17,4 @@ pnpm --filter beleglint build
 `docker` does not need this. To use an example outside of this repository, copy its directory and replace `workspace:*` in its
 `package.json` with the current version of [`beleglint`](https://www.npmjs.com/package/beleglint) and
 [`@beleglint/rules`](https://www.npmjs.com/package/@beleglint/rules).
+The tests use sample invoices of this repository and run only in it.

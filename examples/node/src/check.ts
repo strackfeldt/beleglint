@@ -20,7 +20,8 @@ for (const name of files) {
 
     // Works for invalid invoices, too, so any field can be missing.
     const { invoice, totals } = await readInvoice(file)
-    console.log(`  ${invoice.number} from ${invoice.seller?.name}, ${totals.due} ${invoice.currency ?? "EUR"} due ${invoice.dueDate ?? "now"}`)
+    const due = invoice.dueDate ? `due ${invoice.dueDate}` : (invoice.paymentTerms ?? "no due date stated")
+    console.log(`  ${invoice.number ?? "no number"} from ${invoice.seller?.name ?? "unknown"}, ${totals.due ?? "unknown amount"} ${invoice.currency ?? "(no currency)"}, ${due}`)
   } catch (error) {
     // The file is the problem, for example a PDF without an invoice in it. Go on with the next one.
     if (!(error instanceof InputError || error instanceof NoMatchingRuleSet)) throw error

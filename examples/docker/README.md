@@ -11,7 +11,7 @@ docker compose up
 The first start builds the image of the server from GitHub, which takes a few minutes. Then, in a second terminal:
 
 ```sh
-# Check and read a received invoice, XML or ZUGFeRD PDF
+# Check and read a received invoice, XML or ZUGFeRD PDF. Outside of this repository, use a file of your own
 curl --data-binary @../../apps/docs/public/samples/broken.xml http://127.0.0.1:3000/incoming
 
 # Create an invoice from an order, as ZUGFeRD PDF

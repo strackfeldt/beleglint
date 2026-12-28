@@ -25,6 +25,13 @@ try {
   assert.ok(broken.findings.some((text) => text.startsWith("error BR-")))
   assert.equal((await check({ name: "letter.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\n") })).verdict, "Cannot be checked")
   console.log("ok valid, invalid and unreadable files")
+
+  const offline = await browser.newPage()
+  await offline.route(/worker/, (route) => route.abort())
+  await offline.goto(server.resolvedUrls.local[0])
+  await offline.waitForFunction(() => document.querySelector("#verdict").textContent.startsWith("The checker could not be started"))
+  assert.ok(await offline.isDisabled("#file"))
+  console.log("ok worker that cannot be loaded")
 } finally {
   await browser.close()
   await server.close()
