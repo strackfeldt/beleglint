@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { localize, type Locale, type Localized } from "@/lib/i18n"
+import { noGuarantee } from "@/lib/no-guarantee"
 import { LegalLinks } from "./legal-links"
 import { appName, repoUrl, zugferdNotice } from "@/lib/shared"
 
@@ -35,6 +36,7 @@ export function Footer({ locale }: { locale: Locale }) {
             {appName}
           </p>
           <p className="mt-3 max-w-xs text-fd-muted-foreground">{t.independent}</p>
+          <p className="mt-3 max-w-xs text-xs text-fd-muted-foreground">{noGuarantee[locale]}</p>
           <p className="mt-3 max-w-xs text-xs text-fd-muted-foreground">{zugferdNotice[locale]}</p>
         </div>
         {t.columns.map(({ title, links }) => (
