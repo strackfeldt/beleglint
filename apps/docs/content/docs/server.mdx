@@ -208,6 +208,10 @@ If your PDF cannot become PDF/A-3, which ZUGFeRD requires, the answer is the err
 
 The pages are drawn with the built-in font, which has the Latin, Greek and Cyrillic letters of the European languages. A character it lacks is an error (`unusable-input`), never an empty box. For other scripts, use your own PDF.
 
+## With Docker Compose
+
+The repository has a [complete example](https://github.com/strackfeldt/beleglint/tree/main/examples/docker) of an app that checks and creates invoices with the server. Compose starts both, and only the app can reach the server.
+
 ## Peppol
 
 The server can also check Peppol BIS Billing 3 invoices in UBL. The rules belong to OpenPeppol and are [not part of beleglint](/docs/peppol). Get them once:

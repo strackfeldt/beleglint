@@ -1,0 +1,21 @@
+{
+  "name": "@beleglint/example-browser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "rules": "node scripts/copy-rules.mjs",
+    "dev": "pnpm run rules && vite",
+    "build": "pnpm run rules && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm run build && node scripts/test.mjs"
+  },
+  "dependencies": {
+    "@beleglint/rules": "workspace:*",
+    "beleglint": "workspace:*"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.0"
+  }
+}

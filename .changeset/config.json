@@ -5,6 +5,6 @@
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": ["@beleglint/conformance", "@beleglint/docs", "@beleglint/perf", "@beleglint/example-cloudflare-worker"],
+  "ignore": ["@beleglint/conformance", "@beleglint/docs", "@beleglint/perf", "@beleglint/example-*"],
   "privatePackages": { "version": true, "tag": false }
 }

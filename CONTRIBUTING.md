@@ -11,14 +11,14 @@
 | `apps/docs` | — | the website in English and German: invoice checker, documentation and rule reference |
 | `apps/desktop` | — | the desktop app: check and create invoices, with a local MCP server |
 | `apps/server` | — | the HTTP server and its container image; `action/` is the GitHub Action (`action.yml`) |
-| `examples/cloudflare-worker` | — | beleglint in a Worker, tested in CI |
+| `examples` | — | beleglint in Node, the browser, Docker Compose and a Cloudflare Worker, tested in CI |
 
 ## Set up
 
 ```sh
 pnpm install
 pnpm --filter beleglint test
-pnpm --filter beleglint build                            # needed by the apps and the example
+pnpm --filter beleglint build                            # needed by the apps and the examples
 pnpm --filter beleglint test:package                     # install the packed package like a user
 pnpm --filter @beleglint/docs dev                        # documentation on localhost:3000
 pnpm --filter @beleglint/desktop dev                     # desktop app

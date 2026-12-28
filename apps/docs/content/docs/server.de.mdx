@@ -208,6 +208,10 @@ Kann dein PDF nicht PDF/A-3 werden, was ZUGFeRD verlangt, ist die Antwort der Fe
 
 Die Seiten werden mit der eingebauten Schrift gezeichnet. Sie enthält die lateinischen, griechischen und kyrillischen Buchstaben der europäischen Sprachen. Ein fehlendes Zeichen ist ein Fehler (`unusable-input`) und nie ein leeres Kästchen. Für andere Schriften nimm dein eigenes PDF.
 
+## Mit Docker Compose
+
+Im Repository liegt ein [vollständiges Beispiel](https://github.com/strackfeldt/beleglint/tree/main/examples/docker) für eine Anwendung, die mit dem Server Rechnungen prüft und erstellt. Compose startet beide, und nur die Anwendung erreicht den Server.
+
 ## Peppol
 
 Der Server kann auch Rechnungen nach Peppol BIS Billing 3 in UBL prüfen. Die Regeln gehören OpenPeppol und sind [nicht Teil von beleglint](/de/docs/peppol). Lade sie einmal herunter:

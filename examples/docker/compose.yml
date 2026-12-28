@@ -1,0 +1,29 @@
+name: beleglint-example
+
+services:
+  beleglint:
+    image: beleglint-server
+    # Used if there is no image of that name yet. To update it: docker compose build --pull --no-cache beleglint
+    build:
+      context: https://github.com/strackfeldt/beleglint.git
+      dockerfile: apps/server/Dockerfile
+    # No `ports`: the server has no login, and only the app needs to reach it.
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 4g # a malicious file can use up the memory; this protects everything else on the machine
+
+  app:
+    image: node:26-slim
+    command: node /app/src/app.ts
+    volumes: ["./src:/app/src:ro", "./package.json:/app/package.json:ro"]
+    environment:
+      BELEGLINT_URL: http://beleglint:8080
+    ports: ["127.0.0.1:${APP_PORT:-3000}:3000"] # only reachable from this computer
+    init: true
+    depends_on:
+      beleglint: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(() => process.exit(0), () => process.exit(1))"]
+      start_period: 10s
+      start_interval: 1s

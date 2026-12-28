@@ -50,6 +50,14 @@ worker.postMessage(await file.arrayBuffer()) // a File from an <input> or a drop
 
 The page receives the [report](/docs/report), or the message of an [error](/docs/errors) if the file could not be checked.
 
-This works as written in Vite and in Next.js. The [checker on this website](/checker) is built this way; its [source](https://github.com/strackfeldt/beleglint/tree/main/apps/docs/src/components/checker) shows a complete version with progress and errors.
+This works as written in Next.js. Vite needs one setting, or `vite build` fails:
+
+```ts title="vite.config.ts"
+import { defineConfig } from "vite"
+
+export default defineConfig({ worker: { format: "es" } })
+```
+
+The repository has a [complete example with Vite](https://github.com/strackfeldt/beleglint/tree/main/examples/browser). The [checker on this website](/checker) is built this way; its [source](https://github.com/strackfeldt/beleglint/tree/main/apps/docs/src/components/checker) shows a complete version with progress and errors.
 
 If your site has a content security policy, it must allow WebAssembly: `script-src 'self' 'wasm-unsafe-eval'`.
