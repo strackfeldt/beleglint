@@ -7,8 +7,21 @@
 name: server
 on:
   pull_request:
+    # The tests run the examples of the guide and use the sample invoices of the website. The rest of the website, the
+    # desktop app and the hosted API cannot change the result. The last pattern that fits a file decides.
+    paths: &paths
+      - "**"
+      - "!apps/docs/**"
+      - "apps/docs/content/docs/server*.mdx"
+      - "apps/docs/public/samples/**"
+      - "!apps/desktop/**"
+      - "!apps/api/**"
+      - "!.changeset/**"
+      - "!assets/**"
+      - "!*.md"
   push:
     branches: [main]
+    paths: *paths
   workflow_dispatch:
 permissions:
   contents: read

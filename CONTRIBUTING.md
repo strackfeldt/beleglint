@@ -29,9 +29,16 @@ cd packages/conformance && node --conditions=source src/cli.ts   # needs Java 21
 cd packages/conformance && node --conditions=source src/peppol.ts   # the same for Peppol, downloads its rules
 ```
 
+## Checks in CI
+
+The workflows `core`, `conformance`, `peppol` and `performance` only run if something other than the apps, the examples and the
+texts changes, and `server` not for the rest of the website, the desktop app or the hosted API. Which files count is at the
+top of each workflow in `.github/workflows`. `package` always runs. If a test in `packages` starts to read a file from
+somewhere else, add that file to the workflow's `paths`, or a change to it will not be tested.
+
 ## Performance
 
-CI measures every pull request against its base, and `main` against the last release, in turns on the same machine. The
+CI measures a pull request against its base, and `main` against the last release, in turns on the same machine. The
 check fails if validation has clearly become more than 10 % slower. To see it here, build the older version elsewhere and
 run `pnpm --filter @beleglint/perf perf --alone --before <its packages/core/dist/index.js>`.
 
@@ -52,7 +59,7 @@ often, and accept/reject. It does not compare:
 - the texts and places of findings.
 - why a step was aborted, only that both aborted it.
 
-CI posts the numbers as a comment on every pull request. That both sides agree says little if neither got far, so the
+CI posts the numbers as a comment on the pull request. That both sides agree says little if neither got far, so the
 numbers include how many documents of each group reached the schema and the rules in KoSIT. The gate `coverage` fails if a
 group of [`gates.ts`](packages/conformance/src/gates.ts) is missing or never reaches the rules, or if the official samples are
 not accepted. The gate `selection` looks at which rule set beleglint chooses when it has all of them, as users do.

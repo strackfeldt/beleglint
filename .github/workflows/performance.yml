@@ -4,8 +4,12 @@
 name: performance
 on:
   pull_request:
+    # Nothing in packages/ uses the apps, the examples or the texts, so a change only there cannot change the result.
+    # A new file elsewhere starts this.
+    paths: &paths ["**", "!apps/**", "!examples/**", "!assets/**", "!.changeset/**", "!*.md"]
   push:
     branches: [main]
+    paths: *paths
 permissions:
   contents: read
   pull-requests: read

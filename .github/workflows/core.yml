@@ -1,0 +1,73 @@
+# The tests of the library itself, and whether the rule files are the ones that were published.
+name: core
+on:
+  pull_request:
+    # Nothing in packages/ uses the apps, the examples or the texts, so a change only there cannot change the result.
+    # A new file elsewhere starts this.
+    paths: &paths ["**", "!apps/**", "!examples/**", "!assets/**", "!.changeset/**", "!*.md"]
+  push:
+    branches: [main]
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: core-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      # Some tests read the official samples. The same cache as in conformance.yml, where this is explained.
+      - uses: actions/cache/restore@v4
+        id: corpus
+        with:
+          path: packages/conformance/corpus
+          key: corpus-${{ hashFiles('packages/conformance/corpus.json') }}
+      - name: Check the test corpus, or download it
+        run: node packages/rules/scripts/sync.ts --corpus
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - uses: actions/cache/save@v4
+        if: steps.corpus.outputs.cache-hit != 'true'
+        with:
+          path: packages/conformance/corpus
+          key: ${{ steps.corpus.outputs.cache-primary-key }}
+      - name: Verify rule files against manifest
+        run: pnpm --filter @beleglint/rules verify
+      - run: pnpm --filter beleglint build
+      - run: pnpm --filter beleglint test
+  # Paths and files work differently there. The job "test" runs these tests on Linux.
+  command:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter beleglint exec vitest run test/cli.test.ts test/cli-commands.test.ts
+  # Each version of Node has its own limits for texts and memory.
+  limits:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ matrix.node }}", cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter beleglint exec vitest run test/xml-odd.test.ts test/limited.test.ts test/large.test.ts test/cli.test.ts
