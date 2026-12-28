@@ -18,6 +18,7 @@
 // - update check of the desktop app: apps/desktop/src/main/updates.ts. The random number comes from
 //   getOrCreateStagingUserId() in electron-updater; it is created, but not sent.
 // - access for AI programs in the desktop app: apps/desktop/src/main/mcp-tools.ts, mcp-http.ts
+// - e-mail: Cloudflare Email Routing forwards the address in lib/operator.ts
 // - data the desktop app keeps: useStored() in apps/desktop/src/renderer, mcp.json and design.json in apps/desktop/src/main/index.ts
 import type { Metadata } from "next"
 import { HomeLayout } from "fumadocs-ui/layouts/home"
@@ -259,7 +260,7 @@ function PrivacyEn() {
       </p>
 
       <h2>When you contact us</h2>
-      <p>If you contact us, we use your contact details and your message to answer you, and delete both when they are no longer needed. The legal basis is Art. 6(1)(f) GDPR, or Art. 6(1)(b) GDPR if it is about a contract.</p>
+      <p>If you contact us, we use your contact details and your message to answer you, and delete both when they are no longer needed. E-mails to our address are forwarded to our mailbox by Cloudflare, Inc., 101 Townsend St, San Francisco, CA 94107, USA, which is certified under the EU-U.S. Data Privacy Framework. The legal basis is Art. 6(1)(f) GDPR, or Art. 6(1)(b) GDPR if it is about a contract.</p>
 
       <h2>Your rights</h2>
       <p>If we process data about you, you have these rights under the GDPR:</p>
@@ -406,7 +407,7 @@ function PrivacyDe() {
 
       <h2>Wenn du Kontakt aufnimmst</h2>
       <p>
-        Wenn du Kontakt mit uns aufnimmst, verwenden wir deine Kontaktdaten und deine Nachricht, um zu antworten, und löschen beides, wenn wir es nicht mehr brauchen. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO oder, wenn es um einen Vertrag geht, Art. 6 Abs. 1 lit. b DSGVO.
+        Wenn du Kontakt mit uns aufnimmst, verwenden wir deine Kontaktdaten und deine Nachricht, um zu antworten, und löschen beides, wenn wir es nicht mehr brauchen. E-Mails an unsere Adresse leitet Cloudflare, Inc., 101 Townsend St, San Francisco, CA 94107, USA, an unser Postfach weiter. Cloudflare ist nach dem EU-U.S. Data Privacy Framework zertifiziert. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO oder, wenn es um einen Vertrag geht, Art. 6 Abs. 1 lit. b DSGVO.
       </p>
 
       <h2>Deine Rechte</h2>

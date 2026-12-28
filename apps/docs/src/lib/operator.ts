@@ -16,7 +16,7 @@ const details: Operator = {
    * before anything commercial is added to the site.
    */
   address: null,
-  email: "timo@strackfeldt.com",
+  email: "hello@beleglint.com",
   phone: null,
   /** The address of a page with a contact form that is answered quickly, starting with https://, or null. */
   contactForm: null,
