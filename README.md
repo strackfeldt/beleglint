@@ -12,7 +12,7 @@ also as ZUGFeRD PDFs, and Peppol invoices. beleglint gives the same result as th
 Runs in Node, browsers and Cloudflare Workers. No Java. MIT.
 
 **[Try it in your browser](https://beleglint.com)** · [Documentation](https://beleglint.com/docs) ·
-[npm package](packages/core#readme) · [How it compares](packages/core/README.md#how-it-compares) · [Cloudflare Workers example](examples/cloudflare-worker)
+[npm package](packages/core#readme) · [How it compares](packages/core/README.md#how-it-compares) · [Examples](examples)
 
 Check a file from the command line with `npx beleglint invoice.xml` ([options](https://beleglint.com/docs/cli)), or use it in code:
 

@@ -181,7 +181,7 @@ const validator = createValidator({ rules: rulesFromUrl(new URL("/rules/", self.
 export const checkFile = async (file) => validator.validate(await file.arrayBuffer())
 ```
 
-Run it in a Web Worker so that it does not block the page.
+Run it in a Web Worker so that it does not block the page. With Vite, this needs `worker: { format: "es" }` in the configuration; see the [complete example](https://github.com/strackfeldt/beleglint/tree/main/examples/browser).
 
 ## Cloudflare Workers
 

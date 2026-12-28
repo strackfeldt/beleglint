@@ -67,4 +67,6 @@ The server reads each upload into memory. Limit the size of uploads before you r
 
 In a framework, only the reading of the file changes: pass the bytes of the upload to `validator.validate`.
 
+The repository has an [example with scripts](https://github.com/strackfeldt/beleglint/tree/main/examples/node) that create a ZUGFeRD PDF and check a folder of received invoices.
+
 If your server uses Effect, there is an [Effect API](/docs/effect) with typed errors.

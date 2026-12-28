@@ -1,4 +1,4 @@
-# The published package as users get it: installed without Effect, in Cloudflare Workers, and in the
+# The published package as users get it: installed without Effect, in the examples, and in the
 # documentation site, which bundles it for the browser.
 name: package
 on:
@@ -53,7 +53,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter beleglint build
       - run: pnpm --filter beleglint test:package
-      - run: pnpm --filter @beleglint/example-cloudflare-worker test
+      - run: pnpm --filter "./examples/*" typecheck
+      - run: pnpm --filter "./examples/*" --workspace-concurrency 1 test # examples/docker: see server.yml
       - run: pnpm --filter @beleglint/desktop typecheck
       - run: pnpm --filter @beleglint/desktop test
       - run: pnpm --filter @beleglint/desktop build

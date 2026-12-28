@@ -75,6 +75,7 @@ jobs:
           test "$(curl -sS --fail-with-body --data-binary @zugferd.pdf http://127.0.0.1:8080/v1/validate | jq -c '[.valid, .document.source]')" = '[true,"pdf"]'
           docker stop server
           test "$(docker inspect -f '{{.State.ExitCode}}' server)" = 0
+      - run: examples/docker/scripts/test.sh # with the image built above
       - run: apps/server/test/out-of-memory.sh beleglint-server
       - run: apps/server/test/peppol.sh beleglint-server # downloads the rules of OpenPeppol
 
