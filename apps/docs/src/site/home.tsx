@@ -2,15 +2,17 @@ import Link from "next/link"
 import { ServerCodeBlock } from "fumadocs-ui/components/codeblock.rsc"
 import type { ReactNode } from "react"
 import type { Samples } from "../../scripts/generate-samples"
-import { Checker } from "@/components/checker/checker"
 import { AppTour, type Stop } from "@/components/home/app-tour"
 import { CheckButton } from "@/components/home/check-button"
 import { Downloads } from "@/components/home/downloads"
+import { OpenInViewer } from "@/components/home/open-in-viewer"
 import { button, link } from "@/components/home/styles"
+import { XmlToPaper } from "@/components/home/xml-to-paper"
 import { Install } from "@/components/install"
 import samples from "@/generated/samples.json"
 import { localize, type Locale, type Localized } from "@/lib/i18n"
 import { businessRules, shortTitle } from "@/lib/rules"
+import { SampleChecker } from "./checker"
 import { Footer } from "./footer"
 
 const validate = `import { readFile } from "node:fs/promises"
@@ -36,7 +38,7 @@ const { pdf } = await embedInvoice(yourPdf, xml)
 // … or have the pages drawn
 const { pdf: drawn } = await createInvoicePdf(xml, { language: "de" })`
 
-const { broken, cli } = samples as unknown as Samples
+const { cli } = samples as unknown as Samples
 /** The first finding is enough to show what the command prints. */
 const terminal = `$ npx beleglint broken.xml\n${cli.split("\n\n").slice(0, 2).join("\n\n")}`
 
@@ -48,9 +50,12 @@ const en = {
   intro: "beleglint checks XRechnung, ZUGFeRD and Factur-X invoices against the official rules, and shows what is wrong and where. Free and open source.",
   check: "Check your invoice",
   getApp: "Get the desktop app",
-  privacy: "XML or PDF. Your invoice is checked in this browser tab and never uploaded.",
-  many: "Check many at once",
-  read: "Just read one",
+  privacy: "XML or PDF, one file, many or a whole folder. Everything is checked in this browser tab and never uploaded, even if your browser calls opening a folder “uploading”.",
+  viewer: "Read an e-invoice",
+  viewerText: "An XRechnung is XML, made for software. The viewer turns it into a page you can read and print: who bills what, and how to pay it. It opens ZUGFeRD PDFs, too, and uploads nothing.",
+  open: "Open an invoice",
+  viewerLink: "To the viewer",
+  viewerPicture: "The sample invoice as XML, and as the viewer shows it: invoice 2026-0042 from Musterbüro GmbH, 1,297.00 euros due by 31 December 2026",
   desktop: "On your computer",
   desktopText: "The desktop app does the same without a browser, for whole folders at once. It also writes invoices, turns XML into ZUGFeRD PDFs, and works with your AI assistant.",
   tour: "Parts of the desktop app",
@@ -98,9 +103,12 @@ const text: Localized<typeof en> = {
     intro: "beleglint prüft XRechnung, ZUGFeRD und Factur-X mit den offiziellen Regeln und zeigt dir, was falsch ist und wo. Kostenlos und quelloffen.",
     check: "Rechnung prüfen",
     getApp: "Desktop-App holen",
-    privacy: "XML oder PDF. Deine Rechnung wird in diesem Browser-Tab geprüft und nie hochgeladen.",
-    many: "Viele auf einmal prüfen",
-    read: "Nur eine lesen",
+    privacy: "XML oder PDF, eine Datei, viele oder ein ganzer Ordner. Alles wird in diesem Browser-Tab geprüft und nie hochgeladen, auch wenn dein Browser beim Öffnen eines Ordners von „Hochladen“ spricht.",
+    viewer: "E-\u2060Rechnung lesen",
+    viewerText: "Eine XRechnung ist XML und für Software gemacht. Der Viewer macht daraus eine Seite, die du lesen und drucken kannst: wer was berechnet und wie du bezahlst. Er öffnet auch ZUGFeRD-PDFs und lädt nichts hoch.",
+    open: "Rechnung öffnen",
+    viewerLink: "Zum Viewer",
+    viewerPicture: "Die Beispielrechnung als XML und so, wie der Viewer sie zeigt: Rechnung 2026-0042 von Musterbüro GmbH, 1.297,00 Euro fällig bis 31. Dezember 2026",
     desktop: "Auf deinem Computer",
     desktopText: "Die Desktop-App kann dasselbe ohne Browser, auch für ganze Ordner auf einmal. Sie schreibt außerdem Rechnungen, macht aus XML ZUGFeRD-PDFs und arbeitet mit deinem KI-Assistenten zusammen.",
     tour: "Bereiche der Desktop-App",
@@ -155,7 +163,6 @@ function Section({ id, children }: { id: string; children: ReactNode }) {
 
 export function Home({ locale }: { locale: Locale }) {
   const t = text[locale]
-  const sampleTitles = Object.fromEntries(broken.findings.map((f) => [f.ruleId, shortTitle(f.ruleId, locale) ?? ""]))
   return (
     <>
       <div className="mx-auto w-full max-w-6xl px-4 pt-14 pb-20 md:pt-20 md:pb-28">
@@ -170,18 +177,30 @@ export function Home({ locale }: { locale: Locale }) {
           </div>
         </div>
         <div className="mt-10 max-sm:-mx-2">
-          <Checker locale={locale} sampleTitles={sampleTitles} />
+          <SampleChecker locale={locale} />
         </div>
-        <p className="mt-4 text-center text-sm text-fd-muted-foreground">
-          {t.privacy}{" "}
-          <Link href={localize(locale, "/batch")} className={`${link} whitespace-nowrap`}>
-            {t.many}
-          </Link>{" "}
-          <Link href={localize(locale, "/viewer")} className={`${link} ms-2 whitespace-nowrap`}>
-            {t.read}
-          </Link>
-        </p>
+        <p className="mx-auto mt-4 max-w-3xl text-center text-sm text-balance text-fd-muted-foreground">{t.privacy}</p>
       </div>
+
+      <Section id="viewer">
+        <div className="grid gap-x-12 gap-y-6 lg:grid-cols-2">
+          <h2 id="viewer-title" className={heading}>
+            {t.viewer}
+          </h2>
+          <div>
+            <p className={`mb-6 ${lead}`}>{t.viewerText}</p>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+              <OpenInViewer locale={locale} label={t.open} />
+              <Link href={localize(locale, "/viewer")} className={link}>
+                {t.viewerLink}
+              </Link>
+            </div>
+          </div>
+        </div>
+        <div className="mt-14">
+          <XmlToPaper locale={locale} label={t.viewerPicture} />
+        </div>
+      </Section>
 
       <Section id="desktop">
         <div className="grid gap-x-12 gap-y-6 lg:grid-cols-2">

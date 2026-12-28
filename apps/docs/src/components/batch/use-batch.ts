@@ -9,7 +9,7 @@ const LANES = 3
 /** How often the page shows new results. */
 const REFRESH_MS = 200
 
-/** `collecting`: looking for invoices in the folders. `stopped`: some files are not checked yet. */
+/** `idle`: there are none. `collecting`: looking for invoices in the folders. `stopped`: some files are not checked yet. */
 export type Phase = "idle" | "collecting" | "running" | "stopped" | "done"
 export interface Batch {
   readonly phase: Phase
@@ -22,6 +22,8 @@ export interface Batch {
 }
 
 const NOTHING: Batch = { phase: "idle", files: [], skipped: 0, outcomes: [] }
+
+export type BatchControls = ReturnType<typeof useBatch>
 
 /** Checks many files, a few at a time, and holds the results. */
 export const useBatch = () => {

@@ -1,6 +1,6 @@
 // Passes files on to another page of the site, in memory: nothing about them is in the URL or in storage.
 
-export type Target = "checker" | "batch" | "viewer"
+export type Target = "checker" | "viewer"
 
 let waiting: { readonly target: Target; readonly files: ReadonlyArray<File | FileSystemEntry> } | undefined
 

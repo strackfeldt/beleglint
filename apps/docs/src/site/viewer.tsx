@@ -1,7 +1,5 @@
-import Link from "next/link"
 import type { Metadata } from "next"
 import { HomeLayout } from "fumadocs-ui/layouts/home"
-import { link } from "@/components/home/styles"
 import { Viewer } from "@/components/viewer/viewer"
 import { alternates, localize, type Locale, type Localized } from "@/lib/i18n"
 import { baseOptions } from "@/lib/layout.shared"
@@ -13,7 +11,6 @@ const en = {
   title: "Read an e-invoice",
   intro: "Open the XML or PDF you received and see who bills what, and how to pay it.",
   privacy: "Your invoice is read in this browser tab and never uploaded.",
-  many: "Check many at once",
 }
 
 const text: Localized<typeof en> = {
@@ -24,7 +21,6 @@ const text: Localized<typeof en> = {
     title: "E-\u2060Rechnung lesen",
     intro: "Öffne das XML oder PDF, das du bekommen hast, und sieh, wer was berechnet und wie du bezahlst.",
     privacy: "Deine Rechnung wird in diesem Browser-Tab gelesen und nie hochgeladen.",
-    many: "Viele auf einmal prüfen",
   },
 }
 
@@ -51,12 +47,7 @@ export function ViewerPage({ locale }: { locale: Locale }) {
         <div className="mt-8 max-sm:-mx-2">
           <Viewer locale={locale} />
         </div>
-        <p className="mt-4 text-center text-sm text-balance text-fd-muted-foreground">
-          {t.privacy}{" "}
-          <Link href={localize(locale, "/batch")} className={`${link} whitespace-nowrap`}>
-            {t.many}
-          </Link>
-        </p>
+        <p className="mt-4 text-center text-sm text-balance text-fd-muted-foreground">{t.privacy}</p>
       </div>
       <Footer locale={locale} />
     </HomeLayout>

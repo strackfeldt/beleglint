@@ -1,19 +1,22 @@
 import Link from "next/link"
 import type { Metadata } from "next"
 import { HomeLayout } from "fumadocs-ui/layouts/home"
-import { BatchChecker } from "@/components/batch/batch"
+import type { Samples } from "../../scripts/generate-samples"
 import { text as batchText, type Status } from "@/components/batch/text"
+import { Checker } from "@/components/checker/checker"
 import { link } from "@/components/home/styles"
+import samples from "@/generated/samples.json"
 import { alternates, localize, type Locale, type Localized } from "@/lib/i18n"
 import { baseOptions } from "@/lib/layout.shared"
+import { shortTitle } from "@/lib/rules"
 import { Footer } from "./footer"
 
 const en = {
-  metaTitle: "Check many e-invoices at once",
-  metaDescription: "Check a whole folder of XRechnung, ZUGFeRD and Factur-X invoices in your browser, without uploading them. See which ones would be rejected and why, and download the results as CSV.",
-  title: "Check many invoices at once",
-  intro: "Check a whole folder of XRechnung, ZUGFeRD or Factur-X files and see which ones would be rejected, and why.",
-  privacy: "Everything is checked in this browser tab. No invoice is uploaded, and the list is gone when you close the tab.",
+  metaTitle: "Check XRechnung and ZUGFeRD invoices",
+  metaDescription: "Check one XRechnung, ZUGFeRD or Factur-X invoice or a whole folder in your browser, without uploading them. See which ones would be rejected and why, and download the results as CSV.",
+  title: "Check e-invoices",
+  intro: "Open an XRechnung, ZUGFeRD or Factur-X file, or a whole folder, and see which invoices would be rejected, and why.",
+  privacy: "Everything is checked in this browser tab and never uploaded, even if your browser calls opening a folder “uploading”.",
   meaning: "What the results mean",
   results: {
     valid: "All rules ran, and none reported an error. There may still be warnings.",
@@ -25,17 +28,16 @@ const en = {
   moreText: "The desktop app checks folders without a browser. The command line fits scripts and automated checks.",
   app: "Desktop app",
   cli: "Command line",
-  read: "Read a single invoice",
 }
 
 const text: Localized<typeof en> = {
   en,
   de: {
-    metaTitle: "Viele E-Rechnungen auf einmal prüfen",
-    metaDescription: "Prüf einen ganzen Ordner mit XRechnung, ZUGFeRD und Factur-X im Browser, ohne etwas hochzuladen. Sieh, welche Rechnungen abgelehnt würden und warum, und lade das Ergebnis als CSV herunter.",
-    title: "Viele Rechnungen auf einmal prüfen",
-    intro: "Prüf einen ganzen Ordner mit XRechnungen, ZUGFeRD- oder Factur-X-Dateien und sieh, welche abgelehnt würden und warum.",
-    privacy: "Alles wird in diesem Browser-Tab geprüft. Keine Rechnung wird hochgeladen, und die Liste ist weg, sobald du den Tab schließt.",
+    metaTitle: "XRechnung und ZUGFeRD prüfen",
+    metaDescription: "Prüf eine XRechnung, ZUGFeRD- oder Factur-X-Rechnung oder einen ganzen Ordner im Browser, ohne etwas hochzuladen. Sieh, welche Rechnungen abgelehnt würden und warum, und lade das Ergebnis als CSV herunter.",
+    title: "E-\u2060Rechnungen prüfen",
+    intro: "Öffne eine XRechnung, ZUGFeRD- oder Factur-X-Datei oder einen ganzen Ordner und sieh, welche Rechnungen abgelehnt würden und warum.",
+    privacy: "Alles wird in diesem Browser-Tab geprüft und nie hochgeladen, auch wenn dein Browser beim Öffnen eines Ordners von „Hochladen“ spricht.",
     meaning: "Was die Ergebnisse bedeuten",
     results: {
       valid: "Alle Regeln wurden geprüft, und keine meldet einen Fehler. Warnungen sind trotzdem möglich.",
@@ -47,33 +49,34 @@ const text: Localized<typeof en> = {
     moreText: "Die Desktop-App prüft Ordner ohne Browser. Die Kommandozeile passt zu Skripten und automatischen Prüfungen.",
     app: "Desktop-App",
     cli: "Kommandozeile",
-    read: "Eine einzelne Rechnung lesen",
   },
 }
 
-export const batchMetadata = (locale: Locale): Metadata => ({
+const { broken } = samples as unknown as Samples
+
+/** The checker with its sample, on its own page and on the home page. */
+export function SampleChecker({ locale }: { locale: Locale }) {
+  return <Checker locale={locale} sampleTitles={Object.fromEntries(broken.findings.map((f) => [f.ruleId, shortTitle(f.ruleId, locale) ?? ""]))} />
+}
+
+export const checkerMetadata = (locale: Locale): Metadata => ({
   title: text[locale].metaTitle,
   description: text[locale].metaDescription,
-  alternates: alternates(locale, "/batch"),
+  alternates: alternates(locale, "/checker"),
 })
 
-export function BatchPage({ locale }: { locale: Locale }) {
+export function CheckerPage({ locale }: { locale: Locale }) {
   const t = text[locale]
   const { statuses } = batchText[locale]
   return (
     <HomeLayout {...baseOptions(locale)} className="[--fd-layout-width:72rem]">
-      <div className="mx-auto w-full max-w-6xl px-4 pt-14 pb-20 md:pt-20">
-        <h1 className="max-w-3xl text-4xl leading-[1.05] font-semibold tracking-[-0.035em] text-balance md:text-[52px]">{t.title}</h1>
-        <p className="mt-5 max-w-2xl text-lg text-pretty text-fd-muted-foreground">{t.intro}</p>
-        <div className="mt-10 max-sm:-mx-2">
-          <BatchChecker locale={locale} />
+      <div className="mx-auto w-full max-w-6xl px-4 pt-12 pb-20 md:pt-16">
+        <h1 className="text-4xl leading-[1.05] font-semibold tracking-[-0.035em] text-balance md:text-[52px]">{t.title}</h1>
+        <p className="mt-4 max-w-2xl text-lg text-pretty text-fd-muted-foreground">{t.intro}</p>
+        <div className="mt-8 max-sm:-mx-2">
+          <SampleChecker locale={locale} />
         </div>
-        <p className="mt-4 text-center text-sm text-balance text-fd-muted-foreground">
-          {t.privacy}{" "}
-          <Link href={localize(locale, "/viewer")} className={`${link} whitespace-nowrap`}>
-            {t.read}
-          </Link>
-        </p>
+        <p className="mt-4 text-center text-sm text-balance text-fd-muted-foreground">{t.privacy}</p>
 
         <div className="mt-20 grid gap-x-12 gap-y-12 lg:grid-cols-[2fr_1fr]">
           <section aria-labelledby="meaning">
