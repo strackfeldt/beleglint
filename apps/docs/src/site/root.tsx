@@ -11,7 +11,7 @@ import "@/app/global.css"
 const sans = Geist({ subsets: ["latin"], variable: "--font-geist" })
 const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono" })
 
-const tagline = { en: "e-invoice validation in TypeScript", de: "E-Rechnungen prüfen in TypeScript" }
+const tagline = { en: "check, read and create e-invoices", de: "E-Rechnungen prüfen, lesen und erstellen" }
 
 export const rootMetadata = (locale: Locale): Metadata => ({
   metadataBase: new URL(siteUrl),

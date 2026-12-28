@@ -46,18 +46,20 @@ const terminal = `$ npx beleglint broken.xml\n${cli.split("\n\n").slice(0, 2).jo
 const commonRules = ["BR-DE-15", "BR-CO-15", "BR-CO-16", "BR-CO-10", "BR-S-08", "BR-CL-23", "BR-DE-2", "BR-CO-14"]
 
 const en = {
-  title: "Find the mistakes in your e-invoice",
-  intro: "beleglint checks XRechnung, ZUGFeRD and Factur-X invoices against the official rules, and shows what is wrong and where. Free and open source.",
+  title: "Check, read and create e-invoices",
+  intro: "For XRechnung, ZUGFeRD and Factur-X. In your browser, on your computer or in your own software. Free and open source.",
   check: "Check your invoice",
   getApp: "Get the desktop app",
+  mistakes: "Find the mistakes",
+  mistakesText: "beleglint checks an invoice against the official rules, and shows what is wrong and where.",
   privacy: "XML or PDF, one file, many or a whole folder. Everything is checked in this browser tab and never uploaded, even if your browser calls opening a folder “uploading”.",
   viewer: "Read an e-invoice",
   viewerText: "An XRechnung is XML, made for software. The viewer turns it into a page you can read and print: who bills what, and how to pay it. It opens ZUGFeRD PDFs, too, and uploads nothing.",
   open: "Open an invoice",
   viewerLink: "To the viewer",
   viewerPicture: "The sample invoice as XML, and as the viewer shows it: invoice 2026-0042 from Musterbüro GmbH, 1,297.00 euros due by 31 December 2026",
-  desktop: "On your computer",
-  desktopText: "The desktop app also writes invoices: fill in a form and save an XRechnung, or a ZUGFeRD PDF with your logo. It works offline and with your AI assistant.",
+  desktop: "Create an e-invoice",
+  desktopText: "Fill in a form in the desktop app and save an XRechnung, or a ZUGFeRD PDF with your logo. The app also checks invoices, and works offline and with your AI assistant.",
   desktopLink: "More about the app",
   tour: "Parts of the desktop app",
   stops: [
@@ -92,7 +94,7 @@ const en = {
   rules: "Every rule has a page",
   rulesText: (n: number) => `What the rule means, where it looks in the XML, and for common mistakes how to fix them. ${n} business rules in all.`,
   allRules: "All rules",
-  closing: "Check the next invoice before you send it",
+  closing: "Start with your next invoice",
   docs: "Read the docs",
 }
 
@@ -100,18 +102,20 @@ const text: Localized<typeof en> = {
   en,
   de: {
     // The word joiner keeps "E-Rechnung" on one line.
-    title: "Finde die Fehler in deiner E-\u2060Rechnung",
-    intro: "beleglint prüft XRechnung, ZUGFeRD und Factur-X mit den offiziellen Regeln und zeigt dir, was falsch ist und wo. Kostenlos und quelloffen.",
+    title: "E-\u2060Rechnungen prüfen, lesen und erstellen",
+    intro: "Für XRechnung, ZUGFeRD und Factur-X. Im Browser, auf deinem Computer oder in deiner eigenen Software. Kostenlos und quelloffen.",
     check: "Rechnung prüfen",
     getApp: "Desktop-App holen",
+    mistakes: "Finde die Fehler",
+    mistakesText: "beleglint prüft eine Rechnung mit den offiziellen Regeln und zeigt dir, was falsch ist und wo.",
     privacy: "XML oder PDF, eine Datei, viele oder ein ganzer Ordner. Alles wird in diesem Browser-Tab geprüft und nie hochgeladen, auch wenn dein Browser beim Öffnen eines Ordners von „Hochladen“ spricht.",
     viewer: "E-\u2060Rechnung lesen",
     viewerText: "Eine XRechnung ist XML und für Software gemacht. Der Viewer macht daraus eine Seite, die du lesen und drucken kannst: wer was berechnet und wie du bezahlst. Er öffnet auch ZUGFeRD-PDFs und lädt nichts hoch.",
     open: "Rechnung öffnen",
     viewerLink: "Zum Viewer",
     viewerPicture: "Die Beispielrechnung als XML und so, wie der Viewer sie zeigt: Rechnung 2026-0042 von Musterbüro GmbH, 1.297,00 Euro fällig bis 31. Dezember 2026",
-    desktop: "Auf deinem Computer",
-    desktopText: "Die Desktop-App schreibt auch Rechnungen: Füll ein Formular aus und speichere eine XRechnung oder ein ZUGFeRD-PDF mit deinem Logo. Sie funktioniert offline und arbeitet mit deinem KI-Assistenten zusammen.",
+    desktop: "E-\u2060Rechnung erstellen",
+    desktopText: "Füll in der Desktop-App ein Formular aus und speichere eine XRechnung oder ein ZUGFeRD-PDF mit deinem Logo. Die App prüft auch Rechnungen, funktioniert offline und arbeitet mit deinem KI-Assistenten zusammen.",
     desktopLink: "Mehr über die App",
     tour: "Bereiche der Desktop-App",
     stops: [
@@ -147,7 +151,7 @@ const text: Localized<typeof en> = {
     rules: "Jede Regel hat eine Seite",
     rulesText: (n) => `Was die Regel bedeutet, wo sie im XML nachsieht und wie du häufige Fehler behebst. Insgesamt ${n} Geschäftsregeln.`,
     allRules: "Alle Regeln",
-    closing: "Prüf die nächste Rechnung, bevor du sie verschickst",
+    closing: "Fang mit der nächsten Rechnung an",
     docs: "Zur Dokumentation",
   },
 }
@@ -178,10 +182,16 @@ export function Home({ locale }: { locale: Locale }) {
             </Link>
           </div>
         </div>
-        <div className="mt-10 max-sm:-mx-2">
-          <SampleChecker locale={locale} />
-        </div>
-        <p className="mx-auto mt-4 max-w-3xl text-center text-sm text-balance text-fd-muted-foreground">{t.privacy}</p>
+        <section aria-labelledby="mistakes-title" className="mt-12 md:mt-16">
+          <h2 id="mistakes-title" className="text-2xl font-semibold tracking-[-0.02em]">
+            {t.mistakes}
+          </h2>
+          <p className="mt-1.5 text-fd-muted-foreground">{t.mistakesText}</p>
+          <div className="mt-5 max-sm:-mx-2">
+            <SampleChecker locale={locale} />
+          </div>
+          <p className="mx-auto mt-4 max-w-3xl text-center text-sm text-balance text-fd-muted-foreground">{t.privacy}</p>
+        </section>
       </div>
 
       <Section id="viewer">
