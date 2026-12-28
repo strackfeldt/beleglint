@@ -648,7 +648,7 @@ const generalComparison = (l: Expr, op: Comparison, r: Expr): Expr => {
 // ---------------------------------------------------------------------------------------------
 // What rules ask for again and again
 //
-// Three shapes of the shipped rules took time in proportion to the square of their input. Only exactly these are kept,
+// Four shapes of the shipped rules took time in proportion to the square of their input. Only exactly these are kept,
 // and everything else is evaluated as it always was, because what is kept may change neither a result nor an error, nor
 // take noticeably more work for any document:
 //
@@ -656,11 +656,12 @@ const generalComparison = (l: Expr, op: Comparison, r: Expr): Expr => {
 // - Something is read only if the usual way has read it as well, or would now. So it raises no new error.
 // - Paths only go down by name, from one place. So each node occurs once and in order. A repeated node, a step back up or
 //   a position would break that.
-// - Where the usual way stops at the first value that matches, only a single value is noted.
+// - Where the usual way stops at the first value that matches, `AmongEarlier` notes only a single value, and `Search` gives
+//   up if one of the others cannot be read.
 // - Whatever else is close to these shapes stays with the usual way, and nothing that is kept contains another.
 //
-// `Once` is for the parts of a text, `AmongEarlier` for a value that must not occur twice, and `Search` for the lines
-// that belong to a VAT breakdown.
+// `Once` is for the parts of a text, `AmongEarlier` for a value that must not occur twice, `Search` for the lines
+// that belong to a VAT breakdown, and `FromAbove` for their sum.
 
 /** How many searches at one place are made as usual before it is worth noting what they find. */
 const SEARCHES = 6
@@ -861,7 +862,7 @@ const pairIn = (e: Ast, env: Env) => {
   if (e.kind !== "compare" || !isCondition(e, env)) return undefined
   const [value, given] = e.right.kind === "var" ? [e.left, e.right] : [e.right, e.left]
   const variable = given.kind === "var" ? env.variable(given.name) : undefined
-  return variable instanceof LoopVariable && (isDecimal(variable.type) || isText(variable.type)) ? { value, at: valueIn(value, env)!, variable } : undefined
+  return variable instanceof LoopVariable && (isDecimal(variable.type) || isText(variable.type)) ? { value, variable } : undefined
 }
 const isChild = (s: Step) => s.kind === "axis" && s.axis === "child" && s.test.kind === "name"
 /**
@@ -887,8 +888,6 @@ const searchIn = (steps: ReadonlyArray<Step>, env: Env): number => {
 interface SearchParts {
   readonly nodes: Expr
   readonly before: ReadonlyArray<Expr>
-  /** Whether a node has at most one value. This does not look at any value. */
-  readonly single: (row: number) => boolean
   readonly key: Expr
   readonly variable: Expr
   readonly after: ReadonlyArray<Expr>
@@ -897,11 +896,11 @@ interface SearchParts {
  * Rules look for all lines with the VAT rate of a breakdown, for each breakdown, which took time in proportion to lines
  * times rates. This stands for the steps up to the one that searches; what follows them is evaluated as always.
  *
- * `plain` does all the work until several searches in a row, from the same place, have looked at every node. Only then are the nodes sorted by the
- * value that is looked for, unless one has several: `plain` stops at the first that matches, and may not have read the
- * others. So this reads what each of these searches has read, and takes about as long as one of them. Afterwards a search
- * finds, in the same order, the nodes for which everything up to `key = $variable` holds, and evaluates the rest of the
- * predicates for these as always.
+ * `plain` does all the work until several searches in a row, from the same place, have looked at every node. Only then are
+ * the nodes sorted by the value that is looked for, or by each if one has several, which takes about as long as one
+ * search. Of several values, `plain` may have read only those up to the first that matches. If another cannot be read,
+ * `plain` goes on, and reports that only if it gets there. Afterwards a search finds, in the same order, the nodes for
+ * which everything up to `key = $variable` holds, and evaluates the rest of the predicates for these as always.
  *
  * For rules that are added later: there is one index, for the last place. A loop inside others that goes back and forth
  * between two parents, as in `sum(//v ! ../../../g/l/sum(for $k in (…) return count(../l[p = $k])))`, sorts the nodes
@@ -947,10 +946,10 @@ class Search {
       return false
     }
     const { variable, after } = this.parts as SearchParts
-    const v = variable.one(0)!
-    // What is long is not in the index, or there would be none.
-    if (isLongKey(v)) return false
-    for (const row of index.get(v) ?? []) if (after.every((e) => e.test(row)) && f(row)) return true
+    const wanted = mapKey(variable.one(0)!)
+    // A text that is too long is not in the index, or there would be none.
+    if (wanted === undefined) return false
+    for (const row of index.get(wanted) ?? []) if (after.every((e) => e.test(row)) && f(row)) return true
     return false
   }
   clear() {
@@ -960,17 +959,24 @@ class Search {
   private sorted(n: number) {
     const parts = (this.parts ??= this.compiled())
     if (parts === "none") return undefined
-    const { nodes, before, single, key } = parts
+    const { nodes, before, key } = parts
     const index = new Map<Item, number[]>()
-    for (const row of nodes.all(n) as ReadonlyArray<number>) {
-      if (!before.every((e) => e.test(row))) continue
-      if (!single(row)) return undefined
-      const v = key.one(row)
-      if (v === undefined) continue
-      if (isLongKey(v)) return undefined
-      const same = index.get(v)
-      if (same) same.push(row)
-      else index.set(v, [row])
+    const outer = collected
+    try {
+      for (const row of nodes.all(n) as ReadonlyArray<number>) {
+        if (!before.every((e) => e.test(row))) continue
+        for (const v of key.all(row)) {
+          const k = mapKey(v)
+          if (k === undefined) return undefined
+          const same = index.get(k)
+          if (!same) index.set(k, [row])
+          else if (same[same.length - 1] !== row) same.push(row)
+        }
+      }
+    } catch (e) {
+      if (e !== BAIL && !(e instanceof NumberError)) throw e
+      collected = outer // a path may have been in the middle of its nodes
+      return undefined
     }
     return index
   }
@@ -982,31 +988,71 @@ class Search {
     const inner: Env = { ...env, focus: focusOn("node") }
     const all = conditions(step)
     const i = all.findIndex((p) => pairIn(p, this.env))
-    const { value, at, variable } = pairIn(all[i]!, this.env)!
+    const { value, variable } = pairIn(all[i]!, this.env)!
     const nodes = path([...this.steps.slice(0, -1), { ...step, predicates: [] }], env)
     const before = all.slice(0, i).map((p) => compile(p, inner))
     const key = atomize(compile(value, inner))
     if (!(isDecimal(key.type) && isDecimal(variable.type)) && !(isText(key.type) && isText(variable.type))) return "none"
     if ([nodes, key, ...before].some((e) => (e.depends & ~(FOCUS | FOCUS_NAME)) !== 0)) return "none"
-    return { nodes, before, single: singleAt(value, at, env), key, variable, after: all.slice(i + 1).map((p) => compile(p, inner)) }
+    return { nodes, before, key, variable, after: all.slice(i + 1).map((p) => compile(p, inner)) }
   }
 }
 /**
- * Whether `at` yields at most one value for a node. A line may have several `Tax` of which only one has a `Percent`: that
- * is one value for `Tax/xs:decimal(Percent)`, but `Tax/normalize-space(Percent)` yields an empty text for each of the others.
+ * `sum(../../../InvoiceLine[Category = 'E']/xs:decimal(Amount))` is the same for every VAT breakdown, and with
+ * `[xs:decimal(Percent) = $rate]` for every one with that rate. Each sum is made once, or a breakdown that is repeated
+ * would add up all lines each time.
+ *
+ * After its steps up, or from the document, a path cannot refer to where it was evaluated, except through a variable.
  */
-const singleAt = (value: Ast, at: ReadonlyArray<NameStep>, env: Env): ((row: number) => boolean) => {
-  if (at.length === 0) return () => true
-  const last = value.kind === "path" ? value.steps[value.steps.length - 1]! : undefined
-  const each = last?.kind === "expr" && last.expr.kind === "call" && last.expr.local === "normalize-space"
-  const paths = (each ? at.map((_, i) => at.slice(0, i + 1)) : [at]).map((steps) => namePath(steps, env))
-  return (row) =>
-    paths.every((path) => {
-      let found = false
-      return !path.walk(row, () => found || ((found = true), false))
-    })
+class FromAbove {
+  private readonly plain: Expr
+  private readonly up: number
+  private readonly variable: Expr | undefined
+  /** Where the values that are kept begin. */
+  private at = -1
+  private readonly values = new Map<Item | undefined, Item | undefined>()
+  constructor(plain: Expr, up: number, variable: Expr | undefined) {
+    this.plain = plain
+    this.up = up
+    this.variable = variable
+  }
+  one(n: number): Item | undefined {
+    let at = this.up === 0 ? 0 : n
+    for (let i = this.up; i > 0; i--) {
+      if (at === 0) return this.plain.one(n)
+      at = PARENT[at]!
+    }
+    const wanted = this.variable?.one(0)
+    const key = wanted === undefined ? undefined : mapKey(wanted)
+    if (key === undefined && wanted !== undefined) return this.plain.one(n)
+    if (at !== this.at) {
+      if (this.at < 0) filled.push(this)
+      this.values.clear()
+      this.at = at
+    } else if (this.values.has(key)) return this.values.get(key)
+    const v = this.plain.one(n)
+    this.values.set(key, v)
+    return v
+  }
+  clear() {
+    this.at = -1
+    this.values.clear()
+  }
 }
-const isLongKey = (v: Item) => isLong(v) || (typeof v === "string" && v.length > PART)
+/** @param plain a single value that is made from all items of `of` */
+const fromAbove = (plain: Expr, of: Ast, env: Env): Expr => {
+  if (of.kind !== "path") return plain
+  const up = of.steps.findIndex((s) => !isNodeStep(s, "parent"))
+  const root = of.steps[0]!
+  if (up < 0 || (up === 0 ? root.kind !== "expr" || root.expr.kind !== "root" : env.focus?.type !== "node")) return plain
+  const variable = of.steps.flatMap(conditions).map((p) => pairIn(p, env)?.variable).find((v) => v !== undefined)
+  // Without a variable, what begins at the document is remembered anyway.
+  if ((up === 0 && !variable) || (plain.depends & ~(FOCUS | FOCUS_NAME | (variable?.depends ?? 0))) !== 0) return plain
+  const kept = new FromAbove(plain, up, variable)
+  return atom(plain.type, (n) => kept.one(n), plain)
+}
+/** What stands for a value in a Map of values of one type. None for a text so long that comparing many takes time. */
+const mapKey = (v: Item): Exclude<Item, Long> | undefined => (isLong(v) ? String(v) : typeof v === "string" && v.length > PART ? undefined : v)
 
 const valueComparison = (left: Expr, op: Comparison, right: Expr): Expr => {
   const l = atomize(left)
@@ -1950,7 +1996,7 @@ const call = (prefix: string, local: string, args: ReadonlyArray<Ast>, env: Env)
     case "distinct-values/1":
       return distinct(arg(0))
     case "sum/1":
-      return sum(arg(0), env.anyZero)
+      return fromAbove(sum(arg(0), env.anyZero), args[0]!, env)
     case "round/1":
     case "abs/1": {
       const e = atomize(arg(0))

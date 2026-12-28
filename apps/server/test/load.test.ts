@@ -21,12 +21,14 @@ afterEach(async () => {
 })
 
 /**
- * An invoice that takes far longer than any test here waits for it, but not much memory: every VAT group is
- * compared with every line. (Many lines alone reach the memory limit first, which is another end with the same code.)
+ * An invoice that takes far longer than any test here waits for it, but not much memory: one amount has more digits than
+ * are calculated with, so every VAT group adds up every line again. (Many lines alone reach the memory limit first, which
+ * is another end with the same code.)
  */
 const slow = (() => {
-  const many = (element: string) => new RegExp(`<${element}>.*?</${element}>`, "s").exec(ubl)![0].repeat(9000)
-  return ubl.replace("<cac:TaxSubtotal>", (start) => many("cac:TaxSubtotal") + start).replace("<cac:InvoiceLine>", (start) => many("cac:InvoiceLine") + start)
+  const many = (element: string) => new RegExp(`<${element}>.*?</${element}>`, "s").exec(ubl)![0].repeat(3000)
+  const lines = many("cac:InvoiceLine").replace(/(<cbc:LineExtensionAmount[^>]*>)[^<]*/, `$1${"1".repeat(5001)}`)
+  return ubl.replace("<cac:TaxSubtotal>", (start) => many("cac:TaxSubtotal") + start).replace("<cac:InvoiceLine>", (start) => lines + start)
 })()
 /** A PDF that takes several times as long as starting a worker, for a server with these settings. */
 const slowPdf = ciiWith(note("lorem ipsum ".repeat(400_000)).repeat(4))

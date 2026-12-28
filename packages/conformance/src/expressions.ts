@@ -72,6 +72,8 @@ const SEARCHES = [
   "for $k in k/string(.) return count(l[@n = $k])", "for $k in k/string(.) return count(l[(p, c) = $k])", "k/sum(for $k in string(.) return sum(../l[p = $k]/xs:decimal(@n)))", "k/count(for $k in xs:decimal(.) return ../l[c = 'S' and xs:decimal(p) = $k]/v)", "for $k in k/xs:decimal(.) return count(.//l[xs:decimal(p) = $k])",
   "for $k in k/xs:decimal(.) return l[xs:decimal(p) = $k][c = 'S']/@n/string(.)", "for $k in k/xs:decimal(.) return count(l[xs:decimal(p) = $k]/..)", "for $k in k/xs:decimal(.) return l[xs:decimal(p) = $k]/preceding-sibling::l/@n/string(.)",
   "g/sum(for $k in ../k/xs:decimal(.) return sum(l[c = 'S' and xs:decimal(p) = $k]/xs:decimal(v)))", "g/sum(for $k in ../k/string(.) return count(../g/l[p = $k]))",
+  // The same sum again and again: for all `k`, for those with one value, or for each place.
+  "k/sum(../l[c = 'S']/xs:decimal(v))", "k/sum(for $k in xs:decimal(.) return sum(../l[c = 'S'][xs:decimal(p) = $k]/xs:decimal(v)))", "for $k in k/xs:decimal(.) return sum(g/v/sum(../l[xs:decimal(p) = $k]/xs:decimal(v)))", "g/l/sum(../l[c = 'Z']/xs:decimal(v))", "k/sum(../l/xs:decimal(p))",
 ]
 /** The same from an element next to them: only this way does the fast engine sort them by what is looked for. */
 const FROM_BESIDE = SEARCHES.filter((e) => e.includes(" in k/")).map((e) => `k[1]/(${e.replace(" in k/", " in ../k/").replace(/(?<=[ (])l(?=[[/])/g, "../l").replace(".//l", "..//l")})`)
@@ -91,6 +93,8 @@ const LOOKUPS = [
   rows(["19", "7"]) + row(48, "<p>x</p>", "S") + wanted(["19", "7", "3"]),
   rows(["19", "7"]) + row(48, "<p>19</p><p>7</p>", "Z") + wanted(["19", "7", "3"]),
   rows(["19", "7"]) + row(48, "<p>19</p><v>x</v>") + wanted(["19", "7", "3"]),
+  rows(["19", "7"]) + row(48, "<p>19</p><p>7</p><p>19.0</p>") + row(49, "<p>7</p><p>19</p>") + wanted(["19", "7", "3"]),
+  rows(["19", "7"]) + row(48, "<p>19</p><p>x</p>") + wanted(["19", "7", "3"]),
   row(1, "<p>19</p>") + wanted(["19", "7"]),
   `<g>${rows(["19", "7"])}</g><g>${rows(["7", "3", "19"])}</g><g>${row(1, "<p>19</p>")}</g>` + wanted(["19", "7", "3"]),
 ]
