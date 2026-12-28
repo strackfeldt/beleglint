@@ -2,7 +2,9 @@
 import { createValidator, InputError, NoMatchingRuleSet, RuleSetNotFound, type RuleSet, type ValidateOptions } from "beleglint"
 import { createInvoice, InvoiceInputError, InvoiceRejectedError, type InvoiceInput, type Profile } from "beleglint/create"
 import { PdfDesignError } from "beleglint/pdf"
-import type { BadDesign, CheckError, CheckResult, CreateResult, Design, Draft, NoPdf, PreparedPdf, Rejected, Syntax, WrittenPdf } from "../shared/types.ts"
+import { readInvoice } from "beleglint/read"
+import { withoutInvisible } from "@beleglint/docs/src/components/viewer/untrusted.ts"
+import type { BadDesign, CheckError, CheckResult, CreateResult, Design, Draft, NoPdf, Opened, PreparedPdf, Rejected, Syntax, WrittenPdf } from "../shared/types.ts"
 import { badDesign, checkDesign, createPagesPreview } from "./pages-preview.ts"
 import { preparePdf, writePdf, type PageSource } from "./pdf.ts"
 
@@ -32,12 +34,20 @@ const create = async (draft: Draft, syntax: Syntax, profile: Profile = "xrechnun
   }
 }
 
+/** Whatever the rules say: people want to see a wrong invoice, too. */
+const read = (bytes: Uint8Array): Promise<Opened> =>
+  readInvoice(bytes).then(
+    (result) => ({ ok: true, result: withoutInvisible(result) }),
+    (e) => ({ ok: false, kind: e instanceof InputError ? "input" : "other", message: (e instanceof Error ? e.message : String(e)).slice(0, 500) }),
+  )
+
 const failed = (e: unknown) => ({ status: "failed" as const, message: e instanceof Error ? e.message : String(e) })
 
 const previewPages = createPagesPreview((draft) => create(draft, "cii"))
 
 export const work = {
   validate,
+  read,
   previewPages: (...args: Parameters<typeof previewPages>) => previewPages(...args).catch(failed),
   checkDesign: (design: Design) => checkDesign(design).catch(failed),
   create,

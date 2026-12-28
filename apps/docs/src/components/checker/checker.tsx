@@ -11,6 +11,7 @@ import samplesJson from "@/generated/samples.json"
 import { InvoiceSheet, type SampleName } from "./invoice-sheet"
 import { BatchResults } from "@/components/batch/batch"
 import { sourcesOf, type Source } from "@/components/batch/files"
+import { reasonOf } from "@/components/batch/text"
 import { useBatch } from "@/components/batch/use-batch"
 import { HandOverLink } from "@/components/hand-over-link"
 import { takeOver } from "@/lib/hand-over"
@@ -24,7 +25,8 @@ const samples = samplesJson as unknown as Samples
 
 interface Invoice {
   readonly name: string
-  readonly bytes: Uint8Array<ArrayBuffer>
+  /** Missing if the file could not be read. */
+  readonly bytes?: Uint8Array<ArrayBuffer>
 }
 interface Options {
   readonly ruleSet: string
@@ -51,6 +53,7 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
   const many = phase !== "idle"
   const busy = phase === "collecting" || phase === "running"
   const latest = useRef(0)
+  const bytes = invoice?.bytes
   const panel = useRef<HTMLDivElement>(null)
 
   const loadRuleSets = useCallback(() => {
@@ -58,7 +61,7 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
   }, [call])
   useEffect(loadRuleSets, [loadRuleSets])
 
-  const check = async (next: Invoice, { ruleSet, date }: Options) => {
+  const check = async (next: Required<Invoice>, { ruleSet, date }: Options) => {
     const run = ++latest.current
     setInvoice(next)
     setResult(undefined)
@@ -79,8 +82,12 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
     const run = ++latest.current
     batch.clear()
     show()
-    const bytes = new Uint8Array(await file.arrayBuffer())
-    if (run === latest.current) return check({ name: file.name, bytes }, options)
+    const buffer = await file.arrayBuffer().catch(() => undefined)
+    if (run !== latest.current) return
+    if (buffer) return check({ name: file.name, bytes: new Uint8Array(buffer) }, options)
+    // Moved, changed or deleted since it was chosen.
+    setInvoice({ name: file.name })
+    setResult({ error: reasonOf({ kind: "unreadable" }, locale) })
   }
   const reset = () => {
     latest.current++ // ignore a check that is still running
@@ -104,7 +111,7 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
   useEffect(() => take(takeOver("checker") ?? []), [])
   const change = (next: Options) => {
     setOptions(next)
-    if (invoice) void check(invoice, next)
+    if (invoice && bytes) void check({ name: invoice.name, bytes }, next)
   }
 
   return (
@@ -138,9 +145,11 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
                   <button type="button" className="button" onClick={reset}>
                     {t.reset}
                   </button>
-                  <HandOverLink to="viewer" file={() => new File([invoice.bytes], invoice.name)} locale={locale} className="button outline">
-                    {t.read}
-                  </HandOverLink>
+                  {bytes && (
+                    <HandOverLink to="viewer" file={() => new File([bytes], invoice.name)} locale={locale} className="button outline">
+                      {t.read}
+                    </HandOverLink>
+                  )}
                 </>
               ) : (
                 <div className="switch" role="group" aria-label={t.sample}>
@@ -171,7 +180,7 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
                   {result && "error" in result && <Verdict kind="invalid" title={t.failed} text={result.error} />}
                   {result && "report" in result && <Findings report={result.report} locale={locale} titles={titles} />}
                 </div>
-                {result && (
+                {result && bytes && (
                   <details className="how" open={"error" in result}>
                     <summary>{t.how}</summary>
                     {"report" in result && <Facts report={result.report} t={t} />}

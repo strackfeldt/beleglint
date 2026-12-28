@@ -1,7 +1,8 @@
 import { basename, dirname, extname, join } from "node:path"
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, shell } from "electron"
+import { webAddress } from "@beleglint/docs/src/components/viewer/untrusted.ts"
 import type { Locale } from "../shared/decimal.ts"
-import type { CheckResult, Design, Draft, FileResult, Format, LogoResult, PreparedPdf, SaveResult, ValidateOptions } from "../shared/types.ts"
+import type { CheckResult, Design, Draft, FileResult, Format, LogoResult, Opened, PreparedPdf, SaveResult, ValidateOptions } from "../shared/types.ts"
 import { createDesignStore } from "./design.ts"
 import { engine } from "./engine-client.ts"
 import { expand, readInvoice, readLogo, readPdf } from "./files.ts"
@@ -93,6 +94,27 @@ const check = async (path: string, options: ValidateOptions): Promise<CheckResul
   return engine.validate(bytes, options).catch((e: Error) => ({ ok: false, error: { kind: "other", message: e.message } }))
 }
 
+const read = async (path: string): Promise<Opened> => {
+  try {
+    return await engine.read(await readInvoice(path))
+  } catch (e) {
+    return { ok: false, kind: "other", message: (e as Error).message }
+  }
+}
+
+const linkTexts = {
+  en: { ask: "Open this address in your browser?", about: "It is from the invoice, so its sender chose it.", open: "Open", cancel: "Cancel" },
+  de: { ask: "Diese Adresse im Browser öffnen?", about: "Sie steht in der Rechnung, stammt also von deren Absender.", open: "Öffnen", cancel: "Abbrechen" },
+} satisfies Record<Locale, unknown>
+
+const openLink = async (text: string, locale: Locale) => {
+  const url = webAddress(text)
+  if (!window || !url) return
+  const t = linkTexts[locale]
+  const { response } = await dialog.showMessageBox(window, { type: "question", message: t.ask, detail: `${url.length > 500 ? `${url.slice(0, 500)}…` : url}\n\n${t.about}`, buttons: [t.cancel, t.open], defaultId: 0, cancelId: 0 })
+  if (response === 1) await shell.openExternal(url)
+}
+
 const failed = (e: Error) => ({ status: "failed" as const, message: e.message })
 
 const save = async (draft: Draft, format: Format, locale: Locale): Promise<SaveResult> => {
@@ -149,6 +171,7 @@ const handlers = {
   },
   expand,
   check,
+  read,
   ruleSets: engine.ruleSets,
   preview,
   save,
@@ -164,6 +187,9 @@ const handlers = {
   preparePdf,
   savePdf: (path: string, pdf: Uint8Array, locale: Locale): FileResult | Promise<FileResult> =>
     window ? saveAs(window, join(dirname(path), `${basename(path, extname(path))}-zugferd.pdf`), pdf, locale, [path]) : { status: "cancelled" },
+  saveFile: (name: string, content: string | Uint8Array, locale: Locale, sources: ReadonlyArray<string>): FileResult | Promise<FileResult> =>
+    window ? saveAs(window, join(app.getPath("documents"), basename(name)), content, locale, sources) : { status: "cancelled" },
+  openLink,
   showInFolder: (path: string) => shell.showItemInFolder(path),
   mcp: mcp.state,
   setMcpEnabled: mcp.setEnabled,

@@ -24,7 +24,16 @@ const SHOWN = 1000
 const DOUBTS = 8
 const REST = "viewer-rest"
 
-export function InvoiceView({ result, name, locale, heading }: { result: ReadResult; name: string; locale: Locale; heading?: Ref<HTMLHeadingElement> }) {
+interface Props {
+  readonly result: ReadResult
+  readonly name: string
+  readonly locale: Locale
+  readonly heading?: Ref<HTMLHeadingElement>
+  /** Saves an attached file; without it, the browser downloads the file. */
+  readonly onSave?: (name: string, content: Uint8Array) => void
+}
+
+export function InvoiceView({ result, name, locale, heading, onSave = save }: Props) {
   const t = text[locale]
   const f = formats(locale)
   const { document, invoice, totals, unmapped } = result
@@ -59,7 +68,7 @@ export function InvoiceView({ result, name, locale, heading }: { result: ReadRes
       <Lines result={result} words={words} />
       <Totals result={result} words={words} />
       <Notes notes={invoice.notes} words={words} />
-      <Attachments attachments={invoice.attachments} words={words} />
+      <Attachments attachments={invoice.attachments} words={words} onSave={onSave} />
       {document.otherFiles && (
         <Section title={t.otherFiles} hint={t.otherFilesHint}>
           <ul>
@@ -557,7 +566,7 @@ function Notes({ notes, words: { t } }: { notes: ReceivedInvoice["notes"]; words
   )
 }
 
-function Attachments({ attachments, words }: { attachments: ReadonlyArray<ReceivedAttachment> | undefined; words: Words }) {
+function Attachments({ attachments, words, onSave }: { attachments: ReadonlyArray<ReceivedAttachment> | undefined; words: Words; onSave: NonNullable<Props["onSave"]> }) {
   const { t, f } = words
   if (!attachments?.length) return null
   return (
@@ -581,7 +590,7 @@ function Attachments({ attachments, words }: { attachments: ReadonlyArray<Receiv
                   ))}
               </div>
               {content && (
-                <button type="button" className="button outline" aria-label={t.saveNamed(name)} onClick={() => save(name, content)}>
+                <button type="button" className="button outline" aria-label={t.saveNamed(name)} onClick={() => onSave(name, content)}>
                   {t.save}
                 </button>
               )}

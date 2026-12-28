@@ -79,7 +79,7 @@ export const ruleGroups = (list: ReadonlyArray<Rule>, locale: Locale) => {
 export const businessRules = rules.filter((r) => !isSyntaxRule(r))
 
 /** The fields of an invoice (BT-…, BG-…) that the messages of a rule name. */
-const ruleTerms = (r: Rule) => new Set(r.messages.join(" ").match(/\bB[TG]-\d+/g))
+const ruleTerms = (r: Rule) => new Set(r.messages.join(" ").match(/\bB[TG]-(?:[A-Z]+-)*\d+/g))
 const termsById = new Map(businessRules.map((r) => [r.id, ruleTerms(r)]))
 const termCounts = new Map<string, number>()
 for (const terms of termsById.values()) for (const t of terms) termCounts.set(t, (termCounts.get(t) ?? 0) + 1)

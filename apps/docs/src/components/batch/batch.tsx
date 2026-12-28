@@ -3,15 +3,15 @@
 // The results of many invoices, in the panel of the checker. Reports and texts are those of a single one.
 import { memo, useEffect, useMemo, useRef, useState } from "react"
 import { Choose, FILE_INPUT } from "@/components/checker/choose"
-import { bySeverity } from "@/components/checker/severity"
 import { NotInForceNote, ProfileNote, ProfileNoteText } from "@/components/checker/profile-note"
-import { countsOf, Facts, FindingList, textOf, verdictOf, type Titles } from "@/components/checker/report"
+import { countsOf, Facts, FindingList, verdictOf, type Titles } from "@/components/checker/report"
 import { text as checkerText } from "@/components/checker/text"
 import { accountingProfileOf, accountingText } from "@/lib/accounting-profiles"
 import type { Locale } from "@/lib/i18n"
 import type { Outcome } from "./check-file"
-import { download, toCsv } from "./csv"
+import { download } from "./csv"
 import type { Source } from "./files"
+import { csvName, hiddenOf, resultsCsv } from "./results-csv"
 import { reasonOf, text, type Status } from "./text"
 import type { Batch, BatchControls } from "./use-batch"
 import "./batch.css"
@@ -22,36 +22,15 @@ const PAGE = 100
 
 const statusOf = (outcome: Outcome): Status => ("report" in outcome ? verdictOf(outcome.report) : "failed")
 
-/** Findings that the worker has left out, see `maxFindings`. */
-const hiddenOf = ({ report }: Extract<Outcome, { report: unknown }>) => report.counts.error + report.counts.warning + report.counts.information - report.findings.length
-
-export const csvOf = ({ files, outcomes }: Pick<Batch, "files" | "outcomes">, locale: Locale, titles: Titles) => {
-  const t = text[locale]
-  const rows = files.map(({ path }, i) => {
-    const outcome = outcomes[i]
-    if (!outcome) return [path, t.waiting, "", "", "", "", "", "", ""]
-    const status = t.statuses[statusOf(outcome)]
-    if ("error" in outcome) return [path, status, "", "", "", reasonOf(outcome.error, locale), "", "", ""]
-    const { report } = outcome
-    const { error, warning, information } = report.counts
-    // A rule often fires on many lines of an invoice; once is enough here.
-    const findings = new Set(report.findings.toSorted(bySeverity).map((f) => `${f.ruleId}: ${titles[f.ruleId] ?? textOf(f).trim()}`))
-    const hidden = hiddenOf(outcome)
-    const profile = accountingProfileOf(report)
-    return [
-      path,
-      status,
-      error,
-      warning,
-      information,
-      [...findings, ...(hidden > 0 ? [t.hiddenShort(hidden)] : [])].join("; "),
-      report.ruleSet ? `${report.ruleSet.id}@${report.ruleSet.version}` : "",
-      report.document.specificationId?.trim() ?? "",
-      profile ? accountingText[locale].one(profile) : "",
-    ]
-  })
-  return toCsv([t.columns, ...rows], t.separator)
-}
+export const csvOf = ({ files, outcomes }: Pick<Batch, "files" | "outcomes">, locale: Locale, titles: Titles) =>
+  resultsCsv(
+    files.map(({ path }, i) => {
+      const outcome = outcomes[i]
+      return { path, result: outcome && ("error" in outcome ? { failure: reasonOf(outcome.error, locale) } : outcome) }
+    }),
+    locale,
+    (id) => titles[id],
+  )
 
 interface Props {
   readonly controls: BatchControls
@@ -158,7 +137,7 @@ export function BatchResults({ controls: { batch, resume, cancel }, locale, titl
                       {t.resume}
                     </button>
                   )}
-                  <button type="button" className="button primary" onClick={() => download(`${t.file}-${new Date().toLocaleDateString("sv")}.csv`, csvOf(batch, locale, titles))}>
+                  <button type="button" className="button primary" onClick={() => download(csvName(locale), csvOf(batch, locale, titles))}>
                     {t.csv}
                   </button>
                 </>
@@ -230,7 +209,7 @@ export const Row = memo(function Row({ path, outcome, locale, titles }: { path: 
                 <ProfileNote report={outcome.report} locale={locale} />
                 <NotInForceNote report={outcome.report} locale={locale} />
                 <FindingList report={outcome.report} locale={locale} titles={titles} />
-                {hiddenOf(outcome) > 0 && <p className="note muted">{t.hidden(hiddenOf(outcome))}</p>}
+                {hiddenOf(outcome.report) > 0 && <p className="note muted">{t.hidden(hiddenOf(outcome.report))}</p>}
                 <div className="how">
                   <Facts report={outcome.report} t={c} />
                 </div>

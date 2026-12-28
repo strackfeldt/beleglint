@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { CircleAlertIcon, CircleCheckIcon, CircleXIcon, FileInputIcon, FileOutputIcon, InfoIcon, PlusIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from "lucide-react"
+import { CircleAlertIcon, CircleCheckIcon, CircleXIcon, DownloadIcon, FileInputIcon, FileOutputIcon, InfoIcon, PlusIcon, PrinterIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
+import { csvName, resultsCsv } from "@beleglint/docs/src/components/batch/results-csv.ts"
 import { accountingProfileOf, accountingText } from "@beleglint/docs/src/lib/accounting-profiles.ts"
 import { notInForceText } from "@beleglint/docs/src/lib/rules-in-force.ts"
 import type { CheckResult, PreparedPdf, Report, RuleSet } from "../shared/types"
@@ -10,6 +11,8 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner"
+import { InvoicePanel } from "./invoice-panel"
+import { fromCommonFolder } from "./lib/paths"
 import { ruleTitle, useText } from "./lib/text"
 import { PdfPanel } from "./pdf-panel"
 
@@ -23,6 +26,7 @@ interface Item {
   /** Missing while it is being checked. */
   readonly result?: CheckResult
 }
+type View = "result" | "invoice"
 type Verdict = "valid" | "invalid" | "incomplete" | "failed"
 
 const NO_OPTIONS: Options = { ruleSet: "", date: "" }
@@ -45,9 +49,11 @@ function StatusIcon({ result, className = "size-4" }: { result: CheckResult | un
 }
 
 export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
-  const { t } = useText()
+  const { t, locale } = useText()
   const [items, setItems] = useState<ReadonlyArray<Item>>([])
   const [selected, setSelected] = useState<string>()
+  /** Stays the same from file to file. */
+  const [view, setView] = useState<View>("result")
   const [ruleSets, setRuleSets] = useState<ReadonlyArray<RuleSet>>([])
   /** The latest request for each file; answers to earlier ones are out of date. */
   const requests = useRef(new Map<string, Options>())
@@ -93,6 +99,16 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
     setItems((all) => all.filter((i) => !paths.includes(i.path)))
   }
 
+  const saveCsv = async () => {
+    const all = items.map((i) => i.path)
+    const names = fromCommonFolder(all)
+    const files = items.map(({ result }, i) => ({ path: names[i]!, result: result && (result.ok ? { report: result.report } : { failure: t.error(result.error) }) }))
+    const csv = resultsCsv(files, locale, (id) => ruleTitle(id, locale))
+    const saved = await window.api.saveFile(csvName(locale), csv, locale, all).catch((e: Error) => ({ status: "failed" as const, message: e.message }))
+    if (saved.status === "saved") toast.success(t.check.saved)
+    if (saved.status === "failed") toast.error(t.check.unsaved, { description: saved.message })
+  }
+
   if (!items.length)
     return (
       <div className="flex h-full flex-col items-center gap-6 p-8">
@@ -117,7 +133,10 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
     <div className="flex h-full">
       <aside className="flex w-60 shrink-0 flex-col border-r">
         <div className="flex min-h-11 items-center justify-between gap-2 border-b pr-2 pl-4">
-          <span className="text-muted-foreground">{t.check.files(items.length)}</span>
+          <span className="mr-auto text-muted-foreground">{t.check.files(items.length)}</span>
+          <Button variant="ghost" size="sm" title={t.check.csv} aria-label={t.check.csv} disabled={items.some((i) => !i.result)} onClick={() => void saveCsv()}>
+            <DownloadIcon /> CSV
+          </Button>
           <Button variant="ghost" size="sm" onClick={() => remove(items.map((i) => i.path))}>
             {t.check.clear}
           </Button>
@@ -144,13 +163,13 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
         </ul>
       </aside>
       <section key={current.path} className="flex min-w-0 flex-1 flex-col">
-        <Detail item={current} ruleSets={ruleSets} onCheck={(options) => start([current.path], options)} onAdd={() => void pick()} />
+        <Detail item={current} view={view} onView={setView} ruleSets={ruleSets} onCheck={(options) => start([current.path], options)} onAdd={() => void pick()} />
       </section>
     </div>
   )
 }
 
-function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: ReadonlyArray<RuleSet>; onCheck: (options: Options) => void; onAdd: () => void }) {
+function Detail({ item, view, onView, ruleSets, onCheck, onAdd }: { item: Item; view: View; onView: (view: View) => void; ruleSets: ReadonlyArray<RuleSet>; onCheck: (options: Options) => void; onAdd: () => void }) {
   const { t, locale } = useText()
   const { path, options, result } = item
   const c = t.check
@@ -159,6 +178,7 @@ function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: Read
   // Belongs to one check and one language. After another one, or for another file, a late answer is out of date.
   const [pdf, setPdf] = useState<{ readonly of: CheckResult; readonly language: string; readonly prepared?: PreparedPdf }>()
   const shown = pdf?.of === result && pdf?.language === locale ? pdf : undefined
+  const [isInvoiceShown, setInvoiceShown] = useState(false)
   const pdfButton = useRef<HTMLButtonElement>(null)
   // A PDF looks fine whatever is wrong. One with an invoice inside already has the pages of the seller.
   const canBePdf = result?.ok && verdictOf(result) === "valid" && result.report.document.source === "xml"
@@ -172,7 +192,7 @@ function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: Read
 
   let title = c.busy
   let summary = ""
-  if (result && !result.ok) [title, summary] = [c.failed, t.error(result.error)]
+  if (result && !result.ok) [title, summary] = [c.failed, `${t.error(result.error)}${result.error.kind === "NoMatchingRuleSet" ? ` ${t.chooseRuleSet}` : ""}`]
   if (result?.ok) {
     const { counts, complete } = result.report
     title = c.verdicts[verdictOf(result) as "valid"]
@@ -186,19 +206,39 @@ function Detail({ item, ruleSets, onCheck, onAdd }: { item: Item; ruleSets: Read
         <span className="min-w-0 flex-1 truncate text-muted-foreground" title={path}>
           {fileName(path)}
         </span>
-        {canBePdf && (
+        <div role="group" aria-label={c.views} className="flex gap-0.5">
+          {(["result", "invoice"] as const).map((v) => (
+            <Button key={v} variant="ghost" size="sm" aria-pressed={v === view} className="text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground" onClick={() => onView(v)}>
+              {v === "result" && <StatusIcon result={result} />} {c[v]}
+            </Button>
+          ))}
+        </div>
+        {view === "result" && canBePdf && (
           <Button ref={pdfButton} variant="ghost" size="sm" aria-disabled={!!shown} className="aria-disabled:opacity-50" onClick={() => void createPdf()}>
             {shown && !shown.prepared ? <Spinner /> : <FileOutputIcon />} {shown && !shown.prepared ? t.pdf.working : t.pdf.start}
           </Button>
         )}
-        <Button variant="ghost" size="sm" disabled={!result} onClick={() => onCheck(options)}>
-          <RefreshCwIcon /> {c.again}
-        </Button>
+        {view === "result" ? (
+          <Button variant="ghost" size="sm" title={c.again} disabled={!result} onClick={() => onCheck(options)}>
+            {/* German labels do not all fit into the smallest window. */}
+            <RefreshCwIcon /> <span className="max-[1040px]:sr-only">{c.again}</span>
+          </Button>
+        ) : (
+          <Button variant="ghost" size="sm" disabled={!isInvoiceShown} onClick={() => window.print()}>
+            <PrinterIcon /> {c.print}
+          </Button>
+        )}
         <Button size="sm" onClick={onAdd}>
           <PlusIcon /> {c.add}
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {view === "invoice" && (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <InvoicePanel path={path} name={fileName(path)} check={options} onShown={setInvoiceShown} />
+        </div>
+      )}
+      {/* Kept while the invoice is shown, with the PDF that may be in it. */}
+      <div hidden={view !== "result"} className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8">
           <div className="flex flex-col gap-6" aria-live="polite">
             <div className="flex items-start gap-3">
