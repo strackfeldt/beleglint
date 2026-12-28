@@ -33,6 +33,8 @@ interface Options {
   readonly ruleSet: string
   readonly date: string
 }
+/** The invoice decides. */
+const AUTOMATIC: Options = { ruleSet: "", date: "" }
 type Result = { readonly report: Report } | { readonly error: string }
 
 /** `sampleTitles`: titles of the rules in the sample, which are on the page from the start. */
@@ -40,7 +42,10 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
   const t = text[locale]
   const call = useValidator()
   const [ruleSets, setRuleSets] = useState<ReadonlyArray<RuleSet>>([])
-  const [options, setOptions] = useState<Options>({ ruleSet: "", date: "" })
+  const [options, setOptions] = useState(AUTOMATIC)
+  /** How many files were opened. A new number empties the date field, which keeps a half-typed date otherwise. */
+  const [opened, setOpened] = useState(0)
+  const [isHowOpen, setHowOpen] = useState(false)
   const [invoice, setInvoice] = useState<Invoice>()
   const [result, setResult] = useState<Result>()
   const [dragging, setDragging] = useState(false)
@@ -70,6 +75,7 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
     if (run !== latest.current) return // another file was chosen in the meantime
     // They could not be loaded when the page was opened, but have been for this check.
     if (!ruleSets.length && (r.ok || r.error.kind === "NoMatchingRuleSet")) loadRuleSets()
+    if (!r.ok) setHowOpen(true) // choosing other rules may help
     setResult(r.ok && "report" in r ? { report: r.report } : { error: t.error(r.ok ? { kind: "other", message: "Unexpected answer" } : r.error) })
   }
   const show = () => {
@@ -83,9 +89,13 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
     const run = ++latest.current
     batch.clear()
     show()
+    // Rules chosen for one invoice may find nothing wrong in another, so they do not stay.
+    setOptions(AUTOMATIC)
+    setHowOpen(false)
+    setOpened((n) => n + 1)
     const buffer = await file.arrayBuffer().catch(() => undefined)
     if (run !== latest.current) return
-    if (buffer) return check({ name: file.name, bytes: new Uint8Array(buffer) }, options)
+    if (buffer) return check({ name: file.name, bytes: new Uint8Array(buffer) }, AUTOMATIC)
     // Moved, changed or deleted since it was chosen.
     setInvoice({ name: file.name })
     setResult({ error: reasonOf({ kind: "unreadable" }, locale) })
@@ -94,7 +104,8 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
     latest.current++ // ignore a check that is still running
     setInvoice(undefined)
     setResult(undefined)
-    setOptions({ ruleSet: "", date: "" })
+    setOptions(AUTOMATIC)
+    setHowOpen(false)
   }
   const take = (sources: ReadonlyArray<Source>) => {
     const [first] = sources
@@ -181,11 +192,12 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
                   {result && "error" in result && <Verdict kind="invalid" title={t.failed} text={result.error} />}
                   {result && "report" in result && <Findings report={result.report} locale={locale} titles={titles} />}
                 </div>
-                {result && bytes && (
-                  <details className="how" open={"error" in result}>
+                {/* Also there during a check: changing the rules starts one, and the keyboard must stay where it is. */}
+                {bytes && (
+                  <details className="how" open={isHowOpen} onToggle={(e) => setHowOpen(e.currentTarget.open)}>
                     <summary>{t.how}</summary>
-                    {"report" in result && <Facts report={result.report} t={t} />}
-                    <RuleChoice t={t} ruleSets={ruleSets} options={options} onChange={change} />
+                    {result && "report" in result && <Facts report={result.report} t={t} />}
+                    <RuleChoice key={opened} t={t} ruleSets={ruleSets} options={options} onChange={change} />
                   </details>
                 )}
               </div>

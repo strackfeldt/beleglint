@@ -7,6 +7,7 @@
     "build": "pnpm run generate && next build && node scripts/check-build.ts",
     "start": "next start",
     "typecheck": "pnpm run generate && next typegen && tsc --noEmit",
+    "test:browser": "node scripts/test-browser.mjs",
     "test": "node --conditions=source scripts/generate-rules.ts && node --conditions=source scripts/check-examples.ts && node scripts/check-csv.ts && node scripts/check-operator.ts && node --conditions=source scripts/check-checker.ts && node --conditions=source scripts/check-viewer.ts && node --conditions=source scripts/check-payment.ts && node --conditions=source scripts/check-convert.ts && node --conditions=source scripts/check-profiles.ts"
   },
   "dependencies": {
@@ -28,6 +29,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "esbuild": "0.28.2",
+    "playwright-core": "1.66.1",
     "postcss": "^8.5.34",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2"
