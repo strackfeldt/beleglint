@@ -32,7 +32,7 @@ const described = {
     ...info,
     version: core.version,
     description: [
-      "Check e-invoices (XRechnung, ZUGFeRD, Factur-X, EN 16931) with the official rules. Free and without an account. Files are processed in memory and neither stored nor logged. New properties may be added to answers; ignore those you do not know.",
+      "Check e-invoices (XRechnung, ZUGFeRD, Factur-X, EN 16931) with the official rules. Free and without an account. Files are processed in memory and neither stored nor logged: https://beleglint.com/privacy. New properties may be added to answers; ignore those you do not know.",
       `At most ${PER_MINUTE} requests a minute for each client, and ${MAX_BODY / 1024 / 1024} MB for each file. For more, or if invoices must not leave your systems, run the same API yourself: https://beleglint.com/docs/server`,
     ].join("\n\n"),
   },

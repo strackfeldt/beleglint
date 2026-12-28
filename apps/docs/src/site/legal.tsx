@@ -18,6 +18,9 @@
 // - update check of the desktop app: apps/desktop/src/main/updates.ts. The random number comes from
 //   getOrCreateStagingUserId() in electron-updater; it is created, but not sent.
 // - access for AI programs in the desktop app: apps/desktop/src/main/mcp-tools.ts, mcp-http.ts
+// - API: apps/api, which stores and logs nothing itself (observability in wrangler.jsonc is off, and scripts/test.ts checks its answers).
+//   Cloudflare shows the operator single requests with their IP addresses for up to 31 days on the Free and Pro plans:
+//   https://developers.cloudflare.com/waf/analytics/security-analytics/#data-retention-and-query-window
 // - e-mail: Cloudflare Email Routing forwards the address in lib/operator.ts
 // - data the desktop app keeps: useStored() in apps/desktop/src/renderer, mcp.json and design.json in apps/desktop/src/main/index.ts
 import type { Metadata } from "next"
@@ -37,8 +40,8 @@ const meta: Record<LegalPath, Localized<{ title: string; description: string }>>
     de: { title: "Impressum", description: `Wer die Website ${appName} betreibt und wie du Kontakt aufnimmst.` },
   },
   "/privacy": {
-    en: { title: "Privacy policy", description: `Which data the ${appName} website and desktop app process. Invoices are read and checked on your device and not uploaded.` },
-    de: { title: "Datenschutzerklärung", description: `Welche Daten die Website und die Desktop-App von ${appName} verarbeiten. Rechnungen werden auf deinem Gerät gelesen und geprüft und nicht hochgeladen.` },
+    en: { title: "Privacy policy", description: `Which data the ${appName} website, desktop app and API process. The website and the app check invoices on your device and do not upload them.` },
+    de: { title: "Datenschutzerklärung", description: `Welche Daten die Website, die Desktop-App und die API von ${appName} verarbeiten. Website und App prüfen Rechnungen auf deinem Gerät und laden sie nicht hoch.` },
   },
 }
 
@@ -127,6 +130,8 @@ export function LegalNotice({ locale }: { locale: Locale }) {
 const vercel = "Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, USA"
 const vercelPrivacy = "https://vercel.com/legal/privacy-policy"
 const analyticsPrivacy = "https://vercel.com/docs/analytics/privacy-policy"
+const cloudflare = "Cloudflare, Inc., 101 Townsend St, San Francisco, CA 94107, USA"
+const cloudflarePrivacy = "https://www.cloudflare.com/privacypolicy/"
 const githubPrivacy = "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement"
 
 export function Privacy({ locale }: { locale: Locale }) {
@@ -144,6 +149,9 @@ function PrivacyEn() {
     <>
       <p>
         <strong>Your invoices stay on your computer.</strong> This website checks them in your browser and does not upload them. It has no accounts and sets no cookies. What is processed when you visit it is described here.
+      </p>
+      <p>
+        <strong>The API is different:</strong> it is for programs, and an invoice that a program sends to it is checked on a server. The website and the desktop app do not use it. See “The API”.
       </p>
 
       <h2>Who is responsible</h2>
@@ -212,7 +220,7 @@ function PrivacyEn() {
 
       <h2>Transfer to the USA</h2>
       <p>
-        Vercel is based in the USA and may process the data there. Vercel is certified under the EU-U.S. Data Privacy Framework, for which the European Commission has found the level of data protection to be adequate (Art. 45 GDPR).
+        Vercel is based in the USA and may process the data there. Vercel is certified under the EU-U.S. Data Privacy Framework, for which the European Commission has found the level of data protection to be adequate (Art. 45 GDPR). The same applies to Cloudflare, which runs the API and forwards our e-mail.
       </p>
 
       <h2>What is kept in your browser</h2>
@@ -259,8 +267,29 @@ function PrivacyEn() {
         website data in your browser does not change that.
       </p>
 
+      <h2>The API</h2>
+      <p>
+        Programs can send invoices to <code>api.beleglint.com</code> to have them checked. Unlike on the website, the file then leaves your computer.
+      </p>
+      <p>
+        <strong>The invoice:</strong> it is checked in the memory of a server, and the result is sent back. We do not store the file or the result, do not write them to a log and do not use them for anything else. An invoice can contain personal data, for example names, addresses and bank details, also of other people. Only send it if
+        you are allowed to. We do not offer a data processing agreement (Art. 28 GDPR) for the API. If you need one, or if invoices must not leave your systems, use the website, the desktop app or a <a href={localize("en", "/docs/server")}>server of your own</a>, which all check without us.
+      </p>
+      <p>
+        <strong>The request:</strong> the API runs on the servers of {cloudflare}, usually at a location near you, which can be outside the EU. Cloudflare receives your IP address, the time, the address with its parameters, the size of the request and technical details such as the name of the program. It uses the IP address to
+        deliver the answer, to fend off attacks and to count the requests of the last minute for our limit. We can look at single requests with this data, but without the invoice, for 31 days at most. For data that Cloudflare processes for its own purposes, it states no fixed period, only that it keeps data as long as
+        the purpose or the law requires.
+      </p>
+      <p>
+        The legal basis is Art. 6(1)(f) GDPR. The legitimate interests are to do the check that was asked for, and an API that works and is protected from misuse. More in{" "}
+        <a href={cloudflarePrivacy} rel="noreferrer">
+          Cloudflare’s privacy policy
+        </a>
+        .
+      </p>
+
       <h2>When you contact us</h2>
-      <p>If you contact us, we use your contact details and your message to answer you, and delete both when they are no longer needed. E-mails to our address are forwarded to our mailbox by Cloudflare, Inc., 101 Townsend St, San Francisco, CA 94107, USA, which is certified under the EU-U.S. Data Privacy Framework. The legal basis is Art. 6(1)(f) GDPR, or Art. 6(1)(b) GDPR if it is about a contract.</p>
+      <p>If you contact us, we use your contact details and your message to answer you, and delete both when they are no longer needed. E-mails to our address are forwarded to our mailbox by {cloudflare}, which is certified under the EU-U.S. Data Privacy Framework. The legal basis is Art. 6(1)(f) GDPR, or Art. 6(1)(b) GDPR if it is about a contract.</p>
 
       <h2>Your rights</h2>
       <p>If we process data about you, you have these rights under the GDPR:</p>
@@ -289,6 +318,9 @@ function PrivacyDe() {
     <>
       <p>
         <strong>Deine Rechnungen bleiben auf deinem Computer.</strong> Diese Website prüft sie in deinem Browser und lädt sie nicht hoch. Es gibt keine Benutzerkonten und keine Cookies. Was bei deinem Besuch verarbeitet wird, steht hier.
+      </p>
+      <p>
+        <strong>Anders ist es bei der API:</strong> Sie ist für Programme gedacht, und eine Rechnung, die ein Programm an sie sendet, wird auf einem Server geprüft. Die Website und die Desktop-App benutzen sie nicht. Siehe „Die API“.
       </p>
 
       <h2>Wer verantwortlich ist</h2>
@@ -357,7 +389,7 @@ function PrivacyDe() {
 
       <h2>Übermittlung in die USA</h2>
       <p>
-        Vercel hat seinen Sitz in den USA und kann die Daten dort verarbeiten. Vercel ist nach dem EU-U.S. Data Privacy Framework zertifiziert, für das die Europäische Kommission ein angemessenes Datenschutzniveau festgestellt hat (Art. 45 DSGVO).
+        Vercel hat seinen Sitz in den USA und kann die Daten dort verarbeiten. Vercel ist nach dem EU-U.S. Data Privacy Framework zertifiziert, für das die Europäische Kommission ein angemessenes Datenschutzniveau festgestellt hat (Art. 45 DSGVO). Dasselbe gilt für Cloudflare, wo die API läuft und unsere E-Mails weitergeleitet werden.
       </p>
 
       <h2>Was in deinem Browser gespeichert wird</h2>
@@ -405,9 +437,30 @@ function PrivacyDe() {
         Dateien bleiben dort, wo du sie abgelegt hast. Wenn du die Websitedaten in deinem Browser löschst, ändert das daran nichts.
       </p>
 
+      <h2>Die API</h2>
+      <p>
+        Programme können Rechnungen zum Prüfen an <code>api.beleglint.com</code> senden. Anders als auf der Website verlässt die Datei dabei deinen Computer.
+      </p>
+      <p>
+        <strong>Die Rechnung:</strong> Sie wird im Arbeitsspeicher eines Servers geprüft, und das Ergebnis wird zurückgesendet. Wir speichern weder die Datei noch das Ergebnis, schreiben sie in kein Protokoll und verwenden sie für nichts anderes. Eine Rechnung kann personenbezogene Daten enthalten, zum Beispiel Namen, Adressen und Bankverbindungen, auch von
+        anderen. Sende sie nur, wenn du das darfst. Einen Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO) bieten wir für die API nicht an. Wenn du einen brauchst oder Rechnungen deine Systeme nicht verlassen dürfen, nimm die Website, die Desktop-App oder einen <a href={localize("de", "/docs/server")}>eigenen Server</a>. Sie alle prüfen ohne uns.
+      </p>
+      <p>
+        <strong>Die Anfrage:</strong> Die API läuft auf Servern von {cloudflare}, meist an einem Standort in deiner Nähe, der auch außerhalb der EU liegen kann. Cloudflare erhält deine IP-Adresse, den Zeitpunkt, die aufgerufene Adresse mit ihren Parametern, die Größe der Anfrage und technische Angaben wie den Namen des Programms. Die IP-Adresse wird gebraucht, um die
+        Antwort zuzustellen, Angriffe abzuwehren und für unsere Obergrenze die Anfragen der letzten Minute zu zählen. Wir können einzelne Anfragen mit diesen Angaben, aber ohne die Rechnung, höchstens 31 Tage lang einsehen. Für Daten, die Cloudflare für eigene Zwecke verarbeitet, nennt Cloudflare keine feste Frist, sondern nur, dass sie so
+        lange aufbewahrt werden, wie es der Zweck oder das Gesetz verlangt.
+      </p>
+      <p>
+        Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Die berechtigten Interessen sind, die gewünschte Prüfung auszuführen, und eine API, die funktioniert und vor Missbrauch geschützt ist. Mehr dazu in der{" "}
+        <a href={cloudflarePrivacy} rel="noreferrer">
+          Datenschutzerklärung von Cloudflare
+        </a>{" "}
+        (auf Englisch).
+      </p>
+
       <h2>Wenn du Kontakt aufnimmst</h2>
       <p>
-        Wenn du Kontakt mit uns aufnimmst, verwenden wir deine Kontaktdaten und deine Nachricht, um zu antworten, und löschen beides, wenn wir es nicht mehr brauchen. E-Mails an unsere Adresse leitet Cloudflare, Inc., 101 Townsend St, San Francisco, CA 94107, USA, an unser Postfach weiter. Cloudflare ist nach dem EU-U.S. Data Privacy Framework zertifiziert. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO oder, wenn es um einen Vertrag geht, Art. 6 Abs. 1 lit. b DSGVO.
+        Wenn du Kontakt mit uns aufnimmst, verwenden wir deine Kontaktdaten und deine Nachricht, um zu antworten, und löschen beides, wenn wir es nicht mehr brauchen. E-Mails an unsere Adresse leitet {cloudflare}, an unser Postfach weiter. Cloudflare ist nach dem EU-U.S. Data Privacy Framework zertifiziert. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO oder, wenn es um einen Vertrag geht, Art. 6 Abs. 1 lit. b DSGVO.
       </p>
 
       <h2>Deine Rechte</h2>
