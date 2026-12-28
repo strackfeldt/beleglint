@@ -59,19 +59,42 @@ const groups: Array<readonly [title: Localized, pattern: RegExp]> = [
 const other: Localized = { en: "Other", de: "Sonstige" }
 
 const order = ["Required information", "Totals and conditions", "XRechnung"]
+const groupTitle = (r: Rule) => groups.find(([, p]) => p.test(r.id))?.[0] ?? other
+const groupId = (title: Localized) => title.en.toLowerCase().replace(/[^a-z]+/g, "-")
+/** The group of a rule in the reference. `id` is its anchor there. */
+export const ruleGroup = (r: Rule, locale: Locale) => ({ id: groupId(groupTitle(r)), title: groupTitle(r)[locale] })
+
 export const ruleGroups = (list: ReadonlyArray<Rule>, locale: Locale) => {
   const map = new Map<Localized, Rule[]>()
   for (const r of list) {
-    const title = groups.find(([, p]) => p.test(r.id))?.[0] ?? other
+    const title = groupTitle(r)
     map.set(title, [...(map.get(title) ?? []), r])
   }
   const rank = (t: Localized) => (order.includes(t.en) ? order.indexOf(t.en) : order.length)
   return [...map]
     .sort(([a], [b]) => rank(a) - rank(b) || a[locale].localeCompare(b[locale], locale))
-    .map(([title, rules]) => ({ id: title.en.toLowerCase().replace(/[^a-z]+/g, "-"), title: title[locale], rules }))
+    .map(([title, rules]) => ({ id: groupId(title), title: title[locale], rules }))
 }
 
 export const businessRules = rules.filter((r) => !isSyntaxRule(r))
+
+/** The fields of an invoice (BT-…, BG-…) that the messages of a rule name. */
+const ruleTerms = (r: Rule) => new Set(r.messages.join(" ").match(/\bB[TG]-(?:[A-Z]+-)*\d+/g))
+const termsById = new Map(businessRules.map((r) => [r.id, ruleTerms(r)]))
+const termCounts = new Map<string, number>()
+for (const terms of termsById.values()) for (const t of terms) termCounts.set(t, (termCounts.get(t) ?? 0) + 1)
+
+/** Up to five business rules about the same fields. A field that few rules name counts more. */
+export const relatedRules = (rule: Rule): Rule[] => {
+  const terms = [...ruleTerms(rule)]
+  return businessRules
+    .filter((r) => r.id !== rule.id)
+    .map((r) => ({ r, score: terms.reduce((sum, t) => sum + (termsById.get(r.id)!.has(t) ? 1 / termCounts.get(t)! : 0), 0) }))
+    .filter(({ score }) => score >= 0.1)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5)
+    .map(({ r }) => r)
+}
 
 /** The texts that the rule pages and their Markdown versions share. */
 export const rulesText = {
@@ -83,6 +106,9 @@ export const rulesText = {
     right: "Right",
     severity: "Severity",
     severities: { error: "error", warning: "warning", information: "information" },
+    reading: "How to read a finding",
+    readingUrl: "/docs/report#findings",
+    related: "Related rules",
     implementation: "Implementation",
     syntaxes: { "ubl-invoice": "UBL invoice", "ubl-creditnote": "UBL credit note", cii: "CII" },
     and: " and ",
@@ -99,6 +125,9 @@ export const rulesText = {
     right: "Richtig",
     severity: "Schweregrad",
     severities: { error: "Fehler", warning: "Warnung", information: "Hinweis" },
+    reading: "So liest du einen Befund",
+    readingUrl: "/docs/report#befunde",
+    related: "Verwandte Regeln",
     implementation: "Umsetzung",
     syntaxes: { "ubl-invoice": "UBL-Rechnung", "ubl-creditnote": "UBL-Gutschrift", cii: "CII" },
     and: " und ",
@@ -133,6 +162,7 @@ export const dedent = (text: string) => {
 export const ruleMarkdown = (rule: Rule, locale: Locale) => {
   const t = rulesText[locale]
   const fix = ruleFixes[rule.id]
+  const related = relatedRules(rule)
   const code = (lang: string, text: string) => `\`\`\`${lang}\n${text}\n\`\`\``
   return [
     `# ${ruleTitle(rule, locale)}`,
@@ -140,6 +170,8 @@ export const ruleMarkdown = (rule: Rule, locale: Locale) => {
     ...(fix ? [`## ${t.fix}`, fix.why[locale], `${t.wrong}:`, code("xml", dedent(fix.wrong)), `${t.right}:`, code("xml", dedent(fix.right))] : []),
     `## ${t.severity}`,
     rule.severities.map((s) => `- ${t.severities[s.severity]}: ${shortRuleSets(s.ruleSets, rule.severities.map((x) => x.ruleSets)).join(", ")}`).join("\n"),
+    `[${t.reading}](${localize(locale, t.readingUrl.replace("#", ".md#"))})`,
+    ...(related.length ? [`## ${t.related}`, related.map((r) => `- [${ruleTitle(r, locale)}](${localize(locale, `/rules/${r.id}`)}.md)`).join("\n")] : []),
     `## ${t.implementation}`,
     ...rule.implementations.flatMap((i) => [
       `### ${implementationTitle(i, locale)}`,

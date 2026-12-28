@@ -1,8 +1,7 @@
 import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
-import { calculateTotals, type CoreInvoiceInput, createInvoice, formatPath, InvoiceInputError, type InvoiceInput, type InvoiceIssue, InvoiceRejectedError, type Profile } from "../src/create.ts"
+import { calculateTotals, type CoreInvoiceInput, createInvoice, CREDIT_NOTE_CODES, formatPath, INVOICE_CODES, InvoiceInputError, type InvoiceInput, type InvoiceIssue, InvoiceRejectedError, type PeppolInvoiceInput, type Profile } from "../src/create.ts"
 import { defaultRuleSource } from "#default-rules"
-import { CREDIT_NOTE_CODES, INVOICE_CODES } from "../src/create/codes.ts"
 import { checkInput, Issues } from "../src/create/check.ts"
 import { toCii } from "../src/create/cii.ts"
 import { profileOf } from "../src/create/profiles.ts"
@@ -11,9 +10,12 @@ import { calculate } from "../src/create/totals.ts"
 import { serialise } from "../src/create/tree.ts"
 import { toUbl } from "../src/create/ubl.ts"
 import * as Beleglint from "../src/effect.ts"
-import { validate } from "../src/index.ts"
+import { createValidator, NoMatchingRuleSet, validate } from "../src/index.ts"
+import { peppolRules } from "../src/peppol.ts"
+import { readInvoice } from "../src/read.ts"
 import { parseXmlDocument, type Element } from "../src/xml.ts"
-import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomInvoice } from "./helpers/invoices.ts"
+import { card, cash, core, directDebit, full, minimal, peppol, peppolFull, randomCoreInvoice, randomInvoice, randomPeppolInvoice } from "./helpers/invoices.ts"
+import { rules } from "./helpers/peppol.ts"
 
 const SYNTAXES = ["ubl", "cii"] as const
 
@@ -275,15 +277,16 @@ describe("fields", () => {
 
   it.each(FULL_FIELDS)("writes %s", async (field, ubl, cii) => {
     for (const [syntax, at] of [["ubl", ubl], ["cii", cii]] as const) {
-      const [actual, expected] = await written(full, syntax, field, at)
+      // Discounts are lines of the same text.
+      const [actual, expected] = await written(field === "paymentTerms" ? { ...full, paymentDiscounts: [] } : full, syntax, field, at)
       expect(actual, `${syntax} ${at}`).toEqual(expected)
     }
   })
 
   it("covers every field of the full invoice", () => {
     // Lines 2 and 3 only repeat fields of line 1.
-    // The payment method has no element of its own; the code says it. Notes with a subject have their own test.
-    const covered = new Set(["payment.method", "notes.2.text", "notes.2.subjectCode", ...FULL_FIELDS.map(([field]) => field.replace(/^lines\.\d/, "lines"))])
+    // The payment method has no element of its own; the code says it. Notes with a subject and discounts have their own tests.
+    const covered = new Set(["payment.method", "notes.2.text", "notes.2.subjectCode", ...leaves(full).map((p) => p.join(".")).filter((f) => f.startsWith("paymentDiscounts.")), ...FULL_FIELDS.map(([field]) => field.replace(/^lines\.\d/, "lines"))])
     expect(leaves(full).map((p) => p.join(".").replace(/^lines\.\d/, "lines")).filter((f) => !covered.has(f))).toEqual([])
   })
 
@@ -502,7 +505,7 @@ describe("profile en16931", () => {
   })
 
   it("rejects other profiles", async () => {
-    await expect(createInvoice(core as InvoiceInput, { syntax: "cii", profile: "basic" as string as Profile })).rejects.toThrow('Unknown profile "basic". Use "xrechnung" or "en16931".')
+    await expect(createInvoice(core as InvoiceInput, { syntax: "cii", profile: "basic" as string as Profile })).rejects.toThrow('Unknown profile "basic". Use "xrechnung", "en16931", "peppol", or "extended".')
   })
 
   it("asks for the payment if a UBL credit note has a due date, which is part of it there", async () => {
@@ -529,6 +532,126 @@ describe("profile en16931", () => {
 })
 
 // ---------------------------------------------------------------------------------------------
+
+// The rules are made up, see helpers/peppol.ts. packages/conformance creates these invoices with those of OpenPeppol.
+describe("profile peppol", async () => {
+  const options = { syntax: "ubl", profile: "peppol" } as const
+  const validator = createValidator({ customRuleSets: await peppolRules([rules("3.0.22"), rules("3.1.0")]) })
+
+  it("writes valid invoices and credit notes", async () => {
+    for (const [input, syntax] of [[peppol, "invoice"], [peppolFull, "invoice"], [{ ...peppolFull, typeCode: "381" }, "creditnote"]] as const) {
+      const { xml, report } = await createInvoice(input, { ...options, validator })
+      expect(report).toMatchObject({ valid: true, complete: true, ruleSet: { id: `peppol-bis-billing-ubl-${syntax}` } })
+      expect(xml).toContain("<cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0</cbc:CustomizationID>")
+      expect(xml).toContain("<cbc:ProfileID>urn:fdc:peppol.eu:2017:poacc:billing:01:1.0</cbc:ProfileID>")
+    }
+    for (let seed = 1; seed <= 30; seed++) await createInvoice(randomPeppolInvoice(seed), { ...options, validator })
+  }, 30_000)
+
+  it("writes the fields like XRechnung, except for the scheme of the tax number", async () => {
+    const input = { ...peppolFull, payment: peppolFull.payment! } as InvoiceInput
+    const other = await createInvoice(input, { syntax: "ubl", validate: false })
+    const { xml } = await createInvoice(peppolFull, { ...options, validate: false })
+    expect(xml.replace("urn:fdc:peppol.eu:2017:poacc:billing:3.0", "urn:xeinkauf.de:kosit:xrechnung_3.0").replace("<cbc:ID>TAX<", "<cbc:ID>FC<")).toBe(other.xml)
+  })
+
+  it("does not return an invoice that the Peppol rules have not checked", async () => {
+    const lax = { validate: () => validate("<x/>") }
+    const plain = await validate((await createInvoice(core, { syntax: "ubl", profile: "en16931" })).xml)
+    const wrong: unknown[] = [undefined, createValidator(), { validate: async () => plain }, { validate: async () => ({ ...plain, ruleSet: undefined }) }]
+    for (const given of wrong) {
+      const error = await createInvoice(peppol, { ...options, validator: given as typeof lax }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(NoMatchingRuleSet)
+      expect(error).toMatchObject({ advice: { code: "peppol-rules" }, message: expect.stringContaining("loadPeppolRules") })
+    }
+    expect(await createInvoice(peppol, { ...options, validate: false })).not.toHaveProperty("report")
+    // What is wrong with the input comes first.
+    await expect(createInvoice(set(peppol, ["number"], undefined), { ...options, validator })).rejects.toBeInstanceOf(InvoiceInputError)
+  })
+
+  it("says if the rules are not the official ones", async () => {
+    const { issues } = await createInvoice(peppol, { ...options, validator })
+    expect(issues).toMatchObject([{ path: [], severity: "warning", message: expect.stringContaining("modified, not the rules as OpenPeppol published them") }])
+  })
+
+  it("is only UBL", async () => {
+    // @ts-expect-error Also in the types.
+    await expect(createInvoice(peppol, { ...options, syntax: "cii", validator })).rejects.toThrow(TypeError)
+    // @ts-expect-error The rules are missing.
+    await expect(createInvoice(peppol, options)).rejects.toBeInstanceOf(NoMatchingRuleSet)
+    const { seller, buyer, lines } = peppol
+    // @ts-expect-error One of the two references is needed.
+    const less: PeppolInvoiceInput = { number: "1", issueDate: "2026-12-22", seller, buyer, lines }
+    expect(brief(inputIssues(less, "peppol"))).toEqual(["buyerReference PEPPOL-EN16931-R003"])
+  })
+
+  it.each<[string, unknown, string[]]>([
+    ["seller.electronicAddress", undefined, ["seller.electronicAddress PEPPOL-EN16931-R020"]],
+    ["buyer.electronicAddress", undefined, ["buyer.electronicAddress PEPPOL-EN16931-R010"]],
+    ["orderReference", undefined, ["buyerReference PEPPOL-EN16931-R003"]],
+    ["notes", ["a", "b"], ["notes[1] PEPPOL-EN16931-R002"]],
+    ["typeCode", "389", ["typeCode -"]],
+    ["typeCode", "130", ["typeCode PEPPOL-EN16931-P0100"]],
+    ["typeCode", "261", ["typeCode PEPPOL-EN16931-P0101"]],
+    ["payment", { method: "other", code: "49" }, ["payment.code PEPPOL-EN16931-R061"]],
+    ["payment", { method: "sepa-direct-debit" }, ["payment.mandateId PEPPOL-EN16931-R061"]],
+    ["payment", { method: "sepa-direct-debit", mandateId: "1" }, []],
+    ["payment", { method: "other", code: "48" }, []],
+    ["seller.contact", undefined, []],
+  ])("%s: %j", (field, value, expected) => expect(brief(inputIssues(set(peppol, parse(field), value), "peppol"))).toEqual(expected))
+
+  it("allows several notes between Germans", () => expect(inputIssues(peppolFull, "peppol")).toEqual([]))
+
+  it("writes what Peppol prescribes if there is only the seller's order number", async () => {
+    const { orderReference: _, dueDate: _d, ...rest } = peppol
+    for (const typeCode of ["380", "381"] as const) {
+      const input = { ...rest, typeCode, buyerReference: "x", salesOrderReference: "SO-1" }
+      const { xml } = await createInvoice(input, { ...options, validator })
+      expect(xml).toMatch(/<cbc:ID>NA<\/cbc:ID>\s*<cbc:SalesOrderID>SO-1</)
+      const { invoice, unmapped } = await readInvoice(xml)
+      expect(unmapped).toEqual([])
+      expect(invoice).toMatchObject({ salesOrderReference: "SO-1" })
+      expect(invoice).not.toHaveProperty("orderReference")
+      // Elsewhere, and without the seller's number, it is a number like any other.
+      expect((await readInvoice(xml.replace("urn:fdc:peppol.eu:2017:poacc:billing:3.0", "urn:x"))).invoice.orderReference).toBe("NA")
+      expect((await readInvoice(xml.replace(/<cbc:SalesOrderID>.*/, ""))).invoice.orderReference).toBe("NA")
+    }
+  })
+
+  it("keeps the order number NA if it is the buyer's only reference", async () => {
+    const { buyerReference: _, dueDate: _d, ...rest } = peppol
+    for (const typeCode of ["380", "381"] as const) {
+      const input = { ...rest, typeCode, orderReference: "NA", salesOrderReference: "SO-1" }
+      const { xml } = await createInvoice(input, { ...options, validator })
+      const { invoice, unmapped } = await readInvoice(xml)
+      expect(unmapped).toEqual([])
+      expect(invoice).toMatchObject({ orderReference: "NA", salesOrderReference: "SO-1" })
+      expect(inputIssues({ ...input, orderReference: invoice.orderReference! }, "peppol")).toEqual([])
+      // An empty buyer reference is none.
+      const empty = xml.replace("<cac:OrderReference>", "<cbc:BuyerReference> </cbc:BuyerReference><cac:OrderReference>")
+      expect((await readInvoice(empty)).invoice.orderReference).toBe("NA")
+    }
+  })
+
+  it("does not take a rule set with a similar name for Peppol's", async () => {
+    const [invoice] = await peppolRules(rules("3.0.22"))
+    const similar = createValidator({ customRuleSets: [{ ...invoice!, ruleSet: { ...invoice!.ruleSet, id: "peppol-bis-billing-local" } }] })
+    // The same name, but without the step with OpenPeppol's rules.
+    const without = { validate: async (...args: Parameters<typeof validator.validate>) => { const r = await validator.validate(...args); return { ...r, steps: r.steps.slice(0, -1) } } }
+    for (const other of [similar, without]) await expect(createInvoice(peppol, { ...options, validator: other })).rejects.toBeInstanceOf(NoMatchingRuleSet)
+  })
+
+  it("does not call other rules official when they reject the invoice", async () => {
+    const error = await createInvoice({ ...peppol, number: "wrong" }, { ...options, validator }).catch((e: unknown) => e)
+    expect(error).toMatchObject({ name: "InvoiceRejectedError", message: expect.stringMatching(/^The invoice breaks the rules, which are not the official ones:/) })
+    expect((error as InvoiceRejectedError).issues).toContainEqual(expect.objectContaining({ severity: "warning", message: expect.stringContaining("Not checked with the official rules") }))
+  })
+
+  it("names no rule whose name depends on the version", () => {
+    const line = { ...peppol.lines[0]!, vat: { category: "L", rate: -1 } }
+    expect(brief(inputIssues({ ...peppol, lines: [line] }, "peppol"))).toEqual(["lines[0].vat.rate -"])
+  })
+})
 
 describe("calculateTotals()", () => {
   const line = (over: object) => ({ ...minimal.lines[0]!, ...over })
@@ -859,6 +982,7 @@ describe("what only one syntax can hold", () => {
 
 // The default rule sets can rename their rules. The invoice is written without the input checks here.
 describe("the rule an input error names", () => {
+  const madeUp = peppolRules([rules("3.0.22"), rules("3.1.0")])
   const line = { ...minimal.lines[0]!, quantity: 1, unitPrice: 1000 }
   const { vatId: _, ...noVatId } = minimal.seller
   const at = (place: string, vat: object, over: object = {}) => ({ ...minimal, ...over, ...(place === "lines" ? { lines: [{ ...line, vat }] } : { [place]: [{ reason: "x", amount: 3, vat }] }) })
@@ -871,8 +995,8 @@ describe("the rule an input error names", () => {
   ])
   it.each(cases)("is one that fires: %s", async (_, value) => {
     const input = value as unknown as CoreInvoiceInput
-    for (const profile of ["xrechnung", "en16931"] as const)
-      for (const syntax of SYNTAXES) {
+    for (const profile of ["xrechnung", "en16931", "extended"] as const)
+      for (const syntax of profile === "extended" ? (["cii"] as const) : SYNTAXES) {
         const definition = profileOf(profile)
         const issues = checkInput(input, definition)
         const calculated = calculate(input, new Issues(definition))
@@ -881,6 +1005,15 @@ describe("the rule an input error names", () => {
         const fired = (await validate(serialise(root, namespaces).xml)).findings.map((f) => f.ruleId)
         for (const { ruleId } of issues.list) if (ruleId) expect(fired, `${profile} ${syntax}`).toContain(ruleId)
       }
+    const definition = profileOf("peppol")
+    const validator = createValidator({ customRuleSets: await madeUp })
+    // One day before the EN 16931 rules change, and that day.
+    for (const issueDate of ["2027-02-21", "2027-02-22"]) {
+      const issues = checkInput({ ...input, issueDate }, definition)
+      const { root, namespaces } = toUbl({ ...input, issueDate }, calculate(input, new Issues(definition)), definition)
+      const fired = (await validator.validate(serialise(root, namespaces).xml)).findings.map((f) => f.ruleId)
+      for (const { ruleId } of issues.list) if (ruleId) expect(fired, `peppol ${issueDate}`).toContain(ruleId)
+    }
   })
 })
 
@@ -904,7 +1037,7 @@ describe("findings of the official rules", () => {
     [full, "lines.2.vat.exemptionCode", "NOPE", "BR-CL-22"],
     [full, "lines.0.charges.0.reasonCode", "ZZZZ", "BR-CL-20"],
     [full, "attachments.0.mimeType", "text/html", "BR-CL-24"],
-    [full, "paymentTerms", "#SKONTO#", "BR-DE-18"],
+    [minimal, "paymentTerms", "#SKONTO#", "BR-DE-18"],
     [minimal, "payment.iban", "DE00", "BR-DE-19"],
     [directDebit, "payment.debtorIban", "DE00", "BR-DE-20"],
     [cash, "payment.code", "99", "BR-CL-16"],
@@ -948,5 +1081,13 @@ describe("Effect API", () => {
     expect(created.totals.due).toBe("1356.60")
     expect(wrong).toMatchObject([{ path: ["number"], ruleId: "BR-02" }])
     expect(rejected._tag).toBe("beleglint/InvoiceRejectedError")
+  })
+
+  it("creates Peppol invoices only with the rules for them", async () => {
+    const create = Beleglint.createInvoice(peppol, { syntax: "ubl", profile: "peppol" })
+    expect(await Effect.runPromise(create.pipe(Effect.flip, Effect.provide(layer)))).toMatchObject({ _tag: "beleglint/NoMatchingRuleSet", advice: { code: "peppol-rules" } })
+    const report = await validate((await createInvoice(core, { syntax: "ubl", profile: "en16931" })).xml)
+    const other = Layer.succeed(Beleglint.Validator.Service, { validate: () => Effect.succeed(report) } as never)
+    expect(await Effect.runPromise(create.pipe(Effect.flip, Effect.provide(other)))).toMatchObject({ _tag: "beleglint/NoMatchingRuleSet", advice: { code: "peppol-rules" } })
   })
 })

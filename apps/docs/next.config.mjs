@@ -19,6 +19,10 @@ const config = {
       },
     ]
   },
+  async redirects() {
+    // The checker for many invoices is now the one for single ones, too.
+    return ["", "/de"].map((prefix) => ({ source: `${prefix}/batch`, destination: `${prefix}/checker`, permanent: true }))
+  },
   async rewrites() {
     return [
       ["", "en"],

@@ -14,6 +14,17 @@ beleglint reads two things from the invoice:
 
 `report.ruleSet.reason` says what was chosen and why.
 
+### No rules for the date
+
+beleglint has the current rules, not all earlier ones: those of XRechnung apply from 1 February 2024 (CVD: 1 January 2026), those of the `zugferd-*` rule sets from 4 January 2027. For a date without rules, it uses the latest ones that had started by then, or else the earliest it has. The report then has `ruleSet.notInForce`; otherwise the field is missing:
+
+```ts
+const { ruleSet } = await validate(xml, { date: "2020-01-01" })
+ruleSet.notInForce // { date: "2020-01-01", validFrom: "2024-02-01" }
+```
+
+`date` is the one that counts, and `validFrom` the first day of the rules used. If they have ended, `validUntil` is the first day without them. For older invoices, this is normal and changes neither `valid` nor the exit code of the command line. An error may then be about a rule that did not exist yet.
+
 ## Choose yourself
 
 ```ts
@@ -22,7 +33,7 @@ await validate(xml, { ruleSet: "en16931-cii@1.3.17" })        // exactly this ve
 await validate(xml, { date: "2026-12-01" })                   // rules in force on that day
 ```
 
-Pin a version if you need the same result later, for example in tests. Otherwise leave the choice to beleglint and keep the package up to date.
+`date` must be an existing day as `YYYY-MM-DD`; anything else is a [`TypeError`](/docs/errors). Pin a version if you need the same result later, for example in tests. Otherwise leave the choice to beleglint and keep the package up to date.
 
 ## Available rule sets
 
@@ -33,7 +44,7 @@ Pin a version if you need the same result later, for example in tests. Otherwise
 | `xrechnung-extension-ubl-invoice`, `xrechnung-extension-cii` | XRechnung 3.0 extension |
 | `xrechnung-cvd-ubl-invoice`, `xrechnung-cvd-ubl-creditnote`, `xrechnung-cvd-cii` | XRechnung for the clean vehicles directive |
 | `zugferd-minimum`, `zugferd-basic-wl`, `zugferd-basic`, `zugferd-extended` | ZUGFeRD 2.6 / Factur-X 1.10, profiles MINIMUM, BASIC WL, BASIC and EXTENDED |
-| `peppol-bis-billing-ubl-invoice`, `peppol-bis-billing-ubl-creditnote` | Peppol BIS Billing 3, from version 0.7.0, once you have [added its rules](/docs/peppol) |
+| `peppol-bis-billing-ubl-invoice`, `peppol-bis-billing-ubl-creditnote` | Peppol BIS Billing 3, once you have [added its rules](/docs/peppol) |
 
 List them with their versions:
 
@@ -42,6 +53,8 @@ import { createValidator } from "beleglint"
 
 for (const { id, version, title } of await createValidator().ruleSets()) console.log(`${id}@${version}`, title)
 ```
+
+To check requirements of your own, add a [custom rule set](/docs/custom-rules).
 
 ## ZUGFeRD and Factur-X
 

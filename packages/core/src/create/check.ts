@@ -1,30 +1,42 @@
 // Input checks: everything that would make the XML impossible to write, silently wrong, or rejected
 // by a rule whose finding would not say which field to change. The official rules check the rest.
 import { exact, format, minus, normalise, parseDecimal } from "./decimal.ts"
-import { CREDIT_NOTE_CODES, INVOICE_CODES, TRANSFER_CODES, XRECHNUNG_CODES } from "./codes.ts"
-import { hasRule, type ProfileDefinition } from "./profiles.ts"
+import { CREDIT_NOTE_CODES, INVOICE_CODES, isCreditNote, PEPPOL_CODES, TRANSFER_CODES, XRECHNUNG_CODES } from "./codes.ts"
+import { InvoiceInputError } from "./errors.ts"
+import { hasRule, nameOf, type ProfileDefinition } from "./profiles.ts"
+import { daysBetween } from "./discounts.ts"
 import { paymentCode, paymentParts } from "./shared.ts"
-import type { Adjustment, Attachment, AttachmentReference, BankAccount, Classification, Contact, CoreAddress, CoreBuyer, CoreInvoiceInput, CorePayment, CoreSeller, Identifier, InvoiceIssue, InvoiceNote, Line, Payee, Period, TaxCurrency, TaxRepresentative, Vat } from "./types.ts"
+import { lines as linesOf } from "./tree.ts"
+import type { Adjustment, Attachment, AttachmentReference, BankAccount, Classification, Contact, CoreAddress, CoreBuyer, CoreInvoiceInput, CorePayment, CoreSeller, DocumentReference, Identifier, InvoiceIssue, InvoiceNote, Line, Payee, PaymentDiscount, Period, TaxCurrency, TaxRepresentative, Vat } from "./types.ts"
 
 export type Path = ReadonlyArray<string | number>
 
 /** One rule, or several that say the same in different profiles. */
 type RuleIds = string | ReadonlyArray<string>
 
-/** Collects input issues. */
+/** Enough for one in each of 10,000 lines. Input from others can have millions, which would take up more memory than the input. */
+export const MAX_ISSUES = 10_000
+
+/** Counts all input issues, and collects the first ones. */
 export class Issues {
   readonly list: InvoiceIssue[] = []
+  count = 0
   readonly profile: ProfileDefinition
   constructor(profile: ProfileDefinition) {
     this.profile = profile
   }
   /** The first of the rules that the profile has. */
   rule(ruleIds: RuleIds | undefined): string | undefined {
-    return (typeof ruleIds === "string" ? [ruleIds] : ruleIds)?.find((id) => hasRule(this.profile, id))
+    const ruleId = (typeof ruleIds === "string" ? [ruleIds] : ruleIds)?.find((id) => hasRule(this.profile, id))
+    return ruleId === undefined ? undefined : nameOf(this.profile, ruleId)
   }
   add(path: Path, message: string, ruleIds?: RuleIds, source: "input" | "totals" = "input") {
+    if (++this.count > MAX_ISSUES) return
     const ruleId = this.rule(ruleIds)
     this.list.push({ path, exact: true, source, severity: "error", ...(ruleId ? { ruleId } : {}), message })
+  }
+  throwIfAny() {
+    if (this.count) throw new InvoiceInputError(this.list, this.count - this.list.length)
   }
 }
 
@@ -63,12 +75,12 @@ const object =
     const known: Record<string, Field> = fields
     const present = Object.keys(record).filter((key) => record[key] !== undefined)
     for (const key of present) if (!Object.hasOwn(known, key)) issues.add([...path, key], "Unknown field; it would be missing from the invoice.")
-    const before = issues.list.length
+    const before = issues.count
     for (const [key, field] of Object.entries(known)) {
       if (record[key] !== undefined) field.check(record[key], [...path, key], issues)
       else if (field.missing && (!field.byRule || issues.rule(field.ruleId)) && (!field.unless || record[field.unless] === undefined)) issues.add([...path, key], `Missing ${field.missing}.`, field.ruleId)
     }
-    if (nonEmpty && !present.length && issues.list.length === before) issues.add(path, nonEmpty.message, nonEmpty.ruleId)
+    if (nonEmpty && !present.length && issues.count === before) issues.add(path, nonEmpty.message, nonEmpty.ruleId)
   }
 
 const array =
@@ -116,18 +128,18 @@ const decimal: Check = (value, path, issues) => {
 
 /** An amount of money. Rounding is the caller's decision, so more than two decimals are an error. */
 const amount: Check = (value, path, issues) => {
-  const before = issues.list.length
+  const before = issues.count
   decimal(value, path, issues)
-  if (issues.list.length > before || exact(normalise(value as string | number)).scale <= 2) return
+  if (issues.count > before || exact(normalise(value as string | number)).scale <= 2) return
   issues.add(path, `Amounts have at most two decimals, got ${value}. Round it first.`)
 }
 
 const sign =
   (check: Check, test: (units: bigint) => boolean, message: string, ruleId?: string): Check =>
   (value, path, issues) => {
-    const before = issues.list.length
+    const before = issues.count
     check(value, path, issues)
-    if (issues.list.length === before && !test(exact(value as string | number).units)) issues.add(path, message, ruleId)
+    if (issues.count === before && !test(exact(value as string | number).units)) issues.add(path, message, ruleId)
   }
 const notNegative = (message: string, ruleId?: string) => sign(decimal, (u) => u >= 0n, message, ruleId)
 const positive = (message: string, ruleId?: string) => sign(decimal, (u) => u > 0n, message, ruleId)
@@ -164,7 +176,7 @@ const emptyContact = { message: "Give a name, phone or email, or leave the conta
 const contact = object<Contact>({ name: optional(text), phone: optional(text), email: optional(text) }, emptyContact)
 
 const electronicAddress = (ruleId: string) =>
-  object<NonNullable<CoreSeller["electronicAddress"]>>({ scheme: required('scheme, e.g. "EM" for an e-mail address', text, ruleId), value: required("electronic address", text) })
+  object<NonNullable<CoreSeller["electronicAddress"]>>({ scheme: required('scheme, e.g. "0088" for a GLN or "9930" for a German VAT ID', text, ruleId), value: required("electronic address", text) })
 
 const seller = object<CoreSeller>({
   name: required("seller name (BT-27)", text, "BR-06"),
@@ -277,13 +289,16 @@ const adjustment =
 const period = (emptyRule: string, orderRule: string): Check => {
   const shape = object<Period>({ start: optional(date), end: optional(date) }, { message: "Give a start or an end, or leave the period out.", ruleId: emptyRule })
   return (value, path, issues) => {
-    const before = issues.list.length
+    const before = issues.count
     shape(value, path, issues)
-    if (issues.list.length > before) return
+    if (issues.count > before) return
     const { start, end } = value as Period
     if (start && end && end < start) issues.add([...path, "end"], `Ends before it starts (${start}).`, orderRule)
   }
 }
+
+const ORDER = { number: required("number of the order", text), issueDate: optional(date) }
+const DELIVERY_NOTE = { number: required("number of the delivery note", text), issueDate: optional(date) }
 
 const line = object<Line>({
   id: optional(text),
@@ -317,6 +332,8 @@ const line = object<Line>({
     array(object<NonNullable<Line["attributes"]>[number]>({ name: required("attribute name (BT-160)", text, "BR-54"), value: required("attribute value (BT-161)", text, "BR-54") })),
   ),
   orderLineId: optional(text),
+  orderReference: optional(object<DocumentReference>(ORDER)),
+  deliveryNoteReference: optional(object<NonNullable<Line["deliveryNoteReference"]>>({ ...DELIVERY_NOTE, lineId: optional(text) })),
   invoicedObject: optional(invoicedObject),
   accountingReference: optional(text),
 })
@@ -330,10 +347,12 @@ const cardNumber: Check = (value, path, issues) => {
   if (value.trim().length > 10) return issues.add(path, "An invoice must not contain a full card number. Give only its last 4 to 6 digits.", "BR-51")
   if (!/^\d{4,6}$/.test(value)) issues.add(path, "Expected only the last 4 to 6 digits of the card number.")
 }
+/** Require what a direct debit has. */
+const DEBIT_RULES = ["BR-DE-25-a", "PEPPOL-EN16931-R061"]
 /** Codes that say more than the method "other" can hold. EN 16931 accepts cards and direct debits without details. */
 const otherCode: Check = (value, path, issues) => {
   if (value === "30" || value === "58") issues.add(path, `Code ${value} is a credit transfer; use method "transfer".`, ["BR-DE-23-a", "BR-61"])
-  else if ((value === "49" || value === "59") && issues.rule("BR-DE-25-a")) issues.add(path, `Code ${value} is a direct debit; use method "sepa-direct-debit".`, "BR-DE-25-a")
+  else if ((value === "49" || value === "59") && issues.rule(DEBIT_RULES)) issues.add(path, `Code ${value} is a direct debit; use method "sepa-direct-debit".`, DEBIT_RULES)
   else if (CARD.includes(value as string) && issues.rule("BR-DE-24-a")) issues.add(path, `Code ${value} is a card payment; use method "card".`, "BR-DE-24-a")
   else paymentMeansCode(value, path, issues)
 }
@@ -396,12 +415,41 @@ const attachment: Check = (value, path, issues) => {
   })(value, path, issues)
 }
 
+const discountPercent: Check = (value, path, issues) => {
+  const before = issues.count
+  decimal(value, path, issues)
+  if (issues.count > before) return
+  const { units, scale } = exact(normalise(value as string | number))
+  if (units < 0n || units > 100n * 10n ** BigInt(scale)) issues.add(path, `Expected a percentage from 0 to 100, got ${value}.`)
+  else if (scale > 2) issues.add(path, `The percentage has at most two decimals, got ${value}.`)
+}
+const paymentDiscount: Check = (value, path, issues) => {
+  const byDate = typeof value === "object" && value !== null && (value as { until?: unknown }).until !== undefined
+  object<PaymentDiscount>({
+    percent: required("percentage of the discount", discountPercent),
+    days: byDate
+      ? optional((_, at, list) => list.add(at, "Give either days or until."))
+      : required("days, or until for a date", (days, at, list) => {
+          if (!(typeof days === "number" || typeof days === "string") || !/^\d{1,4}$/.test(String(days))) list.add(at, `Expected a whole number of days after the issue date, at most 9999; got ${show(days)}.`)
+        }),
+    until: optional(date),
+    baseAmount: optional(amount),
+    amount: optional(amount),
+  })(value, path, issues)
+}
+
 const noteObject = object<InvoiceNote>({ text: required("text of the note (BT-22)", text), subjectCode: optional(matching(/^[A-Z0-9]{3}$/, 'a UNTDID 4451 code such as "REG"')) })
 const note: Check = (value, path, issues) => (typeof value === "object" && value !== null ? noteObject : text)(value, path, issues)
 
 /** All codes of EN 16931 are too many to list in a message. */
 const typeCode: Check = (value, path, issues) => {
   if (issues.rule("BR-DE-17")) return oneOf(XRECHNUNG_CODES)(value, path, issues)
+  if (issues.profile.isPeppol) {
+    if (value === "389") return issues.add(path, "Peppol has a specification of its own for self-billed invoices, which beleglint cannot create.")
+    if (!PEPPOL_CODES.includes(value as never))
+      issues.add(path, `Expected a UNTDID 1001 code that Peppol accepts, such as "380" or "381"; got ${show(value)}.`, isCreditNote(value as string) ? "PEPPOL-EN16931-P0101" : "PEPPOL-EN16931-P0100")
+    return
+  }
   if (![...INVOICE_CODES, ...CREDIT_NOTE_CODES].includes(value as never)) issues.add(path, `Expected a UNTDID 1001 code that EN 16931 accepts, such as "380" or "381"; got ${show(value)}.`, "BR-CL-01")
 }
 
@@ -417,11 +465,13 @@ const input = object<CoreInvoiceInput>({
   buyerReference: requiredBy("BR-DE-15", "buyer reference (BT-10), for German authorities the Leitweg-ID", text),
   dueDate: optional(date),
   paymentTerms: optional(text),
+  paymentDiscounts: optional(array(paymentDiscount)),
   notes: optional(array(note)),
   orderReference: optional(text),
   salesOrderReference: optional(text),
   despatchAdviceReference: optional(text),
   receivingAdviceReference: optional(text),
+  deliveryNoteReference: optional(object<DocumentReference>(DELIVERY_NOTE)),
   tenderReference: optional(text),
   contractReference: optional(text),
   projectReference: optional(text),
@@ -520,6 +570,31 @@ const checkSplitPayment = (invoice: CoreInvoiceInput, issues: Issues) => {
   }
 }
 
+const checkDiscounts = ({ issueDate, paymentTerms, paymentDiscounts }: CoreInvoiceInput, issues: Issues) => {
+  if (!paymentDiscounts?.length) return
+  paymentDiscounts.forEach(({ until }, i) => {
+    if (until !== undefined && until < issueDate) issues.add(["paymentDiscounts", i, "until"], `Before the issue date, ${issueDate}.`)
+    else if (until !== undefined && daysBetween(issueDate, until) > 9999) issues.add(["paymentDiscounts", i, "until"], `More than 9999 days after the issue date, ${issueDate}.`)
+  })
+  // It would state a discount twice, or break the rule for the lines that beleglint writes.
+  if (/(?:^|\n)\s*#/.test(linesOf(paymentTerms ?? ""))) issues.add(["paymentTerms"], "Beside paymentDiscounts, no line of the text can start with #. Give every discount in paymentDiscounts.", "BR-DE-18")
+}
+
+/** XRechnung 4.0 will want a reference either in the invoice or on its lines. Invoices usually repeat it, which contradicts nothing. */
+const checkReferences = ({ orderReference, deliveryNoteReference, lines }: CoreInvoiceInput, issues: Issues) => {
+  const check = (reference: DocumentReference | undefined, path: Path, ofInvoice: string | undefined, what: string) => {
+    if (reference === undefined) return
+    if (!issues.profile.isExtended) issues.add(path, 'Only ZUGFeRD EXTENDED, the profile "extended", has a field for this.')
+    else if (ofInvoice !== undefined && ofInvoice !== reference.number)
+      issues.add([...path, "number"], `The invoice names another ${what}, ${JSON.stringify(ofInvoice)}. If the lines have different ones, leave ${String(path.at(-1))} of the invoice out.`)
+  }
+  check(deliveryNoteReference, ["deliveryNoteReference"], undefined, "delivery note")
+  lines.forEach((l, i) => {
+    check(l.orderReference, ["lines", i, "orderReference"], orderReference, "order")
+    check(l.deliveryNoteReference, ["lines", i, "deliveryNoteReference"], deliveryNoteReference?.number, "delivery note")
+  })
+}
+
 const checkConditions = (invoice: CoreInvoiceInput, issues: Issues) => {
   const { seller, buyer, taxRepresentative, delivery, period, lines } = invoice
   const entries = vatEntries(invoice)
@@ -557,6 +632,8 @@ const checkConditions = (invoice: CoreInvoiceInput, issues: Issues) => {
     for (const { account, path } of paymentParts(invoice.payment))
       if (account?.accountId !== undefined) issues.add([...path, "accountId"], 'A SEPA transfer (code 58) needs an IBAN. Use code "30" for other accounts.')
   if (invoice.taxPointDate !== undefined && invoice.taxPointEvent !== undefined) issues.add(["taxPointEvent"], "Give either taxPointDate or taxPointEvent.", "BR-CO-03")
+  checkDiscounts(invoice, issues)
+  checkReferences(invoice, issues)
   checkSplitPayment(invoice, issues)
   checkPayee(invoice, issues)
   if (invoice.taxCurrency && invoice.taxCurrency.currency === (invoice.currency ?? "EUR"))
@@ -571,10 +648,21 @@ const checkConditions = (invoice: CoreInvoiceInput, issues: Issues) => {
   if (issues.rule("BR-DE-22")) unique((invoice.attachments ?? []).map((a) => a.filename), (i) => ["attachments", i, "filename"], "file name", issues, "BR-DE-22")
 }
 
+/** What Peppol requires beyond EN 16931, if it does not depend on one field alone. The rest is up to its rules; peppol-fields.ts says which fields they mean. */
+const checkPeppol = (invoice: CoreInvoiceInput, issues: Issues) => {
+  const isGerman = invoice.seller.address.country === "DE" && invoice.buyer.address.country === "DE"
+  if ((invoice.notes?.length ?? 0) > 1 && !isGerman) issues.add(["notes", 1], "Peppol allows only one note, unless seller and buyer are both in Germany. Combine them.", "PEPPOL-EN16931-R002")
+}
+
 /** Conditions are only checked once every field has the right shape. */
 export const checkInput = (value: unknown, profile: ProfileDefinition): Issues => {
+  const given = (typeof value === "object" && value !== null ? value : {}) as Partial<Record<keyof CoreInvoiceInput, unknown>>
   const issues = new Issues(profile)
   input(value, [], issues)
-  if (!issues.list.length) checkConditions(value as CoreInvoiceInput, issues)
+  if (profile.isPeppol && given.buyerReference === undefined && given.orderReference === undefined)
+    issues.add(["buyerReference"], "Missing buyer reference (BT-10) or the number of the buyer's order (BT-13), orderReference.", "PEPPOL-EN16931-R003")
+  if (issues.count) return issues
+  checkConditions(value as CoreInvoiceInput, issues)
+  if (profile.isPeppol) checkPeppol(value as CoreInvoiceInput, issues)
   return issues
 }

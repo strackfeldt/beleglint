@@ -4,7 +4,7 @@
 // them under the plain names, because it is the default.
 import type { BeleglintValidator } from "../index.ts"
 import type { Report, Severity } from "../types.ts"
-import type { CREDIT_NOTE_CODES, INVOICE_CODES, TRANSFER_CODES, XRECHNUNG_CODES } from "./codes.ts"
+import type { CREDIT_NOTE_CODES, INVOICE_CODES, PEPPOL_CODES, TRANSFER_CODES, XRECHNUNG_CODES } from "./codes.ts"
 
 /** An exact decimal such as "12.50". A number is read as its shortest decimal text. */
 export type Decimal = number | string
@@ -149,6 +149,12 @@ export interface Classification {
   readonly listVersion?: string
 }
 
+/** An order or a delivery note. */
+export interface DocumentReference {
+  readonly number: string
+  readonly issueDate?: IsoDate
+}
+
 export interface Line {
   /** BT-126, default "1", "2", … */
   readonly id?: string
@@ -183,6 +189,13 @@ export interface Line {
   readonly attributes?: ReadonlyArray<{ readonly name: string; readonly value: string }>
   /** Line of the buyer's order (BT-132). */
   readonly orderLineId?: string
+  /**
+   * The buyer's order that the line belongs to. Only in the profile `extended`; elsewhere an invoice has one order,
+   * its own `orderReference`. If both are given, they must name the same order.
+   */
+  readonly orderReference?: DocumentReference
+  /** The delivery note for the line, and the line in it. Only in the profile `extended`. If the invoice names one, too, it must be the same. */
+  readonly deliveryNoteReference?: DocumentReference & { readonly lineId?: string }
   /** What the line is about, e.g. a meter (BT-128). The scheme is a UNTDID 1153 code. */
   readonly invoicedObject?: Identifier
   /** Where the buyer books the line (BT-133). */
@@ -288,6 +301,22 @@ export interface InvoiceNote {
   readonly subjectCode?: string
 }
 
+/**
+ * A discount for early payment, "Skonto". It does not change the amount due. The end is a number of days after the
+ * issue date, or a date. ZUGFeRD EXTENDED has fields for it; everywhere else it becomes a line of the payment terms.
+ */
+export type PaymentDiscount = {
+  /** 0 to 100, with at most two decimals. */
+  readonly percent: Decimal
+  /** What the percentage applies to, including VAT, if it is not the amount due. */
+  readonly baseAmount?: Decimal
+  /** The discount in your own system. Any difference to the percentage, even one cent, is an error. */
+  readonly amount?: Decimal
+} & (
+  | { /** Whole days after the issue date. */ readonly days: Decimal; readonly until?: undefined }
+  | { /** The last day. */ readonly until: IsoDate; readonly days?: undefined }
+)
+
 export interface Delivery {
   /** BT-72 */
   readonly date?: IsoDate
@@ -324,8 +353,11 @@ export interface CoreInvoiceInput {
   readonly taxCurrency?: TaxCurrency
   /** BT-10; for German authorities the Leitweg-ID. */
   readonly buyerReference?: string
+  /** When the full amount is due, without any discount (BT-9). */
   readonly dueDate?: IsoDate
+  /** Free text (BT-20). */
   readonly paymentTerms?: string
+  readonly paymentDiscounts?: ReadonlyArray<PaymentDiscount>
   readonly notes?: ReadonlyArray<string | InvoiceNote>
   /** Number of the buyer's order (BT-13). */
   readonly orderReference?: string
@@ -335,6 +367,8 @@ export interface CoreInvoiceInput {
   readonly despatchAdviceReference?: string
   /** BT-15 */
   readonly receivingAdviceReference?: string
+  /** The delivery note for the whole invoice. Only in the profile `extended`. */
+  readonly deliveryNoteReference?: DocumentReference
   /** Tender or lot (BT-17). */
   readonly tenderReference?: string
   readonly contractReference?: string
@@ -347,7 +381,7 @@ export interface CoreInvoiceInput {
   readonly taxPointDate?: IsoDate
   /** The event that makes the VAT due, if its date is not known yet (BT-8). */
   readonly taxPointEvent?: "issue" | "delivery" | "payment"
-  /** The invoices this one corrects or credits (BG-3). CII holds one at most. */
+  /** The invoices this one corrects or credits (BG-3). CII holds one at most, except in the profile `extended`. */
   readonly precedingInvoices?: ReadonlyArray<{ readonly number: string; readonly issueDate?: IsoDate }>
   readonly seller: CoreSeller
   readonly buyer: CoreBuyer
@@ -381,16 +415,37 @@ export interface InvoiceInput extends CoreInvoiceInput {
   readonly payment: Payment
 }
 
+export type PeppolPayment =
+  | SharedPayment
+  /** 59 (default) is a SEPA direct debit, 49 any other. */
+  | (AnyPayment & { readonly method: "sepa-direct-debit"; readonly code?: "49" | "59"; readonly mandateId: string; readonly debtorIban?: string } & CoreCreditorId)
+
+/**
+ * A Peppol BIS Billing 3 invoice: EN 16931 plus the fields that Peppol requires everywhere. The rules of
+ * some countries require more, for example if seller and buyer are both in Germany.
+ */
+export type PeppolInvoiceInput = CoreInvoiceInput & {
+  /** BT-3, default "380" (invoice). "381" is a credit note. "326" and "384" are only for some countries. */
+  readonly typeCode?: (typeof PEPPOL_CODES)[number]
+  readonly seller: CoreSeller & Pick<Party, "electronicAddress">
+  readonly buyer: CoreBuyer & Pick<Party, "electronicAddress">
+  readonly payment?: PeppolPayment
+} & ({ readonly buyerReference: string } | { readonly orderReference: string })
+
 /** What each profile needs as input. */
 export interface ProfileInputs {
   /** XRechnung 3.0 */
   readonly xrechnung: InvoiceInput
   /** Plain EN 16931, which is also the ZUGFeRD/Factur-X profile EN 16931 (COMFORT). */
   readonly en16931: CoreInvoiceInput
+  /** Peppol BIS Billing 3, only in UBL. */
+  readonly peppol: PeppolInvoiceInput
+  /** The ZUGFeRD/Factur-X profile EXTENDED, only in CII. */
+  readonly extended: CoreInvoiceInput
 }
 export type Profile = keyof ProfileInputs
-/** The input for a profile. If the profile is only known at run time, that of XRechnung, which fits all. */
-export type InputFor<P extends Profile> = "xrechnung" extends P ? InvoiceInput : ProfileInputs[P]
+/** The input for a profile. If the profile is only known at run time, that of XRechnung, which has the fields of all. */
+export type InputFor<P extends Profile> = "xrechnung" extends P ? InvoiceInput : "peppol" extends P ? PeppolInvoiceInput : ProfileInputs[P]
 
 /** Exact amounts with two decimals. */
 export interface InvoiceTotals {
@@ -432,17 +487,23 @@ export interface InvoiceIssue {
 /** Which specification the invoice follows. Default "xrechnung"; every other profile must be named. */
 export type ProfileOption<P extends Profile = Profile> = "xrechnung" extends P ? { readonly profile?: P } : { readonly profile: P }
 
-/**
- * Without a type argument, options for any profile; they go with an `InvoiceInput`, which fits all.
- * To create a `CoreInvoiceInput`, use `CreateOptions<"en16931">`.
- */
-export type CreateOptions<P extends Profile = Profile> = ProfileOption<P> & {
-  readonly syntax: "ubl" | "cii"
+/** Peppol invoices are only written as UBL, and EXTENDED only exists in CII. */
+export type SyntaxOption<P extends Profile = Profile> = { readonly syntax: [P] extends ["peppol"] ? "ubl" : [P] extends ["extended"] ? "cii" : "ubl" | "cii" }
+
+interface CheckOptions {
   /** Check the result with the official rules. Default true. Input checks always run. */
   readonly validate?: boolean
   /** Validator to use. Needed in browsers and Workers, which must say where the rules come from. */
   readonly validator?: Pick<BeleglintValidator, "validate">
 }
+/** The rules of OpenPeppol are not part of beleglint, so a Peppol invoice needs a validator that has them. */
+type PeppolCheckOptions = (CheckOptions & { readonly validate: false }) | (CheckOptions & { readonly validator: Pick<BeleglintValidator, "validate"> })
+
+/**
+ * Without a type argument, options for any profile; they go with an `InvoiceInput`, which has the fields of all.
+ * To create a `CoreInvoiceInput`, use `CreateOptions<"en16931">`.
+ */
+export type CreateOptions<P extends Profile = Profile> = ProfileOption<P> & SyntaxOption<P> & ([P] extends ["peppol"] ? PeppolCheckOptions : CheckOptions)
 
 export interface CreatedInvoice {
   readonly xml: string

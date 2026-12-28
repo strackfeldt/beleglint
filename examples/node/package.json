@@ -1,0 +1,21 @@
+{
+  "name": "@beleglint/example-node",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "create": "node src/create.ts",
+    "check": "node src/check.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/test.mjs"
+  },
+  "dependencies": {
+    "beleglint": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.1.2"
+  }
+}

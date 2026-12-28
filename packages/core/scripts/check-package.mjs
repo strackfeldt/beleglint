@@ -64,8 +64,8 @@ try {
     const { metafile } = await build({ absWorkingDir: dist, entryPoints: [entry], bundle: true, splitting: true, format: "esm", write: false, metafile: true, outdir: "out", external: ["node:*", "#*", "*.wasm"], logLevel: "error" })
     const main = Object.values(metafile.outputs).find((o) => o.entryPoint === entry)
     const loaded = main.imports.filter((i) => i.kind === "import-statement" && !i.external).reduce((n, i) => n + metafile.outputs[i.path].bytes, main.bytes)
-    // The reader is about 158 kB. With the full XML parser, the smallest part it must not load, it would be over 195 kB.
-    assert.ok(loaded < 175_000, `${entry} loads ${loaded} bytes at once`)
+    // The reader is about 180 kB. With the full XML parser, the smallest part it must not load, it would be over 215 kB.
+    assert.ok(loaded < 195_000, `${entry} loads ${loaded} bytes at once`)
   }
 
   // The quick start of the README, on the valid fixture and with the change the README suggests.
@@ -144,6 +144,17 @@ console.log(again.pdfa, again.fileName)
     assert.match(run("npx", ["--no", "--", "beleglint", "cii.pdf"]), /^cii\.pdf: valid\n/)
   }
 
+  // Reading a directory with the Peppol rules: only in Node, and nothing of Node is in the other builds.
+  writeFileSync(join(dir, "peppol.mjs"), `import { readPeppolRules } from "beleglint/peppol"
+console.log(await readPeppolRules("no-rules").catch((e) => e._tag + ": " + e.message))
+`)
+  assert.equal(run("node", ["peppol.mjs"]), 'beleglint/RuleFileError: "no-rules" does not exist\n')
+  for (const conditions of [[], ["workerd"]]) {
+    // Without external modules: any of Node would fail the build.
+    await build({ absWorkingDir: dir, entryPoints: ["peppol.mjs"], bundle: true, format: "esm", platform: "browser", conditions, outfile: "single.mjs", allowOverwrite: true, logLevel: "error" })
+    assert.match(run("node", ["single.mjs"]), /^beleglint\/RuleFileError: readPeppolRules needs Node\.js/)
+  }
+
   // The command, through the link npm made for it.
   const { version } = JSON.parse(readFileSync(join(core, "package.json"), "utf8"))
   assert.equal(run("npx", ["--no", "--", "beleglint", "--version"]), `${version}\n`)
@@ -156,6 +167,10 @@ console.log(again.pdfa, again.fileName)
   run("npx", ["--no", "--", "beleglint", "read", "invoice.xml", "-o", "invoice.json"])
   assert.equal(JSON.parse(readFileSync(join(dir, "invoice.json"), "utf8")).invoice.number, "INV/2026/99")
   assert.match(run("npx", ["--no", "--", "beleglint", "convert", "--to", "cii", "--allow-differences", "invoice.xml"]), /CrossIndustryInvoice/)
+
+  run("npx", ["--no", "--", "beleglint", "convert", "--to", "pdf", "--language", "en", "--allow-differences", "invoice.xml", "-o", "drawn.pdf"])
+  run("npx", ["--no", "--", "beleglint", "convert", "--to", "pdf", "--pages", "drawn.pdf", "cii.xml", "-o", "embedded.pdf"])
+  assert.match(run("npx", ["--no", "--", "beleglint", "embedded.pdf"]), /^embedded\.pdf: valid\n/)
 
   console.log(`package ok: ${mb.toFixed(1)} MB installed, without effect`)
 } finally {

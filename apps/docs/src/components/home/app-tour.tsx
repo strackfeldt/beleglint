@@ -1,7 +1,7 @@
 "use client"
 
-import Image from "next/image"
 import { useRef, useState, type KeyboardEvent } from "react"
+import { AppShot } from "./app-shot"
 
 export interface Stop {
   /** Part of the file names in public/app. */
@@ -45,17 +45,7 @@ export function AppTour({ locale, label, stops }: { locale: string; label: strin
       </div>
       {stops.map((stop, i) => (
         <div key={stop.id} role="tabpanel" id={`tour-${stop.id}`} aria-labelledby={`tour-tab-${stop.id}`} hidden={shown !== i} className="max-md:mt-4 max-sm:-mr-4 max-sm:overflow-hidden max-sm:rounded-l-xl max-sm:border max-sm:border-r-0">
-          {(["light", "dark"] as const).map((theme) => (
-            <Image
-              key={theme}
-              src={`/app/${stop.id}-${locale}-${theme}.webp`}
-              alt={stop.alt}
-              width={2400}
-              height={1500}
-              sizes="(min-width: 1152px) 1120px, 100vw"
-              className={`h-auto w-full max-sm:w-[190%] max-sm:max-w-none sm:rounded-xl sm:border sm:shadow-[0_24px_60px_-30px_rgb(0_30_28/0.35)] ${theme === "light" ? "dark:hidden" : "hidden dark:block"}`}
-            />
-          ))}
+          <AppShot id={stop.id} locale={locale} alt={stop.alt} sizes="(min-width: 1152px) 1120px, 100vw" className="max-sm:w-[190%] max-sm:max-w-none sm:rounded-xl sm:border sm:shadow-[0_24px_60px_-30px_rgb(0_30_28/0.35)]" />
         </div>
       ))}
     </div>

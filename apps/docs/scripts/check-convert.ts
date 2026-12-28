@@ -95,6 +95,20 @@ for (const file of globSync(join(root, "../../packages/conformance/{generated,ta
 }
 assert.deepEqual([...unnamed], [])
 
+// What only EXTENDED has a field for is a difference, not a reason to refuse.
+{
+  const { createInvoice } = await import("beleglint/create")
+  const { invoice } = await readInvoice(readFileSync(join(root, "public/samples/valid.xml")))
+  const lines = invoice.lines.map((l) => ({ ...l, orderReference: { number: "PO-1" }, deliveryNoteReference: { number: "LS-7", lineId: "3" } }))
+  const { xml } = await createInvoice<"extended">({ ...invoice, orderReference: "PO-1", deliveryNoteReference: { number: "LS-7" }, lines } as never, { syntax: "cii", profile: "extended", validate: false })
+  for (const to of ["ubl", "cii"] as const) {
+    const converted = await convertInvoice(new TextEncoder().encode(xml), to)
+    assert.ok(converted.xml !== undefined && (await validate(converted.xml)).valid)
+    assert.equal(converted.differences.length, 1 + 2 * lines.length)
+    for (const locale of ["en", "de"] as const) for (const { path } of converted.differences) assert.ok(!/Reference|lineId/.test(fieldOf(path, locale)), fieldOf(path, locale))
+  }
+}
+
 // There and back, both ways: whatever converts without a difference still pays the same amount to the same
 // account of the same payee, with the same files. The invoices are those that the tests of the package use.
 const sources = [join(root, "public/samples/valid.xml"), ...globSync(join(root, "../../packages/conformance/{generated,targeted}/**/*.xml")), ...globSync(join(root, "../../packages/core/test/fixtures/*.xml"))]

@@ -20,6 +20,8 @@ const en = {
   } as Readonly<Record<string, string>>, // prettier-ignore
   /** A document with a type that is not in the list above. */
   document: "Document",
+  /** Across pages that are only to be looked at. */
+  draft: "Draft",
   number: "Number",
   date: "Date",
   due: "Due date",
@@ -33,6 +35,11 @@ const en = {
   tender: "Tender or lot",
   object: "Invoiced object",
   despatch: "Despatch advice",
+  /** The same beside a delivery note. */
+  despatchAdvice: "Despatch advice",
+  deliveryNote: "Delivery note",
+  /** Of a delivery note. */
+  noteLine: (id: string) => `line ${id}`,
   receipt: "Receiving advice",
   preceding: "Preceding invoice",
   buyer: "Bill to",
@@ -118,6 +125,9 @@ const en = {
   debtor: "Debited account (IBAN)",
   terms: "Payment terms",
   skonto: (percent: string, days: string, base?: string) => `${percent} % discount${base ? ` on ${base}` : ""} for payment within ${days} days`,
+  /** `from` is the day that `days` count from, if it is not the issue date. */
+  skontoUntil: (percent: string, until: string, base?: string, amount?: string, from?: { readonly date: string; readonly days: string }) =>
+    `${percent} % discount${base ? ` on ${base}` : ""} for payment by ${until}${from ? `, ${from.days} ${from.days === "1" ? "day" : "days"} from ${from.date}` : ""}${amount ? ` (${amount})` : ""}`,
   interest: (percent: string, days: string, base?: string) => `${percent} % interest${base ? ` on ${base}` : ""} for payment after ${days} days`,
   attachments: "Supporting documents",
   other: "Further information",
@@ -145,6 +155,7 @@ const de: Labels = {
     "876": "Teilschlussrechnung (Bau)", "877": "Schlussrechnung (Bau)", "935": "Zollrechnung",
   }, // prettier-ignore
   document: "Dokument",
+  draft: "Entwurf",
   number: "Nummer",
   date: "Datum",
   due: "Fällig am",
@@ -158,6 +169,9 @@ const de: Labels = {
   tender: "Vergabe oder Los",
   object: "Abgerechnetes Objekt",
   despatch: "Lieferschein",
+  despatchAdvice: "Lieferavis",
+  deliveryNote: "Lieferschein",
+  noteLine: (id) => `Position ${id}`,
   receipt: "Wareneingang",
   preceding: "Vorherige Rechnung",
   buyer: "Rechnung an",
@@ -240,6 +254,8 @@ const de: Labels = {
   debtor: "Belastetes Konto (IBAN)",
   terms: "Zahlungsbedingungen",
   skonto: (percent, days, base) => `${percent} % Skonto${base ? ` auf ${base}` : ""} bei Zahlung innerhalb von ${days} Tagen`,
+  skontoUntil: (percent, until, base, amount, from) =>
+    `${percent} % Skonto${base ? ` auf ${base}` : ""} bei Zahlung bis ${until}${from ? `, ${from.days} ${from.days === "1" ? "Tag" : "Tage"} ab ${from.date}` : ""}${amount ? ` (${amount})` : ""}`,
   interest: (percent, days, base) => `${percent} % Verzugszinsen${base ? ` auf ${base}` : ""} bei Zahlung nach ${days} Tagen`,
   attachments: "Anlagen",
   other: "Weitere Angaben",

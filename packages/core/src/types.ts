@@ -77,7 +77,7 @@ export type Input = string | Uint8Array | ArrayBuffer
 export interface ValidateOptions {
   /** Rule set to use: "id" (version picked by date) or "id@version". Default: auto-select. */
   readonly ruleSet?: string
-  /** Date used to pick the rule-set version (YYYY-MM-DD). Default: the invoice's issue date, else today. */
+  /** Date used to pick the rule-set version (YYYY-MM-DD). Default: the invoice's issue date, else today. Anything but an existing day is a `TypeError`. */
   readonly date?: string
   /** Run Schematron even if XML Schema validation failed (KoSIT does not). */
   readonly schematronAfterXsdErrors?: boolean
@@ -153,6 +153,18 @@ export interface Report {
     readonly title: string
     readonly selection: "auto" | "manual"
     readonly reason: string
+    /**
+     * Only if no version of these rules that beleglint has was in force on the date that counts. Then the
+     * latest one that had started by then was used, or else the earliest. Not if you ask for an exact version.
+     */
+    readonly notInForce?: {
+      /** The date that counts: the option `date`, else the issue date, else today. */
+      readonly date: string
+      /** The first day of the rules that were used. */
+      readonly validFrom: string
+      /** The first day on which they no longer apply, if there is one. */
+      readonly validUntil?: string
+    }
   }
   readonly document: DocumentInfo
   /** At most 100,000, with 50 million characters in all; errors are kept before warnings. */

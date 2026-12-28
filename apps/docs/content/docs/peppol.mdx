@@ -1,11 +1,11 @@
 ---
 title: Peppol
-description: Check Peppol BIS Billing 3 invoices with the rules of OpenPeppol.
+description: Check and create Peppol BIS Billing 3 invoices with the rules of OpenPeppol.
 ---
 
 beleglint checks Peppol BIS Billing 3 invoices and credit notes in UBL. The rules are not part of beleglint: you download them from OpenPeppol, or let beleglint do it. It never does so unless you ask. You need beleglint 0.7.0 or later.
 
-This works on the command line and in JavaScript. The checker on this website, the desktop app and the [server](/docs/server) do not use these rules and refuse Peppol invoices.
+This works on the command line, in JavaScript and with the [server](/docs/server#peppol). The checker on this website and the desktop app do not use these rules and refuse Peppol invoices.
 
 The rules come from OpenPeppol, and OpenPeppol's terms apply to them. You find them in the [statement of copyright](https://docs.peppol.eu/poacc/billing/3.0/bis/) of the specification.
 
@@ -38,18 +38,28 @@ const report = await validator.validate(await readFile(process.argv[2]))
 console.log(report.ruleSet.version, report.valid, report.findings)
 ```
 
-`loadPeppolRules` downloads the files each time you call it, so call it once and keep the validator. To work without a network, use files you saved:
+`loadPeppolRules` downloads the files each time you call it, so call it once and keep the validator. To work without a network, read the directory that the command line saved them in:
 
 ```js
-import { peppolRules } from "beleglint/peppol"
+import { readPeppolRules } from "beleglint/peppol"
 
-const customRuleSets = await peppolRules([
-  await readFile("peppol-rules/PEPPOL-EN16931-UBL-3.0.22.sch"),
-  await readFile("peppol-rules/PEPPOL-EN16931-UBL-3.1.0.sch"),
-])
+const customRuleSets = await readPeppolRules("peppol-rules")
 ```
 
+If there are no rules in it or a file cannot be used, you get a [`RuleFileError`](/docs/errors) that names the file. Outside Node.js there are no directories: pass the content of the files to `peppolRules`, as text or bytes, for example `await peppolRules([rules3022, rules310])`.
+
 If you download them yourself, you need only `PEPPOL-EN16931-UBL.sch` from the [releases of OpenPeppol](https://github.com/OpenPEPPOL/peppol-bis-invoice-3/releases). The EN 16931 rules that belong to it come with beleglint.
+
+## Create an invoice
+
+[`createInvoice`](/docs/create#peppol) writes Peppol invoices and credit notes in UBL with `profile: "peppol"` and a validator that has these rules. On the command line, name the profile and the rules:
+
+```sh
+npx beleglint create --syntax ubl --profile peppol --peppol peppol-rules input.json -o invoice.xml
+npx beleglint convert --to ubl --profile peppol --peppol peppol-rules xrechnung.xml -o invoice.xml
+```
+
+This needs beleglint 0.8.0 or later. The server, the website and the desktop app cannot create Peppol invoices.
 
 ## Versions
 
@@ -75,8 +85,6 @@ In EN 16931 version 1.3.17, which belongs to Peppol 3.1.0, two messages do not d
 
 - [UBL-SR-25](/rules/UBL-SR-25) also fires if the delivery party has no name: a `DeliveryParty` needs exactly one.
 - [UBL-SR-59](/rules/UBL-SR-59) is not about the branch of the bank: a `PayeeFinancialAccount` needs exactly one `ID`, for example the IBAN.
-
-beleglint cannot [create](/docs/create) Peppol invoices.
 
 Not checked:
 

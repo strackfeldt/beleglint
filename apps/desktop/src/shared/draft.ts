@@ -14,7 +14,7 @@ const isEmpty = (value: unknown) => value === undefined || value === "" || (isCo
 
 export const getAt = (value: unknown, path: Path): unknown => path.reduce<unknown>((v, key) => (isContainer(v) ? v[key] : undefined), value)
 
-const put = (container: unknown, [key, ...rest]: Path, value: unknown, keepItems: boolean): unknown => {
+export const put = (container: unknown, [key, ...rest]: Path, value: unknown, keepItems: boolean): unknown => {
   if (key === undefined) return value
   const child = put(isContainer(container) ? container[key] : undefined, rest, value, false)
   if (typeof key === "number") {
@@ -32,6 +32,12 @@ export const setAt = (draft: Draft, path: Path, value: unknown): Draft => change
 
 /** `setAt` that also tells which payment details went with the payee. */
 export const change = (draft: Draft, path: Path, value: unknown): { readonly draft: Draft; readonly removed?: RemovedDetails } => {
+  if (path[0] === "paymentDiscounts" && path.length > 1) {
+    // It stays when its last field is cleared, like a line. A date stays one, too: its input is empty while someone changes it.
+    const isDate = path[2] === "until" && value === "" && getAt(draft, [...path.slice(0, 2), "days"]) === undefined
+    const discounts = put(draft.paymentDiscounts, path.slice(1), value, true)
+    return { draft: { ...draft, paymentDiscounts: isDate ? put(discounts, [path[1]!], { ...(getAt(discounts, [path[1]!]) as Container), until: "" }, true) : discounts } }
+  }
   if (path[0] !== "lines") return afterChange(draft, put(draft, path, value, false) as Draft)
   // A line stays when its last field is cleared: the user is still writing it.
   const lines = put(draft.lines, path.slice(1), value, true)
@@ -42,6 +48,9 @@ export const change = (draft: Draft, path: Path, value: unknown): { readonly dra
 export const hasRate = (category: unknown): boolean => ["S", "L", "M", "B"].includes(String(category))
 
 export const newLine = () => ({ unit: "C62", vat: { category: "S", rate: "19" } })
+
+/** The first one is the usual Skonto, "2 % within 14 days". */
+export const newDiscount = (isFirst: boolean) => (isFirst ? { percent: "2", days: "14" } : {})
 
 /** The payment fields that can belong to the seller, for each method the form can edit. */
 const SELLER_PAYMENT: Record<string, ReadonlyArray<string> | undefined> = {
@@ -96,6 +105,7 @@ export const withGroups = (draft: Draft): Draft => {
     seller: { ...party(seller), contact: object(seller.contact) },
     buyer: party(buyer),
     payment: object(draft.payment),
+    ...(Array.isArray(draft.paymentDiscounts) ? { paymentDiscounts: draft.paymentDiscounts.map(object) } : {}),
     lines: (Array.isArray(draft.lines) ? draft.lines : []).map((l) => ({ ...object(l), vat: object(object(l).vat) })),
   }
 }
@@ -111,7 +121,7 @@ const paymentFields: Record<string, ReadonlyArray<string>> = {
   "sepa-direct-debit": ["mandateId", "creditorId", "debtorIban"],
   other: ["code"],
 }
-/** The other fields that have an input. `*` is any line. */
+/** The other fields that have an input. `*` is any line or discount. */
 const inForm = new Set([
   ...["number", "typeCode", "issueDate", "dueDate", "buyerReference", "orderReference", "paymentTerms", "prepaidAmount", "notes.0"],
   ...["precedingInvoices.0.number", "precedingInvoices.0.issueDate", "delivery.date", "delivery.name", "delivery.address.line1", "delivery.address.postalCode", "delivery.address.city", "delivery.address.country"],
@@ -119,6 +129,7 @@ const inForm = new Set([
   ...["taxNumber", "contact.name", "contact.phone", "contact.email"].map((f) => `seller.${f}`),
   ...party("buyer"),
   "payment.method",
+  ...["percent", "days", "until", "baseAmount", "amount"].map((f) => `paymentDiscounts.*.${f}`),
   ...["name", "description", "quantity", "unit", "unitPrice", "vat.category", "vat.rate", "vat.exemptionReason"].map((f) => `lines.*.${f}`),
 ])
 const groups = new Set([...inForm].flatMap((f) => f.split(".").map((_, i, parts) => parts.slice(0, i).join("."))))
@@ -135,7 +146,7 @@ interface Extra {
 }
 
 const hidden = (value: unknown, path: Path): ReadonlyArray<Extra> => {
-  const name = path.map((p, i) => (path[0] === "lines" && i === 1 ? "*" : p)).join(".")
+  const name = path.map((p, i) => ((path[0] === "lines" || path[0] === "paymentDiscounts") && i === 1 ? "*" : p)).join(".")
   if (inForm.has(name)) return []
   if (!groups.has(name) || !isContainer(value)) return [{ path, value }]
   return Object.entries(value).flatMap(([key, child]) => hidden(child, [...path, Array.isArray(value) ? Number(key) : key]))

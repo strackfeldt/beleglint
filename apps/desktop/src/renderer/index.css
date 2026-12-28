@@ -40,7 +40,7 @@
 }
 
 :root {
-  /* The frame around the panel. */
+  /* The frame around the panel. The main process has it and the foreground as hex, for the window itself. */
   --chrome: oklch(0.972 0.003 185);
   --background: oklch(1 0 0);
   --foreground: oklch(0.22 0.008 185);
@@ -92,8 +92,59 @@
   body {
     @apply bg-chrome text-sm text-foreground antialiased;
   }
+  /* Moves the window. Leaves room for the buttons of the system, see lib/title-bar.ts. */
+  .title-bar {
+    -webkit-app-region: drag;
+    min-height: var(--title-bar-height, 0);
+    padding-left: calc(var(--window-buttons-left, 0px) + 0.5rem);
+    padding-right: calc(var(--window-buttons-right, 0px) + 0.5rem);
+  }
+  .title-bar button {
+    -webkit-app-region: no-drag;
+  }
   html {
     @apply font-sans;
     scrollbar-color: var(--input) transparent;
+  }
+}
+
+/* The invoice is drawn by the viewer of the website (apps/docs), with the colours of the app. */
+.invoice-panel {
+  color-scheme: light;
+  --color-fd-background: var(--background);
+  --color-fd-foreground: var(--foreground);
+  --color-fd-primary: var(--primary);
+  --color-fd-primary-foreground: var(--primary-foreground);
+  --color-fd-muted: var(--muted);
+  --color-fd-muted-foreground: var(--muted-foreground);
+  --color-fd-border: var(--border);
+  --color-fd-card: var(--chrome);
+  --color-fd-accent: var(--accent);
+  --color-fd-ring: var(--ring);
+  background: var(--chrome);
+
+  .checker.viewer {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+}
+.dark .invoice-panel {
+  color-scheme: dark;
+}
+@media print {
+  .dark .invoice-panel {
+    color-scheme: light;
+  }
+  /* The app is as high as the window, the invoice can be longer. */
+  html:has(.viewer article.paper) body *:has(article.paper) {
+    height: auto;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  /* Otherwise the margins get the colour of the window, which is nearly black in dark mode. */
+  @page {
+    background: #fff;
   }
 }

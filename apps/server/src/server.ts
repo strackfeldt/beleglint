@@ -1,6 +1,7 @@
 // The HTTP side: routes, limits and logging. Runs in the main thread and never looks into an invoice.
 import { createServer, STATUS_CODES, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { Server as NetServer, type Socket } from "node:net"
+import type { CustomRuleSet } from "beleglint"
 import type { Config } from "./config.ts"
 import { ApiError } from "./errors.ts"
 import { describe, maxConnections } from "./openapi.ts"
@@ -24,6 +25,8 @@ export interface Hooks {
 }
 
 const encoder = new TextEncoder()
+/** Bytes of an answer. Even a report with a thousand findings has less. */
+const SMALL = 1024 * 1024
 const json = (status: number, value: unknown): Answer => ({ status, body: encoder.encode(JSON.stringify(value)) })
 
 /** What is known about an open connection. */
@@ -52,19 +55,23 @@ const rawAnswer = (error: ApiError): string => {
   return `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\n${headers.join("")}\r\n${new TextDecoder().decode(body)}`
 }
 
-export const startServer = async (config: Config, { onRequest, onFault }: Hooks): Promise<{ readonly server: Server; readonly close: () => Promise<void> }> => {
+export const startServer = async (config: Config, customRuleSets: ReadonlyArray<CustomRuleSet>, { onRequest, onFault }: Hooks): Promise<{ readonly server: Server; readonly close: () => Promise<void> }> => {
   const { maxBody, transferMs, headersMs, workers } = config
-  const pool = createPool({ ...config, maxWaiting: 250, onFault })
+  const pool = createPool({ ...config, customRuleSets, maxWaiting: 250, onFault })
   const openapi = describe(config)
   const paths: Readonly<Record<string, object>> = openapi.paths
   /** `POST` operations run in a worker, the others are answered here. */
   const methodsOf = (path: string) => ("post" in paths[path]! ? ["POST"] : ["GET", "HEAD"])
+  const takesJson = (path: string) => "application/json" in (paths[path] as { post: { requestBody: { content: object } } }).post.requestBody.content
   const description = json(200, openapi)
   const connections = new Map<Socket, Connection>()
 
-  // Bytes of requests and answers held at the moment, for all clients together.
-  let held = 0
-  const maxHeld = maxBody * (workers + 4)
+  // Bytes held at the moment, for all clients together. Requests and answers are counted apart, and small answers
+  // have room of their own: clients that do not read large ones must not keep the others from being served.
+  let received = 0
+  let unsent = 0
+  const maxReceived = maxBody * (workers + 4)
+  const maxUnsent = (size: number) => (size > SMALL ? 2 : 3) * maxReceived
 
   /**
    * Read the body into one growing buffer: a client that sends single bytes must not cost an object
@@ -76,7 +83,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
       let size = 0
       let refused = false
       const grow = (capacity: number) => {
-        held += capacity - buffer.byteLength
+        received += capacity - buffer.byteLength
         buffer = buffer.transfer(capacity)
       }
       const connection = connections.get(request.socket)
@@ -94,7 +101,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
         if (needed > maxBody) return refuse(tooLarge())
         if (needed > buffer.byteLength) {
           const capacity = Math.min(maxBody, Math.max(needed, buffer.byteLength * 2, 16_384))
-          if (held + capacity - buffer.byteLength > maxHeld) return refuse(new ApiError("busy", "The server is busy. Try again in a moment."))
+          if (received + capacity - buffer.byteLength > maxReceived) return refuse(busy())
           grow(capacity)
         }
         new Uint8Array(buffer).set(chunk, size)
@@ -110,6 +117,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
         if (!request.complete && !refused) refuse(new ApiError("bad-request", "The request ended early."))
       })
     })
+  const busy = () => new ApiError("busy", "The server is busy. Try again in a moment.")
   const tooLarge = () => new ApiError("too-large", `The request is larger than the allowed ${maxBody / 1024 / 1024} MB.`)
 
   const answer = async (request: IncomingMessage, response: ServerResponse, path: string, query: string): Promise<Answer> => {
@@ -126,7 +134,7 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
       return json(200, { status: "ok", version: openapi.info.version })
     }
 
-    if (/^multipart\//i.test(request.headers["content-type"] ?? "")) throw new ApiError("unsupported-media-type", "Send the file itself as the request body, not a form.")
+    if (/^multipart\//i.test(request.headers["content-type"] ?? "")) throw new ApiError("unsupported-media-type", `Send ${takesJson(path) ? "JSON" : "the file itself"} as the request body, not a form.`)
     if (!/^(identity)?$/i.test(request.headers["content-encoding"] ?? "")) throw new ApiError("unsupported-media-type", "Compressed requests are not supported.")
     if (Number(request.headers["content-length"] ?? 0) > maxBody) throw tooLarge()
     if (/^100-continue$/i.test(request.headers.expect ?? "")) response.writeContinue()
@@ -138,7 +146,8 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
     try {
       return await pool.run({ path, query, body }, gone.signal)
     } finally {
-      held -= length
+      received -= length
+      body.buffer.transfer(0) // the connection still refers to it, for as long as it is open
     }
   }
 
@@ -171,17 +180,19 @@ export const startServer = async (config: Config, { onRequest, onFault }: Hooks)
         ms: Math.round(performance.now() - started),
       })
     })
-    const { status, body } = await answer(request, response, path, mark < 0 ? "" : url.slice(mark + 1)).catch((e: unknown): Answer => {
+    let { status, body } = await answer(request, response, path, mark < 0 ? "" : url.slice(mark + 1)).catch((e: unknown): Answer => {
       if (e instanceof ApiError) return json(e.status, e.body)
       onFault(e instanceof Error ? (e.stack ?? e.name) : "unknown error") // a bug in this file, which sees no invoice
       return json(500, new ApiError("internal", "The server failed to process the request.").body)
     })
     if (response.closed) return
+    // Clients that do not read their answers must not use up the memory.
+    if (body !== description.body && unsent + body.length > maxUnsent(body.length)) ({ status, body } = json(503, busy().body))
     const own = body === description.body ? 0 : body.length // all answers share the description
-    held += own
+    unsent += own
     const timer = setTimeout(() => response.destroy(), transferMs)
     response.once("close", () => {
-      held -= own
+      unsent -= own
       clearTimeout(timer)
     })
     if (status === 503) response.setHeader("retry-after", "1")

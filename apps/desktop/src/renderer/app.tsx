@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useState } from "react"
-import { BotIcon, DownloadIcon, FileCheckIcon, FilePenLineIcon, SparklesIcon } from "lucide-react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { BotIcon, DownloadIcon, FileCheckIcon, FilePenLineIcon, RotateCwIcon, SparklesIcon } from "lucide-react"
 import { toast } from "sonner"
 import icon from "../../../../assets/icon.svg"
 import type { Locale } from "../shared/decimal"
 import { getAt, newDraft, offeredDraft } from "../shared/draft"
-import type { Draft, Update } from "../shared/types"
+import type { Design, Draft, Update } from "../shared/types"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Toaster } from "@/components/ui/sonner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CheckTab } from "./check-tab"
 import { CreateTab } from "./create-tab"
+import type { ChangeDesign } from "./design-view"
 import { today, useStored } from "./lib/hooks"
 import { LocaleContext, texts } from "./lib/text"
 import { McpTab } from "./mcp-tab"
@@ -26,6 +27,8 @@ export function App() {
   const [replaced, setReplaced] = useState(0)
   const [offer, setOffer] = useState<Draft | null>(null)
   const [update, setUpdate] = useState<Update | null>(null)
+  const [design, setDesign] = useState<Design>()
+  const latestDesign = useRef<Design>(undefined)
   const [dropped, setDropped] = useState<ReadonlyArray<string>>([])
 
   useEffect(() => void (document.documentElement.lang = locale), [locale])
@@ -40,6 +43,14 @@ export function App() {
   useEffect(() => {
     void window.api.update().then((found) => found && setUpdate(found))
     return window.api.onUpdate(setUpdate)
+  }, [])
+
+  useEffect(() => void window.api.design().then((kept) => setDesign((latestDesign.current = kept))), [])
+  const changeDesign = useCallback<ChangeDesign>((change) => {
+    if (!latestDesign.current) return
+    latestDesign.current = change(latestDesign.current)
+    setDesign(latestDesign.current)
+    void window.api.setDesign(latestDesign.current)
   }, [])
 
   const replaceDraft = useCallback(
@@ -70,7 +81,7 @@ export function App() {
           setTab("check")
         }}
       >
-        <header className="flex h-11 shrink-0 items-center gap-3 px-2">
+        <header className="title-bar flex h-11 shrink-0 items-center gap-3">
           <img src={icon} alt="" className="size-[22px]" />
           <TabsList className="gap-0.5 bg-transparent">
             <TabsTrigger value="check" className="px-2.5 data-active:bg-accent data-active:shadow-none dark:data-active:bg-accent">
@@ -84,8 +95,8 @@ export function App() {
             </TabsTrigger>
           </TabsList>
           {update && (
-            <Button variant="outline" size="sm" className="ml-auto" onClick={() => void window.api.applyUpdate()}>
-              <DownloadIcon /> {t.update[update.action](update.version)}
+            <Button variant="outline" size="sm" className="ml-auto min-w-0 shrink" title={t.update[update.action](update.version)} onClick={() => void window.api.applyUpdate()}>
+              {update.action === "restart" ? <RotateCwIcon /> : <DownloadIcon />} <span className="truncate">{t.update[update.action](update.version)}</span>
             </Button>
           )}
           <Button variant="ghost" size="sm" className={update ? undefined : "ml-auto"} lang={locale === "de" ? "en" : "de"} onClick={() => setLocale(locale === "de" ? "en" : "de")}>
@@ -122,7 +133,7 @@ export function App() {
           <CheckTab dropped={dropped} />
         </TabsContent>
         <TabsContent value="create" keepMounted className="min-h-0">
-          <CreateTab key={replaced} draft={draft} onChange={setDraft} onReplace={replaceDraft} />
+          <CreateTab key={replaced} draft={draft} onChange={setDraft} onReplace={replaceDraft} design={design} onDesign={changeDesign} />
         </TabsContent>
         <TabsContent value="mcp" keepMounted className="min-h-0 overflow-y-auto">
           <McpTab />

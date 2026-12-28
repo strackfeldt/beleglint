@@ -1,6 +1,6 @@
 ---
-title: Handle errors
-description: The errors validate rejects with, and what to do about each.
+title: Validation errors and limits
+description: The errors validate rejects with, what to do about each, and how large files may be.
 ---
 
 An invalid invoice is a result, not an error. `validate` rejects only if it could not check the document:
@@ -8,10 +8,11 @@ An invalid invoice is a result, not an error. `validate` rejects only if it coul
 | Error | Cause | What to do |
 | --- | --- | --- |
 | `InputError` | Not well-formed XML, a PDF without a readable invoice, or a PDF that [takes up too much memory](#large-pdfs) | Reject the file |
-| `NoMatchingRuleSet` | Unknown specification identifier, such as that of ZUGFeRD 1.0 or XRechnung 4.0, or a Peppol invoice without [its rules](/docs/peppol) | Add the Peppol rules (from version 0.7.0), choose a [rule set](/docs/rule-sets), or reject the file |
+| `NoMatchingRuleSet` | Unknown specification identifier, such as that of ZUGFeRD 1.0 or XRechnung 4.0, or a Peppol invoice without [its rules](/docs/peppol) | Add the Peppol rules, choose a [rule set](/docs/rule-sets), or reject the file |
 | `RuleSetNotFound` | The `ruleSet` you passed does not exist | Fix the ID or version |
 | `RuleFileError` | A rule file could not be loaded | Check the URL in `error.path`; try again. For [Peppol](/docs/peppol) rules, the message says what is wrong with the file |
 | `RuleSetCompileError` | A rule set could not be compiled | Check your [custom rules](/docs/custom-rules) |
+| `TypeError` | An option is wrong, such as a `date` that is not an existing day as `YYYY-MM-DD` | Fix the call |
 
 ```ts
 import { InputError, NoMatchingRuleSet, validate } from "beleglint"
@@ -28,6 +29,28 @@ try {
 ```
 
 If `instanceof` does not work, for example across a worker boundary, compare `error._tag`: `"beleglint/InputError"` and so on.
+
+`createInvoice` has errors of its own, for wrong input and for invoices that the rules reject: see [Create an invoice](/docs/create#errors).
+
+### Messages in your own words
+
+Some messages end with an option or function of this package, which means nothing to the users of your program. Then the error also has `advice`: `advice.problem` is the message without that part, and `advice.code` says what would help, so that you can put it in your own words.
+
+```ts
+const messageFor = (error) => {
+  if (error.advice?.code === "peppol-rules") return "We cannot check Peppol invoices yet."
+  return error.advice?.problem ?? error.message
+}
+```
+
+| `advice.code` | What the message advises | Errors |
+| --- | --- | --- |
+| `raise-max-tags` | Raise the limit with [`maxTags`](#large-invoices) | `InputError`, `PdfInputError` |
+| `peppol-rules` | Add the [rules of OpenPeppol](/docs/peppol) | `NoMatchingRuleSet` |
+| `own-pdf` | Use [`embedInvoice`](/docs/pdf) with a PDF of your own | `PdfInputError` |
+| `other-fonts` | Pass other `fonts`, or use `embedInvoice` | `PdfInputError` |
+
+Later versions may have more codes, so keep a default as above.
 
 ## Which file in a PDF is checked
 

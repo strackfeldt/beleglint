@@ -8,16 +8,16 @@ type Column = { readonly title: string; readonly links: ReadonlyArray<readonly [
 const text: Localized<{ columns: ReadonlyArray<Column>; independent: string }> = {
   en: {
     columns: [
-      { title: "Product", links: [["Check an invoice", "/#checker"], ["Check many invoices", "/batch"], ["Read an invoice", "/viewer"], ["Desktop app", "/#desktop"], ["Command line", "/docs/cli"], ["For AI agents", "/docs/agents"]] },
-      { title: "Documentation", links: [["Quick start", "/docs"], ["Create invoices", "/docs/create"], ["Rule reference", "/rules"], ["Comparison with KoSIT", "/docs/conformance"]] },
+      { title: "Product", links: [["Check invoices", "/checker"], ["Read an invoice", "/viewer"], ["Desktop app", "/desktop"], ["Command line", "/docs/cli"], ["For AI agents", "/docs/agents"]] },
+      { title: "Documentation", links: [["Quick start", "/docs"], ["Read the report", "/docs/report"], ["Create invoices", "/docs/create"], ["Rule reference", "/rules"], ["What is checked", "/docs/conformance"]] },
       { title: "Project", links: [["GitHub", repoUrl], ["npm", "https://www.npmjs.com/package/beleglint"], ["Releases", `${repoUrl}/releases`], ["MIT licence", `${repoUrl}/blob/main/LICENSE`]] },
     ],
     independent: "An independent project, not the official KoSIT validator and not affiliated with KoSIT, CEN or FeRD.",
   },
   de: {
     columns: [
-      { title: "Produkt", links: [["Rechnung prüfen", "/#checker"], ["Viele Rechnungen prüfen", "/batch"], ["Rechnung lesen", "/viewer"], ["Desktop-App", "/#desktop"], ["Kommandozeile", "/docs/cli"], ["Für KI-Agenten", "/docs/agents"]] },
-      { title: "Dokumentation", links: [["Schnellstart", "/docs"], ["Rechnungen erstellen", "/docs/create"], ["Regeln nachschlagen", "/rules"], ["Vergleich mit KoSIT", "/docs/conformance"]] },
+      { title: "Produkt", links: [["Rechnungen prüfen", "/checker"], ["Rechnung lesen", "/viewer"], ["Desktop-App", "/desktop"], ["Kommandozeile", "/docs/cli"], ["Für KI-Agenten", "/docs/agents"]] },
+      { title: "Dokumentation", links: [["Schnellstart", "/docs"], ["Prüfbericht lesen", "/docs/report"], ["Rechnungen erstellen", "/docs/create"], ["Regeln nachschlagen", "/rules"], ["Was geprüft wird", "/docs/conformance"]] },
       { title: "Projekt", links: [["GitHub", repoUrl], ["npm", "https://www.npmjs.com/package/beleglint"], ["Versionen", `${repoUrl}/releases`], ["MIT-Lizenz", `${repoUrl}/blob/main/LICENSE`]] },
     ],
     independent: "Ein unabhängiges Projekt, nicht der offizielle KoSIT-Validator und nicht mit KoSIT, CEN oder FeRD verbunden.",
@@ -43,7 +43,7 @@ export function Footer({ locale }: { locale: Locale }) {
             <ul className="mt-3 flex flex-col gap-2">
               {links.map(([label, url]) => (
                 <li key={url}>
-                  <Link href={url.startsWith("/#") ? `${localize(locale, "/")}${url.slice(1)}` : url.startsWith("/") ? localize(locale, url) : url} className="text-fd-muted-foreground transition-colors hover:text-fd-foreground">
+                  <Link href={url.startsWith("/") ? localize(locale, url) : url} className="text-fd-muted-foreground transition-colors hover:text-fd-foreground">
                     {label}
                   </Link>
                 </li>

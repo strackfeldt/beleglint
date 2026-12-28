@@ -1,6 +1,7 @@
 // InvoiceInput → UBL 2.1 Invoice or CreditNote. The order of elements is that of the XML Schema.
 import { lineId, type Path } from "./check.ts"
 import { formatCents, money, normalise } from "./decimal.ts"
+import { termsWithDiscounts } from "./discounts.ts"
 import type { ProfileDefinition } from "./profiles.ts"
 import { isCreditNote } from "./codes.ts"
 import { compactIban, creditorIdOf, type Document, noteOf, paymentCode, paymentParts, percentPart, prepaidOf, toBase64 } from "./shared.ts"
@@ -32,7 +33,7 @@ const vatRegistration = (vatId: string, path: Path) => group("cac:PartyTaxScheme
 /** The creditor identifier (BT-90) has no element of its own; it is an ID of its owner with this scheme. */
 const creditor = (id: string | undefined) => group("cac:PartyIdentification", [leaf("cbc:ID", id, ["payment", "creditorId"], { schemeID: attr("SEPA") })])
 
-const party = (p: CoreSeller | CoreBuyer, path: Path, creditorId?: string) => {
+const party = (p: CoreSeller | CoreBuyer, path: Path, creditorId?: string, taxNumberScheme = "FC") => {
   const identifiers = "identifier" in p && p.identifier ? [{ ...p.identifier, path: [...path, "identifier"] }] : "identifiers" in p ? (p.identifiers ?? []).map((id, i) => ({ ...id, path: [...path, "identifiers", i] })) : []
   const taxNumber = "taxNumber" in p ? p.taxNumber : undefined
   return group("cac:Party", [
@@ -44,7 +45,7 @@ const party = (p: CoreSeller | CoreBuyer, path: Path, creditorId?: string) => {
     p.vatId === undefined ? undefined : vatRegistration(p.vatId, [...path, "vatId"]),
     taxNumber === undefined
       ? undefined
-      : group("cac:PartyTaxScheme", [leaf("cbc:CompanyID", taxNumber, [...path, "taxNumber"]), group("cac:TaxScheme", [leaf("cbc:ID", "FC")])], [...path, "taxNumber"]),
+      : group("cac:PartyTaxScheme", [leaf("cbc:CompanyID", taxNumber, [...path, "taxNumber"]), group("cac:TaxScheme", [leaf("cbc:ID", taxNumberScheme)])], [...path, "taxNumber"]),
     group("cac:PartyLegalEntity", [
       leaf("cbc:RegistrationName", p.name, [...path, "name"]),
       registration(p.registrationId, [...path, "registrationId"]),
@@ -155,8 +156,8 @@ export const toUbl = (invoice: CoreInvoiceInput, { lineNets, groups, totals }: C
     leaf("cbc:BuyerReference", invoice.buyerReference, ["buyerReference"]),
     period(invoice.period, ["period"], invoice.taxPointEvent),
     group("cac:OrderReference", [
-      // The schema requires the buyer's number before the seller's; the rules let it be empty here.
-      leaf("cbc:ID", invoice.orderReference ?? (invoice.salesOrderReference === undefined ? undefined : ""), ["orderReference"]),
+      // The schema requires the buyer's number before the seller's. The rules let it be empty here, except in Peppol.
+      leaf("cbc:ID", invoice.orderReference ?? (invoice.salesOrderReference === undefined ? undefined : (profile.noOrder ?? "")), ["orderReference"]),
       leaf("cbc:SalesOrderID", invoice.salesOrderReference, ["salesOrderReference"]),
     ]),
     (invoice.precedingInvoices ?? []).map((p, i) =>
@@ -192,7 +193,7 @@ export const toUbl = (invoice: CoreInvoiceInput, { lineNets, groups, totals }: C
     objectReference("cac:AdditionalDocumentReference", invoice.invoicedObject, ["invoicedObject"]),
     credit ? tender : undefined,
     credit ? undefined : group("cac:ProjectReference", [leaf("cbc:ID", invoice.projectReference, ["projectReference"])]),
-    group("cac:AccountingSupplierParty", [party(invoice.seller, ["seller"], creditorIdOf("seller", payment))], ["seller"]),
+    group("cac:AccountingSupplierParty", [party(invoice.seller, ["seller"], creditorIdOf("seller", payment), profile.taxNumberScheme)], ["seller"]),
     group("cac:AccountingCustomerParty", [party(invoice.buyer, ["buyer"])], ["buyer"]),
     payee &&
       group(
@@ -228,7 +229,7 @@ export const toUbl = (invoice: CoreInvoiceInput, { lineNets, groups, totals }: C
       ["delivery"],
     ),
     paymentMeans,
-    group("cac:PaymentTerms", [leaf("cbc:Note", invoice.paymentTerms, ["paymentTerms"])]),
+    group("cac:PaymentTerms", [leaf("cbc:Note", termsWithDiscounts(invoice, totals.due, profile), [invoice.paymentTerms === undefined ? "paymentDiscounts" : "paymentTerms"])]),
     adjustments(invoice.allowances, false, []),
     adjustments(invoice.charges, true, []),
     group("cac:TaxTotal", [

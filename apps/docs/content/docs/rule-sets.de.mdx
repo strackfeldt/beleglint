@@ -14,6 +14,17 @@ beleglint liest zwei Angaben aus der Rechnung:
 
 In `report.ruleSet.reason` steht, was gewählt wurde und warum.
 
+### Keine Regeln für das Datum
+
+beleglint hat die aktuellen Regeln, nicht alle früheren: Die von XRechnung gelten ab dem 1. Februar 2024 (CVD: 1. Januar 2026), die der Regelsätze `zugferd-*` ab dem 4. Januar 2027. Gibt es für ein Datum keine Regeln, nimmt es die letzten, die bis dahin begonnen hatten, sonst die frühesten, die es hat. Der Prüfbericht hat dann `ruleSet.notInForce`; sonst gibt es das Feld nicht:
+
+```ts
+const { ruleSet } = await validate(xml, { date: "2020-01-01" })
+ruleSet.notInForce // { date: "2020-01-01", validFrom: "2024-02-01" }
+```
+
+`date` ist das Datum, das zählt, und `validFrom` der erste Tag der verwendeten Regeln. Gelten sie nicht mehr, ist `validUntil` der erste Tag ohne sie. Bei älteren Rechnungen ist das normal und ändert weder `valid` noch den Exit-Code der Kommandozeile. Ein Fehler kann dann eine Regel betreffen, die es noch nicht gab.
+
 ## Selbst wählen
 
 ```ts
@@ -22,7 +33,7 @@ await validate(xml, { ruleSet: "en16931-cii@1.3.17" })        // genau diese Ver
 await validate(xml, { date: "2026-12-01" })                   // die an diesem Tag gültigen Regeln
 ```
 
-Lege eine Version fest, wenn du später dasselbe Ergebnis brauchst, zum Beispiel in Tests. Sonst überlass die Wahl beleglint und halte das Paket aktuell.
+`date` muss ein Tag sein, den es gibt, als `YYYY-MM-DD`; alles andere ist ein [`TypeError`](/de/docs/errors). Lege eine Version fest, wenn du später dasselbe Ergebnis brauchst, zum Beispiel in Tests. Sonst überlass die Wahl beleglint und halte das Paket aktuell.
 
 ## Verfügbare Regelsätze
 
@@ -33,7 +44,7 @@ Lege eine Version fest, wenn du später dasselbe Ergebnis brauchst, zum Beispiel
 | `xrechnung-extension-ubl-invoice`, `xrechnung-extension-cii` | Extension von XRechnung 3.0 |
 | `xrechnung-cvd-ubl-invoice`, `xrechnung-cvd-ubl-creditnote`, `xrechnung-cvd-cii` | XRechnung für die Beschaffung sauberer Fahrzeuge (Clean Vehicles Directive) |
 | `zugferd-minimum`, `zugferd-basic-wl`, `zugferd-basic`, `zugferd-extended` | ZUGFeRD 2.6 / Factur-X 1.10 mit den Profilen MINIMUM, BASIC WL, BASIC und EXTENDED |
-| `peppol-bis-billing-ubl-invoice`, `peppol-bis-billing-ubl-creditnote` | Peppol BIS Billing 3, ab Version 0.7.0, sobald du [die Regeln hinzugefügt hast](/de/docs/peppol) |
+| `peppol-bis-billing-ubl-invoice`, `peppol-bis-billing-ubl-creditnote` | Peppol BIS Billing 3, sobald du [die Regeln hinzugefügt hast](/de/docs/peppol) |
 
 So listest du sie mit ihren Versionen auf:
 
@@ -42,6 +53,8 @@ import { createValidator } from "beleglint"
 
 for (const { id, version, title } of await createValidator().ruleSets()) console.log(`${id}@${version}`, title)
 ```
+
+Für eigene Anforderungen kannst du einen [eigenen Regelsatz](/de/docs/custom-rules) ergänzen.
 
 ## ZUGFeRD und Factur-X
 

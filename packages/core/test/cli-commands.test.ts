@@ -1,15 +1,18 @@
 // beleglint read, create and convert, run as users do.
 import { execFileSync, spawn, spawnSync } from "node:child_process"
-import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, closeSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import * as nodeModule from "node:module"
 import { tmpdir } from "node:os"
 import { join, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import { DECIMALS } from "../src/cli/commands.ts"
 import { validate } from "../src/index.ts"
+import { extractInvoiceFromPdf } from "../src/pdf/extract.ts"
 import { compareInvoices, readInvoice } from "../src/read.ts"
-import { core, full, minimal } from "./helpers/invoices.ts"
+import { core, full, minimal, peppol } from "./helpers/invoices.ts"
 import { makePdf } from "./helpers/pdf.ts"
+import { rules } from "./helpers/peppol.ts"
 import { fixture, write } from "./helpers/read.ts"
 
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url))
@@ -144,7 +147,8 @@ describe("create", () => {
 
   it("knows every decimal field", () => {
     const types = readFileSync(new URL("../src/create/types.ts", import.meta.url), "utf8")
-    expect([...new Set([...types.matchAll(/(\w+)\??: Decimal\b/g)].map((m) => m[1]))].sort()).toEqual([...DECIMALS].sort())
+    // The days of a discount are a whole number, for which JavaScript is exact enough.
+    expect([...new Set([...types.matchAll(/(\w+)\??: Decimal\b/g)].map((m) => m[1]).filter((name) => name !== "days"))].sort()).toEqual([...DECIMALS].sort())
   })
 
   it("rejects a number that is too small, and one in place of a text or file", async () => {
@@ -350,21 +354,332 @@ describe("output", () => {
   })
 })
 
+describe("PDF", () => {
+  const bytesOf = (name: string) => new Uint8Array(readFileSync(join(dir, name)))
+  const invoiceIn = async (name: string) => {
+    const found = await extractInvoiceFromPdf(bytesOf(name))
+    return found.ok ? new TextDecoder().decode(found.value.bytes) : found.error
+  }
+  const pdfFile = (name: string) => new Uint8Array(readFileSync(new URL(`fixtures/pdf/${name}`, import.meta.url)))
+  const quiet = { code: 0, stdout: "", stderr: "" }
+
+  it("creates one from the input of createInvoice", async () => {
+    save("a.json", json(minimal))
+    expect(await run(["create", "--syntax", "pdf", "--language", "de", "a.json", "-o", "a.pdf"])).toEqual(quiet)
+    expect(await invoiceIn("a.pdf")).toBe(await write(minimal, "cii"))
+    expect(await validate(bytesOf("a.pdf"))).toMatchObject({ valid: true, document: { source: "pdf" } })
+    save("own.pdf", pdfFile("libreoffice.pdf"))
+    expect(await run(["create", "--syntax", "pdf", "--pages", "own.pdf", "a.json", "-o", "b.pdf"])).toMatchObject({ code: 0, stdout: "" })
+    expect(await invoiceIn("b.pdf")).toBe(await invoiceIn("a.pdf"))
+    expect(bytesOf("own.pdf")).toEqual(pdfFile("libreoffice.pdf"))
+  })
+
+  it("puts a CII invoice into one as it is", async () => {
+    const xml = `${fixture("xrechnung.cii.xml")}<!-- ä -->\n`
+    save("own.pdf", pdfFile("libreoffice.pdf"))
+    for (const args of [["--language", "en"], ["--pages", "own.pdf"]]) {
+      const { code, stdout, stderr } = await run(["convert", "--to", "pdf", ...args, "-", "-o", "a.pdf", "--force"], xml)
+      expect({ code, stdout }).toEqual({ code: 0, stdout: "" })
+      expect(stderr).toMatch(/^standard input: converted, with remarks\n {2}information at \/rsm:CrossIndustryInvoice\[1\][^ ]+: Eine Rechnung .* \[BR-DE-TMP-32\]\n/)
+      expect(await invoiceIn("a.pdf")).toBe(xml)
+    }
+    // Also from a PDF, whose invoice is replaced.
+    const again = await run(["convert", "--to", "pdf", "--pages", "a.pdf", "--json", "a.pdf", "-o", "b.pdf"])
+    expect(JSON.parse(again.stderr)).toMatchObject({ file: "a.pdf", written: true, changes: ["Replaced the invoice that was already embedded."], issues: [{ ruleId: "BR-DE-TMP-32", location: expect.stringContaining("/rsm:") }] })
+    expect(await invoiceIn("b.pdf")).toBe(xml)
+  })
+
+  it("converts a UBL invoice first", async () => {
+    expect(await run(["convert", "--to", "pdf", "--language", "de", "-", "-o", "a.pdf"], ubl)).toEqual(quiet)
+    expect(await invoiceIn("a.pdf")).toBe(await write(minimal, "cii"))
+    const r = await run(["convert", "--to", "pdf", "--language", "de", "-", "-o", "b.pdf"], withUnmapped)
+    expect(r).toMatchObject({ code: 1, stderr: expect.stringContaining("Use --allow-differences") })
+    expect(readdirSync(dir)).toEqual(["a.pdf"])
+  })
+
+  it("draws the pages in the language, and writes the PDF to a pipe unchanged", async () => {
+    const pdfs = await Promise.all(
+      ["de", "en"].map(
+        (language) =>
+          new Promise<Buffer>((resolve, reject) => {
+            const child = start(["convert", "--to", "pdf", "--language", language, "-"])
+            const parts: Buffer[] = []
+            child.stdout.on("data", (d: Buffer) => parts.push(d))
+            child.on("error", reject).on("close", () => resolve(Buffer.concat(parts)))
+            child.stdin.end(ubl)
+          }),
+      ),
+    )
+    const texts = pdfs.map((pdf) => pdf.toString("latin1"))
+    expect(texts.map((text) => /\/Lang ?\((\w+)/.exec(text)?.[1])).toEqual(["de", "en"])
+    for (const pdf of pdfs) expect(await validate(new Uint8Array(pdf))).toMatchObject({ valid: true })
+  })
+
+  it("is not written if the invoice breaks the rules or files would be lost", async () => {
+    const xml = await write(minimal, "cii")
+    const wrong = xml.replace(/(<ram:DuePayableAmount>)[^<]+/, "$11.00")
+    const args = ["convert", "--to", "pdf", "--language", "de", "-", "-o", "a.pdf"]
+    expect(await run(args, wrong)).toMatchObject({ code: 1, stderr: expect.stringMatching(/not converted\n {2}The invoice breaks official rules\.\n {2}error at \/rsm:.* \[BR-CO-16\]/) })
+    const files = await makePdf([{ name: "factur-x.xml", bytes: new TextEncoder().encode(xml) }, { name: "more.txt", bytes: new Uint8Array(3) }])
+    expect(await run(args, files)).toMatchObject({ code: 1, stderr: expect.stringContaining("Use --allow-differences") })
+    expect(readdirSync(dir)).toEqual([])
+    expect(await run([...args, "--allow-differences"], files)).toMatchObject({ code: 0, stderr: expect.stringContaining("converted, with differences") })
+    expect(await run([...args, "--force", "--profile", "en16931"], xml)).toMatchObject({ code: 2, stderr: expect.stringContaining('first use "beleglint convert --to cii --profile en16931".') })
+  })
+
+  it("says how to make one of a Peppol invoice in CII, which has no rules here", async () => {
+    const peppol = "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0"
+    save("a.xml", (await write(minimal, "cii")).replace(/(<ram:GuidelineSpecifiedDocumentContextParameter>\s*<ram:ID>)[^<]*/, `$1${peppol}`))
+    const pdf = (from: string) => run(["convert", "--to", "pdf", "--language", "de", from, "-o", "a.pdf"])
+    expect(await pdf("a.xml")).toMatchObject({ code: 2, stderr: expect.stringContaining('For a PDF, first use "beleglint convert --to cii --profile en16931".') })
+    expect((await run(["convert", "--to", "cii", "--profile", "en16931", "a.xml", "-o", "b.xml"])).code).toBe(0)
+    expect(await pdf("b.xml")).toEqual(quiet)
+  })
+
+  it("says what to do if the pages cannot be used", async () => {
+    save("a.xml", await write(minimal, "cii"))
+    save("own.pdf", pdfFile("reportlab-helvetica.pdf"))
+    const args = ["convert", "--to", "pdf", "a.xml", "-o", "a.pdf"]
+    const { code, stderr } = await run([...args, "--pages", "own.pdf"])
+    expect(code).toBe(1)
+    expect(stderr).toMatch(/^own\.pdf: not converted\n {2}The PDF cannot be made PDF\/A-3, which ZUGFeRD requires\. Set the program that writes the PDF to embed its fonts\.\n {2}error on page 1: The font Helvetica\S* is not embedded\. \[font-not-embedded\]\n/)
+    const asJson = await run([...args, "--pages", "own.pdf", "--json"])
+    expect(JSON.parse(asJson.stderr)).toMatchObject({ file: "own.pdf", written: false, error: { name: "PdfConformanceError" }, problems: expect.arrayContaining([{ code: "font-not-embedded", message: expect.any(String), page: 1 }]) })
+    expect(await run([...args, "--pages", "a.xml"])).toEqual({ code: 2, stdout: "", stderr: "a.xml: not converted\n  The file is not a PDF.\n" })
+    expect(await run([...args, "--pages", "no.pdf"])).toEqual({ code: 2, stdout: "", stderr: "no.pdf: could not be read\n  ENOENT: no such file or directory\n" })
+    save("a.json", json({ ...minimal, notes: [{ text: "漢" }] }))
+    const missing = await run(["create", "--syntax", "pdf", "--language", "de", "a.json", "-o", "a.pdf"])
+    expect(missing).toMatchObject({ code: 1, stderr: expect.stringContaining("Create the PDF with another program and pass it with --pages.") })
+    expect(existsSync(join(dir, "a.pdf"))).toBe(false)
+  })
+
+  it("never replaces what it is made from", async () => {
+    save("a.xml", await write(minimal, "cii"))
+    save("own.pdf", pdfFile("libreoffice.pdf"))
+    linkSync(join(dir, "own.pdf"), join(dir, "hard.pdf"))
+    if (process.platform !== "win32") symlinkSync("a.xml", join(dir, "link.xml"))
+    for (const output of ["a.xml", "own.pdf", `.${sep}own.pdf`, "hard.pdf", ...(process.platform === "win32" ? [] : ["link.xml"])])
+      expect(await run(["convert", "--to", "pdf", "--pages", "own.pdf", "a.xml", "-o", output, "--force"])).toMatchObject({ code: 2, stderr: expect.stringContaining(`${output} is what the PDF is made from and is never replaced`) })
+    // `1<>a.xml` in a shell: standard output is the input, and was not emptied.
+    const same = openSync(join(dir, "a.xml"), "r+")
+    const { status, stderr } = spawnSync(process.execPath, ["--conditions=source", cli, "convert", "--to", "pdf", "--language", "de", "a.xml"], { cwd: dir, stdio: ["ignore", same, "pipe"], encoding: "utf8" })
+    closeSync(same)
+    expect([status, stderr]).toEqual([2, expect.stringContaining("standard output is what the PDF is made from")])
+    expect(load("a.xml")).toBe(await write(minimal, "cii"))
+    expect(bytesOf("own.pdf")).toEqual(pdfFile("libreoffice.pdf"))
+  })
+
+  it("does not count files as lost that the pages bring along", async () => {
+    const file = (name: string, content: string) => ({ name, bytes: new TextEncoder().encode(content) })
+    for (const syntax of ["cii", "ubl"] as const) {
+      const invoice = file("factur-x.xml", await write(minimal, syntax))
+      save("a.pdf", await makePdf([invoice, file("terms.txt", "terms"), file("xrechnung.xml", "<other/>")]))
+      save("b.pdf", await makePdf([invoice, file("terms.txt", "others")]))
+      const kept = await run(["convert", "--to", "pdf", "--pages", "a.pdf", "a.pdf", "-o", "c.pdf", "--force", "--json"])
+      expect(kept.code).toBe(0)
+      expect(JSON.parse(kept.stderr)).not.toHaveProperty("differences")
+      expect((await readInvoice(bytesOf("c.pdf"))).document.otherFiles).toHaveLength(2)
+      const lost = await run(["convert", "--to", "pdf", "--pages", "b.pdf", "a.pdf", "-o", "d.pdf", "--json"])
+      expect(lost.code).toBe(1)
+      expect(JSON.parse(lost.stderr)).toMatchObject({ error: { name: "DifferenceError" }, differences: [{ before: ["terms.txt", "xrechnung.xml"] }] })
+    }
+  })
+
+  it("counts files as lost if it cannot tell what is in them", async () => {
+    // Packed in a way that beleglint does not unpack.
+    const packed = async (name: string, content: string) => {
+      const pdf = await makePdf([{ name: "terms.txt", bytes: new TextEncoder().encode(`\x02${content}\x7f`) }, { name: "factur-x.xml", bytes: new TextEncoder().encode(await write(minimal, "cii")) }])
+      const text = Buffer.from(pdf).toString("latin1")
+      save(name, Buffer.from(text.replace("/Type /EmbeddedFile ", "/Type /EmbeddedFile /Filter /RunLengthDecode "), "latin1"))
+    }
+    await packed("a.pdf", "abc")
+    await packed("b.pdf", "xyz")
+    const lost = await run(["convert", "--to", "pdf", "--pages", "b.pdf", "a.pdf", "-o", "c.pdf", "--json"])
+    expect(JSON.parse(lost.stderr)).toMatchObject({ written: false, error: { name: "DifferenceError" }, differences: [{ before: ["terms.txt"] }] })
+    const kept = await run(["convert", "--to", "pdf", "--pages", "a.pdf", "a.pdf", "-o", "c.pdf", "--json"])
+    expect(kept.code).toBe(0)
+    expect(JSON.parse(kept.stderr)).not.toHaveProperty("differences")
+  })
+
+  it("does not count the invoice as lost if only its checksum is missing", async () => {
+    const terms = { name: "terms.txt", bytes: new TextEncoder().encode("terms") }
+    const pdf = Buffer.from(await makePdf([{ name: "factur-x.xml", bytes: new TextEncoder().encode(await write(minimal, "cii")) }, terms], { compress: true })).toString("latin1")
+    // The first stream is the invoice. The last two bytes of its checksum become spaces after the shorter stream.
+    save("a.pdf", Buffer.from(pdf.replace(/\/Length (\d+)( [^]*?stream\n)([^]*?)..\nendstream/, (_, n: string, head: string, data: string) => `/Length ${String(Number(n) - 2).padStart(n.length)}${head}${data}\nendstream  `), "latin1"))
+    save("b.pdf", await makePdf([terms]))
+    const { code, stderr } = await run(["convert", "--to", "pdf", "--pages", "b.pdf", "a.pdf", "-o", "c.pdf", "--json"])
+    expect([code, JSON.parse(stderr).differences]).toEqual([0, undefined])
+  })
+
+  it("does not take another file for the invoice that has the same name", async () => {
+    const bytes = new TextEncoder().encode(await write(minimal, "cii"))
+    const pdf = await makePdf([{ name: "evidence.xml", bytes: new TextEncoder().encode("<terms/>") }, { name: "factur-x.xml", bytes }])
+    // Its other name says that it is the invoice.
+    save("a.pdf", Buffer.from(Buffer.from(pdf).toString("latin1").replace("/UF (factur-x.xml)", "/UF (evidence.xml)"), "latin1"))
+    save("b.pdf", await makePdf([{ name: "copy.xml", bytes }]))
+    const { code, stderr } = await run(["convert", "--to", "pdf", "--pages", "b.pdf", "a.pdf", "-o", "c.pdf", "--json"])
+    expect([code, JSON.parse(stderr).differences]).toEqual([1, [{ path: ["document", "otherFiles"], before: ["evidence.xml"] }]])
+  })
+
+  it("names the file that is too large", async () => {
+    save("a.xml", await write(minimal, "cii"))
+    save("own.pdf", await makePdf(Array.from({ length: 1000 }, (_, i) => ({ name: `${i}.txt`, bytes: new Uint8Array(1) }))))
+    const run1 = async (...args: string[]) => JSON.parse((await run(["convert", "--to", "pdf", "--pages", "own.pdf", "a.xml", "-o", "a.pdf", "--json", ...args])).stderr)
+    expect(await run1()).toMatchObject({ file: "own.pdf", written: false, error: { name: "PdfInputError" } })
+    expect(await run1("--max-tags", "10")).toMatchObject({ file: "a.xml", written: false })
+  })
+
+  it("is not printed to a terminal", async () => {
+    const r = await run(["convert", "--to", "pdf", "--language", "de", "-"], ubl, "process.stdout.isTTY = true; process.stdout.hasColors = () => false")
+    expect(r).toMatchObject({ code: 2, stdout: "", stderr: expect.stringContaining("a PDF cannot be shown in a terminal; write it to a file with --output invoice.pdf") })
+  })
+
+  it.skipIf(!("registerHooks" in nodeModule))("loads the code for it only when it is needed", async () => {
+    const hook = `import { registerHooks } from "node:module"; registerHooks({ load(url, context, next) { if (/\\/src\\/pdf\\.ts$/.test(url)) console.error("LOADED"); return next(url, context) } })`
+    expect(await run(["convert", "--to", "cii", "-"], ubl, hook)).toMatchObject({ code: 0, stderr: "" })
+    expect(await run(["convert", "--to", "pdf", "--language", "de", "-", "-o", "a.pdf"], ubl, hook)).toMatchObject({ code: 0, stderr: "LOADED\n" })
+  })
+})
+
+describe("discounts and --profile extended", () => {
+  const discounted = { ...core, delivery: { date: "2026-12-21" }, buyer: { ...core.buyer, address: { country: "DE" } }, seller: { ...core.seller, address: { country: "DE" } }, issueDate: "2026-12-22", dueDate: "2027-01-21", paymentDiscounts: [{ percent: 2, days: 14 }] }
+  const xrechnung = { ...minimal, issueDate: "2026-12-22", dueDate: "2027-01-21", paymentDiscounts: [{ percent: 2, days: 14 }] }
+  const EXTENDED = "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended"
+
+  it("creates and keeps EXTENDED", async () => {
+    const created = await run(["create", "--syntax", "cii", "--profile", "extended", "-"], json(discounted))
+    expect(created).toMatchObject({ code: 0, stderr: "" })
+    expect(created.stdout).toContain("<ram:ApplicableTradePaymentDiscountTerms>")
+    save("a.xml", created.stdout)
+    expect(await run(["convert", "--to", "cii", "a.xml"])).toMatchObject({ code: 0, stdout: created.stdout, stderr: "" })
+    const { invoice } = JSON.parse((await run(["read", "a.xml"])).stdout)
+    expect(invoice.paymentDiscounts).toMatchObject([{ percent: "2.00", days: "14" }])
+    expect(await run(["create", "--syntax", "pdf", "--language", "de", "--profile", "extended", "-o", "a.pdf", "-"], json(discounted))).toMatchObject({ code: 0 })
+    expect(JSON.parse((await run(["read", "a.pdf"])).stdout)).toMatchObject({ document: { specificationId: EXTENDED }, invoice: { paymentDiscounts: [{ percent: "2.00", days: "14" }] } })
+  })
+
+  it("converts EXTENDED to XRechnung and EN 16931 without losing the discount", async () => {
+    save("a.xml", (await run(["create", "--syntax", "cii", "--profile", "extended", "-"], json({ ...xrechnung, businessProcess: "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0" }))).stdout)
+    for (const args of [["ubl", "--profile", "xrechnung"], ["cii", "--profile", "xrechnung"], ["ubl"], ["cii", "--profile", "en16931"]]) {
+      const { code, stdout, stderr } = await run(["convert", "--to", ...args, "a.xml"])
+      expect(code, stderr).toBe(0)
+      expect(stdout).toContain(">#SKONTO#TAGE=14#PROZENT=2.00#\n</")
+      expect(stdout).toContain("2027")
+    }
+  })
+
+  it("converts EXTENDED to UBL between other countries, too", async () => {
+    save("a.xml", (await run(["create", "--syntax", "cii", "--profile", "extended", "-"], json({ ...core, paymentDiscounts: [{ percent: 2, days: 7 }] }))).stdout)
+    const { code, stdout, stderr } = await run(["convert", "--to", "ubl", "a.xml"])
+    expect(code, stderr).toBe(0)
+    expect(stdout).toContain("2 % early payment discount if paid by")
+  })
+
+  it("keeps the orders and delivery notes of the lines, and says what is lost elsewhere", async () => {
+    const input = { ...core, delivery: { date: "2026-12-21" }, deliveryNoteReference: { number: "LS-7" }, lines: [{ ...core.lines[0]!, orderLineId: "10", orderReference: { number: "PO-1", issueDate: "2026-12-01" }, deliveryNoteReference: { number: "LS-7", lineId: "3" } }] }
+    expect(await run(["create", "--syntax", "cii", "--profile", "en16931", "-"], json(input))).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining('lines[0].orderReference: Only ZUGFeRD EXTENDED, the profile "extended", has a field for this.') })
+    const created = await run(["create", "--syntax", "cii", "--profile", "extended", "-"], json(input))
+    expect(created).toMatchObject({ code: 0, stderr: "" })
+    save("a.xml", created.stdout)
+    expect(await run(["convert", "--to", "cii", "a.xml"])).toMatchObject({ code: 0, stdout: created.stdout, stderr: "" })
+    for (const args of [["ubl"], ["cii", "--profile", "en16931"]]) {
+      const refused = await run(["convert", "--to", ...args, "a.xml"])
+      expect(refused).toMatchObject({ code: 1, stdout: "" })
+      for (const lost of ["deliveryNoteReference", "lines[0].orderReference", "lines[0].deliveryNoteReference"]) expect(refused.stderr).toContain(`invoice.${lost}`)
+      const allowed = await run(["convert", "--to", ...args, "--allow-differences", "a.xml"])
+      expect(allowed.code).toBe(0)
+      expect(allowed.stdout).not.toMatch(/PO-1|LS-7/)
+      expect(allowed.stderr).toContain("PO-1")
+    }
+  })
+
+  it("says if en16931 is enough", async () => {
+    expect(await run(["create", "--syntax", "cii", "--profile", "extended", "-"], json(core))).toMatchObject({ code: 0, stderr: expect.stringContaining('Use "en16931" instead') })
+  })
+})
+
+describe("--profile peppol", () => {
+  // Made up; OpenPeppol's rules are not in this repository.
+  const own = ["--profile", "peppol", "--peppol", "rules.sch"]
+  const remark = /warning: Not checked with the official rules: /
+  beforeEach(() => save("rules.sch", rules("9.1.0")))
+
+  it("creates an invoice with the rules of --peppol", async () => {
+    const { code, stdout, stderr } = await run(["create", "--syntax", "ubl", ...own, "-"], json(peppol))
+    expect(code).toBe(0)
+    expect(stdout).toContain("urn:fdc:peppol.eu:2017:poacc:billing:3.0")
+    // These are not OpenPeppol's, and the result says so.
+    expect(stderr).toMatch(remark)
+    expect(await run(["create", "--syntax", "ubl", ...own, "-"], json({ ...peppol, number: "wrong" }))).toMatchObject({ code: 1, stdout: "", stderr: expect.stringMatching(/not created\n {2}The invoice breaks the rules, which are not the official ones\.\n(?=[^]*Not checked with the official rules)[^]*error: .*\[PEPPOL-EN16931-R004\]/) })
+    const { electronicAddress: _, ...buyer } = peppol.buyer
+    expect(await run(["create", "--syntax", "ubl", ...own, "-"], json({ ...peppol, buyer }))).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining("error buyer.electronicAddress: ") })
+  })
+
+  it("reports in JSON alone with --json", async () => {
+    const { code, stderr } = await run(["create", "--json", "--syntax", "ubl", ...own, "-", "-o", "a.xml"], json(peppol))
+    expect(code).toBe(0)
+    expect(JSON.parse(stderr)).toMatchObject({ written: true, issues: [{ severity: "warning" }] })
+  })
+
+  it("makes a Peppol invoice of an XRechnung in CII, and the other way round", async () => {
+    const source = await write({ ...peppol, seller: { ...minimal.seller, electronicAddress: peppol.seller.electronicAddress }, buyer: { ...minimal.buyer, electronicAddress: peppol.buyer.electronicAddress }, buyerReference: "04011000-12345-03", payment: minimal.payment }, "cii")
+    const there = await run(["convert", "--to", "ubl", ...own, "-"], source)
+    expect(there.code).toBe(0)
+    expect(there.stdout).toContain("urn:fdc:peppol.eu:2017:poacc:billing:3.0")
+    expect(there.stderr).toContain("specification")
+    const back = await run(["convert", "--to", "cii", "--profile", "xrechnung", "-"], there.stdout)
+    expect(back.code).toBe(0)
+    expect(compareInvoices(await readInvoice(source), await readInvoice(back.stdout))).toEqual([])
+  })
+})
+
 describe("usage", () => {
   it.each([
     [["read"], "no file given"],
     [["read", "a.xml", "b.xml"], '"read" takes one file'],
-    [["read", "--syntax", "ubl", "a.xml"], "Unknown option '--syntax'"],
-    [["create", "a.json"], "--syntax is missing; use ubl or cii"],
-    [["create", "--syntax", "pdf", "a.json"], '--syntax must be ubl or cii, not "pdf"'],
-    [["create", "--syntax", "ubl", "--profile", "basic", "a.json"], '--profile must be xrechnung or en16931, not "basic"'],
-    [["convert", "a.xml"], "--to is missing; use ubl or cii"],
+    [["read", "--syntax", "ubl", "a.xml"], '--syntax is only for create, not for "read"\n'],
+    [["create", "a.json"], "--syntax is missing; use ubl, cii, or pdf"],
+    [["create", "--syntax", "xml", "a.json"], '--syntax must be ubl, cii, or pdf, not "xml"'],
+    [["create", "--syntax", "pdf", "a.json"], "a PDF needs pages; use --language de or en to have them drawn, or --pages with a PDF of the invoice"],
+    [["create", "--syntax", "pdf", "--language", "fr", "a.json"], '--language must be de or en, not "fr"'],
+    [["create", "--syntax", "ubl", "--language", "de", "a.json"], "--language is only for a PDF; use it with --syntax pdf"],
+    [["convert", "--to", "cii", "--pages", "a.pdf", "a.xml"], "--pages is only for a PDF; use it with --to pdf"],
+    [["convert", "--to", "pdf", "--pages", "a.pdf", "--language", "de", "a.xml"], "use either --language to have the pages drawn or --pages to use those of a PDF, not both"],
+    [["convert", "--to", "pdf", "--language", "de", "--peppol", "rules", "a.xml"], "--peppol is only for Peppol invoices; use it with --profile peppol"],
+    [["create", "--download", "--syntax", "cii", "a.json"], "--download is only for Peppol invoices; use it with --profile peppol"],
+    [["create", "--syntax", "cii", "--profile", "peppol", "--peppol", "rules", "a.json"], "Peppol invoices can only be created as UBL; use --syntax ubl"],
+    [["convert", "--to", "pdf", "--language", "de", "--profile", "peppol", "--peppol", "rules", "a.xml"], "Peppol invoices can only be created as UBL; use --to ubl"],
+    [["create", "--syntax", "ubl", "--profile", "peppol", "a.json"], "a Peppol invoice is checked with the rules of OpenPeppol, which are not part of beleglint"],
+    [["create", "--syntax", "ubl", "--profile", "peppol", "--download", "a.json"], "a Peppol invoice is checked with the rules of OpenPeppol, which are not part of beleglint"],
+    [["create", "--syntax", "ubl", "--profile", "peppol", "--peppol", "", "a.json"], "--peppol is empty"],
+    [["create", "--syntax", "ubl", "--profile", "peppol", "--peppol", "missing", "a.json"], '"missing" does not exist. Add --download'],
+    [["read", "--peppol", "rules", "a.xml"], '--peppol is only for checking, create and convert, not for "read"\n'],
+    [["read", "--unknown", "a.xml"], "Unknown option '--unknown'"],
+    [["create", "--to", "pdf", "a.json"], '--to is only for convert, not for "create"; use --syntax here'],
+    [["convert", "--syntax", "pdf", "a.xml"], '--syntax is only for create, not for "convert"; use --to here'],
+    [["read", "--language", "de", "a.xml"], '--language is only for create and convert, not for "read"\n'],
+    [["create", "--max-tags", "5", "--syntax", "ubl", "a.json"], '--max-tags is only for read, convert and checking, not for "create"\n'],
+    [["read", "--o", "a.json", "a.xml"], "Unknown option '--o'"],
+    [["convert", "--to", "pdf", "--pages", "-", "a.xml"], "--pages must be a PDF file"],
+    [["create", "--syntax", "ubl", "--profile", "basic", "a.json"], '--profile must be xrechnung, en16931, peppol, or extended, not "basic"'],
+    [["create", "--syntax", "ubl", "--profile", "extended", "a.json"], "the ZUGFeRD profile EXTENDED only exists in CII; use --syntax cii or --syntax pdf"],
+    [["convert", "--to", "ubl", "--profile", "extended", "a.xml"], "the ZUGFeRD profile EXTENDED only exists in CII; use --to cii or --to pdf"],
+    [["convert", "a.xml"], "--to is missing; use ubl, cii, or pdf"],
     [["convert", "--to", "cii", "-o", "", "a.xml"], "--output is empty"],
   ])("%j is a usage error", async (args, message) => {
     const r = await run(args)
     expect(r).toMatchObject({ code: 2, stdout: "" })
     expect(r.stderr).toContain(`beleglint: ${message}`)
     expect(r.stderr).toContain(`Run "beleglint ${args[0]} --help" for usage.`)
+  })
+
+  it("says which command an option belongs to if there is none", async () => {
+    const of = async (...args: string[]) => (await run(args)).stderr.split("\n")[0]
+    expect(await of("--peppol", "rules", "--pages", "a.pdf", "a.xml")).toBe("beleglint: --pages is only for create and convert; the command must be the first word: beleglint create … <file>")
+    expect(await of("--json", "convert", "--to", "pdf", "a.xml")).toBe("beleglint: --to is only for convert; the command must be the first word: beleglint convert … <file>")
+    expect(await of("-o", "a.json", "a.xml")).toMatch(/^beleglint: -o is only for read, create and convert; .* beleglint read … <file>$/)
+    expect(await of("--o", "a.json", "a.xml")).toMatch(/^beleglint: Unknown option '--o'/)
+    expect(await of("--unknown", "a.xml")).toMatch(/^beleglint: Unknown option '--unknown'/)
   })
 
   it("has help for each command", async () => {

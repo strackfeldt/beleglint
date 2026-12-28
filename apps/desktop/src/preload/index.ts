@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webUtils } from "electron"
+import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron"
 import type { Api } from "../shared/types.ts"
 
 const on = <A>(channel: string, listener: (value: A) => void) => {
@@ -8,13 +8,26 @@ const on = <A>(channel: string, listener: (value: A) => void) => {
 }
 
 const api: Api = {
+  isMac: process.platform === "darwin",
+  zoom: () => webFrame.getZoomFactor(),
+  onFullScreen: (listener) => on("fullScreen", listener),
   pathOf: (file) => webUtils.getPathForFile(file),
   pickFiles: () => ipcRenderer.invoke("pickFiles"),
   expand: (paths) => ipcRenderer.invoke("expand", paths),
   check: (path, options) => ipcRenderer.invoke("check", path, options),
+  read: (path) => ipcRenderer.invoke("read", path),
   ruleSets: () => ipcRenderer.invoke("ruleSets"),
   preview: (draft) => ipcRenderer.invoke("preview", draft),
-  save: (draft, syntax) => ipcRenderer.invoke("save", draft, syntax),
+  save: (draft, format, locale) => ipcRenderer.invoke("save", draft, format, locale),
+  design: () => ipcRenderer.invoke("design"),
+  setDesign: (design) => ipcRenderer.invoke("setDesign", design),
+  pickLogo: () => ipcRenderer.invoke("pickLogo"),
+  previewPages: (draft, language, design) => ipcRenderer.invoke("previewPages", draft, language, design),
+  pickPages: () => ipcRenderer.invoke("pickPages"),
+  preparePdf: (path, language) => ipcRenderer.invoke("preparePdf", path, language),
+  savePdf: (path, pdf, locale) => ipcRenderer.invoke("savePdf", path, pdf, locale),
+  saveFile: (name, content, locale, sources) => ipcRenderer.invoke("saveFile", name, content, locale, sources),
+  openLink: (url, locale) => ipcRenderer.invoke("openLink", url, locale),
   showInFolder: (path) => ipcRenderer.invoke("showInFolder", path),
   mcp: () => ipcRenderer.invoke("mcp"),
   setMcpEnabled: (enabled) => ipcRenderer.invoke("setMcpEnabled", enabled),

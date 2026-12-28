@@ -7,6 +7,8 @@ A ZUGFeRD or Factur-X invoice is a PDF for people with the same invoice as XML i
 
 It needs the invoice as **CII**. `createInvoice` writes it with [`syntax: "cii"`](/docs/create); XML from another program works too.
 
+On the command line, [`beleglint create` and `convert`](/docs/cli#zugferd-pdf) do the same, and so does the [server](/docs/server#5-create-a-zugferd-pdf) over HTTP.
+
 ## Add the invoice to your PDF
 
 ```js title="embed.mjs"
@@ -33,11 +35,54 @@ import { createInvoicePdf } from "beleglint/pdf"
 const { pdf } = await createInvoicePdf(xml, { language: "en" }) // or "de"
 ```
 
-The pages show what the XML contains, including fields beleglint has no label for; these appear under "Further information" with their technical name. Left out are the identifiers of the format and the business process, which are for programs, and the content of attached files, of which only the name is shown. There is no logo and no template. For your own design, create the PDF yourself and use `embedInvoice`.
+The pages show what the XML contains, including fields beleglint has no label for; these appear under "Further information" with their technical name. Left out are the identifiers of the format and the business process, which are for programs, and the content of attached files, of which only the name is shown. To add your logo and colour, choose a [layout](#layout-logo-and-colour). For a design of your own, create the PDF yourself and use `embedInvoice`.
 
-To do this without code, open the invoice in the [viewer](/viewer) and choose “Create a ZUGFeRD PDF”. It is drawn in your browser and not uploaded.
+To do this without code, open the invoice in the [viewer](/viewer) and choose “Create a ZUGFeRD PDF”. It is drawn in your browser and not uploaded. The [desktop app](/desktop) can do it from version 0.3.0, also with your own PDF. From version 0.4.0, it draws the invoices you write there with your logo and colour, and shows a preview.
 
 The built-in font, Noto Sans, has the Latin, Greek and Cyrillic letters of the European languages. For others, such as Vietnamese or Chinese, pass your own TrueType fonts as `fonts: { regular, bold }`. It also lacks some signs, such as `≥`, `→` and emoji. Arabic, Hebrew, Thai and Indian scripts are not supported. A character that cannot be shown is an error, never an empty box.
+
+### Layout, logo and colour
+
+From version 0.8.0, `design` sets how the pages look:
+
+```js
+const { pdf } = await createInvoicePdf(xml, {
+  language: "en",
+  design: {
+    version: 1,
+    layout: "letter",
+    logo: await readFile("logo.png"),
+    accentColor: "#0b6e4f",
+    footerText: "Managing director: Alex Example",
+  },
+})
+```
+
+| Setting | Content |
+| --- | --- |
+| `version` | Always `1`, the version of this format |
+| `layout` | `"letter"` is a business letter: the address sits where a window envelope of the German size DIN lang shows it, with the details of the invoice beside it. `"banner"` has a band of colour across the first page with the amount and the date it is due |
+| `logo` | Optional. A PNG or JPEG file as `Uint8Array`, or as a data URL such as `data:image/png;base64,…`. At most 5 MB and 10 million pixels |
+| `accentColor` | Optional. Six digits, such as `#0b6e4f`. Text on it is black or white, whichever is easier to read. Without it, `letter` is black and `banner` a dark blue-green |
+| `footerText` | Optional. At the bottom of the first page, at most 500 characters and 5 lines |
+
+All of it is plain data. With the logo as a data URL, you can keep it as JSON.
+
+A layout only arranges the invoice. All amounts and texts come from the XML, and what does not fit in its usual place moves to where there is room. Two things differ from the pages without `design`: the sentence saying who owes the amount appears only if that is not obvious, such as on a credit note, and `letter` has no heading above the address, because it would show in the window. The window has room for twelve lines of address; a longer one goes on below it. If the name of the seller is so long that it would push the address out of the window, its beginning stands at the top and all of it with the details of the seller.
+
+A damaged logo is refused: a PNG by its checksums, a JPEG if a part that it needs or some of its pixels are missing. JPEG has no checksums, so single wrong pixels stay unnoticed.
+
+SVG logos are not supported; export them as PNG, about 1,000 pixels wide. Colours of a CMYK logo without a colour profile are approximate. A setting that cannot be used throws a `PdfDesignError`, and `error.setting` names it.
+
+### Preview
+
+`createDraftPdf` draws the same pages for a preview, for example while someone is still choosing a layout. “Draft” or “Entwurf” stands across every page, and the invoice is not embedded, so nobody can take the file for an invoice:
+
+```js
+import { createDraftPdf } from "beleglint/pdf"
+
+const { pdf } = await createDraftPdf(xml, { language: "en", design })
+```
 
 ## When a PDF cannot become PDF/A-3
 
@@ -93,7 +138,9 @@ The files follow ZUGFeRD 2.6 / Factur-X 1.10, in force from 4 January 2027. The 
 | Error | Meaning |
 | --- | --- |
 | `PdfConformanceError` | The PDF cannot become PDF/A-3; see `problems` |
-| `PdfInputError` | The input cannot be used; `reason` says why |
+| `PdfInputError` | The input cannot be used; `reason` says why. Some have [`advice`](/docs/errors#messages-in-your-own-words) |
+| `PdfDesignError` | A setting in `design` cannot be used; `setting` names it and `problem` says why |
+| `OutputProfileError` | `outputProfile` is not an ICC profile of a printer or monitor, version 4 or older |
 
 | `reason` | Meaning |
 | --- | --- |

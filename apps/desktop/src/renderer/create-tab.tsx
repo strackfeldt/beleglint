@@ -1,44 +1,71 @@
 // The form is laid out like the invoice it writes.
 import { useEffect, useMemo, useRef, useState } from "react"
-import { FilePlusIcon, PlusIcon, Trash2Icon } from "lucide-react"
+import { FilePlusIcon, FileTextIcon, PaletteIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
-import { showDecimal } from "../shared/decimal"
+import { showDecimal, showMoney } from "../shared/decimal"
 import { change, extras, formatPath, getAt, hasRate, newDraft, newLine, withGroups, type Path } from "../shared/draft"
 import { accountNumbers, canPutBack, dropsDetails, putBack, type RemovedDetails } from "../shared/recipient"
-import type { Draft, InvoiceIssue, Preview, Syntax } from "../shared/types"
+import type { Design, Draft, Format, InvoiceIssue, NoPdf, Preview, Syntax } from "../shared/types"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner"
+import { type ChangeDesign, DesignView } from "./design-view"
+import { DiscountFields } from "./discounts"
 import { AreaField, DecimalField, FormContext, SelectField, TextField } from "./form"
 import { countryCodes } from "./lib/countries"
 import { today, useStored } from "./lib/hooks"
-import { issueText, useText } from "./lib/text"
+import { issueText, refusalText, useText } from "./lib/text"
 
 interface Outcome {
   readonly saved: boolean
   /** Why it failed, if not because of the invoice. */
   readonly message?: string
   readonly issues: ReadonlyArray<InvoiceIssue>
+  /** The invoice is fine, but there is no PDF of it. */
+  readonly noPdf?: NoPdf
+  /** What was changed in the user's PDF, or does not fit. */
+  readonly notes?: ReadonlyArray<string>
 }
 
 interface Props {
   readonly draft: Draft
   readonly onChange: (draft: Draft) => void
   readonly onReplace: (draft: Draft, message: string) => void
+  /** How drawn pages look; missing until it is read. */
+  readonly design: Design | undefined
+  readonly onDesign: ChangeDesign
 }
 
-const isSyntax = (v: unknown): v is Syntax => v === "ubl" || v === "cii"
+/** What the user chooses first; for a PDF, also where its pages come from. */
+type Kind = Syntax | "pdf"
+type Pages = "de" | "en" | "own"
+const isKind = (v: unknown): v is Kind => v === "ubl" || v === "cii" || v === "pdf"
+const isPages = (v: unknown): v is Pages => v === "de" || v === "en" || v === "own"
 
-export function CreateTab({ draft, onChange, onReplace }: Props) {
+const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path
+
+export function CreateTab({ draft, onChange, onReplace, design, onDesign }: Props) {
   const { t, locale } = useText()
   const c = t.create
-  const [syntax, setSyntax] = useStored<Syntax>("syntax", () => "ubl", isSyntax)
+  const [kind, setKind] = useStored<Kind>("syntax", () => "ubl", isKind)
+  const [pages, setPages] = useStored<Pages>("pages", () => locale, isPages)
+  /** The path of the user's PDF. It shows one invoice, so a new one starts without it. */
+  const [ownPdf, setOwnPdf] = useState<string>()
   const [preview, setPreview] = useState<Preview>({ lines: [], totals: null })
   const [outcome, setOutcome] = useState<Outcome>()
   const [saving, setSaving] = useState(false)
+  /** The settings of the pages are open, in place of the form. */
+  const [designing, setDesigning] = useState(false)
+  /** Why saving failed; an object, so that the same one gets the focus again. */
+  const [wrongSetting, setWrongSetting] = useState<{ readonly name: string }>()
+  /** A colour is being typed that is none yet, so the settings still have the one before. */
+  const isColorWrong = useRef(false)
+  /** Set to show the messages above the form; an object, so that each one counts. */
+  const [toTop, setToTop] = useState<object>()
   const [removed, setRemoved] = useState<RemovedDetails>()
   const notice = useRef<HTMLDivElement>(null)
+  const pagesSelect = useRef<HTMLSelectElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const latest = useRef(draft)
   latest.current = draft
@@ -48,6 +75,11 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
     void window.api.preview(draft).then((p) => current && setPreview(p))
     return () => void (current = false)
   }, [draft])
+
+  useEffect(() => void (wrongSetting && document.getElementById(`design-${wrongSetting.name}`)?.focus()), [wrongSetting])
+
+  // Only now, because the form cannot scroll while the settings are in its place.
+  useEffect(() => void (toTop && scroller.current?.scrollTo({ top: 0 })), [toTop])
 
   // The button that removed the payee is gone. The notice takes the focus, not its button, which a held key would press.
   useEffect(() => removed && notice.current?.focus(), [removed])
@@ -72,20 +104,65 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
     onChange({ ...draft, lines })
     setOutcome(undefined)
   }
-  const save = async () => {
+  const setDiscounts = (discounts: ReadonlyArray<unknown>) => {
+    onChange(change(draft, ["paymentDiscounts"], discounts).draft)
+    setOutcome(undefined)
+  }
+  const pickPdf = async () => {
+    const path = await window.api.pickPages()
+    if (path) {
+      setOwnPdf(path)
+      setOutcome(undefined)
+    }
+    return path
+  }
+  const refuseSetting = (name: string) => {
+    setOutcome(undefined)
+    setDesigning(true) // which says what is wrong at the setting
+    setWrongSetting({ name })
+    // Not above the settings.
+    toast.error(t.design.unsaved, { position: "bottom-right" })
+  }
+  const save = async (from: Pages = pages) => {
+    if (isColorWrong.current) return refuseSetting("accentColor")
+    let format: Format
+    if (kind !== "pdf") format = { syntax: kind }
+    else if (from !== "own") format = { language: from, design: design ?? (await window.api.design()) }
+    else {
+      const path = ownPdf ?? (await pickPdf())
+      if (!path) return
+      format = { pages: path }
+    }
     setSaving(true)
-    const result = await window.api.save(withGroups(draft), syntax).finally(() => setSaving(false))
+    const result = await window.api.save(withGroups(draft), format, locale).finally(() => setSaving(false))
     if (result.status === "cancelled") return setOutcome(undefined)
+    if (result.status === "design") return refuseSetting(result.setting)
     if (result.status === "saved") {
       toast.success(c.saved, { action: { label: c.show, onClick: () => void window.api.showInFolder(result.path) }, duration: 10_000 })
-      setOutcome(result.issues.length && latest.current === draft ? { saved: true, issues: result.issues } : undefined)
-    } else setOutcome({ saved: false, issues: result.status === "rejected" ? result.issues : [], ...(result.status === "failed" ? { message: result.message } : {}) })
-    scroller.current?.scrollTo({ top: 0 })
+      const notes = [...result.changes, ...result.warnings]
+      if (result.issues.length || notes.length) setDesigning(false)
+      setOutcome((result.issues.length || notes.length) && latest.current === draft ? { saved: true, issues: result.issues, notes } : undefined)
+      return setToTop({})
+    }
+    setDesigning(false) // The messages belong to the form.
+    if (result.status === "refused" || result.status === "unsuitable") setOutcome({ saved: false, issues: [], noPdf: result })
+    else setOutcome({ saved: false, issues: result.status === "rejected" ? result.issues : [], ...(result.status === "failed" ? { message: result.message } : {}) })
+    setToTop({})
+  }
+  const isDrawn = kind === "pdf" && pages !== "own"
+  const showDesign = isDrawn && designing && design !== undefined
+
+  const drawInstead = () => {
+    setPages(locale)
+    setOutcome(undefined)
+    // The button that was pressed is gone.
+    pagesSelect.current?.focus()
+    void save(locale)
   }
 
   const lines = Array.isArray(draft.lines) ? draft.lines : []
   const currency = typeof draft.currency === "string" && /^[A-Z]{3}$/.test(draft.currency) ? draft.currency : "EUR"
-  const money = (amount: string) => new Intl.NumberFormat(locale, { style: "currency", currency }).format(amount as `${number}`)
+  const money = (amount: string) => showMoney(amount, currency, locale)
   const { totals } = preview
   const incomplete = totals && preview.lines.includes(null)
   const others = extras(draft)
@@ -102,18 +179,82 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
           </Button>
           <span className="ml-auto text-muted-foreground">{c.due}</span>
           <span className="mr-2 font-medium tabular-nums">{totals ? money(totals.due) : "–"}</span>
-          <NativeSelect size="sm" aria-label={c.format} value={syntax} onChange={(e) => setSyntax(e.target.value as Syntax)}>
+          <NativeSelect size="sm" aria-label={c.format} value={kind} disabled={saving} onChange={(e) => {
+              setKind(e.target.value as Kind)
+              setOutcome(undefined)
+            }}
+          >
             <NativeSelectOption value="ubl">XRechnung UBL</NativeSelectOption>
             <NativeSelectOption value="cii">XRechnung CII</NativeSelectOption>
+            <NativeSelectOption value="pdf">{c.zugferd}</NativeSelectOption>
           </NativeSelect>
           <Button size="sm" disabled={saving} onClick={() => void save()}>
             {saving && <Spinner />}
             {saving ? c.saving : c.save}
           </Button>
         </div>
-        <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto px-8">
+        {kind === "pdf" && (
+          <div className="flex min-h-11 shrink-0 items-center gap-3 border-b py-1.5 pr-3 pl-4">
+            <label htmlFor="pages" className="text-muted-foreground">
+              {c.pages}
+            </label>
+            <NativeSelect
+              id="pages"
+              ref={pagesSelect}
+              size="sm"
+              className="shrink-0"
+              aria-describedby="pages-hint"
+              value={pages}
+              // Not disabled: it holds the focus after "drawn pages instead".
+              onChange={(e) => {
+                if (saving) return
+                setPages(e.target.value as Pages)
+                setOutcome(undefined)
+              }}
+            >
+              {(["de", "en", "own"] as const).map((from) => (
+                <NativeSelectOption key={from} value={from}>
+                  {c.pagesFrom[from]}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            {pages === "own" && (
+              <>
+                {ownPdf && (
+                  <span className="flex min-w-0 max-w-60 items-center gap-1.5" title={ownPdf}>
+                    <FileTextIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="truncate">{fileName(ownPdf)}</span>
+                  </span>
+                )}
+                <Button variant="outline" size="sm" disabled={saving} onClick={() => void pickPdf()}>
+                  {ownPdf ? c.otherPdf : c.choosePdf}
+                </Button>
+              </>
+            )}
+            <p id="pages-hint" className="min-w-0 flex-1 text-xs text-muted-foreground">
+              {pages === "own" ? c.ownHint : showDesign ? "" : c.drawnHint}
+            </p>
+            {isDrawn && design && (
+              <Button variant="outline" size="sm" onClick={() => setDesigning(!designing)}>
+                <PaletteIcon /> {designing ? t.design.close : t.design.open}
+              </Button>
+            )}
+          </div>
+        )}
+        {showDesign && <DesignView draft={draft} language={pages} design={design} onChange={onDesign} isColorWrong={isColorWrong} />}
+        {/* Only hidden, so that it stays where it was. */}
+        <div ref={scroller} hidden={showDesign} className="relative min-h-0 flex-1 overflow-y-auto px-8">
           <div className="mx-auto flex max-w-4xl flex-col gap-6 py-8">
             {outcome && (outcome.message || outcome.issues.length > 0) && <OutcomeAlert outcome={outcome} />}
+            {outcome?.noPdf && <NoPdfAlert reason={outcome.noPdf} onDraw={drawInstead} />}
+            {outcome?.notes && outcome.notes.length > 0 && (
+              <Alert>
+                <AlertTitle>{t.ownPdf.changed}</AlertTitle>
+                <AlertDescription>
+                  <Notes items={outcome.notes} />
+                </AlertDescription>
+              </Alert>
+            )}
 
             <fieldset disabled={saving} className="flex min-w-0 flex-col gap-10">
               <PartyFields side="seller" />
@@ -188,6 +329,7 @@ export function CreateTab({ draft, onChange, onReplace }: Props) {
 
               <div className="grid grid-cols-2 gap-x-10">
                 <div className="flex flex-col gap-3">
+                  <DiscountFields draft={draft} due={totals?.due} money={money} onChange={setDiscounts} />
                   <AreaField path={["paymentTerms"]} label={c.paymentTerms} />
                   <AreaField path={["notes", 0]} label={c.note} />
                 </div>
@@ -323,9 +465,69 @@ function OutcomeAlert({ outcome: { saved, message, issues } }: { outcome: Outcom
   )
 }
 
+function Notes({ items }: { items: ReadonlyArray<string> }) {
+  return (
+    <ul className="mt-1 flex max-h-44 list-disc flex-col gap-1 overflow-y-auto pl-4 [overflow-wrap:anywhere] select-text">
+      {items.map((item, i) => (
+        <li key={i}>{item}</li>
+      ))}
+    </ul>
+  )
+}
+
+/** Why there is no PDF, in plain words. The user's own one can be replaced by drawn pages. */
+function NoPdfAlert({ reason, onDraw }: { reason: NoPdf; onDraw: () => void }) {
+  const { t, locale } = useText()
+  const o = t.ownPdf
+  if (reason.status === "refused")
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>{t.pdf.failed}</AlertTitle>
+        <AlertDescription>
+          {refusalText(reason.refusal, locale)} {o.useOwn}
+        </AlertDescription>
+      </Alert>
+    )
+  const { problems, message } = reason
+  // One reason can have many messages, such as one for each font.
+  const reasons = problems.filter((p, i) => problems.findIndex(({ code }) => code === p.code) === i)
+  return (
+    <Alert>
+      <AlertTitle className="text-destructive">{o.unsuitable}</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-3 text-foreground">
+        {reasons.length ? (
+          <>
+            <p className="mb-0!">{o.about}</p>
+            <ul className="flex list-disc flex-col gap-1 pl-4">
+              {reasons.map(({ code, page }) => (
+                <li key={code}>
+                  {page !== undefined && o.page(page)} {o.problems[code]}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="mb-0!">{o.reasons[reason.reason]}</p>
+        )}
+        <details className="w-full text-muted-foreground">
+          <summary className="w-fit cursor-pointer rounded-md outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30">{o.details}</summary>
+          <Notes items={problems.length ? problems.map((p) => `${p.page === undefined ? "" : `${o.page(p.page)} `}${p.message}`) : [message]} />
+        </details>
+        <Button size="sm" variant="outline" onClick={onDraw}>
+          {o.draw}
+        </Button>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 /** The label of the field in the form, or its path if it has none. */
 const labelOf = (path: Path, c: ReturnType<typeof useText>["t"]["create"]): string => {
   const name = path.filter((p) => typeof p === "string").slice(path[0] === "lines" ? 1 : 0).join(".")
+  if (path[0] === "paymentDiscounts" && typeof path[1] === "number") {
+    const fields: Record<string, string> = { percent: c.discountPercent, days: c.discountDays, until: c.discountUntil, ...c.discountRare }
+    return `${c.discount} ${path[1] + 1}, ${fields[String(path[2])] ?? formatPath(path)}`
+  }
   const labels: Record<string, string> = {
     category: c.vat,
     code: c.paymentCode,

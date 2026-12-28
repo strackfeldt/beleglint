@@ -33,12 +33,6 @@
     font-size: 15px;
     line-height: 40px;
   }
-  .native {
-    max-width: 30rem;
-    margin-top: 24px;
-    font-size: 13px;
-    text-wrap: pretty;
-  }
 
   .head {
     display: flex;

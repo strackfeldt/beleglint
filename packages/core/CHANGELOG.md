@@ -1,5 +1,57 @@
 # beleglint
 
+## 0.8.1
+
+### Patch Changes
+
+- 42d9912: **The website is now at beleglint.com.** Links to the documentation and to the explanations of rules lead to https://beleglint.com.
+
+## 0.8.0
+
+### Minor Changes
+
+- df3e42d: **Create Peppol invoices.** `createInvoice` has a new profile, `"peppol"`, which writes Peppol BIS Billing 3 invoices and credit notes in UBL. The result is checked with OpenPeppol's rules, including the national ones, before you get it. These rules are not part of beleglint, so you pass a validator that has them; without them, nothing is returned as checked. On the command line, use `beleglint create` or `beleglint convert` with `--profile peppol --peppol <file or dir>`.
+- 572301d: **Early payment discounts (Skonto), and the ZUGFeRD profile EXTENDED.** Give `createInvoice` a percentage with a number of days or a last day in the new field `paymentDiscounts`. XRechnung gets the `#SKONTO#` line that it prescribes. The new profile `"extended"` writes ZUGFeRD EXTENDED, where the recipient's software can read the discount from fields. In plain EN 16931 and Peppol it is a line of the payment terms. If the amount you give does not match the percentage, you get an error. The command line has `--profile extended` for `create` and `convert`.
+  
+  `readInvoice` returns discounts in the same field, from EXTENDED and from `#SKONTO#` lines, so `convert` keeps them. These lines are no longer in `paymentTerms`; if your program looks for them there, use `paymentDiscounts`.
+  
+  `createInvoicePdf` now says the discounts of EXTENDED invoices in words, such as "2 % discount for payment by 5 Jan 2027 (7.14 EUR)", instead of listing their fields under "Further information". If the last day of a discount is also given as a due date, it stands with the discount, and "Due date" shows when the full amount is due.
+- 37bd64a: **Order and delivery note per line, in ZUGFeRD EXTENDED.** With `profile: "extended"`, each line can name its own order (`orderReference`) and its delivery note (`deliveryNoteReference`), with their dates and the line in the delivery note. The invoice can have a `deliveryNoteReference`, too. If the invoice and a line name different orders or delivery notes, you get an error, and so you do in the other profiles, which have no fields for this.
+  
+  `readInvoice` returns them from the same fields instead of `unmapped`. `beleglint convert` keeps them in EXTENDED and lists them as differences in any other result.
+  
+  Pages drawn by `createInvoicePdf` show them at each line, in every layout.
+- d23e004: **Layouts with logo and colour for PDFs.** `createInvoicePdf` takes a `design`: a business letter with the address in the window of the envelope, or a band of colour with the amount and the date it is due. Add your logo as PNG or JPEG, an accent colour and a footer text. Without `design`, the pages look as before. For a preview, `createDraftPdf` draws the same pages with "Draft" across them and without the invoice inside.
+- 39b922c: **See when there are no rules for the date.** If beleglint has no version of the rules for the date of an invoice, it uses the latest one that had started by then, or else the earliest. The new field `ruleSet.notInForce` of the report now says so, with the date and when the rules used apply. The command line and the desktop app show it, and the answers of the server have the field. This is normal for older invoices and changes neither `valid` nor the exit code.
+- 39b922c: **A wrong `date` is an error.** `validate(xml, { date: "31.12.2026" })` used some version of the rules without a word, and the invoice could count as valid. Now anything but an existing day as `YYYY-MM-DD` is a `TypeError`, also in the Effect API, where it is a defect. The command line already refused such dates.
+
+### Patch Changes
+
+- Updated dependencies [39b922c]
+  - @beleglint/rules@0.2.1
+
+## 0.7.0
+
+### Minor Changes
+
+- fadb3ca: **ZUGFeRD PDFs on the command line.** `beleglint create --syntax pdf` makes a ZUGFeRD / Factur-X PDF from JSON, and `beleglint convert --to pdf` makes one from an existing invoice. With `--language de` or `en`, the pages are drawn. With `--pages invoice.pdf`, the invoice is put into a PDF you already have. A CII invoice goes into the PDF unchanged, and the files the PDF is made from are never replaced. An option used with the wrong command now says where it belongs.
+- 98e9178: **Error messages in your own words.** Some messages advise an option or function of this package, such as `maxTags`, which means nothing to the users of your program. Such an `InputError`, `NoMatchingRuleSet` or `PdfInputError` now also has `advice`, with the message without that part (`problem`) and a `code` for what would help. The messages stay the same.
+- d2e9093: **Peppol BIS Billing 3.** Check Peppol invoices and credit notes in UBL with the rules of OpenPeppol, versions 3.0.22 and 3.1.0; the invoice date decides. The rules are not part of beleglint: get them from OpenPeppol once with `npx beleglint --peppol peppol-rules --download` and then check with `npx beleglint --peppol peppol-rules invoice.xml`. In code, use `createValidator({ customRuleSets: await loadPeppolRules() })` with `loadPeppolRules` from `beleglint/peppol`, `await readPeppolRules("peppol-rules")` with the directory you saved them in (Node only), or `await peppolRules(files)` with the content of the files. Nothing is downloaded unless you ask for it, and results for other invoices stay the same. Not covered: Peppol in CII, self-billing and PINT.
+- 98e9178: **All codes for `typeCode`.** `beleglint/create` now exports `INVOICE_CODES` and `CREDIT_NOTE_CODES`, for example for a list to choose from.
+- b70bae5: **Create ZUGFeRD and Factur-X PDFs.** `embedInvoice` from the new entry `beleglint/pdf` puts a CII invoice into your PDF and makes it PDF/A-3b. `createInvoicePdf` draws a plain, readable PDF from the invoice in German or English if you have none. A PDF that cannot become PDF/A-3, for example because a font is not embedded, is rejected with the reasons instead of getting the label. An `outputProfile` that cannot be used is an `OutputProfileError`. Works in Node, browsers and Cloudflare Workers.
+
+### Patch Changes
+
+- d2e9093: **Clearer errors for specifications without rules.** For invoices in XRechnung 4.0, a newer EN 16931 or Peppol, `NoMatchingRuleSet` now says which specification it is and what you can do.
+- 2144fac: **Custom rules that check nothing are an error.** If a custom rule set had no `<assert>` or `<report>` that could run, for example because `<pattern>` was misspelled, every invoice counted as valid. Now it is a `RuleSetCompileError`, also if only some of the rules are in the wrong place. Files that others include still need no rules of their own.
+- 0f5dd89: **The first validation is faster.** The first invoice that a process checks, as on every run of the command line or a cold start of a serverless function, takes around 10 % less time if it follows plain EN 16931. XRechnung takes as long as before. The results are the same.
+- 2144fac: **Issue dates that do not exist no longer choose the rules.** With an issue date like 29 February 2027, the rules of today are used, as if the date were missing, and `document.issueDate` is left out. `ruleSet.reason` now also says which date counted if you ask for a rule set without a version.
+- 305ab55: **An invoice with very many mistakes no longer uses up the memory.** `createInvoice` lists the first 10,000 problems, and `omittedIssues` on `InvoiceInputError` says how many more there are.
+- **Many different VAT rates no longer make an invoice slow.** An invoice with 10,000 lines and as many rates is validated in about a second. Before, it took more than a minute. The results are the same.
+- 65fe696: **New address of the website.** Links to the documentation and to the explanations of rules now lead to https://beleglint.tstr.app. The old address keeps working.
+- b352371: **Names of attached files with signs such as €.** Names that a PDF stores in its own one-byte encoding are now read correctly. Before, `€`, dashes, typographic quotation marks and some letters such as `Š` were wrong or missing.
+- fadb3ca: **Lines with several prices.** ZUGFeRD EXTENDED can state further prices of a line for information. `readInvoice` now reads the one that applies. Before, the price was missing and all of them were in `unmapped`; now only the others are there.
+
 ## 0.6.0
 
 ### Minor Changes

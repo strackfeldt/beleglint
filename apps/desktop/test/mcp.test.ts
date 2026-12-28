@@ -83,7 +83,7 @@ describe("access", () => {
 describe("tools", () => {
   it("lists them with their fields", async () => {
     const { tools } = await client.listTools()
-    expect(tools.map((t) => t.name)).toEqual(["check_invoice", "create_invoice", "open_draft"])
+    expect(tools.map((t) => t.name)).toEqual(["check_invoice", "create_invoice", "create_pdf", "open_draft"])
     expect(JSON.stringify(tools[1]!.inputSchema)).toContain("unitPrice")
   })
 
@@ -107,6 +107,19 @@ describe("tools", () => {
     expect(report.findings.map((f: { ruleId: string }) => f.ruleId)).toContain("BR-CO-15")
   })
 
+  it("explains a wrong date, and says if there are no rules for one", async () => {
+    const { xml } = JSON.parse((await call("create_invoice", { invoice })).text) as { xml: string }
+    for (const date of ["31.12.2026", ""]) {
+      const wrong = await call("check_invoice", { xml, date })
+      expect(wrong.isError).toBe(true)
+      expect(wrong.text).toContain("YYYY-MM-DD")
+    }
+    const old = await call("check_invoice", { xml, date: "1999-01-01" })
+    expect(old.isError).toBe(false)
+    expect(JSON.parse(old.text)).toMatchObject({ valid: true, rulesNotInForce: { date: "1999-01-01", validFrom: "2024-02-01" } })
+    expect(JSON.parse((await call("check_invoice", { xml })).text)).not.toHaveProperty("rulesNotInForce")
+  })
+
   it("names the wrong field", async () => {
     const result = await call("create_invoice", { invoice: { ...invoice, lines: [{ ...invoice.lines[0], quantity: "many" }] } })
     expect(result.isError).toBe(true)
@@ -124,6 +137,19 @@ describe("tools", () => {
     expect(rejected.isError).toBe(true)
     const paths = JSON.parse(rejected.text).issues.map((i: { path: string[] }) => i.path.join("."))
     expect(paths).toEqual(expect.arrayContaining(["typeCode", "buyerReference", "payment", "seller.contact", "seller.electronicAddress", "seller.address.city"]))
+  })
+
+  it("creates XRechnung with a discount for early payment, but no EXTENDED", async () => {
+    const discounted = { ...invoice, issueDate: "2026-12-22", paymentDiscounts: [{ percent: 2, until: "2027-01-01" }] }
+    expect(JSON.parse((await call("create_invoice", { invoice: discounted })).text).xml).toContain("#SKONTO#TAGE=10#PROZENT=2.00#\n<")
+    expect(await call("create_invoice", { invoice: discounted, profile: "extended", syntax: "cii" })).toMatchObject({ isError: true, text: expect.stringContaining("profile") })
+  })
+
+  it("names the fields that only EXTENDED has", async () => {
+    const references = { deliveryNoteReference: { number: "LS-7" }, lines: [{ ...invoice.lines[0]!, orderReference: { number: "PO-1" } }] }
+    const { isError, text } = await call("create_invoice", { invoice: { ...invoice, ...references } })
+    expect(isError).toBe(true)
+    for (const field of ["deliveryNoteReference", "orderReference"]) expect(text).toContain(field)
   })
 
   it("takes every field but the content of files", async () => {
@@ -203,6 +229,8 @@ describe("schema", () => {
     ["a rate for Z", { lines: [{ ...line, vat: { category: "Z", rate: 0 } }] }],
     ["B without a rate", { lines: [{ ...line, vat: { category: "B" } }] }],
     ["E without a reason", { lines: [{ ...line, vat: { category: "E" } }] }],
+    ["a discount without an end", { paymentDiscounts: [{ percent: 2 }] }],
+    ["a discount with two ends", { paymentDiscounts: [{ percent: 2, days: 7, until: "2026-12-31" }] }],
     ["a charge without a reason", { charges: [{ amount: 10, vat: line.vat }] }],
     ["an amount and only a percentage", { charges: [{ reason: "x", amount: 10, percent: 5, vat: line.vat }] }],
     ["an amount and only a base amount", { charges: [{ reason: "x", amount: 10, baseAmount: 5, vat: line.vat }] }],

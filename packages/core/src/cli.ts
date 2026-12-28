@@ -4,7 +4,8 @@
 import { readdir, readFile, stat } from "node:fs/promises"
 import { buffer } from "node:stream/consumers"
 import { parseArgs } from "node:util"
-import { child, clean, colorsFor, errorOf, jsonOf, maxTagsError, print, usageError } from "./cli/output.ts"
+import { clean, colorsFor, errorOf, jsonOf, maxTagsError, optionError, print, usageError } from "./cli/output.ts"
+import { child } from "./paths.ts"
 import type { BeleglintValidator } from "./index.ts"
 import { isDate } from "./dates.ts"
 import type { CustomRuleSet, Report, Severity, ValidateOptions } from "./types.ts"
@@ -16,8 +17,8 @@ Usage: beleglint [options] <file or directory>...
 
 Commands ("beleglint <command> --help" shows their options):
   read      Read an invoice into JSON
-  create    Create an invoice from JSON
-  convert   Convert an invoice to UBL or CII
+  create    Create an invoice from JSON, as XML or ZUGFeRD PDF
+  convert   Convert an invoice to UBL, CII or a ZUGFeRD PDF
 A file or directory with the name of a command is checked as ./read
 
 Takes XML and PDF files. Directories are searched for .xml and .pdf files,
@@ -41,7 +42,7 @@ Exit codes:
   1  At least one invoice is invalid or could not be checked fully
   2  Wrong usage, or a file could not be read or checked at all
 
-Documentation: https://beleglint.tstr.app/docs/cli
+Documentation: https://beleglint.com/docs/cli
 `
 
 type Status = "valid" | "invalid" | "incomplete" | "error"
@@ -111,13 +112,18 @@ function* format(result: Result): Generator<string> {
 
   const { ruleSet, findings, omittedFindings, steps, problems, omittedProblems } = result.report
   if (ruleSet) yield `${dim(`  Rules: ${ruleSet.id}@${ruleSet.version}`)}\n`
+  // Usual for invoices from before the rules that beleglint has, and mostly harmless, so it is no warning.
+  if (ruleSet?.notInForce) {
+    const { date, validFrom, validUntil } = ruleSet.notInForce
+    yield `  beleglint has no rules for ${date} and used those in force ${date < validFrom ? `from ${validFrom}` : `before ${validUntil}`}\n`
+  }
   if (ruleSet && /^peppol-.*-(modified|unverified)$/.test(`${ruleSet.id}-${ruleSet.version}`)) yield `${yellow(`  Not checked with the official rules: ${clean(ruleSet.title)}`)}\n`
   for (const f of findings) {
     const place = f.location ?? (f.line === undefined ? undefined : `line ${f.line}`)
     yield `\n  ${severityColor[f.severity](f.severity)} ${bold(clean(f.ruleId))}${place ? ` at ${clean(place)}` : ""}\n`
     yield `    ${clean(f.message.replace(/^\[[^\]]+\]\s*-?\s*/, ""))}\n` // most messages repeat the rule ID
     // The rule reference has a page for every business rule beleglint ships, but none for schema errors and the user's rules.
-    if (steps.some((s) => s.name === f.step && s.kind === "schematron" && !s.file.startsWith("peppol/"))) yield `${dim(`    https://beleglint.tstr.app/rules/${f.ruleId}`)}\n`
+    if (steps.some((s) => s.name === f.step && s.kind === "schematron" && !s.file.startsWith("peppol/"))) yield `${dim(`    https://beleglint.com/rules/${f.ruleId}`)}\n`
   }
   const skipped = steps.filter((s) => s.status === "skipped")
   if (omittedFindings) yield `\n${yellow(`  ${omittedFindings} more findings are not listed`)}\n`
@@ -153,7 +159,7 @@ const main = async (): Promise<number> => {
       },
     })
   } catch (e) {
-    return usageError((e as Error).message)
+    return usageError(optionError(e))
   }
   const { json, "rule-set": ruleSet, date, "max-tags": maxTags, peppol, download = false, help: showHelp, version } = args.values
   if (showHelp) {

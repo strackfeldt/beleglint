@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import { createInvoice } from "../src/create.ts"
 import { CREDIT_NOTE_CODES, INVOICE_CODES } from "../src/create/codes.ts"
 import { validate } from "../src/index.ts"
-import { createInvoicePdf, embedInvoice, PdfConformanceError, PdfInputError } from "../src/pdf.ts"
+import { createInvoicePdf, embedInvoice, OutputProfileError, PdfConformanceError, PdfInputError } from "../src/pdf.ts"
 import { extractInvoiceFromPdf, listAttachments, PdfString } from "../src/pdf/extract.ts"
 import { checkTrueType, readTrueType } from "../src/pdf/font-programs.ts"
 import { sRgbProfile } from "../src/pdf/icc.ts"
@@ -15,6 +15,7 @@ import { viewOf } from "../src/pdf/view.ts"
 import { openPdf, PdfDocument } from "../src/pdf/document.ts"
 import { type Element, parseXmlDocument } from "../src/xml.ts"
 import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomInvoice } from "./helpers/invoices.ts"
+import { expectAllShown } from "./helpers/shown.ts"
 import { makePdf, type ShownText, shownText } from "./helpers/pdf.ts"
 import { CASES, iccOf, nestedPages, pdfOf } from "./helpers/pdf-cases.ts"
 
@@ -427,7 +428,7 @@ describe("embedInvoice()", () => {
       }
       expect((await embedInvoice(rgb, xml, { outputProfile: whole })).pdfa).toBe("PDF/A-3b")
       const damaged = [whole.slice(0, 132), whole.slice(0, -1), changed(0, 10_000), changed(128, 0), changed(128, 1), changed(128, 4_000_000_000), changed(136, 5), changed(136, 4_000_000_000), changed(140, 4_000_000_000)]
-      for (const [i, outputProfile] of damaged.entries()) expect(await fail(embedInvoice(rgb, xml, { outputProfile })), String(i)).toBeInstanceOf(TypeError)
+      for (const [i, outputProfile] of damaged.entries()) expect(await fail(embedInvoice(rgb, xml, { outputProfile })), String(i)).toSatisfy((e) => e instanceof TypeError && e instanceof OutputProfileError)
     })
 
     it("accepts CMYK colours with their profile", async () => {
@@ -448,6 +449,8 @@ describe("embedInvoice()", () => {
     }
     expect(await reason(new TextEncoder().encode("hello"), xml)).toEqual(["pdf", "The file is not a PDF."])
     expect(await reason(pdf, ubl)).toEqual(["xml", expect.stringContaining("UBL")])
+    expect(await reason(pdf, "%PDF-1.7")).toEqual(["xml", "The invoice must be given as XML, but this file is a PDF."])
+    expect(await fail(createInvoicePdf(pdf, { language: "de" }))).toMatchObject({ reason: "xml", message: "The invoice must be given as XML, but this file is a PDF." })
     expect(await reason(pdf, "<a/>")).toEqual(["xml", expect.stringContaining("not a CII invoice")])
     expect(await reason(pdf, "<a>")).toEqual(["xml", expect.stringContaining("could not be read")])
     expect(await reason(pdf, xml.replace(XRECHNUNG, "urn:other"))).toEqual(["xml", expect.stringContaining("urn:other")])
@@ -477,62 +480,31 @@ describe("createInvoicePdf()", () => {
   })
 
   it("shows every value of the XML on the pages", async () => {
-    const digits = (s: string) => s.replace(/^-/, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "")
-    const words = (s: string) => s.replace(/[\s,]/g, "")
-    const labels = LABELS.en
-    /** What stands on the page for a value, or undefined with a reason if nothing does. */
-    const expected = (name: string, value: string, parent: string, amounts: string): string | undefined => {
-      // Technical identifiers of the format and the process, for programs.
-      if (parent.endsWith("ContextParameter")) return undefined
-      // The content of attached files, their type, and how a date is written.
-      if (name === "AttachmentBinaryObject" || name === "mimeCode" || name === "format") return undefined
-      // Amounts are in the currency of the invoice, unless they name another one.
-      if (name === "currencyID") return value === amounts ? undefined : value
-      // Shown by the sign of the amount, or the label of the tax number.
-      if (name === "Indicator" || (name === "schemeID" && /^(VA|FC|EM)$/.test(value))) return undefined
-      // The rate says that it is the standard one. All taxes in an invoice are VAT.
-      if ((name === "CategoryCode" && value === "S") || (name === "TypeCode" && value === "VAT")) return undefined
-      // A price for one of what is billed, which it always is in these invoices.
-      if ((name === "BasisQuantity" || parent === "BasisQuantity") && /^(1(\.0*)?|[A-Z]\w*)$/.test(value)) return undefined
-      // createInvoice writes it because the schema wants a name.
-      if (value === "Project reference") return undefined
-      // Totals of zero that take nothing off and add nothing.
-      if (/^(AllowanceTotalAmount|ChargeTotalAmount|TotalPrepaidAmount|RoundingAmount)$/.test(name) && Number(value) === 0) return undefined
-
-      if (name === "TypeCode") {
-        if (parent === "ExchangedDocument") return labels.types[value]!
-        if (parent === "SpecifiedTradeSettlementPaymentMeans") return labels.methods[value] ?? value
-        return { "50": labels.tender, "130": labels.object, "916": labels.attachments }[value] ?? value
-      }
-      if (name === "CountryID" || parent === "OriginTradeCountry") return new Intl.DisplayNames(["en"], { type: "region" }).of(value)!
-      if (name === "DateTimeString" || name === "DateString") return `${Number(value.slice(6))} ${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[Number(value.slice(4, 6)) - 1]} ${value.slice(0, 4)}`
-      if (name === "unitCode") return labels.one[value] ?? labels.units[value] ?? value
-      if (name === "schemeID") return ({ "0088": "GLN", "0060": "D-U-N-S", "0204": "Leitweg-ID", "0160": "GTIN" } as Record<string, string>)[value] ?? value
-      const discount = /#SKONTO#TAGE=(\d+)#PROZENT=(\d+)/.exec(value)
-      if (discount) return labels.skonto(discount[2]!, discount[1]!)
-      return /^-?\d+(\.\d+)?$/.test(value) ? digits(value) : value
-    }
     const random = Array.from({ length: 40 }, (_, i) => (i % 2 ? randomInvoice(i) : randomCoreInvoice(i)))
     for (const [i, input] of [full, card, core, cash, directDebit, ...random].entries()) {
       const xml = (await createInvoice(input as typeof full, { syntax: "cii", validate: false, profile: "en16931" })).xml.replaceAll("数量", "Menge")
       const pages = await shownText((await createInvoicePdf(xml, { language: "en" })).pdf)
-      // Column by column, because a value may go on below, or on the next page.
-      const columns = new Map<number, string>()
-      for (const { text, x } of pages.flat()) columns.set(x, (columns.get(x) ?? "") + text)
-      const shown = words(`${[...columns.values()].join("|")}|${pages.flat().map((p) => p.text).join("")}`)
-      const doc = parseXmlDocument(xml)
-      const amounts = /<ram:InvoiceCurrencyCode>(\w+)/.exec(xml)![1]!
-      const check = (name: string, value: string, parent: string) => {
-        const text = value.trim() && expected(name, value.trim(), parent, amounts)
-        if (text) expect(shown, `${parent}/${name} of invoice ${i}`).toContain(words(text))
-      }
-      const visit = (e: Element, parent = "") => {
-        for (const a of e.attributes) if (a.prefix !== "xmlns") check(a.localName, a.value, e.localName)
-        if (e.children.length) return e.children.forEach((c) => visit(c, e.localName))
-        check(e.localName, e.textContent!, parent)
-      }
-      visit(doc.documentElement as unknown as Element)
+      expectAllShown(xml, pages, `invoice ${i}`)
     }
+  })
+
+  it("says a discount for early payment in words, also in the profile extended", async () => {
+    const input = { ...minimal, issueDate: "2026-12-22", dueDate: "2027-01-21", paymentTerms: "Bitte Rechnungsnummer angeben", paymentDiscounts: [{ percent: 3, days: 7 }, { percent: "2.5", until: "2027-01-05", baseAmount: "10.00" }] } as const
+    const inGermany = ["3 % Skonto bei Zahlung innerhalb von 7 Tagen", "2,5 % Skonto auf 10,00 EUR bei Zahlung innerhalb von 14 Tagen", "Bitte Rechnungsnummer angeben"]
+    for (const [profile, expected] of [["xrechnung", inGermany], ["en16931", inGermany], ["extended", ["3 % Skonto bei Zahlung bis 29.12.2026 (40,70 EUR)", "2,5 % Skonto auf 10,00 EUR bei Zahlung bis 05.01.2027 (0,25 EUR)", "Bitte Rechnungsnummer angeben"]]] as const) {
+      const { xml } = await createInvoice<"en16931">(input, { syntax: "cii", profile: profile as "en16931" })
+      const result = await createInvoicePdf(xml, { language: "de", date })
+      expect(result).toMatchObject({ pdfa: "PDF/A-3b", problems: [], warnings: [] })
+      expect((await validate(result.pdf)).valid).toBe(true)
+      const shown = (await shownText(result.pdf)).flat().map((p) => p.text).join(" ")
+      for (const part of expected) expect(shown, profile).toContain(part)
+      expect(shown).not.toContain("#")
+      expect(shown).toContain("21.01.2027")
+      if (profile !== "extended") expect(shown).not.toContain("05.01.2027")
+    }
+    const { xml } = await createInvoice<"extended">({ ...core, issueDate: "2026-12-22", paymentDiscounts: input.paymentDiscounts }, { syntax: "cii", profile: "extended" })
+    const shown = (await shownText((await createInvoicePdf(xml, { language: "en" })).pdf)).flat().map((p) => p.text).join(" ")
+    expect(shown).toContain("3 % discount for payment by 29 Dec 2026")
   })
 
   it("names every type of invoice, and never calls a credit note an invoice", async () => {

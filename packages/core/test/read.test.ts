@@ -2,11 +2,11 @@ import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { createInvoice, type CoreInvoiceInput, type InvoiceInput } from "../src/create.ts"
+import { createInvoice, type CoreInvoiceInput, type InvoiceInput, type PeppolInvoiceInput } from "../src/create.ts"
 import * as Beleglint from "../src/effect.ts"
 import { compareInvoices, InputError, readInvoice, type ReadResult, type ReceivedAdjustment, type ReceivedInvoice } from "../src/read.ts"
 import { fields } from "../src/read/values.ts"
-import { card, cash, core, directDebit, full, minimal, randomCoreInvoice, randomInvoice } from "./helpers/invoices.ts"
+import { card, cash, core, directDebit, full, minimal, peppol, peppolFull, randomCoreInvoice, randomInvoice, randomPeppolInvoice } from "./helpers/invoices.ts"
 import { makePdf } from "./helpers/pdf.ts"
 import { fixture, lost, strings, type Syntax, SYNTAXES, write } from "./helpers/read.ts"
 
@@ -24,8 +24,8 @@ const corpus = existsSync(CORPUS)
 
 /** Every field of T, e.g. "lines.vat.rate"; items of lists have the path of the list. */
 type Fields<T> = T extends string | number | Uint8Array ? "" : T extends ReadonlyArray<infer Item> ? Fields<Item> : { [K in keyof T & string]-?: `.${K}${Fields<Exclude<T[K], undefined>>}` }[keyof T & string]
-/** Those that createInvoice writes. */
-type InputField = Exclude<Fields<CoreInvoiceInput>, `.expectedTotals.${string}`>
+/** Those that createInvoice writes in every profile. references.test.ts has the ones that only EXTENDED has. */
+type InputField = Exclude<Fields<CoreInvoiceInput>, `.expectedTotals.${string}` | `${".lines" | ""}.deliveryNoteReference.${string}` | `.lines.orderReference.${string}`>
 
 describe("create → read → create", () => {
   const same = async (input: CoreInvoiceInput, syntax: Syntax, profile: "xrechnung" | "en16931" = "xrechnung") => {
@@ -37,6 +37,20 @@ describe("create → read → create", () => {
     const written = Object.entries(created.totals).filter(([key]) => totals[key as keyof typeof totals] !== undefined || !["allowances", "charges", "prepaid", "rounding"].includes(key))
     expect(totals).toEqual(Object.fromEntries(written))
   }
+  it("gives the same Peppol invoice", async () => {
+    const options = { syntax: "ubl", profile: "peppol", validate: false } as const
+    for (const input of [peppol, peppolFull, { ...peppolFull, typeCode: "381" as const }, ...Array.from({ length: 300 }, (_, i) => randomPeppolInvoice(i + 1))]) {
+      const { xml } = await createInvoice(input, options)
+      const { invoice, unmapped } = await readInvoice(xml)
+      // Sweden and Denmark have a clearing system and a branch number in the place of the BIC. They are reported.
+      const clearing = unmapped.filter((u) => ["SE:BANKGIRO", "1234"].includes(u.value) && u.term === "BT-86").length
+      expect(unmapped).toHaveLength(clearing)
+      expect((await createInvoice(invoice as PeppolInvoiceInput, options)).xml).toBe(clearing ? xml.replace(/\s*<cac:FinancialInstitutionBranch>[^]*?<\/cac:FinancialInstitutionBranch>/, "") : xml)
+    }
+    // "TAX" is only for Peppol the scheme that createInvoice writes.
+    const { xml } = await createInvoice(full, { syntax: "ubl", validate: false })
+    expect((await readInvoice(xml.replace("<cbc:ID>FC<", "<cbc:ID>TAX<"))).unmapped).toMatchObject([{ value: "TAX" }])
+  })
   for (const syntax of SYNTAXES) {
     it.each([["minimal", minimal], ["full", full], ["direct debit", directDebit], ["card", card], ["cash", cash], ["account code", { ...minimal, payment: { method: "other", code: "42" } }]] as const)(`gives the same ${syntax} invoice and credit note: %s`, async (_, input) => {
       for (const typeCode of [input.typeCode ?? "380", "381"] as const) await same({ ...input, typeCode }, syntax)
@@ -56,7 +70,7 @@ describe("create → read → create", () => {
   it("gives back every field of the input", async () => {
     const all: Record<InputField, true> = {
       ".number": true, ".issueDate": true, ".typeCode": true, ".businessProcess": true, ".taxPointDate": true, ".accountingReference": true, ".currency": true, ".taxCurrency.currency": true,
-      ".taxCurrency.vat": true, ".buyerReference": true, ".dueDate": true, ".paymentTerms": true, ".notes": true, ".notes.text": true, ".notes.subjectCode": true, ".orderReference": true,
+      ".taxCurrency.vat": true, ".buyerReference": true, ".dueDate": true, ".paymentTerms": true, ".paymentDiscounts.percent": true, ".paymentDiscounts.days": true, ".paymentDiscounts.until": true, ".paymentDiscounts.baseAmount": true, ".paymentDiscounts.amount": true, ".notes": true, ".notes.text": true, ".notes.subjectCode": true, ".orderReference": true,
       ".salesOrderReference": true, ".despatchAdviceReference": true, ".receivingAdviceReference": true, ".tenderReference": true, ".contractReference": true, ".projectReference": true,
       ".invoicedObject.value": true, ".invoicedObject.scheme": true, ".precedingInvoices.number": true, ".precedingInvoices.issueDate": true, ".seller.name": true,
       ".seller.tradingName": true, ".seller.vatId": true, ".seller.taxNumber": true, ".seller.registrationId.value": true, ".seller.registrationId.scheme": true,
@@ -108,19 +122,22 @@ describe("create → read → create", () => {
       const text = value instanceof Uint8Array ? value.join() : String(value)
       return [[path, /iban$/i.test(path) ? text.replaceAll(" ", "") : /(?:rate|percent|amount|quantity|price|discount|vat)$/i.test(path) ? String(Number(text)) : text]]
     }
+    // XRechnung has no place for these in a discount: a date becomes a number of days, and the amount follows from the percentage.
+    const implied = [".paymentDiscounts.until", ".paymentDiscounts.amount"]
     for (const syntax of SYNTAXES) {
       const missing = new Set(known)
       for (const input of examples) {
-        const { invoice } = await readInvoice(await write(input, syntax))
+        const { invoice, totals } = await readInvoice(await write(input, syntax))
+        expect(compareInvoices(await readInvoice(await write(input, "cii", "extended")), { document: { source: "xml", syntax: syntax as "cii" }, invoice, totals, unmapped: [] }).filter((d) => d.path[1] === "paymentDiscounts")).toEqual([])
         const read = valuesOf(invoice).map((v) => v.join("="))
         for (const [field, value] of valuesOf(input)) {
-          if (syntax === "cii" && field === ".payment.creditorIdOwner") continue
+          if (implied.includes(field) || (syntax === "cii" && field === ".payment.creditorIdOwner")) continue
           expect(read).toContain(`${field}=${value}`)
           missing.delete(field)
         }
       }
       // CII has no place for it. The guide says so, and compareInvoices reports it.
-      expect([...missing]).toEqual(syntax === "cii" ? [".payment.creditorIdOwner"] : [])
+      expect([...missing]).toEqual([...implied, ...(syntax === "cii" ? [".payment.creditorIdOwner"] : [])].sort((a, b) => known.indexOf(a) - known.indexOf(b)))
     }
   })
 })
@@ -133,6 +150,35 @@ const marked = (xml: string, index: number) => {
   let i = 0
   return xml.replace(/>([^<>]*[^<>\s][^<>]*)<\/|(\s(?!xmlns|xsi:|version|encoding|standalone)[\w:]+=")([^"]*)"/g, (all, text, attribute) => (i++ !== index ? all : text !== undefined ? ">MARK</" : `${attribute}MARK"`))
 }
+
+describe("several prices in a line of EXTENDED", () => {
+  const price = (name: string, amount: string, type = "") => `<ram:${name}>${type && `<ram:TypeCode>${type}</ram:TypeCode>`}<ram:ChargeAmount>${amount}</ram:ChargeAmount></ram:${name}>`
+  const [net, gross] = ["NetPriceProductTradePrice", "GrossPriceProductTradePrice"]
+  const applied = new RegExp(`<ram:${net}>[^]*?</ram:${net}>`)
+
+  it("reads the one without a type, wherever it is, and reports the others", async () => {
+    const xml = await write(minimal, "cii")
+    const { invoice } = await readInvoice(xml)
+    const others = price(gross, "150.00", "AAL") + price(net, "120.00", "AAK")
+    for (const to of [`${others}$&`, `$&${others}`]) {
+      const result = await readInvoice(xml.replace(applied, to))
+      expect(result.invoice).toEqual(invoice)
+      expect(result.unmapped.map((u) => [u.value, u.reason]).sort()).toEqual([["120.00", "no-field"], ["150.00", "no-field"], ["AAK", "no-field"], ["AAL", "no-field"]])
+    }
+  })
+
+  it("does not take one with a type for the price", async () => {
+    const { invoice, unmapped } = await readInvoice((await write(minimal, "cii")).replace(applied, price(net, "120.00", "AAK")))
+    expect(invoice.lines[0]).not.toHaveProperty("unitPrice")
+    expect(unmapped.map((u) => u.value)).toEqual(["AAK", "120.00"])
+  })
+
+  it("does not choose between two without a type", async () => {
+    const { invoice, unmapped } = await readInvoice((await write(minimal, "cii")).replace(applied, `$&${price(net, "120.00")}`))
+    expect(invoice.lines[0]).not.toHaveProperty("unitPrice")
+    expect(unmapped.map((u) => u.reason)).toEqual(expect.arrayContaining(["repeated", "repeated"]))
+  })
+})
 
 describe("unmapped content", () => {
   it("lets no value of a document disappear, wherever it is", async () => {

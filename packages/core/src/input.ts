@@ -1,4 +1,5 @@
 // Turning user input (string / bytes; XML or PDF) into bytes + a parsed document. Pure.
+import { type Advice, within } from "./advice.ts"
 import type { Document } from "./dom.ts"
 import { parseDocument } from "./fast/documents.ts"
 import { lineBreaks } from "./fast/text.ts"
@@ -19,7 +20,7 @@ export interface ParsedInput {
   readonly doc: Document
 }
 
-export type ParseResult = { readonly ok: true; readonly value: ParsedInput } | { readonly ok: false; readonly error: string; readonly tooLarge?: true }
+export type ParseResult = { readonly ok: true; readonly value: ParsedInput } | { readonly ok: false; readonly error: string; readonly tooLarge?: true; readonly advice?: Advice }
 
 export interface ParseOptions {
   /** See `ValidateOptions`. */
@@ -83,7 +84,10 @@ export const parseXml = (bytes: Uint8Array, source: "xml" | "pdf", attachment?: 
     return { ok: true, value: { source, ...(attachment ? { attachment } : {}), bytes, doc } }
   } catch (e) {
     if (e instanceof Missing) throw e
-    if (e instanceof TooManyTags) return { ok: false, error: `the invoice is too large${named}: ${e.message}`, tooLarge: true }
+    if (e instanceof TooManyTags) {
+      const { message, advice } = within(`the invoice is too large${named}: `, e.text)
+      return { ok: false, error: message, tooLarge: true, ...(advice ? { advice } : {}) }
+    }
     if (e instanceof XmlLimitError) return { ok: false, error: `XML limit exceeded${named}: ${e.message}`, tooLarge: true }
     const kind = xmlParser.get().errorKind(e)
     const reason = kind === "Unsupported" ? "unsupported XML" : kind === "Limit" ? "XML limit exceeded" : "not well-formed XML"

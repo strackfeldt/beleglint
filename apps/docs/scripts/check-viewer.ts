@@ -102,6 +102,22 @@ assert.ok(!/<(img|script|i)\b/.test(html))
 assert.deepEqual([...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]).filter((href) => href !== "#viewer-rest"), ["https://good.test/a"])
 render({ result: { document: { source: "xml", syntax: "cii" }, invoice: { lines: [] }, totals: { lines: [], vatBreakdown: [] }, unmapped: [] }, name: "empty", locale: "de" })
 
+// Only ZUGFeRD EXTENDED has these.
+const references: ReadResult = {
+  document: { source: "xml", syntax: "cii" },
+  invoice: {
+    deliveryNoteReference: { number: "LS-7", issueDate: "2026-12-18" },
+    lines: [{ name: "x", orderLineId: "10", orderReference: { number: "PO-1", issueDate: "2026-12-01" }, deliveryNoteReference: { number: "LS-8", lineId: "3" } }],
+  },
+  totals: { lines: [{}], vatBreakdown: [] },
+  unmapped: [],
+}
+check(references, "references")
+for (const [locale, ...parts] of [["en", "LS-7 of 18 December 2026", "PO-1 of 1 December 2026", "LS-8, line 3"], ["de", "LS-7 vom 18. Dezember 2026", "PO-1 vom 1. Dezember 2026", "LS-8, Position 3"]] as const) {
+  const page = textOf(render({ result: references, name: "x", locale })).replace(/\u0001+/g, "")
+  for (const part of parts) assert.ok(page.includes(part), `${part} is not in: ${page}`)
+}
+
 assert.deepEqual(hidden, [], "Not shown")
 console.log(`Viewer: ${count} invoices, ${seen.size} different fields`)
 

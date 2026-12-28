@@ -27,7 +27,7 @@ Füge das in die `AGENTS.md` oder `CLAUDE.md` eines Projekts ein, das beleglint 
 - An invalid invoice does not throw. `InputError` and `NoMatchingRuleSet` mean the file is unusable.
 - To write an invoice, use `createInvoice(input, { syntax: "ubl" })` from `beleglint/create`; do not
   build the XML yourself. Pass decimals as strings. Its errors have `issues` with the input `path`.
-- For a ZUGFeRD PDF (beleglint 0.7.0 or later), create the invoice with `syntax: "cii"` and pass the XML
+- For a ZUGFeRD PDF, create the invoice with `syntax: "cii"` and pass the XML
   to `embedInvoice(yourPdf, xml)` or `createInvoicePdf(xml, { language: "de" })` from `beleglint/pdf`.
 - For a finding, read `/rules/<ruleId>.md` on the beleglint docs site before changing the invoice.
 - Fix the code that creates the invoice, not the validation: never filter findings or change
@@ -36,7 +36,7 @@ Füge das in die `AGENTS.md` oder `CLAUDE.md` eines Projekts ein, das beleglint 
 
 ## Eine Rechnung Schritt für Schritt korrigieren
 
-1. Prüfe die Rechnung. Ist der Prüfbericht unvollständig, behebe die Befunde mit der ID `XSD` und prüfe noch einmal.
-2. Lies zu jedem Fehler die Seite der Regel. `location` ist das Element, das die Regel betrachtet, nicht immer das, das geändert werden muss.
+1. Prüfe die Rechnung. Ist der [Prüfbericht](/de/docs/report) unvollständig, behebe die Befunde mit der ID `XSD` und prüfe noch einmal.
+2. Lies zu jedem Fehler die Seite der Regel in der [Regelübersicht](/de/rules). `location` ist das Element, das die Regel betrachtet, nicht immer das, das geändert werden muss.
 3. Korrigiere Summen von unten nach oben: Positionen, Umsatzsteuer je Steuersatz, dann die Gesamtbeträge. Eine falsche Position löst oft mehrere `BR-CO-*`-Fehler aus.
 4. Prüfe erneut, bis `valid` gleich `true` ist, und lies dann die Warnungen.

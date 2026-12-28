@@ -1,9 +1,19 @@
 ---
-title: Konformität und Grenzen
-description: Wie beleglint mit dem offiziellen KoSIT-Validator verglichen wird und was es nicht prüft.
+title: Was geprüft wird und wie
+description: Was beleglint nicht prüft und wie seine Ergebnisse mit dem offiziellen KoSIT-Validator verglichen werden.
 ---
 
-beleglint ist nicht der offizielle Validator. Das ist der [KoSIT-Validator](https://github.com/itplr-kosit/validator), und beleglint ist dafür gebaut, zum selben Ergebnis zu kommen.
+beleglint ist nicht der offizielle Validator. Das ist der [KoSIT-Validator](https://github.com/itplr-kosit/validator), und beleglint ist dafür gebaut, zum selben Ergebnis zu kommen. Welche Spezifikationen geprüft werden, steht unter [Regelsätze und Versionen](/de/docs/rule-sets#verfügbare-regelsätze).
+
+## Was nicht geprüft wird
+
+- **PDF/A-3.** Bei einem PDF, das du prüfst, wird nur das eingebettete XML geprüft. Für die Datei selbst nimm [veraPDF](https://verapdf.org). PDFs, die beleglint erstellt, [prüft es dabei selbst](/de/docs/pdf#worauf-das-kennzeichen-beruht).
+- **Sichtbarer Inhalt.** beleglint vergleicht die PDF-Seiten nicht mit dem XML.
+- **Zusätzliche Factur-X-Regeln für das Profil EN 16931.** Solche Rechnungen werden mit den EN-16931-Regeln geprüft, die auch KoSIT verwendet.
+- **ZUGFeRD 1.0.** Solche Dateien werden mit [`NoMatchingRuleSet`](/de/docs/errors) abgelehnt.
+- **Die Fakten.** Auch eine gültige Rechnung kann den falschen Preis, Steuersatz oder Empfänger haben.
+
+Technische Grenzen: höchstens 256 verschachtelte Elemente, kein `DOCTYPE` und keine Zahlen mit mehr als 5.000 Stellen in Regelausdrücken (der Prüfbericht gilt dann als unvollständig).
 
 ## Dieselben Regeln
 
@@ -38,6 +48,7 @@ Jeder Pull Request vergleicht damit mehr als 5.000 Dokumente, auf dieselbe Weise
 - die CII-Rechnungen der XRechnung-Testsuite und der Beispiele zu EN 16931
 - eigens erzeugte fehlerhafte Rechnungen, zum Beispiel mit jedem Element, das das Schema eines Profils erlaubt, mit falschen Codes oder mit fehlenden Beträgen
 - dieselben ungewöhnlichen Werte wie oben, abwechselnd in jedem Feld, das es in einem Profil gibt
+- 302 EXTENDED-Rechnungen, die `createInvoice` geschrieben hat; alle müssen akzeptiert werden
 
 Von den 2.431 Regeln in diesen Dateien wurden dabei 1.857 mindestens einmal verletzt. Die übrigen 574 lassen sich in einer Rechnung, die das XML-Schema akzeptiert, nicht verletzen, zum Beispiel weil schon das Schema das Feld verlangt. Das wird [aus den Schemas abgeleitet](https://github.com/strackfeldt/beleglint/blob/main/packages/conformance/src/impossible.ts), und der Build schlägt fehl, wenn eine davon doch verletzt wird.
 
@@ -48,16 +59,6 @@ Die Dateien stammen aus [einer öffentlichen Kopie](https://github.com/LandrixSo
 Die KoSIT-Konfiguration für XRechnung deckt [Peppol BIS Billing 3](/de/docs/peppol) nicht ab, ihr Validator bestätigt also auch diese Ergebnisse nicht. Jeder Pull Request vergleicht die Versionen 3.0.22 und 3.1.0 mit zwei Referenzen:
 
 - den Unit-Tests von OpenPeppol, rund 1.400 Fälle, die sagen, welche Regel anschlagen muss und welche nicht
-- denselben Regeln, mit [SchXslt](https://github.com/schxslt/schxslt) in XSLT übersetzt und mit Saxon ausgeführt, in rund 4.400 Vergleichen: den Beispielen und Tests von OpenPeppol, den anderen Testrechnungen mit der Peppol-Kennung und fehlerhaften Varianten
+- denselben Regeln, mit [SchXslt](https://github.com/schxslt/schxslt) in XSLT übersetzt und mit Saxon ausgeführt, in rund 5.000 Vergleichen: den Beispielen und Tests von OpenPeppol, den anderen Testrechnungen mit der Peppol-Kennung, fehlerhaften Varianten und Rechnungen, die `createInvoice` geschrieben hat
 
 Etwa 70 % der Regeln haben bei diesen Rechnungen mindestens einmal angeschlagen.
-
-## Was nicht geprüft wird
-
-- **PDF/A-3.** Bei einem PDF, das du prüfst, wird nur das eingebettete XML geprüft. Für die Datei selbst nimm [veraPDF](https://verapdf.org). PDFs, die beleglint erstellt, [prüft es dabei selbst](/de/docs/pdf#worauf-das-kennzeichen-beruht).
-- **Sichtbarer Inhalt.** beleglint vergleicht die PDF-Seiten nicht mit dem XML.
-- **Zusätzliche Factur-X-Regeln für das Profil EN 16931.** Solche Rechnungen werden mit den EN-16931-Regeln geprüft, die auch KoSIT verwendet.
-- **ZUGFeRD 1.0.** Solche Dateien werden mit [`NoMatchingRuleSet`](/de/docs/errors) abgelehnt.
-- **Die Fakten.** Auch eine gültige Rechnung kann den falschen Preis, Steuersatz oder Empfänger haben.
-
-Technische Grenzen: höchstens 256 verschachtelte Elemente, kein `DOCTYPE` und keine Zahlen mit mehr als 5.000 Stellen in Regelausdrücken (der Prüfbericht gilt dann als unvollständig).

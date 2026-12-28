@@ -3,7 +3,7 @@ import type { Response } from "@/components/checker/validator.worker"
 
 type Validator = Pick<ReturnType<typeof startValidator>, "call" | "stop">
 
-/** Like on /batch: generous, because the first file also waits for the rules to load. */
+/** Generous, because the first file also waits for the rules to load. */
 const TIME_LIMIT_MS = 120_000
 
 /**

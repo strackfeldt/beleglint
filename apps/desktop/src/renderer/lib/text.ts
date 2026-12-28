@@ -1,9 +1,10 @@
 import { createContext, use } from "react"
 import { ruleTitles as germanTitles } from "@beleglint/docs/src/lib/rule-titles.de.ts"
 import { ruleTitles as englishTitles } from "@beleglint/docs/src/lib/rule-titles.ts"
+import { text as viewerTexts } from "@beleglint/docs/src/components/viewer/text.ts"
 import type { Locale } from "../../shared/decimal"
 import { hasRate } from "../../shared/draft"
-import type { CheckError, InvoiceIssue } from "../../shared/types"
+import type { CheckError, InvoiceIssue, PdfProblem, Refusal, UnsuitablePdf } from "../../shared/types"
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
@@ -50,10 +51,77 @@ const en = {
     auto: "The rules the invoice names",
     byDate: "version by date",
     date: "Rules valid on (default: issue date)",
+    csv: "Save results as CSV",
+    views: "View",
+    result: "Result",
+    invoice: "Invoice",
+    print: "Print",
+    saved: "Saved.",
+    unsaved: "The file was not saved",
   },
+  /** Texts about the differences and the payment are those of the viewer on the website, see `viewer` below. */
+  pdf: {
+    start: "Create ZUGFeRD PDF",
+    working: "Creating the PDF…",
+    ready: "The PDF is ready",
+    unchanged: "It contains the invoice exactly as it is.",
+    same: "Nothing is lost",
+    sameText: "The invoice was converted from UBL to CII for the PDF. It says the same as the original and passes the official rules.",
+    differs: (n: number) => (n === 1 ? "One detail will be different" : `${n} details will be different`),
+    differsText: "A ZUGFeRD PDF needs CII, so the invoice was converted from UBL. It passes the official rules, but does not say the same as the original:",
+    remarks: "Remarks of the rules on the converted invoice",
+    pages: "The pages are plain and in English. They are drawn from the invoice, so they look different from a PDF of the seller.",
+    files: "They name the attached files, but do not show them. The files are in the XML inside the PDF.",
+    keep: "The file you received remains the original. Keep it: the PDF is only a copy.",
+    accept: "I know this and want to save the PDF anyway",
+    save: "Save PDF",
+    saveDifferent: "Save with these differences",
+    cancel: "Cancel",
+    close: "Close",
+    failed: "The PDF was not created",
+    unsaved: "The PDF was not saved",
+    invalid: "The invoice in the file breaks the rules it names itself. A PDF would look fine and not show that.",
+    incomplete: "The invoice could not be checked completely with the rules it names itself. A PDF would not show that.",
+    convertedInvalid: "A ZUGFeRD PDF needs CII. Converted from UBL, the invoice would break official rules.",
+    convertedIncomplete: "A ZUGFeRD PDF needs CII. Converted from UBL, the invoice could not be checked completely.",
+    noRules: "No rule set belongs to the standard that this invoice names, so nobody can say whether it is correct.",
+    impossible: "A ZUGFeRD PDF needs CII. The invoice cannot be converted from UBL, because some details are missing or not allowed:",
+    saved: "PDF saved.",
+  },
+  ownPdf: {
+    unsuitable: "Your PDF cannot become a ZUGFeRD PDF",
+    about: "The invoice itself is fine. But a ZUGFeRD PDF has to be a PDF/A-3, which looks the same everywhere and for years.",
+    reasons: {
+      read: "The file could not be read.",
+      pdf: "The file is not a PDF, or it is damaged. Save it again with the program that wrote it.",
+      encrypted: "The PDF is encrypted or protected with a password, which PDF/A does not allow. Save it without protection.",
+      signed: "The PDF is signed, and adding the invoice would break the signature. Take the PDF from before it was signed.",
+      size: "The PDF is too large or has too many parts.",
+      characters: "The PDF has characters that cannot be shown.",
+      xml: "The invoice cannot be in a ZUGFeRD PDF.",
+      conformance: "The PDF does not fit PDF/A-3.",
+    } as Record<UnsuitablePdf["reason"], string>,
+    problems: {
+      "font-not-embedded": "A font is missing in the file. Turn on embedding fonts in the program that writes the PDF.",
+      font: "A font is damaged or lacks characters that are shown. Export the PDF again, if possible as PDF/A.",
+      color: "It has colours for printing (CMYK) without saying how they look. Export it in RGB.",
+      image: "A picture has a format that is not allowed or cannot be checked. Export the PDF again, if possible as PDF/A.",
+      annotation: "It has hidden notes or comments that are not allowed. Remove them, or print to a new PDF.",
+      form: "It has form fields that are not allowed. Print the filled-in form to a new PDF.",
+      content: "Something on the pages is not allowed or cannot be checked. Export the PDF again, if possible as PDF/A.",
+      structure: "Something in the structure of the file is not allowed or cannot be checked. Print to a new PDF.",
+    } as Record<PdfProblem["code"], string>,
+    page: (n: number) => `Page ${n}:`,
+    details: "Technical messages",
+    draw: "Save with drawn pages instead",
+    useOwn: "It works with a PDF of your own; choose that above under “Pages”.",
+    changed: "Saved. This was changed in your PDF, or does not fit ZUGFeRD:",
+  },
+  /** Said after an error about the rule set, where one can be chosen. */
+  chooseRuleSet: "Choose one below.",
   error: (e: CheckError): string => {
     if (e.kind === "NoMatchingRuleSet")
-      return `No rule set matches this document${e.specificationId ? ` (specification identifier “${e.specificationId}”${e.profile ? `, ${e.profile}` : ""})` : ""}. Choose one below.`
+      return `No rule set matches this document${e.specificationId ? ` (specification identifier “${e.specificationId}”${e.profile ? `, ${e.profile}` : ""})` : ""}.`
     if (e.kind === "RuleSetNotFound") return `Unknown rule set “${e.requested}”.`
     if (e.kind === "ReadError") return `The file could not be read. ${e.message}`
     return e.message
@@ -123,11 +191,28 @@ const en = {
     debtorIban: "Customer’s IBAN",
     paymentCode: "UNTDID 4461 code, e.g. 10 for cash",
     paymentTerms: "Payment terms",
+    discount: "Early payment discount",
+    addDiscount: "Add early payment discount",
+    addAnotherDiscount: "Add another discount",
+    removeDiscount: "Remove early payment discount",
+    discountPercent: "Discount in %",
+    discountDays: "Days from issue date",
+    discountUntil: "Last day",
+    discountRare: { baseAmount: "Applies to, with VAT", amount: "Discount amount" },
+    discountMeaning: (until: string, discount: string, payable: string, base: string | undefined) => `Until ${until}: ${discount}${base ? ` off (on ${base})` : " off"}, ${payable} to pay`,
+    discountEnd: (until: string) => `Until ${until}`,
     note: "Note",
     extras: "Also in this invoice",
     extrasHint: "These fields have no input here but will be part of the XML.",
     remove: "Remove",
     format: "Format",
+    zugferd: "ZUGFeRD PDF",
+    pages: "Pages",
+    pagesFrom: { de: "Drawn, in German", en: "Drawn, in English", own: "From my own PDF" },
+    drawnHint: "beleglint draws the pages from the invoice.",
+    ownHint: "Your PDF stays as it is; the invoice goes into a copy. Compare them yourself: beleglint does not check whether your pages show the same.",
+    choosePdf: "Choose PDF",
+    otherPdf: "Choose another",
     save: "Check and save",
     saving: "Checking…",
     problems: (n: number) => count(n, "thing to fix", "things to fix"),
@@ -135,6 +220,35 @@ const en = {
     saved: "Saved. The invoice passes the official rules.",
     savedWithNotes: "Saved. The rules have some remarks:",
     show: "Show in folder",
+  },
+  design: {
+    open: "Layout and preview",
+    close: "Back to the form",
+    settings: "Settings for the pages",
+    preview: "Preview of the PDF",
+    layout: "Layout",
+    layouts: { letter: "Letter", banner: "Banner" },
+    about: { letter: "Address placed for a window envelope", banner: "Amount and due date in a band of colour" },
+    logo: "Logo",
+    logoAlt: "Your logo",
+    chooseLogo: "Choose logo",
+    otherLogo: "Choose another",
+    removeLogo: "Remove",
+    logoHint: "PNG or JPEG",
+    logoWrong: "This picture cannot be used. It has to be an undamaged PNG or JPEG with at most 5 MB and 10 million pixels.",
+    color: "Accent colour",
+    pickColor: "Pick the accent colour",
+    noColor: "None",
+    colorHint: "For lines and areas, such as #1f5c46. Text on it stays readable.",
+    colorWrong: "A colour has six digits from 0 to 9 and a to f, such as #1f5c46.",
+    footer: "Footer text",
+    footerHint: "On the first page, such as the names of the managing directors",
+    footerWrong: "At most 5 lines, and only letters and signs that the font has. It lacks emoji and Chinese, for example.",
+    kept: "These settings apply to the PDFs of all invoices you write here. They are kept on this computer. The word across the pages is only in the preview, not in the PDF you save.",
+    unfinished: "Not finished: this invoice cannot be saved yet. Missing details appear as “…”, and lines without an amount and unfinished discounts are left out. “Check and save” tells you what is missing.",
+    incomplete: "There is no preview yet, because too much of the invoice is missing.",
+    failed: "The preview could not be drawn.",
+    unsaved: "Not saved: one of the settings for the pages cannot be used.",
   },
   offer: {
     title: (number: string | undefined) => (number ? `An assistant prepared invoice ${number}` : "An assistant prepared an invoice"),
@@ -160,6 +274,7 @@ const en = {
     tools: [
       ["check_invoice", "Read an XML or PDF invoice on this computer and check it"],
       ["create_invoice", "Create an invoice and save it as a new XML file; existing files are never replaced"],
+      ["create_pdf", "Make a ZUGFeRD PDF from a valid XML invoice, as a new file; existing files are never replaced"],
       ["open_draft", "Offer you a draft, which you complete and save in the Create tab"],
     ] as ReadonlyArray<readonly [string, string]>,
     calls: "Latest requests",
@@ -213,10 +328,75 @@ const de: Text = {
     auto: "Regeln laut Rechnung",
     byDate: "Version nach Datum",
     date: "Regeln gültig am (sonst: Rechnungsdatum)",
+    csv: "Ergebnisse als CSV speichern",
+    views: "Ansicht",
+    result: "Ergebnis",
+    invoice: "Rechnung",
+    print: "Drucken",
+    saved: "Gespeichert.",
+    unsaved: "Die Datei wurde nicht gespeichert",
   },
+  pdf: {
+    start: "ZUGFeRD-PDF erstellen",
+    working: "PDF wird erstellt …",
+    ready: "Das PDF ist fertig",
+    unchanged: "Die Rechnung steckt unverändert darin.",
+    same: "Nichts geht verloren",
+    sameText: "Für das PDF wurde die Rechnung von UBL in CII umgewandelt. Sie sagt dasselbe wie das Original und besteht die offiziellen Regeln.",
+    differs: (n) => (n === 1 ? "Eine Angabe wird anders sein" : `${n} Angaben werden anders sein`),
+    differsText: "Ein ZUGFeRD-PDF braucht CII, deshalb wurde die Rechnung von UBL umgewandelt. Sie besteht die offiziellen Regeln, sagt aber nicht dasselbe wie das Original:",
+    remarks: "Anmerkungen der Regeln zur umgewandelten Rechnung",
+    pages: "Die Seiten sind schlicht und auf Deutsch. Sie werden aus der Rechnung gezeichnet und sehen deshalb anders aus als ein PDF des Verkäufers.",
+    files: "Angehängte Dateien werden darauf genannt, aber nicht gezeigt. Sie stecken im XML im PDF.",
+    keep: "Das Original bleibt die Datei, die du bekommen hast. Bewahre sie auf: Das PDF ist nur eine Kopie.",
+    accept: "Das ist mir klar, ich möchte das PDF trotzdem speichern",
+    save: "PDF speichern",
+    saveDifferent: "Mit diesen Unterschieden speichern",
+    cancel: "Abbrechen",
+    close: "Schließen",
+    failed: "Das PDF wurde nicht erstellt",
+    unsaved: "Das PDF wurde nicht gespeichert",
+    invalid: "Die Rechnung in der Datei verstößt gegen die Regeln, die sie selbst nennt. Einem PDF sähe man das nicht an.",
+    incomplete: "Die Rechnung konnte mit den Regeln, die sie selbst nennt, nicht vollständig geprüft werden. Einem PDF sähe man das nicht an.",
+    convertedInvalid: "Ein ZUGFeRD-PDF braucht CII. Von UBL umgewandelt, würde die Rechnung gegen offizielle Regeln verstoßen.",
+    convertedIncomplete: "Ein ZUGFeRD-PDF braucht CII. Von UBL umgewandelt, konnte die Rechnung nicht vollständig geprüft werden.",
+    noRules: "Zu dem Standard, den diese Rechnung nennt, gibt es hier keinen Regelsatz. Niemand kann also sagen, ob sie stimmt.",
+    impossible: "Ein ZUGFeRD-PDF braucht CII. Die Rechnung lässt sich nicht von UBL umwandeln, weil Angaben fehlen oder nicht erlaubt sind (Meldungen auf Englisch):",
+    saved: "PDF gespeichert.",
+  },
+  ownPdf: {
+    unsuitable: "Aus deinem PDF kann kein ZUGFeRD-PDF werden",
+    about: "Die Rechnung selbst ist in Ordnung. Ein ZUGFeRD-PDF muss aber ein PDF/A-3 sein, das überall und auch nach Jahren gleich aussieht.",
+    reasons: {
+      read: "Die Datei konnte nicht gelesen werden.",
+      pdf: "Die Datei ist kein PDF oder beschädigt. Speichere sie mit dem Programm neu, das sie geschrieben hat.",
+      encrypted: "Das PDF ist verschlüsselt oder mit einem Passwort geschützt, was PDF/A nicht erlaubt. Speichere es ohne Schutz.",
+      signed: "Das PDF ist signiert, und die eingefügte Rechnung würde die Signatur ungültig machen. Nimm das PDF von vor dem Signieren.",
+      size: "Das PDF ist zu groß oder hat zu viele Teile.",
+      characters: "Das PDF enthält Zeichen, die sich nicht darstellen lassen.",
+      xml: "Die Rechnung kann nicht in einem ZUGFeRD-PDF stehen.",
+      conformance: "Das PDF passt nicht zu PDF/A-3.",
+    },
+    problems: {
+      "font-not-embedded": "Eine Schrift fehlt in der Datei. Schalte im Programm, das das PDF schreibt, das Einbetten der Schriften ein.",
+      font: "Eine Schrift ist beschädigt, oder ihr fehlen Zeichen, die zu sehen sind. Exportiere das PDF neu, möglichst als PDF/A.",
+      color: "Es enthält Druckfarben (CMYK) ohne Angabe, wie sie aussehen. Exportiere es in RGB.",
+      image: "Ein Bild hat ein Format, das nicht erlaubt ist oder sich nicht prüfen lässt. Exportiere das PDF neu, möglichst als PDF/A.",
+      annotation: "Es enthält versteckte Notizen oder Kommentare, die nicht erlaubt sind. Entferne sie, oder drucke in ein neues PDF.",
+      form: "Es enthält Formularfelder, die nicht erlaubt sind. Drucke das ausgefüllte Formular in ein neues PDF.",
+      content: "Etwas auf den Seiten ist nicht erlaubt oder lässt sich nicht prüfen. Exportiere das PDF neu, möglichst als PDF/A.",
+      structure: "Etwas am Aufbau der Datei ist nicht erlaubt oder lässt sich nicht prüfen. Drucke in ein neues PDF.",
+    },
+    page: (n) => `Seite ${n}:`,
+    details: "Technische Meldungen (auf Englisch)",
+    draw: "Stattdessen mit gezeichneten Seiten speichern",
+    useOwn: "Mit einem eigenen PDF geht es; wähl das oben unter „Seiten“.",
+    changed: "Gespeichert. Das wurde in deinem PDF geändert oder passt nicht zu ZUGFeRD (Meldungen auf Englisch):",
+  },
+  chooseRuleSet: "Wähle unten selbst einen aus.",
   error: (e) => {
     if (e.kind === "NoMatchingRuleSet")
-      return `Zu diesem Dokument passt kein Regelsatz${e.specificationId ? ` (Spezifikationskennung „${e.specificationId}“${e.profile ? `, ${e.profile}` : ""})` : ""}. Wähle unten selbst einen aus.`
+      return `Zu diesem Dokument passt kein Regelsatz${e.specificationId ? ` (Spezifikationskennung „${e.specificationId}“${e.profile ? `, ${e.profile}` : ""})` : ""}.`
     if (e.kind === "RuleSetNotFound") return `Unbekannter Regelsatz „${e.requested}“.`
     if (e.kind === "ReadError") return `Die Datei konnte nicht gelesen werden. Technische Meldung: ${e.message}`
     if (e.kind === "InputError") return `Die Datei ist weder lesbares XML noch ein PDF mit eingebetteter Rechnung. Technische Meldung: ${e.message}`
@@ -287,11 +467,28 @@ const de: Text = {
     debtorIban: "IBAN des Kunden",
     paymentCode: "Code nach UNTDID 4461, z. B. 10 für bar",
     paymentTerms: "Zahlungsbedingungen",
+    discount: "Skonto",
+    addDiscount: "Skonto hinzufügen",
+    addAnotherDiscount: "Weiteres Skonto hinzufügen",
+    removeDiscount: "Skonto entfernen",
+    discountPercent: "Skonto in %",
+    discountDays: "Tage ab Rechnungsdatum",
+    discountUntil: "Letzter Tag",
+    discountRare: { baseAmount: "Bezogen auf (brutto)", amount: "Skontobetrag" },
+    discountMeaning: (until, discount, payable, base) => `Bis ${until}: ${discount} Skonto${base ? ` auf ${base}` : ""}, zu zahlen ${payable}`,
+    discountEnd: (until) => `Bis ${until}`,
     note: "Bemerkung",
     extras: "Außerdem in dieser Rechnung",
     extrasHint: "Für diese Angaben gibt es hier kein Eingabefeld, sie kommen aber in die XML.",
     remove: "Entfernen",
     format: "Format",
+    zugferd: "ZUGFeRD-PDF",
+    pages: "Seiten",
+    pagesFrom: { de: "Gezeichnet, auf Deutsch", en: "Gezeichnet, auf Englisch", own: "Aus meinem eigenen PDF" },
+    drawnHint: "beleglint zeichnet die Seiten aus der Rechnung.",
+    ownHint: "Dein PDF bleibt, wie es ist; die Rechnung kommt in eine Kopie. Vergleiche beides selbst: beleglint prüft nicht, ob deine Seiten dasselbe zeigen.",
+    choosePdf: "PDF auswählen",
+    otherPdf: "Anderes wählen",
     save: "Prüfen und speichern",
     saving: "Wird geprüft …",
     problems: (n) => count(n, "Angabe fehlt oder ist falsch", "Angaben fehlen oder sind falsch"),
@@ -299,6 +496,35 @@ const de: Text = {
     saved: "Gespeichert. Die Rechnung besteht die offiziellen Regeln.",
     savedWithNotes: "Gespeichert. Die Regeln haben Anmerkungen:",
     show: "Im Ordner zeigen",
+  },
+  design: {
+    open: "Layout und Vorschau",
+    close: "Zurück zum Formular",
+    settings: "Einstellungen für die Seiten",
+    preview: "Vorschau des PDFs",
+    layout: "Layout",
+    layouts: { letter: "Brief", banner: "Banner" },
+    about: { letter: "Anschrift passend für Fensterumschläge", banner: "Betrag und Fälligkeit in einem farbigen Band" },
+    logo: "Logo",
+    logoAlt: "Dein Logo",
+    chooseLogo: "Logo auswählen",
+    otherLogo: "Anderes auswählen",
+    removeLogo: "Entfernen",
+    logoHint: "PNG oder JPEG",
+    logoWrong: "Dieses Bild lässt sich nicht verwenden. Es muss ein unbeschädigtes PNG oder JPEG mit höchstens 5 MB und 10 Millionen Pixeln sein.",
+    color: "Akzentfarbe",
+    pickColor: "Akzentfarbe auswählen",
+    noColor: "Keine",
+    colorHint: "Für Linien und Flächen, zum Beispiel #1f5c46. Text darauf bleibt lesbar.",
+    colorWrong: "Eine Farbe hat sechs Stellen aus 0 bis 9 und a bis f, zum Beispiel #1f5c46.",
+    footer: "Fußzeile",
+    footerHint: "Auf der ersten Seite, zum Beispiel die Namen der Geschäftsführung",
+    footerWrong: "Höchstens 5 Zeilen und nur Zeichen, die die Schrift enthält. Emojis und Chinesisch fehlen ihr zum Beispiel.",
+    kept: "Die Einstellungen gelten für die PDFs aller Rechnungen, die du hier schreibst. Sie bleiben auf diesem Computer. Der Schriftzug quer über den Seiten steht nur in der Vorschau, nicht im gespeicherten PDF.",
+    unfinished: "Noch nicht fertig: Diese Rechnung lässt sich noch nicht speichern. Fehlende Angaben erscheinen als „…“, Positionen ohne Betrag und unvollständiges Skonto fehlen. „Prüfen und speichern“ zeigt dir, was fehlt.",
+    incomplete: "Es gibt noch keine Vorschau, weil zu viel in der Rechnung fehlt.",
+    failed: "Die Vorschau konnte nicht gezeichnet werden.",
+    unsaved: "Nicht gespeichert: Eine Einstellung für die Seiten lässt sich nicht verwenden.",
   },
   offer: {
     title: (number) => (number ? `Ein Assistent hat Rechnung ${number} vorbereitet` : "Ein Assistent hat eine Rechnung vorbereitet"),
@@ -324,6 +550,7 @@ const de: Text = {
     tools: [
       ["check_invoice", "Eine XML- oder PDF-Rechnung auf diesem Computer lesen und prüfen"],
       ["create_invoice", "Eine Rechnung erstellen und als neue XML-Datei speichern; vorhandene Dateien werden nie ersetzt"],
+      ["create_pdf", "Aus einer gültigen XML-Rechnung ein ZUGFeRD-PDF als neue Datei erstellen; vorhandene Dateien werden nie ersetzt"],
       ["open_draft", "Dir einen Entwurf geben, den du unter „Erstellen“ vervollständigst und speicherst"],
     ],
     calls: "Letzte Anfragen",
@@ -334,12 +561,68 @@ const de: Text = {
 }
 
 export const texts: Record<Locale, Text> = { en, de }
+/** What the website says about converting an invoice. */
+export const viewer = viewerTexts
+
+/** Why the invoice cannot be in any drawn PDF. */
+export const refusalText = (refusal: Refusal, locale: Locale): string => {
+  const t = viewer[locale].convert.pdf.refused
+  return refusal.reason === "characters" ? t.characters(refusal.characters) : t[refusal.reason]
+}
 
 /** What is wrong when a rule fires, in a few words. Schema errors and new rules have no title. */
 export const ruleTitle = (ruleId: string | undefined, locale: Locale): string | undefined => (ruleId ? { en: englishTitles, de: germanTitles }[locale][ruleId] : undefined)
 
+const discountIssues = {
+  en: {
+    missing: "This is missing.",
+    range: "A percentage from 0 to 100.",
+    decimals: "At most two decimals.",
+    days: "A whole number of days, at most 9999.",
+    both: "Either a number of days or a last day, not both.",
+    early: "This is before the issue date.",
+    late: "This is more than 9999 days after the issue date.",
+    date: "This is not a date.",
+    number: "This is not an amount.",
+    differs: "This does not match the percentage. Leave it empty to have it calculated.",
+    terms: "With an early payment discount above, no line here can start with #.",
+  },
+  de: {
+    missing: "Diese Angabe fehlt.",
+    range: "Ein Prozentsatz von 0 bis 100.",
+    decimals: "Höchstens zwei Nachkommastellen.",
+    days: "Eine ganze Zahl von Tagen, höchstens 9999.",
+    both: "Entweder Tage oder ein letzter Tag, nicht beides.",
+    early: "Das ist vor dem Rechnungsdatum.",
+    late: "Das ist mehr als 9999 Tage nach dem Rechnungsdatum.",
+    date: "Das ist kein Datum.",
+    number: "Das ist kein Betrag.",
+    differs: "Das passt nicht zum Prozentsatz. Lass das Feld leer, dann wird der Betrag berechnet.",
+    terms: "Wenn oben ein Skonto steht, darf hier keine Zeile mit # beginnen.",
+  },
+} satisfies Record<Locale, Record<string, string>>
+
+/** What is wrong with a discount, in the words of the form: createInvoice speaks of fields that the user does not see. */
+const discountIssue = ({ path, message, source }: InvoiceIssue): keyof (typeof discountIssues)["en"] | undefined => {
+  if (source !== "input") return undefined
+  if (path[0] === "paymentTerms") return message.startsWith("Beside paymentDiscounts") ? "terms" : undefined
+  if (path[0] !== "paymentDiscounts") return undefined
+  if (message.startsWith("Missing ") || message.endsWith(' got "".')) return "missing"
+  if (message.includes("at most two decimals")) return "decimals"
+  const field = path[2]
+  if (field === "percent") return "range"
+  if (field === "days") return message.startsWith("Give either") ? "both" : "days"
+  if (field === "until") return message.startsWith("Before") ? "early" : message.startsWith("More than") ? "late" : "date"
+  if (field === "baseAmount") return "number"
+  if (field === "amount") return message.startsWith("Expected") ? "number" : "differs"
+  return undefined
+}
+
 /** Input checks answer in English only; the rule title says the same in German where there is one. */
-export const issueText = ({ message, ruleId, source }: InvoiceIssue, locale: Locale): string => {
+export const issueText = (issue: InvoiceIssue, locale: Locale): string => {
+  const { message, ruleId, source } = issue
+  const discount = discountIssue(issue)
+  if (discount) return discountIssues[locale][discount]
   if (locale === "en") return source === "rule" ? (ruleTitle(ruleId, "en") ?? message) : message
   if (message.startsWith("Missing ")) return "Diese Angabe fehlt."
   if (message.startsWith("Expected ")) return "Dieser Wert ist nicht gültig."

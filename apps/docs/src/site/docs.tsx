@@ -1,3 +1,4 @@
+import type { Folder, Root } from "fumadocs-core/page-tree"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { DocsLayout } from "fumadocs-ui/layouts/docs"
@@ -5,8 +6,10 @@ import { DocsBody, DocsDescription, DocsPage, DocsTitle, MarkdownCopyButton, Vie
 import { createRelativeLink } from "fumadocs-ui/mdx"
 import type { ReactNode } from "react"
 import { getMDXComponents } from "@/components/mdx"
-import { alternates, i18n, type Locale } from "@/lib/i18n"
+import { SidebarItem } from "@/components/sidebar-item"
+import { alternates, i18n, localize, type Locale } from "@/lib/i18n"
 import { baseOptions } from "@/lib/layout.shared"
+import { businessRules, ruleGroups, rulesText, shortTitle } from "@/lib/rules"
 import { docsRoute, getPageImageUrl, gitConfig, repoUrl } from "@/lib/shared"
 import { source } from "@/lib/source"
 import { LegalLinks } from "./legal-links"
@@ -15,10 +18,51 @@ interface Props {
   params: Promise<{ slug?: string[] }>
 }
 
-/** The layout of the guides and of the rule reference. */
-export function SidebarLayout({ locale, children }: { locale: Locale; children: ReactNode }) {
+/** The sidebar of the rules: all business rules in their groups. */
+const rulesTree = (locale: Locale): Root => ({
+  $id: `rules-${locale}`,
+  name: rulesText[locale].breadcrumb,
+  children: [
+    { type: "page", name: rulesText[locale].reference, url: localize(locale, "/rules") },
+    ...ruleGroups(businessRules, locale).map(
+      (group): Folder => ({
+        type: "folder",
+        $id: `${locale}-${group.id}`,
+        name: group.title,
+        children: group.rules.map(({ id }) => ({ type: "page", name: id, description: shortTitle(id, locale), url: localize(locale, `/rules/${id}`) })),
+      }),
+    ),
+  ],
+})
+const trees = { docs: (locale: Locale) => source.getPageTree(locale), rules: rulesTree }
+
+const areas = {
+  en: { docs: ["Guides", "How to use beleglint"], rules: ["Rules", "What each rule means"] },
+  de: { docs: ["Anleitungen", "So benutzt du beleglint"], rules: ["Regeln", "Was jede Regel bedeutet"] },
+} as const
+const icons = { docs: "M8 4.5C6.5 3.3 4.5 3 2 3v9.5c2.5 0 4.5.3 6 1.5 1.5-1.2 3.5-1.5 6-1.5V3c-2.5 0-4.5.3-6 1.5Zm0 0V14", rules: "M6.5 4H14M6.5 8H14M6.5 12H14M2 4l1 1 1.5-2M2 8l1 1 1.5-2M2 12l1 1 1.5-2" }
+
+/** The layout of the guides and of the rules, with a switch between the two above the sidebar. */
+export function SidebarLayout({ area, locale, children }: { area: keyof typeof icons; locale: Locale; children: ReactNode }) {
+  const { links, ...options } = baseOptions(locale)
   return (
-    <DocsLayout tree={source.getPageTree(locale)} {...baseOptions(locale)} sidebar={{ footer: <LegalLinks locale={locale} className="px-2 py-1.5 text-xs text-fd-muted-foreground" /> }}>
+    <DocsLayout
+      tree={trees[area](locale)}
+      {...options}
+      // Only the icons: the other links of the header lead away from here or repeat the switch.
+      links={links?.filter((item) => item.type === "icon")}
+      tabs={(["docs", "rules"] as const).map((name) => ({
+        url: localize(locale, `/${name}`),
+        title: areas[locale][name][0],
+        description: areas[locale][name][1],
+        icon: (
+          <svg aria-hidden="true" viewBox="0 0 16 16" className="size-full text-fd-primary" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round">
+            <path d={icons[name]} />
+          </svg>
+        ),
+      }))}
+      sidebar={{ components: { Item: SidebarItem }, footer: <LegalLinks locale={locale} className="px-2 py-1.5 text-xs text-fd-muted-foreground" /> }}
+    >
       {children}
     </DocsLayout>
   )

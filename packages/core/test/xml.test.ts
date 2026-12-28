@@ -74,11 +74,11 @@ describe("XML input", () => {
     const xml = `<${name}><b c="1"/><b xmlns="urn:b">${"x".repeat(1000)}</b><!-- < --><?p a="b"?></${name}>`
     expect(parseInput(xml, { maxTags: 7 }).ok).toBe(true)
     const error = expect.stringMatching(/^the invoice is too large: it has more than 6 tags and attributes.*maxTags/) as string
-    expect(parseInput(xml, { maxTags: 6 })).toEqual({ ok: false, error, tooLarge: true })
+    expect(parseInput(xml, { maxTags: 6 })).toEqual({ ok: false, error, tooLarge: true, advice: { code: "raise-max-tags", problem: "the invoice is too large: it has more than 6 tags and attributes." } })
     // The XML declaration does not count, other processing instructions do.
     const declared = `<?xml version="1.0" encoding="UTF-8"?>\n`
     expect(parseInput(declared + xml, { maxTags: 7 }).ok).toBe(true)
-    expect(parseInput(declared + xml, { maxTags: 6 })).toEqual({ ok: false, error, tooLarge: true })
+    expect(parseInput(declared + xml, { maxTags: 6 })).toEqual({ ok: false, error, tooLarge: true, advice: { code: "raise-max-tags", problem: "the invoice is too large: it has more than 6 tags and attributes." } })
     expect(parseInput(`${declared}<?xml-stylesheet href="a"?>${xml}`, { maxTags: 7 })).toMatchObject({ ok: false, tooLarge: true })
     expect(parseInput(`${declared}<?xml-stylesheet href="a"?>${xml}`, { maxTags: 8 }).ok).toBe(true)
     const many = `<${name}>${"<b/>".repeat(1_500_000)}</${name}>`

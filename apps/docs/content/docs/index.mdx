@@ -3,7 +3,7 @@ title: Quick start
 description: Install beleglint and validate your first e-invoice.
 ---
 
-beleglint checks an e-invoice against the official EN 16931, XRechnung and ZUGFeRD rules and tells you which rule failed, where, and how severe it is. It needs no Java and sends nothing over the network. It also [creates invoices](/docs/create), from version 0.7.0 also as [ZUGFeRD PDFs](/docs/pdf).
+beleglint checks an e-invoice against the official EN 16931, XRechnung and ZUGFeRD rules and tells you which rule failed, where, and how severe it is. It needs no Java and sends nothing over the network. It also [creates invoices](/docs/create), also as [ZUGFeRD PDFs](/docs/pdf).
 
 ## Install
 
@@ -44,7 +44,9 @@ The sample has three mistakes: an amount due that does not match the totals ([BR
 | UBL invoice or credit note | XML Schema, EN 16931 and XRechnung rules |
 | UN/CEFACT Cross Industry Invoice (CII) | XML Schema, EN 16931 and XRechnung rules, or those of the ZUGFeRD profile |
 | ZUGFeRD or Factur-X PDF | The embedded XML, in every ZUGFeRD 2 and Factur-X profile |
-| Peppol BIS Billing 3 in UBL | XML Schema, EN 16931 and Peppol rules, from version 0.7.0. Not with `validate` alone: [download the rules and pass them to `createValidator`](/docs/peppol#javascript) |
+| Peppol BIS Billing 3 in UBL | XML Schema, EN 16931 and Peppol rules. Not with `validate` alone: [download the rules and pass them to `createValidator`](/docs/peppol#javascript) |
+
+What is not checked, such as the visible pages of a PDF, is listed under [What is checked, and how](/docs/conformance).
 
 ## Validate many files
 
@@ -58,3 +60,11 @@ await validator.warmUp("xrechnung-ubl-invoice") // optional: compile before the 
 
 const report = await validator.validate(bytes)
 ```
+
+## Next steps
+
+- [Read the report](/docs/report): decide whether to accept an invoice, and find what to fix
+- Set it up in [Node.js](/docs/node), the [browser](/docs/browser) or [Cloudflare Workers](/docs/cloudflare-workers)
+- [Create an invoice](/docs/create) or [read a received one](/docs/read) as a plain object
+- Without JavaScript: the [command line](/docs/cli), or the [server](/docs/server) for any other language
+- [For coding agents](/docs/agents): instructions to copy into your project

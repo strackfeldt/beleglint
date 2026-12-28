@@ -94,4 +94,24 @@ const german = pages.filter((file) => file.endsWith(".de.mdx"))
 assert.deepEqual(german.map((file) => file.replace(".de.mdx", ".mdx")).sort(), pages.filter((file) => !german.includes(file)).sort(), "a page is missing in one language")
 for (const file of german) assert.deepEqual(readFileSync(join(docs, file), "utf8").match(/\]\(\/(docs|rules)\b[^)]*\)/g) ?? [], [], `${file} links to English pages`)
 console.log(`${german.length} German pages: ok`)
+
+// No guide is a dead end: another one links to it, and it links to another one that exists.
+const slugs = pages.filter((file) => !german.includes(file)).map((file) => file.replace(".mdx", ""))
+for (const [suffix, prefix] of [[".mdx", "/docs"], [".de.mdx", "/de/docs"]] as const) {
+  const linked = new Set<string>()
+  for (const slug of slugs) {
+    const links = [...readFileSync(join(docs, slug + suffix), "utf8").matchAll(/\]\(([^)#]+)(?:#[^)]*)?\)/g)]
+      .map(([, url]) => url!)
+      .filter((url) => url === prefix || url.startsWith(`${prefix}/`))
+      .map((url) => url.slice(prefix.length + 1) || "index")
+      .filter((target) => target !== slug)
+    assert.ok(links.length, `${slug}${suffix} links to no other guide`)
+    for (const target of links) {
+      assert.ok(slugs.includes(target), `${slug}${suffix} links to ${target}, which does not exist`)
+      linked.add(target)
+    }
+  }
+  assert.deepEqual(slugs.filter((slug) => !linked.has(slug)), [], `no guide under ${prefix} links to these`)
+}
+console.log("links between guides: ok")
 await validator.dispose()

@@ -67,7 +67,7 @@ describe("text output", () => {
     expect(stdout).toContain(`
   error BR-CO-16 at /ubl:Invoice[1]/cac:LegalMonetaryTotal[1]
     Amount due for payment (BT-115) = Invoice total amount with VAT (BT-112) -Paid amount (BT-113) +Rounding amount (BT-114).
-    https://beleglint.tstr.app/rules/BR-CO-16
+    https://beleglint.com/rules/BR-CO-16
 `)
     expect(stdout).not.toContain("\x1b")
   })
@@ -176,6 +176,18 @@ describe("input", () => {
 
   it("reads standard input", async () => {
     expect(await run(["-"], wrongTotal)).toMatchObject({ code: 1, stdout: expect.stringMatching(/^standard input: invalid\n/) })
+  })
+})
+
+describe("--date", () => {
+  it("says if there are no rules for it, without calling the invoice wrong", async () => {
+    const old = await run(["--date", "1999-01-01", "valid.xml"])
+    expect(old.code).toBe(0)
+    expect(old.stdout).toMatch(/^  beleglint has no rules for 1999-01-01 and used those in force from \d{4}-\d\d-\d\d$/m)
+    const json = await run(["--json", "--date", "1999-01-01", "valid.xml"])
+    expect(json.code).toBe(0)
+    expect(JSON.parse(json.stdout).files[0].report.ruleSet.notInForce).toEqual({ date: "1999-01-01", validFrom: expect.any(String) })
+    expect((await run(["--date", "2026-12-31", "valid.xml"])).stdout).not.toContain("no rules for")
   })
 })
 

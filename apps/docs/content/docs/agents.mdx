@@ -27,7 +27,7 @@ Put this in the `AGENTS.md` or `CLAUDE.md` of a project that uses beleglint:
 - An invalid invoice does not throw. `InputError` and `NoMatchingRuleSet` mean the file is unusable.
 - To write an invoice, use `createInvoice(input, { syntax: "ubl" })` from `beleglint/create`; do not
   build the XML yourself. Pass decimals as strings. Its errors have `issues` with the input `path`.
-- For a ZUGFeRD PDF (beleglint 0.7.0 or later), create the invoice with `syntax: "cii"` and pass the XML
+- For a ZUGFeRD PDF, create the invoice with `syntax: "cii"` and pass the XML
   to `embedInvoice(yourPdf, xml)` or `createInvoicePdf(xml, { language: "de" })` from `beleglint/pdf`.
 - For a finding, read `/rules/<ruleId>.md` on the beleglint docs site before changing the invoice.
 - Fix the code that creates the invoice, not the validation: never filter findings or change
@@ -36,7 +36,7 @@ Put this in the `AGENTS.md` or `CLAUDE.md` of a project that uses beleglint:
 
 ## Fixing an invoice step by step
 
-1. Validate. If the report is incomplete, fix the `XSD` findings and validate again.
-2. For each error, read the page of its rule. `location` is the element the rule looks at, not always the one to change.
+1. Validate. If the [report](/docs/report) is incomplete, fix the `XSD` findings and validate again.
+2. For each error, read the page of its rule in the [rule reference](/rules). `location` is the element the rule looks at, not always the one to change.
 3. Fix totals from the bottom up: lines, VAT per rate, then document totals. One wrong line often causes several `BR-CO-*` errors.
 4. Validate again until `valid` is true, then read the warnings.

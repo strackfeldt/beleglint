@@ -11,14 +11,14 @@
 | `apps/docs` | — | the website in English and German: invoice checker, documentation and rule reference |
 | `apps/desktop` | — | the desktop app: check and create invoices, with a local MCP server |
 | `apps/server` | — | the HTTP server and its container image; `action/` is the GitHub Action (`action.yml`) |
-| `examples/cloudflare-worker` | — | beleglint in a Worker, tested in CI |
+| `examples` | — | beleglint in Node, the browser, Docker Compose and a Cloudflare Worker, tested in CI |
 
 ## Set up
 
 ```sh
 pnpm install
 pnpm --filter beleglint test
-pnpm --filter beleglint build                            # needed by the apps and the example
+pnpm --filter beleglint build                            # needed by the apps and the examples
 pnpm --filter beleglint test:package                     # install the packed package like a user
 pnpm --filter @beleglint/docs dev                        # documentation on localhost:3000
 pnpm --filter @beleglint/desktop dev                     # desktop app
@@ -76,7 +76,8 @@ XML Schema that it cannot. For a new rule that never fails, add an invoice to
 OpenPeppol's terms apply to its rules. They and their texts must not get into the repository,
 the packages, the documentation or test fixtures; tests in `packages/core` use made-up rules.
 [`peppol.ts`](packages/conformance/src/peppol.ts) downloads the real ones into a cache that Git ignores and compares
-them with OpenPeppol's unit tests and with SchXslt and Saxon. For a new version, add it to `PEPPOL_VERSIONS` in
+them with OpenPeppol's unit tests and with SchXslt and Saxon. It also creates Peppol invoices, and breaks fields of the
+input to see that the errors name them ([`peppol-fields.ts`](packages/conformance/src/peppol-fields.ts)). For a new version, add it to `PEPPOL_VERSIONS` in
 [`peppol-rules.ts`](packages/core/src/peppol-rules.ts) and run the comparison, which says what else to change.
 
 The rule files stay unmodified. Where KoSIT's build of a rule differs from the published file, beleglint
@@ -84,13 +85,19 @@ follows KoSIT; the few corrections are listed in [`errata.ts`](packages/core/src
 
 ## Releases
 
+Pull requests are squashed, and their titles are conventional commits; [AGENTS.md](AGENTS.md) has the types and scopes.
+
 1. A pull request with a user-visible change includes a changeset. [AGENTS.md](AGENTS.md) says when and how; it applies to people too.
-2. After the merge, `release.yml` opens or updates the pull request "Version packages" with the new versions and changelogs.
+2. After the merge, `release.yml` opens or updates the pull request "chore: version packages" with the new versions and changelogs.
 3. Merging that one releases everything in it. `release.yml` publishes the packages to npm, and `desktop-release.yml`
    builds the desktop app for Linux, Windows and macOS and publishes it on GitHub as `desktop-v<version>`.
 
 Installed desktop apps find the new release themselves. If building the app fails, run `desktop-release` again
 from the Actions tab.
+
+The macOS app is signed and notarized with the secrets listed in [`desktop-release.yml`](.github/workflows/desktop-release.yml).
+macOS accepts an update only from the Apple team that signed the installed version, so another team's certificate would
+make everyone install by hand once.
 
 ## Languages
 

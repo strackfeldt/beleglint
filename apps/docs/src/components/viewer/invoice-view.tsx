@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode, type Ref } from "react"
 import { flushSync } from "react-dom"
 import type { ReadResult, ReceivedAdjustment, ReceivedAttachment, ReceivedBankAccount, ReceivedInvoice, ReceivedLine, ReceivedPayment, ReceivedVat, UnmappedContent } from "beleglint/read"
 import type { Locale } from "@/lib/i18n"
-import { formats, iban, isNegative, isPositive, opposite, percentage, sameNumber, type Formats } from "./format"
+import { daysAfter, formats, iban, isNegative, isPositive, opposite, percentage, sameNumber, type Formats } from "./format"
 import { dateIn, isSeller, paymentFacts, placeOf, type Doubt, type PaymentFacts, type Topic } from "./payment"
 import { codeInWords, kindOf, own, pathOf, termOf, text, unitOf, type ViewerText } from "./text"
 import { safeFileName, save, webAddress } from "./untrusted"
@@ -24,7 +24,16 @@ const SHOWN = 1000
 const DOUBTS = 8
 const REST = "viewer-rest"
 
-export function InvoiceView({ result, name, locale, heading }: { result: ReadResult; name: string; locale: Locale; heading?: Ref<HTMLHeadingElement> }) {
+interface Props {
+  readonly result: ReadResult
+  readonly name: string
+  readonly locale: Locale
+  readonly heading?: Ref<HTMLHeadingElement>
+  /** Saves an attached file; without it, the browser downloads the file. */
+  readonly onSave?: (name: string, content: Uint8Array) => void
+}
+
+export function InvoiceView({ result, name, locale, heading, onSave = save }: Props) {
   const t = text[locale]
   const f = formats(locale)
   const { document, invoice, totals, unmapped } = result
@@ -59,7 +68,7 @@ export function InvoiceView({ result, name, locale, heading }: { result: ReadRes
       <Lines result={result} words={words} />
       <Totals result={result} words={words} />
       <Notes notes={invoice.notes} words={words} />
-      <Attachments attachments={invoice.attachments} words={words} />
+      <Attachments attachments={invoice.attachments} words={words} onSave={onSave} />
       {document.otherFiles && (
         <Section title={t.otherFiles} hint={t.otherFilesHint}>
           <ul>
@@ -143,6 +152,16 @@ function AddressLines({ address: a, f }: { address: NonNullable<ReceivedInvoice[
   )
 }
 
+/** Another document by its number, with the line in it and its date. */
+const documentOf = (reference: ReceivedInvoice["lines"][number]["deliveryNoteReference"], { t, f, missing }: Words) =>
+  reference && (
+    <>
+      <bdi>{reference.number ?? missing}</bdi>
+      {reference.lineId && t.documentLine(reference.lineId)}
+      {reference.issueDate && ` ${t.dated(f.date(reference.issueDate))}`}
+    </>
+  )
+
 /** What someone needs to file the invoice and to match it with an order. */
 const references = (invoice: ReceivedInvoice, words: Words): Fact[] => {
   const { t, f, missing } = words
@@ -158,17 +177,12 @@ const references = (invoice: ReceivedInvoice, words: Words): Fact[] => {
     [t.tender, invoice.tenderReference],
     [t.despatch, invoice.despatchAdviceReference],
     [t.receiving, invoice.receivingAdviceReference],
+    [t.deliveryNote, documentOf(invoice.deliveryNoteReference, words)],
     [t.object, identifier(invoice.invoicedObject, t)],
     [t.booking, invoice.accountingReference],
     [t.taxPoint, invoice.taxPointDate && f.date(invoice.taxPointDate)],
     [t.taxPoint, invoice.taxPointEvent && t.taxPointEvent[invoice.taxPointEvent]],
-    ...(invoice.precedingInvoices ?? []).map(({ number, issueDate }): Fact => [
-      t.preceding,
-      <>
-        <bdi>{number ?? missing}</bdi>
-        {issueDate && ` ${t.dated(f.date(issueDate))}`}
-      </>,
-    ]),
+    ...(invoice.precedingInvoices ?? []).map((preceding): Fact => [t.preceding, documentOf(preceding, words)]),
   ]
 }
 
@@ -190,6 +204,7 @@ function Payment({ result, facts: { doubts, direction, withoutClaim, debt, lacks
   // Only if nothing in the file says otherwise.
   const seller = !payee && !doubts.payee && owes ? invoice.seller?.name : undefined
   const ways = payment ? waysToPay(payment, seller, words) : []
+  const wrongDiscounts = conflictingDiscounts(result)
   const doubt = (topic: Topic, read: ReadonlyArray<Fact> = []) => doubts[topic] && <Doubtful topic={topic} doubt={doubts[topic]} read={read} words={words} />
   return (
     <section className="pay" aria-label={t.payBy}>
@@ -225,6 +240,12 @@ function Payment({ result, facts: { doubts, direction, withoutClaim, debt, lacks
         {lacksPayee && <Facts items={[[t.payee, missing]]} />}
         {isSure("account") ? payment ? <Facts items={ways} /> : !doubts.account && <p>{t.noPayment}</p> : null}
         {doubt("account", isSure("account") ? [] : ways)}
+        <Facts items={(invoice.paymentDiscounts ?? []).map((d): Fact => [t.discount, discountIn(d, result, words)])} />
+        {wrongDiscounts.slice(0, DOUBTS).map((u, i) => (
+          <p key={i} className="aside doubt">
+            {t.discountConflict(f.money(u.value, u.attributes?.currencyID ?? invoice.currency))}
+          </p>
+        ))}
         <Facts items={[[t.terms, termsUnclear ? missing : invoice.paymentTerms && <span className="text">{invoice.paymentTerms}</span>]]} />
       </div>
     </section>
@@ -274,6 +295,24 @@ const accountFacts = ({ iban: number, accountId, bic, accountName }: ReceivedBan
   [t.account, accountId],
   [t.bic, bic],
 ]
+
+/** Amounts of discounts that contradict the percentage beside them. */
+const conflictingDiscounts = ({ unmapped }: ReadResult) => unmapped.filter((u) => u.reason === "conflict" && placeOf(u.location) === "SpecifiedTradePaymentTerms/ApplicableTradePaymentDiscountTerms/ActualDiscountAmount")
+
+/** With the last day and the amount if they follow from what the file says. */
+const discountIn = ({ percent, amount, baseAmount, days, until }: NonNullable<ReceivedInvoice["paymentDiscounts"]>[number], result: ReadResult, { t, f }: Words) => {
+  const { invoice, totals } = result
+  const money = (value: string | undefined) => (value === undefined ? undefined : f.money(value, invoice.currency))
+  const base = baseAmount ?? totals.due
+  const last = until ?? (days === undefined || invoice.issueDate === undefined ? undefined : daysAfter(invoice.issueDate, Number(days)))
+  return t.discounted({
+    percent: percent === undefined ? undefined : `${f.number(percent)}${f.percent}`,
+    amount: money(amount ?? (percent === undefined || base === undefined || conflictingDiscounts(result).length ? undefined : percentage(percent, base))),
+    base: baseAmount === undefined || (totals.due !== undefined && sameNumber(baseAmount, totals.due)) ? undefined : money(baseAmount),
+    days,
+    until: last && f.date(last),
+  })
+}
 
 const waysToPay = (payment: ReceivedPayment, seller: string | undefined, { t, missing }: Words): Fact[] => {
   const { method, code } = payment
@@ -410,7 +449,9 @@ const lineFacts = (line: ReceivedLine, { invoice: { currency }, totals }: ReadRe
     ...(line.classifications ?? []).map((c): Fact => [t.classification, joined(c.code, c.list, c.listVersion && t.version(c.listVersion))]),
     ...(line.attributes ?? []).map((a): Fact => [a.name ?? "", a.value ?? ""]),
     [t.origin, line.originCountry && f.country(line.originCountry)],
+    [t.order, documentOf(line.orderReference, words)],
     [t.orderLine, line.orderLineId],
+    [t.deliveryNote, documentOf(line.deliveryNoteReference, words)],
     [t.object, identifier(line.invoicedObject, t)],
     [t.booking, line.accountingReference],
     [t.note, line.note && <span className="text">{line.note}</span>],
@@ -525,7 +566,7 @@ function Notes({ notes, words: { t } }: { notes: ReceivedInvoice["notes"]; words
   )
 }
 
-function Attachments({ attachments, words }: { attachments: ReadonlyArray<ReceivedAttachment> | undefined; words: Words }) {
+function Attachments({ attachments, words, onSave }: { attachments: ReadonlyArray<ReceivedAttachment> | undefined; words: Words; onSave: NonNullable<Props["onSave"]> }) {
   const { t, f } = words
   if (!attachments?.length) return null
   return (
@@ -549,7 +590,7 @@ function Attachments({ attachments, words }: { attachments: ReadonlyArray<Receiv
                   ))}
               </div>
               {content && (
-                <button type="button" className="button outline" aria-label={t.saveNamed(name)} onClick={() => save(name, content)}>
+                <button type="button" className="button outline" aria-label={t.saveNamed(name)} onClick={() => onSave(name, content)}>
                   {t.save}
                 </button>
               )}
