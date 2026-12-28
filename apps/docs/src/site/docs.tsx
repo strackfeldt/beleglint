@@ -12,6 +12,7 @@ import { baseOptions } from "@/lib/layout.shared"
 import { businessRules, ruleGroups, rulesText, shortTitle } from "@/lib/rules"
 import { docsRoute, getPageImageUrl, gitConfig, repoUrl } from "@/lib/shared"
 import { source } from "@/lib/source"
+import { LegalLinks } from "./legal-links"
 
 interface Props {
   params: Promise<{ slug?: string[] }>
@@ -60,7 +61,7 @@ export function SidebarLayout({ area, locale, children }: { area: keyof typeof i
           </svg>
         ),
       }))}
-      sidebar={{ components: { Item: SidebarItem } }}
+      sidebar={{ components: { Item: SidebarItem }, footer: <LegalLinks locale={locale} className="px-2 py-1.5 text-xs text-fd-muted-foreground" /> }}
     >
       {children}
     </DocsLayout>
