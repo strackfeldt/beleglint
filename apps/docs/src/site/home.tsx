@@ -62,8 +62,8 @@ const en = {
   tour: "Parts of the desktop app",
   stops: [
     { id: "create", title: "Create an XRechnung", text: "Fill in a form. It only saves once the invoice passes the rules, as XML or as a ZUGFeRD PDF.", alt: "The Create tab with a form laid out like an invoice" },
-    { id: "assistants", title: "Work with an assistant", text: "A local MCP server lets Claude and others check invoices and prepare drafts.", alt: "The Assistants tab with the local MCP server switched on" },
     { id: "check", title: "Check without a browser", text: "The same check as here. The rules come with the app, so it works offline.", alt: "The Check tab with a list of invoices and the findings of the selected one" },
+    { id: "assistants", title: "Work with an assistant", text: "A local MCP server lets Claude and others check invoices and prepare drafts.", alt: "The Assistants tab with the local MCP server switched on" },
   ] satisfies ReadonlyArray<Stop>,
   code: "In your software",
   codeText: "A TypeScript library for Node, browsers and Cloudflare Workers. No Java, no server to run. For PHP, Python and other languages, there is a server that you run yourself. It checks, reads and creates invoices over HTTP, also as ZUGFeRD PDFs.",
@@ -116,8 +116,8 @@ const text: Localized<typeof en> = {
     tour: "Bereiche der Desktop-App",
     stops: [
       { id: "create", title: "XRechnung erstellen", text: "Füll ein Formular aus. Gespeichert wird erst, wenn die Rechnung die Regeln erfüllt, als XML oder als ZUGFeRD-PDF.", alt: "Der Tab „Erstellen“ mit einem Formular, das wie eine Rechnung aufgebaut ist" },
-      { id: "assistants", title: "Mit Assistenten arbeiten", text: "Über einen lokalen MCP-Server prüfen Claude und andere Rechnungen und bereiten Entwürfe vor.", alt: "Der Tab „Assistenten“ mit eingeschaltetem lokalem MCP-Server" },
       { id: "check", title: "Ohne Browser prüfen", text: "Dieselbe Prüfung wie hier. Die Regeln sind in der App enthalten, sie funktioniert also offline.", alt: "Der Tab „Prüfen“ mit einer Liste von Rechnungen und den Fehlern der ausgewählten" },
+      { id: "assistants", title: "Mit Assistenten arbeiten", text: "Über einen lokalen MCP-Server prüfen Claude und andere Rechnungen und bereiten Entwürfe vor.", alt: "Der Tab „Assistenten“ mit eingeschaltetem lokalem MCP-Server" },
     ],
     code: "In deiner Software",
     codeText: "Eine TypeScript-Bibliothek für Node, Browser und Cloudflare Workers. Ohne Java und ohne eigenen Server. Für PHP, Python und andere Sprachen gibt es einen Server, den du selbst betreibst. Er prüft, liest und erstellt Rechnungen über HTTP, auch als ZUGFeRD-PDF.",
