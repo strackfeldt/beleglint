@@ -2,12 +2,12 @@
 import type { Report, RuleSet, ValidateOptions } from "beleglint"
 import type { InvoiceIssue, InvoiceTotals } from "beleglint/create"
 import type { PdfDesign, PdfInputError, PdfProblem } from "beleglint/pdf"
-import type { Difference } from "beleglint/read"
+import type { Difference, ReadResult } from "beleglint/read"
 import type { Topic } from "@beleglint/docs/src/components/viewer/payment.ts"
 import type { Refusal } from "@beleglint/docs/src/components/viewer/pdf.ts"
 import type { Locale } from "./decimal.ts"
 
-export type { Difference, InvoiceIssue, InvoiceTotals, PdfProblem, Refusal, Report, RuleSet, ValidateOptions }
+export type { Difference, InvoiceIssue, InvoiceTotals, PdfProblem, ReadResult, Refusal, Report, RuleSet, ValidateOptions }
 
 export type Syntax = "ubl" | "cii"
 
@@ -21,6 +21,9 @@ export type CheckError =
   | { readonly kind: "InputError" | "ReadError" | "other"; readonly message: string }
 
 export type CheckResult = { readonly ok: true; readonly report: Report } | { readonly ok: false; readonly error: CheckError }
+
+/** An invoice to look at. `input`: the file has none. */
+export type Opened = { readonly ok: true; readonly result: ReadResult } | { readonly ok: false; readonly kind: "input" | "other"; readonly message: string }
 
 export type CreateResult =
   | { readonly status: "created"; readonly xml: string; readonly totals: InvoiceTotals; readonly issues: ReadonlyArray<InvoiceIssue> }
@@ -160,6 +163,7 @@ export interface Api {
   /** Replaces directories by the .xml and .pdf files in them. */
   readonly expand: (paths: ReadonlyArray<string>) => Promise<ReadonlyArray<string>>
   readonly check: (path: string, options: ValidateOptions) => Promise<CheckResult>
+  readonly read: (path: string) => Promise<Opened>
   readonly ruleSets: () => Promise<ReadonlyArray<RuleSet>>
   readonly preview: (draft: Draft) => Promise<Preview>
   /** Checks the draft and asks where to save it. */
@@ -176,6 +180,10 @@ export interface Api {
   readonly preparePdf: (path: string, language: Locale) => Promise<PreparedPdf>
   /** Asks where to save the PDF made from the invoice at `path`. */
   readonly savePdf: (path: string, pdf: Uint8Array, locale: Locale) => Promise<FileResult>
+  /** Asks where to save a file, which never replaces one of `sources`. */
+  readonly saveFile: (name: string, content: string | Uint8Array, locale: Locale, sources: ReadonlyArray<string>) => Promise<FileResult>
+  /** Asks before it opens a web address from an invoice in the browser. */
+  readonly openLink: (url: string, locale: Locale) => Promise<void>
   readonly showInFolder: (path: string) => Promise<void>
   readonly mcp: () => Promise<McpState>
   readonly setMcpEnabled: (enabled: boolean) => Promise<McpState>

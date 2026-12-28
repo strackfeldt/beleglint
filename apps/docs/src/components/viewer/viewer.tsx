@@ -17,9 +17,9 @@ import { localize, type Locale } from "@/lib/i18n"
 import { invoiceCheck } from "./check-invoice"
 import { checkErrorText, Convert } from "./convert-panel"
 import { InvoiceView } from "./invoice-view"
-import { paymentFacts } from "./payment"
+import { usePrintTitle } from "./print-title"
 import { readFile } from "./read-file"
-import { kindOf, text } from "./text"
+import { text } from "./text"
 import "@/components/checker/checker.css"
 import "./viewer.css"
 
@@ -93,22 +93,7 @@ export function Viewer({ locale }: { locale: Locale }) {
     if (state.phase === "shown") heading.current?.focus({ preventScroll: true })
   }, [state])
 
-  // The browser suggests the title of the page as the name of the PDF. It is only set while printing, so
-  // that nothing about the invoice is in the title otherwise.
-  useEffect(() => {
-    if (state.phase !== "shown") return
-    const { invoice } = state.result
-    const title = document.title
-    const before = () => void (document.title = [kindOf(invoice.typeCode, paymentFacts(state.result).direction, locale), invoice.number].filter(Boolean).join(" "))
-    const after = () => void (document.title = title)
-    addEventListener("beforeprint", before)
-    addEventListener("afterprint", after)
-    return () => {
-      after()
-      removeEventListener("beforeprint", before)
-      removeEventListener("afterprint", after)
-    }
-  }, [state, locale])
+  usePrintTitle(state.phase === "shown" ? state.result : undefined, locale)
 
   const choose = (label: string, className: string) => (
     <label className={`button ${className}`}>

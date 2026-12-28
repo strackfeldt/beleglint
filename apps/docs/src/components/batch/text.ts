@@ -2,12 +2,14 @@ import { count, text as checker } from "@/components/checker/text"
 import type { Locale, Localized } from "@/lib/i18n"
 import { MAX_BYTES } from "./files"
 import type { BatchError } from "./check-file"
+import { csvText } from "./results-csv"
 
-export type Status = "invalid" | "incomplete" | "failed" | "valid"
+export type { Status } from "./results-csv"
 
 const megabytes = MAX_BYTES / 1024 / 1024
 
 const en = {
+  ...csvText.en,
   formats: "XML and PDF files, also in subfolders",
   files: "Choose files",
   folder: "Choose a folder",
@@ -24,15 +26,9 @@ const en = {
   others: "Check others",
   show: "Show",
   all: "All",
-  statuses: { valid: "Valid", invalid: "Invalid", incomplete: "Not fully checked", failed: "Could not be checked" } satisfies Record<Status, string>,
-  waiting: "Not checked",
   none: "No files here so far",
   more: (n: number) => `Show ${n} more`,
   hidden: (n: number) => `${count(n, "more finding is", "more findings are")} not listed here. Check the file on its own to see more.`,
-  hiddenShort: (n: number) => `${n} more`,
-  columns: ["File", "Result", "Errors", "Warnings", "Notes", "Findings", "Rule set", "Specification", "Remark"],
-  separator: "," as "," | ";",
-  file: "invoice-check",
   error: {
     unreadable: "The browser could not open it. It may have been moved, or you may not be allowed to read it.",
     size: `Larger than ${megabytes} MB. Check it on its own.`,
@@ -47,6 +43,7 @@ export type BatchText = typeof en
 export const text: Localized<BatchText> = {
   en,
   de: {
+    ...csvText.de,
     formats: "XML- und PDF-Dateien, auch in Unterordnern",
     files: "Dateien wählen",
     folder: "Ordner wählen",
@@ -63,15 +60,9 @@ export const text: Localized<BatchText> = {
     others: "Andere prüfen",
     show: "Anzeigen",
     all: "Alle",
-    statuses: { valid: "Gültig", invalid: "Ungültig", incomplete: "Nicht vollständig geprüft", failed: "Nicht prüfbar" },
-    waiting: "Nicht geprüft",
     none: "Hier sind bisher keine Dateien",
     more: (n) => `${n} weitere anzeigen`,
     hidden: (n) => `${count(n, "weitere Meldung ist", "weitere Meldungen sind")} hier nicht aufgeführt. Prüf die Datei einzeln, um mehr zu sehen.`,
-    hiddenShort: (n) => `${n} weitere`,
-    columns: ["Datei", "Ergebnis", "Fehler", "Warnungen", "Hinweise", "Meldungen", "Regelsatz", "Spezifikation", "Bemerkung"],
-    separator: ";",
-    file: "rechnungspruefung",
     error: {
       unreadable: "Der Browser konnte sie nicht öffnen. Vielleicht wurde sie verschoben, oder du darfst sie nicht lesen.",
       size: `Größer als ${megabytes} MB. Prüf sie einzeln.`,

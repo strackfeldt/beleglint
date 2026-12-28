@@ -20,9 +20,9 @@ interface Feature {
 
 const en = {
   metaTitle: "Desktop app: write and check e-invoices",
-  metaDescription: "Write an XRechnung or a ZUGFeRD PDF with your logo, and check invoices with the official rules. Free for Windows, macOS and Linux, and your invoices stay on your computer.",
+  metaDescription: "Write an XRechnung or a ZUGFeRD PDF with your logo, and check invoices with the official rules. Free for Windows, macOS and Linux, and beleglint does not upload your invoices.",
   title: "Write e-invoices on your computer",
-  intro: "The free desktop app writes XRechnung and ZUGFeRD invoices, checks the ones you have, and works with your AI assistant. Your invoices stay on your computer.",
+  intro: "The free desktop app writes XRechnung and ZUGFeRD invoices, checks the ones you have, and works with your AI assistant. beleglint does not upload your invoices.",
   features: [
     {
       id: "create",
@@ -41,7 +41,7 @@ const en = {
     {
       id: "assistants",
       title: "Work with an assistant",
-      text: "A local MCP server lets Claude and other assistants use the app. It is off until you turn it on.",
+      text: "A local MCP server lets Claude and other assistants use the app. It is off until you turn it on. What an assistant reads may go to its provider.",
       points: ["Assistants check invoices and explain what is wrong", "They write invoices and ZUGFeRD PDFs, and never replace a file", "Or they prepare a draft that you complete and save yourself", "Only programs on your computer that have the token can connect"],
       alt: "The Assistants tab with the local MCP server switched on",
     },
@@ -67,7 +67,7 @@ const en = {
   peppolLink: "Check Peppol invoices",
   good: "Good to know",
   facts: [
-    ["Updates", "The app asks GitHub for a new version when it starts and every six hours, and installs it when you quit. It sends nothing else."],
+    ["Updates", "The app asks GitHub for a new version when it starts and every six hours, and installs it when you quit. If macOS refuses that, a button opens the download page instead. It sends nothing else."],
     ["Source code", "The app is open source, like the rest of beleglint."],
   ] as ReadonlyArray<readonly [name: string, text: string]>,
   source: "Source code on GitHub",
@@ -77,9 +77,9 @@ const text: Localized<typeof en> = {
   en,
   de: {
     metaTitle: "Desktop-App: E-Rechnungen schreiben und prüfen",
-    metaDescription: "Schreib eine XRechnung oder ein ZUGFeRD-PDF mit deinem Logo und prüf Rechnungen mit den offiziellen Regeln. Kostenlos für Windows, macOS und Linux, und deine Rechnungen bleiben auf deinem Computer.",
+    metaDescription: "Schreib eine XRechnung oder ein ZUGFeRD-PDF mit deinem Logo und prüf Rechnungen mit den offiziellen Regeln. Kostenlos für Windows, macOS und Linux, und beleglint lädt deine Rechnungen nicht hoch.",
     title: "Schreib E-\u2060Rechnungen auf deinem Computer",
-    intro: "Die kostenlose Desktop-App schreibt XRechnungen und ZUGFeRD-Rechnungen, prüft die, die du schon hast, und arbeitet mit deinem KI-Assistenten zusammen. Deine Rechnungen bleiben auf deinem Computer.",
+    intro: "Die kostenlose Desktop-App schreibt XRechnungen und ZUGFeRD-Rechnungen, prüft die, die du schon hast, und arbeitet mit deinem KI-Assistenten zusammen. beleglint lädt deine Rechnungen nicht hoch.",
     features: [
       {
         id: "create",
@@ -98,7 +98,7 @@ const text: Localized<typeof en> = {
       {
         id: "assistants",
         title: "Mit Assistenten arbeiten",
-        text: "Über einen lokalen MCP-Server können Claude und andere Assistenten die App benutzen. Er ist aus, bis du ihn einschaltest.",
+        text: "Über einen lokalen MCP-Server können Claude und andere Assistenten die App benutzen. Er ist aus, bis du ihn einschaltest. Was ein Assistent liest, kann an seinen Anbieter gehen.",
         points: ["Assistenten prüfen Rechnungen und erklären, was falsch ist", "Sie schreiben Rechnungen und ZUGFeRD-PDFs und ersetzen nie eine Datei", "Oder sie bereiten einen Entwurf vor, den du selbst ergänzt und speicherst", "Nur Programme auf deinem Computer, die das Token haben, können sich verbinden"],
         alt: "Der Tab „Assistenten“ mit eingeschaltetem lokalem MCP-Server",
       },
@@ -124,7 +124,7 @@ const text: Localized<typeof en> = {
     peppolLink: "Peppol-Rechnungen prüfen",
     good: "Gut zu wissen",
     facts: [
-      ["Updates", "Die App fragt beim Start und alle sechs Stunden bei GitHub nach einer neuen Version und installiert sie, wenn du sie beendest. Sonst sendet sie nichts."],
+      ["Updates", "Die App fragt beim Start und alle sechs Stunden bei GitHub nach einer neuen Version und installiert sie, wenn du sie beendest. Lehnt macOS das ab, öffnet ein Knopf stattdessen die Download-Seite. Sonst sendet sie nichts."],
       ["Quellcode", "Die App ist quelloffen, wie alles an beleglint."],
     ],
     source: "Quellcode auf GitHub",

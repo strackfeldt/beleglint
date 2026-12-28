@@ -51,6 +51,13 @@ const en = {
     auto: "The rules the invoice names",
     byDate: "version by date",
     date: "Rules valid on (default: issue date)",
+    csv: "Save results as CSV",
+    views: "View",
+    result: "Result",
+    invoice: "Invoice",
+    print: "Print",
+    saved: "Saved.",
+    unsaved: "The file was not saved",
   },
   /** Texts about the differences and the payment are those of the viewer on the website, see `viewer` below. */
   pdf: {
@@ -110,9 +117,11 @@ const en = {
     useOwn: "It works with a PDF of your own; choose that above under “Pages”.",
     changed: "Saved. This was changed in your PDF, or does not fit ZUGFeRD:",
   },
+  /** Said after an error about the rule set, where one can be chosen. */
+  chooseRuleSet: "Choose one below.",
   error: (e: CheckError): string => {
     if (e.kind === "NoMatchingRuleSet")
-      return `No rule set matches this document${e.specificationId ? ` (specification identifier “${e.specificationId}”${e.profile ? `, ${e.profile}` : ""})` : ""}. Choose one below.`
+      return `No rule set matches this document${e.specificationId ? ` (specification identifier “${e.specificationId}”${e.profile ? `, ${e.profile}` : ""})` : ""}.`
     if (e.kind === "RuleSetNotFound") return `Unknown rule set “${e.requested}”.`
     if (e.kind === "ReadError") return `The file could not be read. ${e.message}`
     return e.message
@@ -319,6 +328,13 @@ const de: Text = {
     auto: "Regeln laut Rechnung",
     byDate: "Version nach Datum",
     date: "Regeln gültig am (sonst: Rechnungsdatum)",
+    csv: "Ergebnisse als CSV speichern",
+    views: "Ansicht",
+    result: "Ergebnis",
+    invoice: "Rechnung",
+    print: "Drucken",
+    saved: "Gespeichert.",
+    unsaved: "Die Datei wurde nicht gespeichert",
   },
   pdf: {
     start: "ZUGFeRD-PDF erstellen",
@@ -377,9 +393,10 @@ const de: Text = {
     useOwn: "Mit einem eigenen PDF geht es; wähl das oben unter „Seiten“.",
     changed: "Gespeichert. Das wurde in deinem PDF geändert oder passt nicht zu ZUGFeRD (Meldungen auf Englisch):",
   },
+  chooseRuleSet: "Wähle unten selbst einen aus.",
   error: (e) => {
     if (e.kind === "NoMatchingRuleSet")
-      return `Zu diesem Dokument passt kein Regelsatz${e.specificationId ? ` (Spezifikationskennung „${e.specificationId}“${e.profile ? `, ${e.profile}` : ""})` : ""}. Wähle unten selbst einen aus.`
+      return `Zu diesem Dokument passt kein Regelsatz${e.specificationId ? ` (Spezifikationskennung „${e.specificationId}“${e.profile ? `, ${e.profile}` : ""})` : ""}.`
     if (e.kind === "RuleSetNotFound") return `Unbekannter Regelsatz „${e.requested}“.`
     if (e.kind === "ReadError") return `Die Datei konnte nicht gelesen werden. Technische Meldung: ${e.message}`
     if (e.kind === "InputError") return `Die Datei ist weder lesbares XML noch ein PDF mit eingebetteter Rechnung. Technische Meldung: ${e.message}`

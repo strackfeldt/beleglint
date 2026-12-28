@@ -107,3 +107,44 @@
     scrollbar-color: var(--input) transparent;
   }
 }
+
+/* The invoice is drawn by the viewer of the website (apps/docs), with the colours of the app. */
+.invoice-panel {
+  color-scheme: light;
+  --color-fd-background: var(--background);
+  --color-fd-foreground: var(--foreground);
+  --color-fd-primary: var(--primary);
+  --color-fd-primary-foreground: var(--primary-foreground);
+  --color-fd-muted: var(--muted);
+  --color-fd-muted-foreground: var(--muted-foreground);
+  --color-fd-border: var(--border);
+  --color-fd-card: var(--chrome);
+  --color-fd-accent: var(--accent);
+  --color-fd-ring: var(--ring);
+  background: var(--chrome);
+
+  .checker.viewer {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+}
+.dark .invoice-panel {
+  color-scheme: dark;
+}
+@media print {
+  .dark .invoice-panel {
+    color-scheme: light;
+  }
+  /* The app is as high as the window, the invoice can be longer. */
+  html:has(.viewer article.paper) body *:has(article.paper) {
+    height: auto;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  /* Otherwise the margins get the colour of the window, which is nearly black in dark mode. */
+  @page {
+    background: #fff;
+  }
+}

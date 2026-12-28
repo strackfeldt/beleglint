@@ -1,10 +1,13 @@
 // How a report is shown, for one invoice and in the list of many invoices.
 import { useEffect, useState } from "react"
-import type { Finding, Report } from "beleglint"
+import type { Report } from "beleglint"
 import { localize, type Locale } from "@/lib/i18n"
 import { NotInForceNote, ProfileNote } from "./profile-note"
 import { bySeverity } from "./severity"
 import { text, type CheckerText } from "./text"
+import { textOf, verdictOf } from "./verdict"
+
+export { verdictOf }
 
 export type Titles = Readonly<Record<string, string>>
 
@@ -19,11 +22,6 @@ export function Verdict({ kind, title, text }: { kind: "valid" | "invalid" | "in
 
 /** Rules with a page in the rule reference; XML Schema errors have none. */
 export const ruleUrl = (id: string, locale: Locale) => (/^(BR|PEPPOL|CII|UBL|FX-SCH)-/.test(id) ? localize(locale, `/rules/${id}`) : undefined)
-/** Most messages repeat the rule ID, as "[BR-01]-An Invoice shall …". */
-export const textOf = (f: Finding) => f.message.replace(/^\[[^\]]+\]\s*-?\s*/, "")
-
-/** A report that is not complete is neither a pass nor the whole list of mistakes. */
-export const verdictOf = (report: Report) => (!report.complete ? "incomplete" : report.valid ? "valid" : "invalid")
 
 /** "2 errors, 1 warning", or nothing if there are no findings. */
 export const countsOf = ({ counts: { error, warning, information } }: Report, t: CheckerText) =>
