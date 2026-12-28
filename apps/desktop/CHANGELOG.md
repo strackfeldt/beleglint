@@ -1,5 +1,11 @@
 # @beleglint/desktop
 
+## 0.6.0
+
+### Minor Changes
+
+- d480318: **A calmer window.** The tabs now sit in the title bar, and the window keeps its colour while you resize it or while it opens, instead of flashing white.
+
 ## 0.5.0
 
 ### Minor Changes
