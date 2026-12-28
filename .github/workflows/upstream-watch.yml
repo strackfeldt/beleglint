@@ -70,8 +70,8 @@ jobs:
         uses: peter-evans/create-pull-request@v7
         with:
           branch: upstream/rules
-          commit-message: "rules: sync upstream releases"
-          title: "rules: sync upstream releases"
+          commit-message: "fix(rules): sync upstream releases"
+          title: "fix(rules): sync upstream releases"
           body-path: packages/conformance/results/conformance.md
           add-paths: |
             packages/rules/data/**

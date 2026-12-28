@@ -1,4 +1,4 @@
-# Changesets: on main, open/update the "Version packages" PR; when it is merged, publish to npm.
+# Changesets: on main, open/update the "chore: version packages" PR; when it is merged, publish to npm.
 # Publishing uses npm trusted publishing (OIDC, provenance; no npm token) and stays OFF until the
 # repository variable NPM_PUBLISH is "true". Each package needs a trusted publisher on npmjs.com
 # pointing at this repository and this workflow file (release.yml).
@@ -27,6 +27,7 @@ jobs:
         with:
           version: pnpm changeset version
           publish: ${{ vars.NPM_PUBLISH == 'true' && 'node scripts/publish.mjs' || 'echo publishing disabled (vars.NPM_PUBLISH)' }}
-          title: "Version packages"
+          title: "chore: version packages"
+          commit: "chore: version packages"
         env:
           GITHUB_TOKEN: ${{ github.token }}

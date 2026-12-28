@@ -2,6 +2,20 @@
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the packages, the commands and how conformance is tested. Read it first.
 
+## Commits and pull requests
+
+Pull requests are squashed: the title becomes the commit on `main`, the description its body. So **the title of a pull
+request must be a [conventional commit](https://www.conventionalcommits.org)**, `type(scope): what changes`. Write the
+commits on a branch the same way.
+
+- Types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `ci`, `build`, `chore`, `revert`. `feat`, `fix` and `perf` are for what
+  users of a package, the app, the server or the website notice; `docs` is for guides and READMEs.
+- Scopes, optional: `core`, `rules`, `desktop`, `server`, `website`, `conformance`. Leave the scope out if several fit.
+- Start with a verb in the imperative, in lower case, without a full stop: `fix(core): read dates with a time zone`.
+- Something that worked before stops working: `feat(core)!: …`, and say in the description what to do instead.
+
+The type does not release anything. Versions and release notes come only from changesets:
+
 ## Releases
 
 Everything is released through changesets: **a change without a changeset does not reach users.** At the end of
@@ -33,5 +47,5 @@ Write `.changeset/<short-name>.md` by hand; `pnpm changeset` asks questions and 
 - The text becomes the release notes. Describe the effect, not the code.
 - One changeset for each change users would notice. Extend an unreleased one instead of adding a second for the same thing.
 - Never edit a `version` or a `CHANGELOG.md`, create a tag or a GitHub release, or run `npm publish`. The workflows do that.
-- Merging the "Version packages" pull request publishes to npm and updates installed apps, which cannot be undone.
+- Merging the "chore: version packages" pull request publishes to npm and updates installed apps, which cannot be undone.
   Merge it only if a maintainer asked for a release. When a large feature or an important fix is waiting in it, say so.
