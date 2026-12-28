@@ -42,6 +42,8 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
   const call = useValidator()
   const [ruleSets, setRuleSets] = useState<ReadonlyArray<RuleSet>>([])
   const [options, setOptions] = useState(AUTOMATIC)
+  /** How many files were opened. A new number empties the date field, which keeps a half-typed date otherwise. */
+  const [opened, setOpened] = useState(0)
   const [isHowOpen, setHowOpen] = useState(false)
   const [invoice, setInvoice] = useState<Invoice>()
   const [result, setResult] = useState<Result>()
@@ -89,6 +91,7 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
     // Rules chosen for one invoice may find nothing wrong in another, so they do not stay.
     setOptions(AUTOMATIC)
     setHowOpen(false)
+    setOpened((n) => n + 1)
     const buffer = await file.arrayBuffer().catch(() => undefined)
     if (run !== latest.current) return
     if (buffer) return check({ name: file.name, bytes: new Uint8Array(buffer) }, AUTOMATIC)
@@ -193,7 +196,7 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
                   <details className="how" open={isHowOpen} onToggle={(e) => setHowOpen(e.currentTarget.open)}>
                     <summary>{t.how}</summary>
                     {result && "report" in result && <Facts report={result.report} t={t} />}
-                    <RuleChoice t={t} ruleSets={ruleSets} options={options} onChange={change} />
+                    <RuleChoice key={opened} t={t} ruleSets={ruleSets} options={options} onChange={change} />
                   </details>
                 )}
               </div>

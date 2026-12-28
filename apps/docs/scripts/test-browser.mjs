@@ -37,6 +37,8 @@ try {
     const details = page.locator("#checker details.how")
     const ruleSet = details.locator("select")
     const date = details.locator("input[type=date]")
+    /** That there are no rules for the date. */
+    const notInForce = page.locator("#checker .profile-note")
     const open = (invoice) => page.locator("#checker input[type=file]:not([webkitdirectory])").first().setInputFiles(invoice)
     const shows = (text) => verdict.getByText(text, { exact: true }).first().waitFor({ timeout: 20_000 })
 
@@ -51,15 +53,22 @@ try {
     await details.locator("dd code", { hasText: /^en16931-ubl-invoice@/ }).waitFor()
     assert.ok(await ruleSet.evaluate((e) => e === document.activeElement), "the rule set lost the keyboard focus")
     await date.focus()
-    await date.fill("2026-12-01")
+    await date.fill("2016-12-01")
+    await notInForce.waitFor()
     await shows(words.valid)
     assert.ok(await date.evaluate((e) => e === document.activeElement), "the date lost the keyboard focus")
     assert.ok(await details.evaluate((e) => e.open))
+    // A half-typed date has no value, but the browser shows it.
+    await date.fill("")
+    await date.pressSequentially("1")
+    assert.ok(await date.evaluate((e) => e.validity.badInput))
 
     // The rules of EN 16931 do not ask for the buyer reference, those of XRechnung do.
     await open(file("without-reference.xml", withoutReference))
     await shows(words.invalid)
     await verdict.getByText("BR-DE-15").first().waitFor()
+    assert.equal(await notInForce.count(), 0)
+    assert.equal(await date.evaluate((e) => e.validity.badInput), false, "the half-typed date is still there")
     assert.deepEqual([await ruleSet.inputValue(), await date.inputValue()], ["", ""], "the choice for the last invoice is still there")
     console.log(`ok ${path}: rules chosen for one invoice are not used for the next`)
 
