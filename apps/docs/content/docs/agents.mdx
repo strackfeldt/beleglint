@@ -36,7 +36,7 @@ Put this in the `AGENTS.md` or `CLAUDE.md` of a project that uses beleglint:
 
 ## Fixing an invoice step by step
 
-1. Validate. If the report is incomplete, fix the `XSD` findings and validate again.
-2. For each error, read the page of its rule. `location` is the element the rule looks at, not always the one to change.
+1. Validate. If the [report](/docs/report) is incomplete, fix the `XSD` findings and validate again.
+2. For each error, read the page of its rule in the [rule reference](/rules). `location` is the element the rule looks at, not always the one to change.
 3. Fix totals from the bottom up: lines, VAT per rate, then document totals. One wrong line often causes several `BR-CO-*` errors.
 4. Validate again until `valid` is true, then read the warnings.

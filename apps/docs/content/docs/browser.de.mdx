@@ -48,6 +48,8 @@ await ready.promise // manche Bundler laden den Code des Workers spät, frühere
 worker.postMessage(await file.arrayBuffer()) // eine Datei aus einem <input> oder per Drag-and-drop
 ```
 
+Die Seite bekommt den [Prüfbericht](/de/docs/report) oder, wenn sich die Datei nicht prüfen ließ, die Meldung des [Fehlers](/de/docs/errors).
+
 Das funktioniert so in Vite und in Next.js. Die [Prüfung auf der Startseite](/de) ist genauso gebaut; ihr [Quellcode](https://github.com/strackfeldt/beleglint/tree/main/apps/docs/src/components/checker) zeigt eine vollständige Version mit Fortschritt und Fehlern.
 
 Hat deine Seite eine Content Security Policy, muss sie WebAssembly erlauben: `script-src 'self' 'wasm-unsafe-eval'`.

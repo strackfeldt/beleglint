@@ -42,6 +42,8 @@ export default {
 } satisfies ExportedHandler<{ ASSETS: Fetcher }>
 ```
 
+The Worker answers with the [report](/docs/report) as JSON. If a file cannot be checked, `validate` rejects: see [which errors to catch](/docs/errors).
+
 The repository has the [complete example](https://github.com/strackfeldt/beleglint/tree/main/examples/cloudflare-worker) with error handling and a test.
 
 The first invoice of a kind also compiles its rules, which takes more CPU time than later ones. The free plan's CPU limit may be too low for it.

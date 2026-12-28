@@ -54,6 +54,8 @@ import { createValidator } from "beleglint"
 for (const { id, version, title } of await createValidator().ruleSets()) console.log(`${id}@${version}`, title)
 ```
 
+To check requirements of your own, add a [custom rule set](/docs/custom-rules).
+
 ## ZUGFeRD and Factur-X
 
 The profile is in the specification identifier, so beleglint selects it by itself, also in files that still use the identifiers of ZUGFeRD 2.0:

@@ -397,6 +397,8 @@ try {
 
 If `exact` is `false`, `path` is only the nearest field known. An unknown field is an error, because its content would be missing from the invoice.
 
+If the check itself fails, for example because a rule file could not be loaded, you get one of the [validation errors](/docs/errors).
+
 ## Browsers and Workers
 
 Checking needs the rule files. Create a validator as described for [browsers](/docs/browser) or [Cloudflare Workers](/docs/cloudflare-workers) and pass it:

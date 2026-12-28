@@ -46,6 +46,8 @@ Das Beispiel hat drei Fehler: einen fälligen Betrag, der nicht zu den Summen pa
 | ZUGFeRD- oder Factur-X-PDF | Das eingebettete XML, in allen Profilen von ZUGFeRD 2 und Factur-X |
 | Peppol BIS Billing 3 in UBL | XML-Schema, Regeln zu EN 16931 und Peppol. Nicht mit `validate` allein: [Lade die Regeln herunter und übergib sie an `createValidator`](/de/docs/peppol#javascript) |
 
+Was nicht geprüft wird, zum Beispiel die sichtbaren Seiten eines PDFs, steht unter [Was geprüft wird und wie](/de/docs/conformance).
+
 ## Viele Dateien prüfen
 
 `validate` teilt sich einen Validator im ganzen Prozess. Die erste Rechnung einer Art lädt und kompiliert ihre Regeln, spätere verwenden sie wieder. Wenn du bestimmen willst, woher die Regeln kommen, oder eigene ergänzt, erstelle einmal einen Validator und behalte ihn:
@@ -58,3 +60,11 @@ await validator.warmUp("xrechnung-ubl-invoice") // optional: vor der ersten Anfr
 
 const report = await validator.validate(bytes)
 ```
+
+## Wie es weitergeht
+
+- [Prüfbericht lesen](/de/docs/report): entscheiden, ob du eine Rechnung annimmst, und finden, was zu ändern ist
+- Einrichten in [Node.js](/de/docs/node), im [Browser](/de/docs/browser) oder in [Cloudflare Workers](/de/docs/cloudflare-workers)
+- [Eine Rechnung erstellen](/de/docs/create) oder [eine erhaltene auslesen](/de/docs/read), als einfaches Objekt
+- Ohne JavaScript: die [Kommandozeile](/de/docs/cli) oder der [Server](/de/docs/server) für jede andere Sprache
+- [Für Coding-Agents](/de/docs/agents): Anweisungen, die du in dein Projekt kopieren kannst

@@ -1,6 +1,6 @@
 ---
-title: Fehler behandeln
-description: Welche Fehler validate wirft und was du jeweils tun kannst.
+title: Fehler und Grenzen der Prüfung
+description: Welche Fehler validate wirft, was du jeweils tun kannst und wie groß Dateien sein dürfen.
 ---
 
 Eine ungültige Rechnung ist ein Ergebnis, kein Fehler. `validate` schlägt nur fehl, wenn es das Dokument nicht prüfen konnte:
@@ -29,6 +29,8 @@ try {
 ```
 
 Falls `instanceof` nicht funktioniert, zum Beispiel über eine Worker-Grenze hinweg, vergleiche `error._tag`: `"beleglint/InputError"` und so weiter.
+
+`createInvoice` hat eigene Fehler, für falsche Eingaben und für Rechnungen, die gegen die Regeln verstoßen: siehe [Rechnung erstellen](/de/docs/create#fehler).
 
 ### Meldungen in eigenen Worten
 

@@ -37,9 +37,9 @@ const custom = await validator.validate(invoice, { ruleSet: "acme" })
 console.log(official.valid && custom.valid, custom.findings)
 ```
 
-A custom rule set runs instead of the official rules, not on top of them, so validate twice as above.
+A custom rule set runs instead of the official rules, not on top of them, so validate twice as above. Both calls return a normal [report](/docs/report).
 
 - `flag="fatal"` and `flag="error"` make the invoice invalid; `warning` and `information` do not.
 - `severityOverrides` changes the severity by rule ID.
-- `match` selects the rule set automatically, by an XPath expression on the document. Without it, you select it by ID.
+- `match` selects the rule set automatically, by an XPath expression on the document. Without it, you [select it by ID](/docs/rule-sets#choose-yourself).
 - For `<include>`, add the included files to `schematron` under the name used in `href`.

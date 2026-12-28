@@ -1,6 +1,6 @@
 ---
-title: Handle errors
-description: The errors validate rejects with, and what to do about each.
+title: Validation errors and limits
+description: The errors validate rejects with, what to do about each, and how large files may be.
 ---
 
 An invalid invoice is a result, not an error. `validate` rejects only if it could not check the document:
@@ -29,6 +29,8 @@ try {
 ```
 
 If `instanceof` does not work, for example across a worker boundary, compare `error._tag`: `"beleglint/InputError"` and so on.
+
+`createInvoice` has errors of its own, for wrong input and for invoices that the rules reject: see [Create an invoice](/docs/create#errors).
 
 ### Messages in your own words
 
