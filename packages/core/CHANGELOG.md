@@ -1,5 +1,11 @@
 # beleglint
 
+## 0.8.1
+
+### Patch Changes
+
+- 42d9912: **The website is now at beleglint.com.** Links to the documentation and to the explanations of rules lead to https://beleglint.com.
+
 ## 0.8.0
 
 ### Minor Changes
