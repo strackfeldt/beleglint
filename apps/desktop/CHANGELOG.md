@@ -1,5 +1,17 @@
 # @beleglint/desktop
 
+## 0.5.0
+
+### Minor Changes
+
+- 2b337a3: **Automatic updates on macOS.** The app now downloads new versions itself and installs them when you quit, or at once with the button in the header. It is signed and checked by Apple, so macOS no longer warns when you first open it. Install this version by hand once and keep the app in the Applications folder; later versions come by themselves.
+
+### Patch Changes
+
+- 42d9912: **The website is now at beleglint.com.** Links to the documentation and to the explanations of rules lead to https://beleglint.com.
+- Updated dependencies [42d9912]
+  - beleglint@0.8.1
+
 ## 0.4.0
 
 ### Minor Changes
