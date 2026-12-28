@@ -86,11 +86,16 @@ const tests: Record<string, () => Promise<void>> = {
   },
   "requests per client": async () => {
     const wrong = { body: "x" }
+    // Locally, counting starts anew with each minute of the clock.
+    const left = 60_000 - (Date.now() % 60_000)
+    if (left < 15_000) await new Promise((done) => setTimeout(done, left + 100))
     // The two halves of an IPv6 address: one connection has all addresses with the same first half.
     for (let i = 0; i < PER_MINUTE; i++) await refused(422, "not-an-invoice", "/v1/validate", { ...wrong, client: `2001:db8::${i + 1}` })
-    const { headers } = await refused(429, "rate-limited", "/v1/validate", { ...wrong, client: "2001:db8:0:0:1::1" })
-    assert.equal(headers.get("retry-after"), "60")
-    await refused(422, "not-an-invoice", "/v1/validate", { ...wrong, client: "2001:db8:0:1::1" })
+    for (const client of ["2001:db8:0:0:1::1", "2001:0db8::1:2:3:4", "2001:db8:0:0:1:2:3:4"]) {
+      const { headers } = await refused(429, "rate-limited", "/v1/validate", { ...wrong, client })
+      assert.equal(headers.get("retry-after"), "60")
+    }
+    for (const client of ["2001:db8:0:1::1", "2001:db8::1:2:3:4:5", "2001:db8:1::", "::1"]) await refused(422, "not-an-invoice", "/v1/validate", { ...wrong, client })
     assert.equal((await send("/health", { method: "GET", client: "2001:db8::1" })).status, 200)
   },
   "from another website": async () => {
@@ -98,6 +103,12 @@ const tests: Record<string, () => Promise<void>> = {
     assert.equal(asked.status, 204)
     assert.match(asked.headers.get("access-control-allow-methods")!, /POST/)
     for (const body of [ubl, "not xml"]) assert.equal((await send("/v1/validate", { body })).headers.get("access-control-allow-origin"), "*")
+  },
+  "the examples in openapi.json": async () => {
+    const { examples } = openapi.components
+    assert.deepEqual((await send("/health", { method: "GET" })).json, examples.health.value)
+    assert.deepEqual((await send("/v1/validate?date=31.12.2026", { body: ubl })).json, examples["bad-request"].value)
+    assert.deepEqual((await send("/v1/validate", { body: " ".repeat(MAX_BODY + 1) })).json, examples["too-large"].value)
   },
   "the other addresses": async () => {
     assert.deepEqual((await send("/openapi.json", { method: "GET" })).json, openapi)

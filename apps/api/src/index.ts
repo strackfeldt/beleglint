@@ -36,12 +36,12 @@ const headers = {
 const json = (status: number, value: unknown, more: Record<string, string> = {}) => new Response(JSON.stringify(value), { status, headers: { ...headers, ...more } })
 
 /** Whoever has an IPv6 address has at least the 2^64 that begin the same. */
-export const clientOf = (ip: string): string => {
+const clientOf = (ip: string): string => {
   if (!ip.includes(":")) return ip
-  const [start, end] = ip.split("::") as [string, string?]
-  const groups = start ? start.split(":") : []
-  if (end !== undefined) while (groups.length < 4) groups.push("0")
-  return groups.slice(0, 4).join(":")
+  const [start = [], end = []] = ip.split("::").map((part) => (part ? part.split(":") : []))
+  // "::" stands for as many zeros as are missing from the eight groups.
+  const groups = [...start, ...Array<string>(Math.max(0, 8 - start.length - end.length)).fill("0"), ...end]
+  return groups.slice(0, 4).map((group) => Number.parseInt(group, 16).toString(16)).join(":")
 }
 
 const tooLarge = () => new ApiError("too-large", `The request is larger than the allowed ${MAX_BODY / 1024 / 1024} MB.`)

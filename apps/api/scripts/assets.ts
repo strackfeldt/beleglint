@@ -81,7 +81,17 @@ const errorSchema = {
 }
 const all: Record<string, Record<string, unknown>> = {
   schemas: { ...components.schemas, Error: errorSchema },
-  examples: { ...components.examples, "limit-exceeded": { summary: "Too much memory", value: { error: { code: "limit-exceeded", message: "Processing the request needs too much memory." } } } , "too-large": { summary: "Too large", value: { error: { code: "too-large", message: `The request is larger than the allowed ${MAX_BODY / 1024 / 1024} MB.` } } } },
+  examples: {
+    ...components.examples,
+    ...Object.fromEntries(
+      Object.entries({
+        "bad-request": "date must be a date like 2026-12-31.",
+        "too-large": `The request is larger than the allowed ${MAX_BODY / 1024 / 1024} MB.`,
+        "limit-exceeded": "Processing the request needs too much memory.",
+      }).map(([code, message]) => [code, { summary: message, value: { error: { code, message } } }]),
+    ),
+    health: { summary: "Ready", value: { status: "ok", version: core.version } },
+  },
 }
 /** Only what is referred to. */
 const used: Record<string, Record<string, unknown>> = {}
