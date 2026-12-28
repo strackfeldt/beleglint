@@ -1,0 +1,77 @@
+---
+title: API
+description: XRechnung, ZUGFeRD, Factur-X und andere Rechnungen nach EN 16931 aus jeder Sprache über HTTP prüfen. Kostenlos, ohne Konto und ohne Schlüssel.
+---
+
+Sende eine Rechnung an `api.beleglint.com` und erhalte das Ergebnis als JSON. Die API ist kostenlos und braucht weder Konto noch Schlüssel. Sie verwendet dieselben Regeln und denselben Prüfkern wie das npm-Paket.
+
+> **Die Rechnung wird an einen Server gesendet.** Dort wird sie im Arbeitsspeicher geprüft, und weder die Datei noch das Ergebnis wird gespeichert. Eine Rechnung kann personenbezogene Daten enthalten: Lies, [was dafür gilt](/de/privacy). Wenn Rechnungen deine Systeme nicht verlassen dürfen, nimm die [Prüfung auf dieser Website](/de/checker), das [npm-Paket](/de/docs) oder einen [eigenen Server](/de/docs/server).
+
+## Rechnung prüfen
+
+Sende die Datei selbst, XML oder PDF, als Inhalt der Anfrage. Probier es mit der [fehlerhaften Beispielrechnung](/samples/broken.xml):
+
+```sh
+curl --data-binary @broken.xml https://api.beleglint.com/v1/validate
+```
+
+Die Antwort ist der [Prüfbericht](/de/docs/report). Eine ungültige Rechnung ist eine normale Antwort mit Status 200 und `"valid": false`. Nimm eine Rechnung nur an, wenn `valid` den Wert `true` hat.
+
+In JavaScript, auch im Browser:
+
+```js title="check.js"
+const response = await fetch("https://api.beleglint.com/v1/validate", { method: "POST", body: file })
+if (!response.ok) throw new Error(`Die Rechnung wurde nicht geprüft: ${response.status} ${await response.text()}`)
+
+const report = await response.json()
+console.log(report.valid, report.findings)
+```
+
+Auch die [PHP- und Python-Beispiele des Servers](/de/docs/server#2-rechnung-prüfen) funktionieren mit der API. Ersetze `http://127.0.0.1:8080` durch `https://api.beleglint.com`.
+
+## Optionen
+
+| Parameter | Bedeutung |
+| --- | --- |
+| `ruleSet` | Diesen [Regelsatz](/de/docs/rule-sets) verwenden, zum Beispiel `xrechnung-cii`, statt ihn nach der Rechnung zu wählen |
+| `date` | Die Regeln verwenden, die an diesem Tag gelten, zum Beispiel `2026-12-31`. Standard: das Rechnungsdatum |
+
+```sh
+curl --data-binary @invoice.xml "https://api.beleglint.com/v1/validate?date=2026-12-31"
+```
+
+[openapi.json](https://api.beleglint.com/openapi.json) beschreibt Anfragen und Antworten für Werkzeuge, die daraus einen Client erzeugen.
+
+## Grenzen
+
+- 30 Anfragen pro Minute für jeden Client, gezählt nach IP-Adresse
+- 5 MB pro Datei
+- 2 Sekunden Rechenzeit pro Datei; eine gewöhnliche Rechnung braucht wenige Millisekunden
+
+Die API eignet sich zum Ausprobieren, für Tests und für kleine Mengen von Rechnungen. Dass sie immer erreichbar ist, garantieren wir nicht. Für mehr betreibst du den [Server](/de/docs/server) selbst: Er beantwortet `/v1/validate` genauso, es ändert sich also nur die Adresse. Außerdem liest und erstellt er Rechnungen und kann Peppol BIS Billing 3 prüfen, wofür die API keine Regeln hat.
+
+Brauchst du hier höhere Grenzen? [Schreib uns](mailto:hello@beleglint.com), wie viele Rechnungen du prüfst.
+
+## Fehler
+
+Wurde die Datei nicht geprüft, hat die Antwort einen anderen Status als 200:
+
+```json
+{ "error": { "code": "not-an-invoice", "message": "…" } }
+```
+
+Verwende in Programmen `code`. Die Meldung ist für Menschen, ist auf Englisch und kann sich ändern.
+
+| Status | `code` | Bedeutung |
+| --- | --- | --- |
+| 400 | `bad-request`, `unknown-rule-set` | Ein Parameter ist falsch |
+| 413 | `too-large` | Die Datei ist größer als 5 MB |
+| 415 | `unsupported-media-type` | Ein Formular oder eine komprimierte Anfrage statt der Datei |
+| 422 | `not-an-invoice` | Kein XML oder ein PDF ohne Rechnung |
+| 422 | `no-matching-rules` | Für diese Art von Rechnung gibt es keine Regeln, zum Beispiel für Peppol |
+| 422 | `limit-exceeded` | Die Datei braucht zu viel Speicher |
+| 429 | `rate-limited` | Zu viele Anfragen. Versuch es nach der Zahl von Sekunden in `Retry-After` erneut |
+| 500 | `internal` | Ein Fehler in der API. Bitte [melde ihn](https://github.com/strackfeldt/beleglint/issues), ohne die Rechnung, falls sie vertraulich ist |
+| 503 | | Die Datei dauert zu lange. Diese Antwort ist kein JSON |
+
+Antworten können neue Felder bekommen. Alles andere, was ein Programm stören würde, bekommt eine neue Adresse, `/v2/…`.

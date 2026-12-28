@@ -29,6 +29,8 @@ report.ruleSet      // e.g. { id: "xrechnung-cii", version: "2.6.0+kosit.2026-08
 report.findings     // [{ ruleId: "BR-CO-16", severity: "error", message, location, step }]
 ```
 
+From any other language, check invoices with the free [API](https://beleglint.com/docs/api) or a [server](https://beleglint.com/docs/server) of your own.
+
 To create an invoice, use `createInvoice` from [`beleglint/create`](https://beleglint.com/docs/create).
 
 beleglint runs the official rule files for EN 16931, XRechnung and the ZUGFeRD / Factur-X profiles with its own

@@ -1,0 +1,77 @@
+---
+title: API
+description: Check XRechnung, ZUGFeRD, Factur-X and other EN 16931 invoices over HTTP from any language. Free, without an account or a key.
+---
+
+Send an invoice to `api.beleglint.com` and get the result as JSON. The API is free and needs no account and no key. It uses the same rules and engine as the npm package.
+
+> **The invoice is sent to a server.** It is checked in memory there, and neither the file nor the result is stored. An invoice can contain personal data: read [what applies to it](/privacy). If invoices must not leave your systems, use the [checker on this website](/checker), the [npm package](/docs) or a [server of your own](/docs/server).
+
+## Check an invoice
+
+Send the file itself, XML or PDF, as the body of the request. Try it with the [broken sample invoice](/samples/broken.xml):
+
+```sh
+curl --data-binary @broken.xml https://api.beleglint.com/v1/validate
+```
+
+The answer is the [report](/docs/report). An invalid invoice is a normal answer with status 200 and `"valid": false`. Only accept an invoice if `valid` is `true`.
+
+In JavaScript, also in the browser:
+
+```js title="check.js"
+const response = await fetch("https://api.beleglint.com/v1/validate", { method: "POST", body: file })
+if (!response.ok) throw new Error(`The invoice was not checked: ${response.status} ${await response.text()}`)
+
+const report = await response.json()
+console.log(report.valid, report.findings)
+```
+
+The [PHP and Python examples of the server](/docs/server#2-check-an-invoice) also work with the API. Replace `http://127.0.0.1:8080` with `https://api.beleglint.com`.
+
+## Options
+
+| Parameter | Meaning |
+| --- | --- |
+| `ruleSet` | Use this [rule set](/docs/rule-sets), for example `xrechnung-cii`, instead of choosing by invoice |
+| `date` | Use the rules in force on this day, for example `2026-12-31`. Default: the issue date of the invoice |
+
+```sh
+curl --data-binary @invoice.xml "https://api.beleglint.com/v1/validate?date=2026-12-31"
+```
+
+[openapi.json](https://api.beleglint.com/openapi.json) describes requests and answers for tools that create a client from it.
+
+## Limits
+
+- 30 requests a minute for each client, counted by IP address
+- 5 MB for each file
+- 2 seconds of computing for each file; an ordinary invoice needs a few milliseconds
+
+The API is good for trying things out, for tests and for small numbers of invoices. It comes without a guarantee that it is always available. For more, run the [server](/docs/server) yourself: it answers `/v1/validate` in the same way, so only the address changes. It also reads and creates invoices, and can check Peppol BIS Billing 3, for which the API has no rules.
+
+Do you need higher limits here? [Write to us](mailto:hello@beleglint.com) and say how many invoices you check.
+
+## Errors
+
+If the file was not checked, the answer has another status than 200:
+
+```json
+{ "error": { "code": "not-an-invoice", "message": "…" } }
+```
+
+Use `code` in programs. The message is for people and may change.
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 400 | `bad-request`, `unknown-rule-set` | A parameter is wrong |
+| 413 | `too-large` | The file is larger than 5 MB |
+| 415 | `unsupported-media-type` | A form or a compressed request instead of the file |
+| 422 | `not-an-invoice` | Not XML, or a PDF without an invoice |
+| 422 | `no-matching-rules` | There are no rules for this kind of invoice, for example for Peppol |
+| 422 | `limit-exceeded` | The file needs too much memory |
+| 429 | `rate-limited` | Too many requests. Try again after the seconds in `Retry-After` |
+| 500 | `internal` | An error in the API. Please [report it](https://github.com/strackfeldt/beleglint/issues), without the invoice if it is confidential |
+| 503 | | The file takes too long. This answer is not JSON |
+
+Answers may gain new fields. Whatever else would break a program gets a new address, `/v2/…`.
