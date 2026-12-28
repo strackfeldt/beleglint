@@ -1,0 +1,11 @@
+{
+  "extends": "../server/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "types": ["@cloudflare/workers-types"],
+    "customConditions": [] // the built package, which is what gets deployed
+  },
+  "include": ["src"]
+}

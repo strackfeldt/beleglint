@@ -53,6 +53,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter beleglint build
       - run: pnpm --filter beleglint test:package
+      - run: pnpm --filter @beleglint/api typecheck
+      - run: pnpm --filter @beleglint/api test
       - run: pnpm --filter "./examples/*" typecheck
       - run: pnpm --filter "./examples/*" --workspace-concurrency 1 test # examples/docker: see server.yml
       - run: pnpm --filter @beleglint/desktop typecheck

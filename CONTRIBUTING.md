@@ -11,6 +11,7 @@
 | `apps/docs` | — | the website in English and German: invoice checker, documentation and rule reference |
 | `apps/desktop` | — | the desktop app: check and create invoices, with a local MCP server |
 | `apps/server` | — | the HTTP server and its container image; `action/` is the GitHub Action (`action.yml`) |
+| `apps/api` | — | the hosted API, a Cloudflare Worker with the server's `/v1/validate`; not online yet |
 | `examples` | — | beleglint in Node, the browser, Docker Compose and a Cloudflare Worker, tested in CI |
 
 ## Set up
