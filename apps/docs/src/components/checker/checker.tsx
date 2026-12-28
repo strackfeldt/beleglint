@@ -1,6 +1,6 @@
 "use client"
 
-// The invoice checker on the home page, for one file or many. It starts with a sample that scripts/generate-samples.ts has
+// The invoice checker on the home page and on /checker, for one file or many. It starts with a sample that scripts/generate-samples.ts has
 // checked, and validates other files in a Web Worker with the rule files that scripts/copy-rules.mjs
 // puts under /rules/.
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react"

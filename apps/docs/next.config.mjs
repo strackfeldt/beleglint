@@ -4,8 +4,8 @@ import { createMDX } from "fumadocs-mdx/next"
 const config = {
   reactStrictMode: true,
   async redirects() {
-    // Many invoices had a page of their own.
-    return ["", "/de"].map((prefix) => ({ source: `${prefix}/batch`, destination: `${prefix || "/"}#checker`, permanent: true }))
+    // The checker for many invoices is now the one for single ones, too.
+    return ["", "/de"].map((prefix) => ({ source: `${prefix}/batch`, destination: `${prefix}/checker`, permanent: true }))
   },
   async rewrites() {
     return [

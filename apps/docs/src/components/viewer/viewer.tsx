@@ -138,7 +138,7 @@ export function Viewer({ locale }: { locale: Locale }) {
         const [file] = e.dataTransfer.files
         if (sources.length > 1 || sources.some((s) => "isDirectory" in s && s.isDirectory)) {
           handOver("checker", sources)
-          router.push(`${localize(locale, "/")}#checker`)
+          router.push(localize(locale, "/checker"))
         } else if (file) open(file)
       }}
     >

@@ -1,4 +1,4 @@
-// How a report is shown, on the home page and in the list of many invoices.
+// How a report is shown, for one invoice and in the list of many invoices.
 import { useEffect, useState } from "react"
 import type { Finding, Report } from "beleglint"
 import { localize, type Locale } from "@/lib/i18n"
