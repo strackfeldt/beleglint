@@ -95,8 +95,8 @@ export function App() {
             </TabsTrigger>
           </TabsList>
           {update && (
-            <Button variant="outline" size="sm" className="ml-auto" onClick={() => void window.api.applyUpdate()}>
-              <DownloadIcon /> {t.update[update.action](update.version)}
+            <Button variant="outline" size="sm" className="ml-auto min-w-0 shrink" onClick={() => void window.api.applyUpdate()}>
+              <DownloadIcon /> <span className="truncate">{t.update[update.action](update.version)}</span>
             </Button>
           )}
           <Button variant="ghost" size="sm" className={update ? undefined : "ml-auto"} lang={locale === "de" ? "en" : "de"} onClick={() => setLocale(locale === "de" ? "en" : "de")}>

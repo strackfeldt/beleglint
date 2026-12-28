@@ -92,11 +92,12 @@
   body {
     @apply bg-chrome text-sm text-foreground antialiased;
   }
-  /* Moves the window. Leaves room for the buttons of the system, which are on the left on macOS and gone in full screen. */
+  /* Moves the window. Leaves room for the buttons of the system, see lib/title-bar.ts. */
   .title-bar {
     -webkit-app-region: drag;
-    padding-left: calc(env(titlebar-area-x, 0px) + 0.5rem);
-    padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 0.5rem);
+    min-height: var(--title-bar-height, 0);
+    padding-left: calc(var(--window-buttons-left, 0px) + 0.5rem);
+    padding-right: calc(var(--window-buttons-right, 0px) + 0.5rem);
   }
   .title-bar button {
     -webkit-app-region: no-drag;

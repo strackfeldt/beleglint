@@ -18,7 +18,7 @@ let offered: Draft | null = null
 
 const send = (channel: string, value?: unknown) => window?.webContents.send(channel, value)
 
-/** Height of the header in app.tsx, which is the title bar. */
+/** Height of the header, which is the title bar. As in title-bar.ts. */
 const TITLE_BAR = 44
 
 /** What the system draws: the area a resize uncovers, and the window buttons on Windows and Linux. As --chrome and --foreground in index.css. */
@@ -47,6 +47,8 @@ const openWindow = () => {
     webPreferences: { preload: join(import.meta.dirname, "../preload/index.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, plugins: true /* the PDF viewer, for the preview */ },
   })
   window.once("ready-to-show", () => window?.show())
+  window.on("enter-full-screen", () => send("fullScreen", true))
+  window.on("leave-full-screen", () => send("fullScreen", false))
   window.on("closed", () => (window = undefined))
   // The window shows the app and nothing else. Links to the rule reference open in the browser.
   window.webContents.setWindowOpenHandler(({ url }) => {

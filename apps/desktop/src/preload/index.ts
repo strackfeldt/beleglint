@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webUtils } from "electron"
+import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron"
 import type { Api } from "../shared/types.ts"
 
 const on = <A>(channel: string, listener: (value: A) => void) => {
@@ -8,6 +8,9 @@ const on = <A>(channel: string, listener: (value: A) => void) => {
 }
 
 const api: Api = {
+  isMac: process.platform === "darwin",
+  zoom: () => webFrame.getZoomFactor(),
+  onFullScreen: (listener) => on("fullScreen", listener),
   pathOf: (file) => webUtils.getPathForFile(file),
   pickFiles: () => ipcRenderer.invoke("pickFiles"),
   expand: (paths) => ipcRenderer.invoke("expand", paths),
