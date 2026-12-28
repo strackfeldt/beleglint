@@ -1,5 +1,5 @@
 import { basename, dirname, extname, join } from "node:path"
-import { app, BrowserWindow, dialog, ipcMain, session, shell } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, shell } from "electron"
 import type { Locale } from "../shared/decimal.ts"
 import type { CheckResult, Design, Draft, FileResult, Format, LogoResult, PreparedPdf, SaveResult, ValidateOptions } from "../shared/types.ts"
 import { createDesignStore } from "./design.ts"
@@ -18,6 +18,18 @@ let offered: Draft | null = null
 
 const send = (channel: string, value?: unknown) => window?.webContents.send(channel, value)
 
+/** Height of the header in app.tsx, which is the title bar. */
+const TITLE_BAR = 44
+
+/** What the system draws: the area a resize uncovers, and the window buttons on Windows and Linux. As --chrome and --foreground in index.css. */
+const windowColors = () => (nativeTheme.shouldUseDarkColors ? { chrome: "#070909", symbols: "#eef1f0" } : { chrome: "#f4f6f6", symbols: "#171c1b" })
+
+const titleBarOverlay = () => {
+  const { chrome, symbols } = windowColors()
+  // One less, so that the buttons do not touch the panel below.
+  return { color: chrome, symbolColor: symbols, height: TITLE_BAR - 1 }
+}
+
 const openWindow = () => {
   window = new BrowserWindow({
     width: 1120,
@@ -25,10 +37,16 @@ const openWindow = () => {
     minWidth: 900,
     minHeight: 520,
     title: "beleglint",
+    show: false, // until there is something to see
+    backgroundColor: windowColors().chrome,
+    titleBarStyle: "hidden",
+    titleBarOverlay: titleBarOverlay(),
+    trafficLightPosition: { x: 16, y: TITLE_BAR / 2 - 7 },
     autoHideMenuBar: true,
     icon: join(import.meta.dirname, "../../build/icon.png"),
     webPreferences: { preload: join(import.meta.dirname, "../preload/index.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, plugins: true /* the PDF viewer, for the preview */ },
   })
+  window.once("ready-to-show", () => window?.show())
   window.on("closed", () => (window = undefined))
   // The window shows the app and nothing else. Links to the rule reference open in the browser.
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -172,6 +190,10 @@ else {
   app.on("before-quit", designs.flush)
   app.on("window-all-closed", () => process.platform !== "darwin" && app.quit())
   app.on("activate", () => window ?? openWindow())
+  nativeTheme.on("updated", () => {
+    window?.setBackgroundColor(windowColors().chrome)
+    if (process.platform !== "darwin") window?.setTitleBarOverlay(titleBarOverlay())
+  })
   void app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_, permission, decide) => decide(permission === "clipboard-sanitized-write"))
     for (const [channel, handler] of Object.entries(handlers)) ipcMain.handle(channel, (_, ...args) => (handler as (...args: unknown[]) => unknown)(...args))

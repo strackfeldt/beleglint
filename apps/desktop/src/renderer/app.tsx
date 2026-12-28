@@ -81,7 +81,7 @@ export function App() {
           setTab("check")
         }}
       >
-        <header className="flex h-11 shrink-0 items-center gap-3 px-2">
+        <header className="title-bar flex h-11 shrink-0 items-center gap-3">
           <img src={icon} alt="" className="size-[22px]" />
           <TabsList className="gap-0.5 bg-transparent">
             <TabsTrigger value="check" className="px-2.5 data-active:bg-accent data-active:shadow-none dark:data-active:bg-accent">
