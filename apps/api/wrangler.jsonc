@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "beleglint-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-01",
+  "routes": [{ "pattern": "api.beleglint.com", "custom_domain": true }],
+  // Only one address, which others can rely on.
+  "workers_dev": false,
+  "preview_urls": false,
+  // The rules and openapi.json, written by scripts/assets.ts. Every request goes to the Worker first.
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  // Counted for each Cloudflare location, so it is not exact.
+  "ratelimits": [{ "name": "PER_CLIENT", "namespace_id": "1", "simple": { "limit": 30, "period": 60 } }],
+  // Cloudflare ends a request that computes longer. 5 MB take about 0.3 seconds, the first request 0.4 (both measured locally).
+  "limits": { "cpu_ms": 2000 },
+  // Nothing about requests is kept.
+  "observability": { "enabled": false }
+}

@@ -3,7 +3,7 @@
 // when it exceeds a limit.
 import { parentPort, workerData } from "node:worker_threads"
 import type { CustomRuleSet } from "beleglint"
-import { ApiError } from "./errors.ts"
+import { ApiError, traceOf } from "./errors.ts"
 import { operations, warmUp } from "./operations.ts"
 
 export interface Job {
@@ -31,15 +31,6 @@ const answer = (status: number, value: unknown): void => {
     return answer(status, body)
   }
   send({ status, body }, [body.buffer])
-}
-
-/** Where an error happened, without its message, which may quote the invoice. */
-const traceOf = (e: unknown): string => {
-  if (!(e instanceof Error)) return "unknown error"
-  const stack = e.stack ?? ""
-  const end = stack.indexOf(e.message) + e.message.length
-  const frames = stack.includes(e.message) ? stack.slice(end).split("\n").filter((line) => /^ {4}at /.test(line)) : []
-  return [e.constructor.name, ...frames].join("\n")
 }
 
 // The heap has a limit of its own (resourceLimits in child.ts), but the bytes a compressed PDF

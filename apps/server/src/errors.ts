@@ -56,3 +56,12 @@ export class ApiError extends Error {
     return { error: { code: this.code, message: this.message, ...this.details } }
   }
 }
+
+/** Where an error happened, without its message, which may quote the invoice. */
+export const traceOf = (e: unknown): string => {
+  if (!(e instanceof Error)) return "unknown error"
+  const stack = e.stack ?? ""
+  const end = stack.indexOf(e.message) + e.message.length
+  const frames = stack.includes(e.message) ? stack.slice(end).split("\n").filter((line) => /^ {4}at /.test(line)) : []
+  return [e.constructor.name, ...frames].join("\n")
+}

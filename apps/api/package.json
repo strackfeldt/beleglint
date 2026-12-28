@@ -1,0 +1,25 @@
+{
+  "name": "@beleglint/api",
+  "private": true,
+  "description": "The hosted API at api.beleglint.com, a Cloudflare Worker.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "assets": "node scripts/assets.ts",
+    "dev": "pnpm run assets && wrangler dev",
+    "deploy": "pnpm run assets && wrangler deploy",
+    "typecheck": "tsc && tsc -p scripts",
+    "test": "pnpm run assets && node scripts/test.ts"
+  },
+  "dependencies": {
+    "@beleglint/rules": "workspace:*",
+    "beleglint": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/node": "^26.6.11",
+    "ajv": "8.20.0",
+    "typescript": "^7.1.2",
+    "wrangler": "4.173.1"
+  }
+}
