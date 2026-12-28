@@ -3,9 +3,7 @@
 export interface Operator {
   readonly name: string
   readonly representedBy: string | null
-  readonly street: string
-  readonly city: string
-  readonly country: { readonly en: string; readonly de: string }
+  readonly address: { readonly street: string; readonly city: string; readonly country: { readonly en: string; readonly de: string } } | null
   readonly email: string
   readonly phone: string | null
   readonly contactForm: string | null
@@ -16,9 +14,7 @@ export interface Operator {
 export const testValues: Operator = {
   name: "TEST BUILD, not a real name",
   representedBy: "TEST BUILD, nobody",
-  street: "TEST BUILD, no street",
-  city: "TEST BUILD, no city",
-  country: { en: "TEST BUILD, no country", de: "TEST BUILD, kein Land" },
+  address: { street: "TEST BUILD, no street", city: "TEST BUILD, no city", country: { en: "TEST BUILD, no country", de: "TEST BUILD, kein Land" } },
   email: "test-build@example.org",
   phone: "TEST BUILD, no phone number",
   contactForm: "https://example.org/test-build",
@@ -31,8 +27,11 @@ const isPlaceholder = (value: string) => value.trim() === "" || /\bTODO\b|test.b
 
 /** What is still wrong with the details; nothing if they can be published. */
 export const problemsOf = (operator: Operator): ReadonlyArray<string> => {
-  const { country, representedBy, phone, contactForm, register, vatId, ...required } = operator
-  const always = { ...required, "country.en": country.en, "country.de": country.de }
+  const { address, representedBy, phone, contactForm, register, vatId, ...required } = operator
+  const always = {
+    ...required,
+    ...(address === null ? {} : { street: address?.street, city: address?.city, "country.en": address?.country?.en, "country.de": address?.country?.de }),
+  }
   const optional = { representedBy, phone, contactForm, register, vatId }
   const missing = [
     ...Object.entries(always).filter(([, value]) => typeof value !== "string" || isPlaceholder(value)),
@@ -42,7 +41,7 @@ export const problemsOf = (operator: Operator): ReadonlyArray<string> => {
   return [
     ...missing.map((field) => `${field} is not filled in`),
     ...(!isMissing("email") && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(operator.email) ? ["email is not an e-mail address"] : []),
-    ...(phone === null && contactForm === null ? ["phone or contactForm is needed besides email"] : []),
+    ...(address !== null && phone === null && contactForm === null ? ["phone or contactForm is needed besides email, once there is an address"] : []),
     ...(phone !== null && !isMissing("phone") && phone.replace(/\D/g, "").length < 5 ? ["phone is not a phone number"] : []),
     ...(contactForm !== null && !isMissing("contactForm") && !/^https:\/\/[^\s/]+\.[^\s/]+/.test(contactForm) ? ["contactForm does not start with https://"] : []),
   ]

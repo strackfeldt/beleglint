@@ -9,21 +9,18 @@ import { pageAddress, shortenReferrer } from "../src/lib/page-address.ts"
 const unfinished: Operator = {
   name: "TODO: name",
   representedBy: "TODO: representative, or null",
-  street: "TODO: street and number",
-  city: "TODO: postcode and city",
-  country: { en: "TODO: country", de: "TODO: Land" },
+  address: { street: "TODO: street and number", city: "TODO: postcode and city", country: { en: "TODO: country", de: "TODO: Land" } },
   email: "TODO: e-mail address",
   phone: "TODO: phone number, or null",
   contactForm: "TODO: address of a contact form, or null",
   register: "TODO: register entry, or null",
   vatId: "TODO: VAT ID, or null",
 }
+const address = { street: "Musterstraße 1", city: "12345 Musterstadt", country: { en: "Germany", de: "Deutschland" } }
 const complete: Operator = {
   name: "Erika Mustermann",
   representedBy: null,
-  street: "Musterstraße 1",
-  city: "12345 Musterstadt",
-  country: { en: "Germany", de: "Deutschland" },
+  address,
   email: "kontakt@musterstadt-rechnungen.de",
   phone: "+49 123 456789",
   contactForm: null,
@@ -36,24 +33,28 @@ const test = { ...production, OPERATOR_TEST_VALUES: "1" }
 assert.deepEqual(chooseOperator(complete, production), { operator: complete, isTestBuild: false })
 assert.deepEqual(chooseOperator(complete, { ...production, VERCEL: "1", VERCEL_ENV: "production" }), { operator: complete, isTestBuild: false })
 assert.deepEqual(chooseOperator({ ...complete, phone: null, contactForm: "https://musterstadt-rechnungen.de/kontakt" }, production).isTestBuild, false)
+// Without an address, name and e-mail address are enough.
+assert.deepEqual(problemsOf({ ...complete, address: null, phone: null }), [])
 
 const incomplete: Record<string, Partial<Record<keyof Operator, unknown>>> = {
   "nothing filled in": unfinished,
   "one TODO": { name: "TODO: name" },
-  "TODO in German only": { country: { en: "Germany", de: "TODO: Land" } },
-  "TODO in English only": { country: { en: "TODO: country", de: "Deutschland" } },
+  "TODO in German only": { address: { ...address, country: { en: "Germany", de: "TODO: Land" } } },
+  "TODO in English only": { address: { ...address, country: { en: "TODO: country", de: "Deutschland" } } },
   "TODO in an optional field": { vatId: "TODO: VAT ID, or null" },
   "empty optional field": { register: "" },
   "test values": testValues,
-  "one test value": { street: testValues.street },
+  "one test value": { address: { ...address, street: testValues.address!.street } },
   "an example address": { email: "info@example.com" },
   "not an e-mail address": { email: "kontakt" },
   "no second way to get in touch": { phone: null, contactForm: null },
   "not a phone number": { phone: "on request" },
   "not the address of a form": { phone: null, contactForm: "/contact" },
-  ...Object.fromEntries((["name", "street", "city", "email"] as const).flatMap((field) => ["", " ", null, undefined].map((value) => [`${field} is ${JSON.stringify(value)}`, { [field]: value }]))),
-  "country is empty in German": { country: { en: "Germany", de: "" } },
-  "country is empty in English": { country: { en: " ", de: "Deutschland" } },
+  ...Object.fromEntries((["name", "email"] as const).flatMap((field) => ["", " ", null, undefined].map((value) => [`${field} is ${JSON.stringify(value)}`, { [field]: value }]))),
+  ...Object.fromEntries((["street", "city"] as const).flatMap((field) => ["", " ", null, undefined].map((value) => [`${field} is ${JSON.stringify(value)}`, { address: { ...address, [field]: value } }]))),
+  "address is undefined": { address: undefined },
+  "country is empty in German": { address: { ...address, country: { en: "Germany", de: "" } } },
+  "country is empty in English": { address: { ...address, country: { en: " ", de: "Deutschland" } } },
 }
 for (const [name, change] of Object.entries(incomplete)) {
   const operator = { ...complete, ...change } as Operator

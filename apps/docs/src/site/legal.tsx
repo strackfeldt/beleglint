@@ -2,9 +2,9 @@
 //
 // The privacy policy says what the site really does. Change it together with the code when the site stores
 // something else in the browser, sends other requests, moves to another host or uses another service:
-// - hosting: vercel.json. The one day for the logs and the twelve months for the statistics are those of Vercel's Pro
-//   plan without Observability Plus and Web Analytics Plus: https://vercel.com/docs/logs/runtime,
-//   https://vercel.com/docs/analytics/limits-and-pricing
+// - hosting: vercel.json. At most one day for the logs and twelve months for the statistics: those are the periods of Vercel's Pro
+//   plan, and Hobby has shorter ones. They are longer with Observability Plus and Web
+//   Analytics Plus: https://vercel.com/docs/logs/runtime, https://vercel.com/docs/analytics/limits-and-pricing
 // - statistics: site/statistics.tsx and lib/page-address.ts, which leave out the parameters of addresses; the
 //   Referrer-Policy in next.config.mjs
 // - search: app/api/search
@@ -18,7 +18,7 @@
 // - update check of the desktop app: apps/desktop/src/main/updates.ts. The random number comes from
 //   getOrCreateStagingUserId() in electron-updater; it is created, but not sent.
 // - access for AI programs in the desktop app: apps/desktop/src/main/mcp-tools.ts, mcp-http.ts
-// - data the desktop app keeps: useStored() in apps/desktop/src/renderer, mcp.json in apps/desktop/src/main/index.ts
+// - data the desktop app keeps: useStored() in apps/desktop/src/renderer, mcp.json and design.json in apps/desktop/src/main/index.ts
 import type { Metadata } from "next"
 import { HomeLayout } from "fumadocs-ui/layouts/home"
 import type { ReactNode } from "react"
@@ -56,22 +56,27 @@ function LegalPage({ locale, path, children }: { locale: Locale; path: LegalPath
 }
 
 function Address({ locale }: { locale: Locale }) {
+  const { name, address } = operator
   return (
     <p>
-      {operator.name}
-      <br />
-      {operator.street}
-      <br />
-      {operator.city}
-      <br />
-      {operator.country[locale]}
+      {name}
+      {address && (
+        <>
+          <br />
+          {address.street}
+          <br />
+          {address.city}
+          <br />
+          {address.country[locale]}
+        </>
+      )}
     </p>
   )
 }
 
 const noticeText = {
-  en: { law: "Information under § 5 of the German Digital Services Act (DDG)", representedBy: "Represented by", contact: "Contact", email: "E-mail", phone: "Phone", contactForm: "Contact form", register: "Register entry", vatId: "VAT ID or business ID" },
-  de: { law: "Angaben gemäß § 5 DDG", representedBy: "Vertreten durch", contact: "Kontakt", email: "E-Mail", phone: "Telefon", contactForm: "Kontaktformular", register: "Registereintrag", vatId: "Umsatzsteuer-ID oder Wirtschafts-ID" },
+  en: { law: "Information under § 5 of the German Digital Services Act (DDG)", responsible: "Responsible for this website", representedBy: "Represented by", contact: "Contact", email: "E-mail", phone: "Phone", contactForm: "Contact form", register: "Register entry", vatId: "VAT ID or business ID" },
+  de: { law: "Angaben gemäß § 5 DDG", responsible: "Verantwortlich für diese Website", representedBy: "Vertreten durch", contact: "Kontakt", email: "E-Mail", phone: "Telefon", contactForm: "Kontaktformular", register: "Registereintrag", vatId: "Umsatzsteuer-ID oder Wirtschafts-ID" },
 }
 
 export function LegalNotice({ locale }: { locale: Locale }) {
@@ -79,7 +84,7 @@ export function LegalNotice({ locale }: { locale: Locale }) {
   const { representedBy, email, phone, contactForm, register, vatId } = operator
   return (
     <LegalPage locale={locale} path="/legal-notice">
-      <p>{t.law}</p>
+      <p>{operator.address ? t.law : t.responsible}</p>
       <Address locale={locale} />
       {representedBy && (
         <p>
@@ -168,7 +173,7 @@ function PrivacyEn() {
         If you use the search, what you type is sent to our server at Vercel to find matching pages. It is part of the address of this request and can therefore appear in Vercel’s technical logs.
       </p>
       <p>
-        We can look at the logs for one day. Vercel does not say when it deletes them after that. For the data that Vercel processes for its own purposes, it states no fixed period, only that it keeps data no longer than necessary.
+        We can look at the logs for one day at most. Vercel does not say when it deletes them after that. For the data that Vercel processes for its own purposes, it states no fixed period, only that it keeps data no longer than necessary.
       </p>
       <p>
         The legal basis is Art. 6(1)(f) GDPR. Our legitimate interest is a website that works and is secure. More in{" "}
@@ -187,7 +192,7 @@ function PrivacyEn() {
         An address can have parameters, the part after a question mark. Your browser removes them, from the address of the page and of the page you came from, before it sends anything to the statistics, because we do not need them.
       </p>
       <p>
-        According to Vercel, a visitor’s session is discarded after 24 hours, so visits on different days are not linked. The recorded page views are kept longer: we can look back twelve months, and Vercel says that
+        According to Vercel, a visitor’s session is discarded after 24 hours, so visits on different days are not linked. The recorded page views are kept longer: we can look back twelve months at most, and Vercel says that
         it may store them for longer.
       </p>
       <p>
@@ -230,7 +235,7 @@ function PrivacyEn() {
         request, but nothing about your invoices.
       </p>
       <p>
-        <strong>Downloading updates:</strong> if there is a new version, the app on Windows and Linux fetches its description and then the update itself from GitHub. The update software we use, electron-updater, also creates a random number in the file <code>.updaterId</code> in the app’s data folder. It does not contain anything about you and, in versions after 0.1.0, stays on your computer.
+        <strong>Downloading updates:</strong> if there is a new version, the app fetches its description and then the update itself from GitHub. On macOS, it does so only if the app can replace itself, and otherwise shows you a link to the download. The update software we use, electron-updater, also creates a random number in the file <code>.updaterId</code> in the app’s data folder. It does not contain anything about you and, in versions after 0.1.0, stays on your computer.
       </p>
       <p>
         The legal basis is Art. 6(1)(f) GDPR. Our legitimate interest is that the app stays up to date and secure. The recipient is GitHub, Inc., 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA, which is certified under the EU-U.S. Data Privacy Framework. GitHub decides how long
@@ -245,11 +250,11 @@ function PrivacyEn() {
         from the same installation. And when it starts without a spelling dictionary for the language of your system, it downloads one from Google (<code>redirector.gvt1.com</code>). Google receives your IP address, the time, the language and technical details. Neither of them receives anything about your invoices.
       </p>
       <p>
-        <strong>AI programs:</strong> you can let AI programs on your computer use the app (MCP server). This is off until you turn it on, works only from your own computer and needs a key that the app shows you. A connected program can have files checked and invoices created. It
+        <strong>AI programs:</strong> you can let AI programs on your computer use the app (MCP server). This is off until you turn it on, works only from your own computer and needs a key that the app shows you. A connected program can have files checked and invoices and PDFs created. It
         receives the results, which can contain details from the invoice, and also the complete invoice if it creates one without saving it to a file. The program may pass this on, for example to the provider of its AI model. That is up to the program and its provider, not to us.
       </p>
       <p>
-        <strong>On your computer</strong>, the app keeps your settings, the key for AI programs and the invoice you are writing, including your company and bank details if you entered them. This stays in the app’s data folder until you delete it, and the files you save stay where you put them. Deleting the
+        <strong>On your computer</strong>, the app keeps your settings, the key for AI programs and the invoice you are writing, including your company and bank details if you entered them. It also keeps the design of your PDFs, for example your logo and footer text. This stays in the app’s data folder until you delete it, and the files you save stay where you put them. Deleting the
         website data in your browser does not change that.
       </p>
 
@@ -313,7 +318,7 @@ function PrivacyDe() {
         Wenn du die Suche benutzt, wird deine Eingabe an unseren Server bei Vercel gesendet, um passende Seiten zu finden. Sie ist Teil der Adresse dieser Anfrage und kann deshalb in den technischen Protokollen von Vercel stehen.
       </p>
       <p>
-        Wir können die Protokolle einen Tag lang einsehen. Wann Vercel sie danach löscht, gibt Vercel nicht an. Für Daten, die Vercel für eigene Zwecke verarbeitet, nennt Vercel keine feste Frist, sondern nur, dass sie nicht länger als nötig aufbewahrt werden.
+        Wir können die Protokolle höchstens einen Tag lang einsehen. Wann Vercel sie danach löscht, gibt Vercel nicht an. Für Daten, die Vercel für eigene Zwecke verarbeitet, nennt Vercel keine feste Frist, sondern nur, dass sie nicht länger als nötig aufbewahrt werden.
       </p>
       <p>
         Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist eine Website, die funktioniert und sicher ist. Mehr dazu in den{" "}
@@ -332,7 +337,7 @@ function PrivacyDe() {
         Eine Adresse kann Parameter haben, das ist der Teil nach einem Fragezeichen. Dein Browser entfernt sie bei beiden Adressen, bevor er etwas an die Statistik sendet, denn wir brauchen sie nicht.
       </p>
       <p>
-        Nach Angaben von Vercel wird die Sitzung eines Besuchers nach 24 Stunden verworfen, Besuche an verschiedenen Tagen werden also nicht verknüpft. Die erfassten Seitenaufrufe bleiben länger gespeichert: Wir können zwölf Monate zurückblicken, und Vercel behält sich
+        Nach Angaben von Vercel wird die Sitzung eines Besuchers nach 24 Stunden verworfen, Besuche an verschiedenen Tagen werden also nicht verknüpft. Die erfassten Seitenaufrufe bleiben länger gespeichert: Wir können höchstens zwölf Monate zurückblicken, und Vercel behält sich
         eine längere Speicherung vor.
       </p>
       <p>
@@ -375,7 +380,7 @@ function PrivacyDe() {
         aber nichts über deine Rechnungen.
       </p>
       <p>
-        <strong>Laden von Updates:</strong> Gibt es eine neue Version, holt die App unter Windows und Linux zuerst deren Beschreibung und dann das Update selbst von GitHub. Die verwendete Update-Software electron-updater legt außerdem eine Zufallszahl in der Datei <code>.updaterId</code> im Datenordner der App ab. Sie enthält nichts über dich und bleibt in Versionen nach 0.1.0 auf deinem Computer.
+        <strong>Laden von Updates:</strong> Gibt es eine neue Version, holt die App zuerst deren Beschreibung und dann das Update selbst von GitHub. Unter macOS macht sie das nur, wenn sie sich selbst ersetzen kann, sonst zeigt sie dir einen Link zum Download. Die verwendete Update-Software electron-updater legt außerdem eine Zufallszahl in der Datei <code>.updaterId</code> im Datenordner der App ab. Sie enthält nichts über dich und bleibt in Versionen nach 0.1.0 auf deinem Computer.
       </p>
       <p>
         Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist, dass die App aktuell und sicher bleibt. Empfänger ist GitHub, Inc., 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA, zertifiziert nach dem EU-U.S. Data Privacy Framework. Wie lange GitHub
@@ -391,11 +396,11 @@ function PrivacyDe() {
       </p>
       <p>
         <strong>KI-Programme:</strong> Du kannst KI-Programmen auf deinem Computer erlauben, die App zu benutzen (MCP-Server). Das ist ausgeschaltet, bis du es einschaltest, funktioniert nur vom eigenen Computer aus und braucht einen Schlüssel, den dir die App zeigt. Ein verbundenes Programm
-        kann Dateien prüfen und Rechnungen erstellen lassen. Es erhält die Ergebnisse, die Angaben aus der Rechnung enthalten können, und auch die vollständige Rechnung, wenn es eine erstellt, ohne sie in einer Datei zu speichern. Das Programm kann all das weitergeben, zum Beispiel an den Anbieter
+        kann Dateien prüfen und Rechnungen und PDFs erstellen lassen. Es erhält die Ergebnisse, die Angaben aus der Rechnung enthalten können, und auch die vollständige Rechnung, wenn es eine erstellt, ohne sie in einer Datei zu speichern. Das Programm kann all das weitergeben, zum Beispiel an den Anbieter
         seines KI-Modells. Darüber entscheiden das Programm und sein Anbieter, nicht wir.
       </p>
       <p>
-        <strong>Auf deinem Computer</strong> speichert die App deine Einstellungen, den Schlüssel für KI-Programme und die Rechnung, die du gerade schreibst, samt deinen Firmen- und Bankdaten, wenn du sie eingetragen hast. Das bleibt im Datenordner der App, bis du es löschst, und gespeicherte
+        <strong>Auf deinem Computer</strong> speichert die App deine Einstellungen, den Schlüssel für KI-Programme und die Rechnung, die du gerade schreibst, samt deinen Firmen- und Bankdaten, wenn du sie eingetragen hast. Auch die Gestaltung deiner PDFs merkt sie sich, zum Beispiel dein Logo und den Fußtext. Das bleibt im Datenordner der App, bis du es löschst, und gespeicherte
         Dateien bleiben dort, wo du sie abgelegt hast. Wenn du die Websitedaten in deinem Browser löschst, ändert das daran nichts.
       </p>
 
