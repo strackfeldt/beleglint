@@ -7,7 +7,7 @@ import { createRelativeLink } from "fumadocs-ui/mdx"
 import type { ReactNode } from "react"
 import { getMDXComponents } from "@/components/mdx"
 import { SidebarItem } from "@/components/sidebar-item"
-import { alternates, i18n, localize, type Locale } from "@/lib/i18n"
+import { alternates, localize, type Locale } from "@/lib/i18n"
 import { baseOptions } from "@/lib/layout.shared"
 import { businessRules, ruleGroups, rulesText, shortTitle } from "@/lib/rules"
 import { docsRoute, getPageImageUrl, gitConfig, repoUrl } from "@/lib/shared"
@@ -75,8 +75,6 @@ export const docsPage = (locale: Locale) => ({
 
     const { body: MDX, toc } = await page.data.load()
     const markdownUrl = `${page.url}.md`
-    // Fumadocs leaves the language out of `path`.
-    const file = locale === i18n.defaultLanguage ? page.path : page.path.replace(/\.mdx$/, `.${locale}.mdx`)
 
     return (
       <DocsPage toc={toc} full={page.data.full}>
@@ -84,7 +82,7 @@ export const docsPage = (locale: Locale) => ({
         <DocsDescription className="mb-0">{page.data.description}</DocsDescription>
         <div className="flex flex-row gap-2 items-center border-b pb-6">
           <MarkdownCopyButton markdownUrl={markdownUrl} />
-          <ViewOptionsPopover markdownUrl={markdownUrl} githubUrl={`${repoUrl}/blob/${gitConfig.branch}/apps/docs/content/docs/${encodeURI(file)}`} />
+          <ViewOptionsPopover markdownUrl={markdownUrl} githubUrl={`${repoUrl}/blob/${gitConfig.branch}/apps/docs/content/docs/${encodeURI(page.path)}`} />
         </div>
         <DocsBody>
           {/* `a` allows links to other pages with relative file paths. */}
