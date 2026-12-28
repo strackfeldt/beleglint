@@ -40,7 +40,7 @@
 }
 
 :root {
-  /* The frame around the panel. */
+  /* The frame around the panel. The main process has it and the foreground as hex, for the window itself. */
   --chrome: oklch(0.972 0.003 185);
   --background: oklch(1 0 0);
   --foreground: oklch(0.22 0.008 185);
@@ -91,6 +91,16 @@
   }
   body {
     @apply bg-chrome text-sm text-foreground antialiased;
+  }
+  /* Moves the window. Leaves room for the buttons of the system, see lib/title-bar.ts. */
+  .title-bar {
+    -webkit-app-region: drag;
+    min-height: var(--title-bar-height, 0);
+    padding-left: calc(var(--window-buttons-left, 0px) + 0.5rem);
+    padding-right: calc(var(--window-buttons-right, 0px) + 0.5rem);
+  }
+  .title-bar button {
+    -webkit-app-region: no-drag;
   }
   html {
     @apply font-sans;

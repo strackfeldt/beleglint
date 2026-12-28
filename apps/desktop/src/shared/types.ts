@@ -150,6 +150,10 @@ export interface Update {
 }
 
 export interface Api {
+  readonly isMac: boolean
+  /** 1.2 if the page is shown at 120 %. */
+  readonly zoom: () => number
+  readonly onFullScreen: (listener: (full: boolean) => void) => () => void
   /** The path of a file dropped on the window. */
   readonly pathOf: (file: File) => string
   readonly pickFiles: () => Promise<ReadonlyArray<string>>

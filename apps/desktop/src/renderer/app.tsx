@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { BotIcon, DownloadIcon, FileCheckIcon, FilePenLineIcon, SparklesIcon } from "lucide-react"
+import { BotIcon, DownloadIcon, FileCheckIcon, FilePenLineIcon, RotateCwIcon, SparklesIcon } from "lucide-react"
 import { toast } from "sonner"
 import icon from "../../../../assets/icon.svg"
 import type { Locale } from "../shared/decimal"
@@ -81,7 +81,7 @@ export function App() {
           setTab("check")
         }}
       >
-        <header className="flex h-11 shrink-0 items-center gap-3 px-2">
+        <header className="title-bar flex h-11 shrink-0 items-center gap-3">
           <img src={icon} alt="" className="size-[22px]" />
           <TabsList className="gap-0.5 bg-transparent">
             <TabsTrigger value="check" className="px-2.5 data-active:bg-accent data-active:shadow-none dark:data-active:bg-accent">
@@ -95,8 +95,8 @@ export function App() {
             </TabsTrigger>
           </TabsList>
           {update && (
-            <Button variant="outline" size="sm" className="ml-auto" onClick={() => void window.api.applyUpdate()}>
-              <DownloadIcon /> {t.update[update.action](update.version)}
+            <Button variant="outline" size="sm" className="ml-auto min-w-0 shrink" title={t.update[update.action](update.version)} onClick={() => void window.api.applyUpdate()}>
+              {update.action === "restart" ? <RotateCwIcon /> : <DownloadIcon />} <span className="truncate">{t.update[update.action](update.version)}</span>
             </Button>
           )}
           <Button variant="ghost" size="sm" className={update ? undefined : "ml-auto"} lang={locale === "de" ? "en" : "de"} onClick={() => setLocale(locale === "de" ? "en" : "de")}>
