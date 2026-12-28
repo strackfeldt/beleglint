@@ -35,7 +35,7 @@ const en = {
       id: "check",
       title: "Check what you have",
       text: "The same check as on this website, without a browser. Drop XML files, PDFs or folders, and see what is wrong and where.",
-      points: ["The rules come with the app, so it works offline", "Turn a valid XML invoice into a ZUGFeRD PDF"],
+      points: ["The rules come with the app, so it works offline", "Read each invoice like a letter, and print it", "Save the results of all files as CSV", "Turn a valid XML invoice into a ZUGFeRD PDF"],
       alt: "The Check tab with a list of invoices and the findings of the selected one",
     },
     {
@@ -56,8 +56,9 @@ const en = {
   rows: [
     ["Check invoices and folders", true, true],
     ["Turn XML into a ZUGFeRD PDF", true, true],
-    ["Read an invoice like a letter", true, false],
-    ["Download the results as CSV", true, false],
+    ["Read an invoice like a letter", true, true],
+    ["Save the results as CSV", true, true],
+    ["Convert between UBL and CII", true, false],
     ["Write invoices", false, true],
     ["Use your logo, colour or your own PDF", false, true],
     ["Work with AI assistants", false, true],
@@ -92,7 +93,7 @@ const text: Localized<typeof en> = {
         id: "check",
         title: "Vorhandene Rechnungen prüfen",
         text: "Dieselbe Prüfung wie auf dieser Website, ohne Browser. Zieh XML-Dateien, PDFs oder Ordner hinein und sieh, was falsch ist und wo.",
-        points: ["Die Regeln sind in der App enthalten, sie funktioniert also offline", "Aus einer gültigen XML-Rechnung ein ZUGFeRD-PDF machen"],
+        points: ["Die Regeln sind in der App enthalten, sie funktioniert also offline", "Jede Rechnung wie einen Brief lesen und drucken", "Die Ergebnisse aller Dateien als CSV speichern", "Aus einer gültigen XML-Rechnung ein ZUGFeRD-PDF machen"],
         alt: "Der Tab „Prüfen“ mit einer Liste von Rechnungen und den Fehlern der ausgewählten",
       },
       {
@@ -113,8 +114,9 @@ const text: Localized<typeof en> = {
     rows: [
       ["Rechnungen und Ordner prüfen", true, true],
       ["Aus XML ein ZUGFeRD-PDF machen", true, true],
-      ["Eine Rechnung wie einen Brief lesen", true, false],
-      ["Ergebnisse als CSV herunterladen", true, false],
+      ["Eine Rechnung wie einen Brief lesen", true, true],
+      ["Ergebnisse als CSV speichern", true, true],
+      ["Zwischen UBL und CII umwandeln", true, false],
       ["Rechnungen schreiben", false, true],
       ["Eigenes Logo, eigene Farbe oder eigenes PDF", false, true],
       ["Mit KI-Assistenten arbeiten", false, true],

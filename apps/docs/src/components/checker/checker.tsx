@@ -15,6 +15,7 @@ import { reasonOf } from "@/components/batch/text"
 import { useBatch } from "@/components/batch/use-batch"
 import { HandOverLink } from "@/components/hand-over-link"
 import { takeOver } from "@/lib/hand-over"
+import { noGuarantee } from "@/lib/no-guarantee"
 import { Choose, FILE_INPUT } from "./choose"
 import { Facts, Findings, useTitles, Verdict, type Titles } from "./report"
 import { text, type CheckerText } from "./text"
@@ -191,6 +192,7 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
             )}
           </>
         )}
+        {((many && !busy) || (result && "report" in result)) && <p className="no-guarantee">{noGuarantee[locale]}</p>}
         <p className="drop-hint" aria-hidden={!dragging}>
           {t.drop}
         </p>

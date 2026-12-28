@@ -3,6 +3,7 @@ import { CircleAlertIcon, CircleCheckIcon, CircleXIcon, DownloadIcon, FileInputI
 import { toast } from "sonner"
 import { csvName, resultsCsv } from "@beleglint/docs/src/components/batch/results-csv.ts"
 import { accountingProfileOf, accountingText } from "@beleglint/docs/src/lib/accounting-profiles.ts"
+import { noGuarantee } from "@beleglint/docs/src/lib/no-guarantee.ts"
 import { notInForceText } from "@beleglint/docs/src/lib/rules-in-force.ts"
 import type { CheckResult, PreparedPdf, Report, RuleSet } from "../shared/types"
 import { Button } from "@/components/ui/button"
@@ -285,6 +286,7 @@ function Detail({ item, view, onView, ruleSets, onCheck, onAdd }: { item: Item; 
               </div>
             </details>
           )}
+          {result?.ok && <p className="text-xs text-muted-foreground">{noGuarantee[locale]}</p>}
         </div>
       </div>
     </>
