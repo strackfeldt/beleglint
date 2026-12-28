@@ -1,5 +1,12 @@
 # @beleglint/desktop
 
+## 0.7.0
+
+### Minor Changes
+
+- 88bc882: **Results as CSV.** After checking many invoices, save one table for Excel with the result, the findings and the rule set of every file.
+- 88bc882: **Read an invoice.** Next to the result of the check, the app now shows each invoice as a page you can read, like a letter: who wants money, how much, by when and for what. You can print it and save the files attached to it.
+
 ## 0.6.0
 
 ### Minor Changes
