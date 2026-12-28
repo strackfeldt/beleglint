@@ -13,12 +13,13 @@ Check and create e-invoices on your own computer. Built with Electron, React and
 ## Install
 
 Download the file for your system from the newest `desktop-v…` [release](https://github.com/strackfeldt/beleglint/releases?q=desktop-v).
-The app is not signed, so Windows and macOS warn when you first open it.
+The app is not signed for Windows, which warns when you first open it. So does macOS up to version 0.4.0.
 
 It asks GitHub for a new version at the start and every six hours; nothing else is sent.
 
-- **Windows, Linux (AppImage):** the update is downloaded and installed when you quit, or at once with the button in the header.
-- **macOS:** the button opens the download page. Installing by itself needs a signed app (Apple Developer ID).
+- **Windows, Linux (AppImage), macOS after 0.4.0:** the update is downloaded and installed when you quit, or at once with the button in the header.
+- **macOS up to 0.4.0:** the button opens the download page. Later versions do so only if macOS refuses the update, for example
+  because the app was opened from the disk image instead of the Applications folder.
 
 ## Develop
 

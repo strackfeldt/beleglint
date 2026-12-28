@@ -3,6 +3,9 @@
 # Installed apps look for these releases (apps/desktop/src/main/releases.ts), so publishing one updates them.
 # Pull requests that change the packaging or the main process build the installers without publishing. If a
 # release fails, run the workflow again; it does nothing once the release exists.
+# macOS: with the secrets MAC_CERTIFICATE (.p12 in base64), MAC_CERTIFICATE_PASSWORD, APPLE_API_KEY (text of the
+# .p8), APPLE_API_KEY_ID and APPLE_API_ISSUER, the app is signed and notarized, so that it can update itself. Pull
+# requests never get them. To try signing, run the workflow by hand on a branch: it builds without publishing.
 name: desktop-release
 on:
   push:
@@ -41,13 +44,13 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
   build:
     needs: check
-    if: needs.check.outputs.release == 'true' || github.event_name == 'pull_request'
+    if: needs.check.outputs.release == 'true' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
     strategy:
       fail-fast: false # show the result for every system
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60 # Apple can take a while to notarize
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -56,8 +59,44 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter beleglint build
       - run: pnpm --filter @beleglint/desktop test
-      - run: pnpm --filter @beleglint/desktop package
+      - name: Package
+        if: runner.os != 'macOS' || github.event_name == 'pull_request'
+        run: pnpm --filter @beleglint/desktop package
         env: { GH_TOKEN: "${{ github.token }}" } # electron-builder downloads its tools from GitHub
+      - name: Package, sign and notarize
+        if: runner.os == 'macOS' && github.event_name != 'pull_request'
+        run: |
+          missing=()
+          for name in MAC_CERTIFICATE MAC_CERTIFICATE_PASSWORD API_KEY API_KEY_ID API_ISSUER; do
+            if [ -z "${!name}" ]; then missing+=("$name"); fi
+          done
+          if [ ${#missing[@]} = 5 ]; then
+            echo "::warning::The macOS app is not signed: the secrets are not set."
+            pnpm --filter @beleglint/desktop package
+            exit
+          fi
+          if [ ${#missing[@]} != 0 ]; then
+            echo "::error::Some of the secrets for signing are not set: ${missing[*]}"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/notarize.p8"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$API_KEY" > "$key")
+          CSC_LINK="$MAC_CERTIFICATE" CSC_KEY_PASSWORD="$MAC_CERTIFICATE_PASSWORD" \
+            APPLE_API_KEY="$key" APPLE_API_KEY_ID="$API_KEY_ID" APPLE_API_ISSUER="$API_ISSUER" \
+            pnpm --filter @beleglint/desktop package -c.mac.forceCodeSigning=true
+          for app in apps/desktop/release/mac*/beleglint.app; do
+            codesign --verify --deep --strict "$app"
+            xcrun stapler validate "$app"
+            spctl --assess --type execute --verbose "$app"
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          API_KEY: ${{ secrets.APPLE_API_KEY }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
       - name: Check which servers the app contacts
         shell: bash
         run: |
