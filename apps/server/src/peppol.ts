@@ -14,6 +14,6 @@ export const loadPeppolRules = async (path: string): Promise<CustomRuleSet[]> =>
     await once(new Worker(new URL("./check-rules.ts", import.meta.url), { workerData: ruleSets }), "exit") // rejects on "error"
     return ruleSets
   } catch (e) {
-    throw new ConfigError(`The Peppol rules cannot be used (BELEGLINT_PEPPOL_RULES): ${(e as Error).message.replace(/\.$/, "")}. How to get them: https://beleglint.tstr.app/docs/server#peppol`)
+    throw new ConfigError(`The Peppol rules cannot be used (BELEGLINT_PEPPOL_RULES): ${(e as Error).message.replace(/\.$/, "")}. How to get them: https://beleglint.com/docs/server#peppol`)
   }
 }
