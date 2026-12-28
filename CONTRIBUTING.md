@@ -85,8 +85,10 @@ follows KoSIT; the few corrections are listed in [`errata.ts`](packages/core/src
 
 ## Releases
 
+Pull requests are squashed, and their titles are conventional commits; [AGENTS.md](AGENTS.md) has the types and scopes.
+
 1. A pull request with a user-visible change includes a changeset. [AGENTS.md](AGENTS.md) says when and how; it applies to people too.
-2. After the merge, `release.yml` opens or updates the pull request "Version packages" with the new versions and changelogs.
+2. After the merge, `release.yml` opens or updates the pull request "chore: version packages" with the new versions and changelogs.
 3. Merging that one releases everything in it. `release.yml` publishes the packages to npm, and `desktop-release.yml`
    builds the desktop app for Linux, Windows and macOS and publishes it on GitHub as `desktop-v<version>`.
 

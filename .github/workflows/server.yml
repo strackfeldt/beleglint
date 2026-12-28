@@ -1,7 +1,7 @@
 # The server, its container image and the GitHub Action (action.yml).
 # Publishing the image is OFF until the repository variable IMAGE_PUBLISH is "true". Then a version of
 # apps/server on main that has no GitHub release yet is pushed to ghcr.io and released as
-# server-v<version>. The version changes when the "Version packages" PR is merged (release.yml). If
+# server-v<version>. The version changes when the "chore: version packages" PR is merged (release.yml). If
 # publishing fails, run the workflow again: it continues with the image that was built
 # (apps/server/release.mjs). The job "release" runs the same script without publishing anything.
 name: server
