@@ -29,6 +29,8 @@ report.ruleSet      // z. B. { id: "xrechnung-cii", version: "2.6.0+kosit.2026-0
 report.findings     // [{ ruleId: "BR-CO-16", severity: "error", message, location, step }]
 ```
 
+Aus jeder anderen Sprache prüfst du Rechnungen mit der kostenlosen [API](https://beleglint.com/de/docs/api) oder einem eigenen [Server](https://beleglint.com/de/docs/server).
+
 Rechnungen erstellst du mit `createInvoice` aus [`beleglint/create`](https://beleglint.com/de/docs/create).
 
 beleglint führt die **offiziellen** Schematron-Regeln und XML-Schemas zu EN 16931, XRechnung und den
