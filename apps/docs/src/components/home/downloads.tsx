@@ -4,16 +4,16 @@ import { button, link } from "./styles"
 
 const text = {
   en: {
-    version: (v: string) => `Version ${v}. The app updates itself on Windows and Linux.`,
-    unsigned: "It is not signed yet, so Windows and macOS ask before they open it for the first time.",
+    version: (v: string) => `Version ${v}. The app updates itself.`,
+    unsigned: "It is not signed for Windows yet, so Windows warns before it opens it for the first time.",
     soon: "The first version is not released yet. Until then you can",
     build: "build the app from source",
     failed: "The downloads could not be loaded here. You can find them in the",
     releases: "releases on GitHub",
   },
   de: {
-    version: (v: string) => `Version ${v}. Unter Windows und Linux aktualisiert sich die App selbst.`,
-    unsigned: "Sie ist noch nicht signiert, deshalb fragen Windows und macOS vor dem ersten Öffnen nach.",
+    version: (v: string) => `Version ${v}. Die App aktualisiert sich selbst.`,
+    unsigned: "Für Windows ist sie noch nicht signiert, deshalb warnt Windows vor dem ersten Öffnen.",
     soon: "Die erste Version ist noch nicht veröffentlicht. Bis dahin kannst du",
     build: "die App aus dem Quellcode bauen",
     failed: "Die Downloads konnten hier nicht geladen werden. Du findest sie in den",
