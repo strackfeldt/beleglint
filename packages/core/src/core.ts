@@ -11,7 +11,7 @@ import { MAX_PROBLEMS, shorten } from "./limited.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
 import { missingOfficial, ownSteps, withOfficialSteps } from "./official-steps.ts"
 import { isShippedStep } from "./shipped.ts"
-import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet, whyNone, type UnclearMatch } from "./select.ts"
+import { inspect, isForDocument, otherSyntax, pickVersion, preferOwn, ruleSetKey, selectRuleSet, whyNone, type UnclearMatch } from "./select.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, ValidateOptions } from "./types.ts"
 import { type Advice, type Explained, within } from "./advice.ts"
 import { noteFor } from "./unsupported.ts"
@@ -205,6 +205,13 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     let chosen: { ruleSet: RuleSet; reason: string; inForce: boolean; selection: "auto" | "manual" }
     if (opts.ruleSet) {
       chosen = { ...resolveRequested(opts.ruleSet, all, date, dateSource), selection: "manual" }
+      const { ruleSet } = chosen
+      // An XML Schema rejects any other document itself. Rules without one would find nothing wrong with it.
+      if (isOwn(ruleSet) && !ruleSet.steps.some((s) => s.kind === "xsd") && !(await withMissing(() => isForDocument(ruleSet, doc, info.syntax))))
+        throw new Failure("NoMatchingRuleSet", otherSyntax(ruleSet, info.syntax), {
+          ...(info.specificationId ? { specificationId: info.specificationId } : {}),
+          ...(info.profile ? { profile: info.profile } : {}),
+        })
     } else {
       const sel = await withMissing(() => selectRuleSet(all, doc, date, dateSource, isOwn))
       unclear = sel.unclear ?? []
@@ -244,6 +251,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
         selection: chosen.selection,
         reason: chosen.reason,
         ...(chosen.inForce ? {} : { notInForce: { date, validFrom, ...(validUntil === undefined ? {} : { validUntil }) } }),
+        ...(run.noRuleApplied ? { noRuleApplied: true } : {}),
       },
       document,
       findings: run.findings,

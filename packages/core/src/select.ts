@@ -154,6 +154,21 @@ export const pickVersion = (versions: ReadonlyArray<RuleSet>, date: string): { r
   return { ruleSet: fallback, note: `(${date} is before every shipped spec version; using ${fallback.spec})`, inForce: false }
 }
 
+/** Whether the user's own rule set is for a document: one of its syntax, or one that its `match` names. */
+export const isForDocument = (rs: RuleSet, doc: Document, syntax: Syntax | undefined): boolean => {
+  if (rs.syntax === syntax) return true
+  try {
+    return evaluate(doc, rs.match.xpath, rs.match.namespaces, (e) => (n) => e.test(n), (x) => x.evaluateXPathToBoolean, isShippedMatch(rs.match))
+  } catch (e) {
+    if (e instanceof Missing) throw e
+    return false
+  }
+}
+
+const KINDS: Readonly<Record<Syntax, string>> = { "ubl-invoice": "UBL invoice", "ubl-creditnote": "UBL credit note", cii: "CII invoice" }
+export const otherSyntax = (rs: RuleSet, syntax: Syntax | undefined): string =>
+  `the rule set ${ruleSetKey(rs)} is for ${KINDS[rs.syntax]}s (${rs.syntax}), but ${syntax ? `this is a ${KINDS[syntax]} (${syntax})` : "the root element of this document is not a UBL Invoice/CreditNote or a CII CrossIndustryInvoice"}, so nothing was checked`
+
 const keys = new WeakMap<RuleSet["match"], string>()
 
 /** A rule set of the user's may have the ID of an official one. It takes its place, except on dates that it is not for. */
