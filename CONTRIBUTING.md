@@ -75,6 +75,11 @@ not accepted. The gate `selection` looks at which rule set beleglint chooses whe
   may say that it cannot evaluate something, but must never give another result. Add an expression there when you
   change how something is calculated.
 
+`src/unit-tests.ts` runs the unit tests that EN 16931 publishes for its rules; CI does that on every pull request.
+`src/eu.ts` compares beleglint with the European Commission's
+[conformance testing service](https://www.itb.ec.europa.eu/invoice/upload), weekly in CI, because it needs their server.
+It sends only public samples and made-up invoices. Never send real ones, and do not call the result a certification.
+
 KoSIT has no rules for the ZUGFeRD profiles. The same command compares them with the publisher's own compiled
 rules, run with Saxon ([`zugferd.ts`](packages/conformance/src/zugferd.ts)); do not call that confirmed by KoSIT. Every rule of
 these profiles must fail in some invoice, unless [`impossible.ts`](packages/conformance/src/impossible.ts) derives from the

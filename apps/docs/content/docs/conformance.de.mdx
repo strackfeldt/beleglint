@@ -38,6 +38,14 @@ Die ungewöhnlichen Werte wechseln sich ab: Jedes Feld bekommt einige davon. Vor
 
 Steht in der Spezifikationskennung ein Kommentar oder eine Verarbeitungsanweisung, betrachtet KoSIT die einzelnen Teile, beleglint dagegen den ganzen Wert. `urn:cen.eu:en16931:2017<!-- -->#something` prüft KoSIT deshalb als Rechnung nach EN 16931. beleglint meldet [`NoMatchingRuleSet`](/de/docs/errors) oder nimmt das ZUGFeRD-Profil, das die ganze Kennung nennt.
 
+## Der Testdienst der Europäischen Kommission
+
+Die Kommission betreibt einen [Dienst für Konformitätstests](https://ec.europa.eu/digital-building-blocks/sites/spaces/DIGITAL/pages/467108669/eInvoicing+Conformance+Testing) zu EN 16931. Ein wöchentlicher Lauf [schickt ihm](https://github.com/strackfeldt/beleglint/blob/main/packages/conformance/src/eu.ts) mehr als 500 öffentliche Beispiele und erfundene Rechnungen. Schemaergebnis, ausgelöste Regeln und Annahme oder Ablehnung müssen mit beleglint übereinstimmen, und der Dienst muss alle 100 Rechnungen darunter annehmen, die `createInvoice` geschrieben hat.
+
+Jeder Pull Request, der ein Ergebnis ändern kann, führt außerdem die 1.140 Unit-Tests aus, die EN 16931 zu seinen Regeln veröffentlicht.
+
+Das ist keine Zertifizierung. Die Kommission führt nur Lösungen auf, die Rechnungen über das Netzwerkprotokoll AS4 senden oder empfangen, und das macht beleglint nicht.
+
 ## ZUGFeRD-Profile
 
 KoSIT hat für die Profile MINIMUM, BASIC WL, BASIC und EXTENDED keine Regeln und kann diese Ergebnisse deshalb nicht bestätigen. Verglichen wird mit dem, was die Herausgeber von ZUGFeRD und Factur-X, FeRD und FNFE-MPE, selbst mitliefern: dieselben Regeln als XSLT, ausgeführt mit Saxon, und ihre XML-Schemas, ausgeführt mit Xerces.
