@@ -31,8 +31,8 @@ const read = async (path: string, isAllowed: (path: string) => boolean, otherwis
 }
 
 /** Writes a file that does not exist yet (`EEXIST` if it does): all of it, or nothing. */
-export const writeNew = async (path: string, content: string | Uint8Array) => {
-  const file = await open(path, "wx")
+export const writeNew = async (path: string, content: string | Uint8Array, mode = 0o666) => {
+  const file = await open(path, "wx", mode)
   try {
     try {
       await file.writeFile(content)
@@ -52,7 +52,7 @@ export const replaceFile = async (path: string, content: string | Uint8Array) =>
   await access(target, constants.W_OK) // renaming would also replace a file that is write-protected
   const { mode } = await stat(target)
   const written = join(dirname(target), `.beleglint-${randomUUID()}.tmp`)
-  await writeNew(written, content)
+  await writeNew(written, content, 0o600) // until it is as readable as the old one, it is for nobody else
   try {
     await chmod(written, mode & 0o777)
     await rename(written, target)

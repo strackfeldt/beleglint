@@ -94,6 +94,20 @@ describe("saveAs", () => {
     expect(await readFile(target, "utf8")).toBe("new")
     expect((await stat(target)).mode & 0o777).toBe(0o600)
   })
+
+  it.skipIf(isWindows)("lets nobody else read the new content while it is written", async () => {
+    await writeFile(path, "old")
+    await chmod(path, 0o644)
+    let during: number | undefined
+    const content = (async function* () {
+      yield "new"
+      const written = (await readdir(dir)).find((name) => name !== "invoice.xml")!
+      during = (await stat(join(dir, written))).mode & 0o777
+    })() as unknown as string
+    expect(await save(content)).toMatchObject({ status: "saved" })
+    expect(during).toBe(0o600)
+    expect((await stat(path)).mode & 0o777).toBe(0o644)
+  })
 })
 
 it("leaves no half of an invoice that an assistant writes", async () => {
