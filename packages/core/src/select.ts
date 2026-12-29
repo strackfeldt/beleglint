@@ -72,7 +72,7 @@ const isNamedWhole = (rs: RuleSet, doc: Document): boolean => {
 }
 
 /** ZUGFeRD 2.x / Factur-X profiles by guideline (specification) identifier. */
-export const PROFILES: Readonly<Record<string, string>> = {
+const PROFILES: Readonly<Record<string, string>> = {
   "urn:factur-x.eu:1p0:minimum": "ZUGFeRD/Factur-X MINIMUM",
   "urn:factur-x.eu:1p0:basicwl": "ZUGFeRD/Factur-X BASIC WL",
   "urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:basic": "ZUGFeRD/Factur-X BASIC",
