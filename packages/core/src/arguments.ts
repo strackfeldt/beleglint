@@ -23,6 +23,13 @@ const hint = (value: unknown): string => {
 const isA = (value: unknown, ...types: ReadonlyArray<string>) => types.includes(Object.prototype.toString.call(value).slice(8, -1))
 export const isBytes = (value: unknown): boolean => ArrayBuffer.isView(value) && isA(value, "Uint8Array")
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value)
+/** With fields of its own to go through. A Map, a Promise and the like seem to have none, so what is in them would be lost. */
+const isPlain = (value: unknown): value is Readonly<Record<string, unknown>> => isObject(value) && isA(value, "Object", "Module")
+
+/** @param what `the invoice as …` */
+export const wrongArgument = (caller: string, value: unknown, what: string): never => {
+  throw new TypeError(`${caller} needs ${what}, not ${shown(value)}.${hint(value)}`)
+}
 
 /** An invoice as text or bytes. @param caller name of the function, for the message */
 export const requireInput = (caller: string, value: unknown): void => {
@@ -31,7 +38,7 @@ export const requireInput = (caller: string, value: unknown): void => {
 
 /** @param what `the PDF as …` */
 export const requireBytes = (caller: string, value: unknown, what: string): void => {
-  if (!isBytes(value) && !isA(value, "ArrayBuffer")) throw new TypeError(`${caller} needs ${what}, not ${shown(value)}.${hint(value)}`)
+  if (!isBytes(value) && !isA(value, "ArrayBuffer")) wrongArgument(caller, value, what)
 }
 
 /** What an option or field can be. */
@@ -46,14 +53,15 @@ const kind = (expected: string, test: Kind["test"]): Kind => ({ expected, test }
 export const text = kind("a string", (v) => typeof v === "string")
 export const name = kind("a string that is not empty", (v) => typeof v === "string" && v !== "")
 export const flag = kind("true or false", (v) => typeof v === "boolean")
+export const bytes = kind("a Uint8Array", isBytes)
 export const time = kind("a valid Date", (v) => isA(v, "Date") && !Number.isNaN((v as Date).getTime()))
 export const fun = kind("a function", (v) => typeof v === "function")
 /** Whoever uses it checks it, with a message of its own. */
 export const checkedLater = kind("", () => true)
 export const oneOf = (...values: ReadonlyArray<string>) => kind(values.map((v) => `"${v}"`).join(" or "), (v) => values.includes(v as string))
 const itemsOf = (what: string, { test }: Kind, isList: boolean): Kind => {
-  const wrongIn = (v: unknown) => (isList ? Array.isArray(v) : isObject(v)) ? Object.values(v as object).filter((item) => !test(item)) : []
-  return { expected: what, test: (v) => (isList ? Array.isArray(v) : isObject(v)) && !wrongIn(v).length, wrongIn }
+  const wrongIn = (v: unknown) => (isList ? Array.isArray(v) : isPlain(v)) ? Object.values(v as object).filter((item) => !test(item)) : []
+  return { expected: what, test: (v) => (isList ? Array.isArray(v) : isPlain(v)) && !wrongIn(v).length, wrongIn }
 }
 export const recordOf = (what: string, item: Kind) => itemsOf(what, item, false)
 export const listOf = (what: string, item: Kind) => itemsOf(what, item, true)
@@ -69,7 +77,7 @@ const requireKnown = (caller: string, value: Readonly<Record<string, unknown>>, 
     if (!Object.hasOwn(kinds, key)) throw new TypeError(`${caller} has no ${called} ${prefix}${shorten(key)}. There ${Object.keys(kinds).length === 1 ? "is" : "are"} ${Object.keys(kinds).join(", ")}.`)
     const { expected, test, wrongIn } = kinds[key]!
     const given = value[key]
-    // Like undefined, null says that there is no value, as from JSON or a database.
+    // What null means is up to whoever uses the option: mostly that there is no value, as in JSON.
     if (given === null || test(given)) continue
     const wrong = wrongIn?.(given) ?? []
     throw new TypeError(wrong.length ? `The ${called} ${prefix}${key} must be ${expected}, but it has ${shown(wrong[0])}.${hint(wrong[0])}` : `The ${called} ${prefix}${key} must be ${expected}, not ${shown(given)}.${hint(given)}`)
@@ -79,13 +87,13 @@ const requireKnown = (caller: string, value: Readonly<Record<string, unknown>>, 
 /** Options that are all known, and what they should be. Missing ones are up to the caller. */
 export const requireOptions = <T>(caller: string, options: T | undefined, kinds: Kinds<T>): void => {
   if (options === undefined) return
-  if (!isObject(options)) throw new TypeError(`The options of ${caller} must be an object, not ${shown(options)}.${typeof options === "number" ? ` In a map, write (x) => ${caller}(x).` : hint(options)}`)
+  if (!isPlain(options)) throw new TypeError(`The options of ${caller} must be an object, not ${shown(options)}.${typeof options === "number" ? ` In a map, write (x) => ${caller}(x).` : hint(options)}`)
   requireKnown(caller, options, kinds, "option", "")
 }
 
 /** An object that a function takes instead of options, or one inside it. @param prefix `match.` */
 export const requireFields = <T>(caller: string, value: unknown, kinds: Kinds<T>, required: ReadonlyArray<keyof T & string>, prefix = ""): void => {
-  if (!isObject(value)) throw new TypeError(`${prefix ? `The field ${prefix.slice(0, -1)}` : `The argument of ${caller}`} must be an object, not ${shown(value)}.`)
+  if (!isPlain(value)) throw new TypeError(`${prefix ? `The field ${prefix.slice(0, -1)}` : `The argument of ${caller}`} must be an object, not ${shown(value)}.`)
   requireKnown(caller, value, kinds, "field", prefix)
   for (const key of required) if (value[key] === undefined || value[key] === null) throw new TypeError(`${caller} needs the field ${prefix}${key}: ${kinds[key].expected}.`)
 }

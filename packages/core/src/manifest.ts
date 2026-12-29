@@ -20,7 +20,7 @@ const struct = <A extends object>(fields: { readonly [K in keyof Required<A>]: R
   return (v) => {
     const o = object(v) as Record<string, unknown>
     const out: Record<string, unknown> = {}
-    for (const [k, read] of entries) if (k in o || !optional.includes(k as keyof A)) out[k] = read(o[k])
+    for (const [k, read] of entries) if (o[k] !== undefined || !optional.includes(k as keyof A)) out[k] = read(o[k])
     return out as A
   }
 }
@@ -84,6 +84,17 @@ const manifest = struct<Manifest>({
   ruleSets: list(ruleSet),
   files: list(struct({ path: text, sha256: text, bytes: number })),
 })
+
+/** Whether a rule set has all its parts, as those of the manifest. */
+export const isRuleSet = (raw: unknown): boolean => {
+  try {
+    ruleSet(raw)
+    return true
+  } catch (e) {
+    if (e === MISMATCH) return false
+    throw e
+  }
+}
 
 /** The manifest, or undefined if it is not exactly as expected. */
 export const readManifest = (raw: unknown): Manifest | undefined => {

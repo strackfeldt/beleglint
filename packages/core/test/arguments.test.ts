@@ -97,7 +97,7 @@ describe("options", () => {
     readInvoice: { call: (o) => loose(readInvoice)(ubl, o), good: {}, wrong: { maxTag: 5, maxTags: "5" } },
     createValidator: { call: loose(createValidator), good: {}, wrong: { customRulesets: [], customRuleSets: {}, rules: "/rules", cacheCapacity: 0 } },
     createInvoice: { call: (o) => loose(createInvoice)(invoice, o), good: { syntax: "cii", validate: false }, wrong: { profil: "peppol", validate: "false", validator: {}, syntax: "xml", profile: "x" } },
-    calculateTotals: { call: (o) => loose(calculateTotals)(invoice, o), good: {}, wrong: { profil: "peppol", profile: "x" } },
+    calculateTotals: { call: (o) => loose(calculateTotals)(invoice, o), good: {}, wrong: { profil: "peppol", profile: "x", syntax: "xml" } },
     embedInvoice: { call: (o) => loose(embedInvoice)(pdf, cii, o), good: {}, wrong: { allowNonconformant: true, allowNonConformant: 1, date: new Date("x"), outputProfile: new Uint8Array(4) } },
     createInvoicePdf: { call: (o) => loose(createInvoicePdf)(cii, o), good: { language: "de" }, wrong: { langauge: "de", language: "fr", date: "2026-12-31", fonts: "Arial", design: "letter" } },
     createDraftPdf: { call: (o) => loose(createDraftPdf)(cii, o), good: { language: "de" }, wrong: { desing: {}, fonts: [] } },
@@ -108,7 +108,7 @@ describe("options", () => {
   it.each(Object.entries(functions))("of %s must be known and right", async (name, { call, good, wrong }) => {
     expect(await errorOf(() => call({ ...good, notThere: undefined }))).not.toBeInstanceOf(TypeError)
     for (const [key, value] of Object.entries(wrong)) expect(await messageOf(() => call({ ...good, [key]: value })), key).toMatch(new RegExp(key === "syntax" || key === "profile" || key === "design" || key === "language" ? key : `^(${name} has no option ${key}\\. There (is|are) |The option ${key} must be |outputProfile must be )`))
-    for (const options of [null, "x", [], true]) expect(await messageOf(() => call(options))).toMatch(new RegExp(`^The options of ${name} must be an object, not `))
+    for (const options of [null, "x", [], true, new Map([["ruleSet", "x"]]), Promise.resolve({ ruleSet: "x" })]) expect(await messageOf(() => call(options))).toMatch(new RegExp(`^The options of ${name} must be an object, not `))
   })
 
   it("say what was meant", async () => {
@@ -117,6 +117,19 @@ describe("options", () => {
     expect(await messageOf(() => Promise.all([ubl].map(loose(validate))))).toBe("The options of validate must be an object, not 0. In a map, write (x) => validate(x).")
     expect(await messageOf(() => loose(createValidator)({ customRuleSets: Promise.resolve([]) }))).toBe("The option customRuleSets must be an array of rule sets, such as customRuleSet returns, not a Promise. Await it first.")
     expect(await messageOf(() => loose(createValidator)({ customRuleSets: [Promise.resolve()] }))).toBe("The option customRuleSets must be an array of rule sets, such as customRuleSet returns, but it has a Promise. Await it first.")
+  })
+
+  it("are no less strict for what only looks right", async () => {
+    for (const profile of [["xrechnung"], 5]) expect(await messageOf(() => loose(calculateTotals)(invoice, { profile }))).toMatch(/^The option profile must be a string, not /)
+    expect(await messageOf(() => loose(embedInvoice)(pdf, cii, { outputProfile: "" }))).toBe('The option outputProfile must be a Uint8Array, not "".')
+  })
+
+  it("must have whole rule sets", async () => {
+    const own = customRuleSet({ id: "own", syntax: "ubl-invoice", schematron: { "own.sch": "<schema/>" } })
+    expect(loose(createValidator)({ customRuleSets: [{ ...own, ruleSet: { ...own.ruleSet, validUntil: undefined } }] })).toBeTruthy()
+    const { steps: _, ...withoutSteps } = own.ruleSet
+    for (const wrong of [{ ruleSet: {}, files: {} }, { ...own, ruleSet: withoutSteps }, { ruleSet: own.ruleSet }, { ...own, files: { "own.sch": 5 } }])
+      expect(await messageOf(() => loose(createValidator)({ customRuleSets: [own, wrong] }))).toBe("The option customRuleSets must be an array of rule sets, such as customRuleSet returns, but it has an object.")
   })
 
   it("may be null where there is no value", async () => {
@@ -147,8 +160,8 @@ describe("other arguments", () => {
   })
 
   it("Peppol rules must be there", async () => {
-    for (const files of [undefined, {}, 5]) expect(await messageOf(() => loose(peppolRules)(files))).toMatch(/^peppolRules needs the content of PEPPOL-EN16931-UBL\.sch as text or bytes, or an array of several\.$/)
-    expect(await messageOf(() => loose(peppolRules)(Promise.resolve("")))).toMatch(/Await it first\.$/)
+    for (const files of [undefined, {}, 5, [{}], ["", undefined]]) expect(await messageOf(() => loose(peppolRules)(files))).toMatch(/^peppolRules needs the content of PEPPOL-EN16931-UBL\.sch as text or bytes, or an array of several, not /)
+    for (const files of [Promise.resolve(""), [Promise.resolve("")]]) expect(await messageOf(() => loose(peppolRules)(files))).toMatch(/not a Promise\. Await it first\.$/)
     for (const path of [undefined, ""]) expect(await messageOf(() => loose(readPeppolRules)(path))).toMatch(/^readPeppolRules needs the path of a directory or file as a string, not /)
   })
 })
@@ -173,6 +186,7 @@ describe("customRuleSet", () => {
     [{ match: "true()" }, 'The field match must be an object such as { xpath: "…" }, not "true()".'],
     [{ match: { xPath: "true()" } }, "customRuleSet has no field match.xPath. There are xpath, namespaces."],
     [{ match: {} }, "customRuleSet needs the field match.xpath: a string that is not empty."],
+    [{ severityOverrides: new Map([["A-1", "error"]]) }, 'The field severityOverrides must be an object with "error", "warning" or "information" for each rule ID, not a Map.'],
     [{ severityOverrides: { "A-1": "fatal" } }, 'The field severityOverrides must be an object with "error", "warning" or "information" for each rule ID, but it has "fatal".'],
   ])("refuses %o", async (more, message) => {
     expect(await messageOf(make(more))).toBe(message)

@@ -30,7 +30,7 @@ try {
 
 Falls `instanceof` nicht funktioniert, zum Beispiel über eine Worker-Grenze hinweg, vergleiche `error._tag`: `"beleglint/InputError"` und so weiter.
 
-Auch die anderen Funktionen dieses Pakets lehnen Fehler im Aufruf mit einem `TypeError` ab. `undefined` oder `null` als Wert einer Option heißt, dass sie nicht angegeben ist.
+Auch die anderen Funktionen dieses Pakets lehnen Fehler im Aufruf mit einem `TypeError` ab. `undefined` als Wert einer Option heißt, dass sie nicht angegeben ist.
 
 `createInvoice` hat eigene Fehler, für falsche Eingaben und für Rechnungen, die gegen die Regeln verstoßen: siehe [Rechnung erstellen](/de/docs/create#fehler).
 

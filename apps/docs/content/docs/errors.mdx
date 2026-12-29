@@ -30,7 +30,7 @@ try {
 
 If `instanceof` does not work, for example across a worker boundary, compare `error._tag`: `"beleglint/InputError"` and so on.
 
-The other functions of this package reject mistakes in the call with a `TypeError`, too. `undefined` or `null` as the value of an option means that it is not given.
+The other functions of this package reject mistakes in the call with a `TypeError`, too. `undefined` as the value of an option means that it is not given.
 
 `createInvoice` has errors of its own, for wrong input and for invoices that the rules reject: see [Create an invoice](/docs/create#errors).
 

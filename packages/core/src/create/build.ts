@@ -1,6 +1,6 @@
 // The part of createInvoice that needs no rules: input → XML, and report → result.
 import type { Explained } from "../advice.ts"
-import { checkedLater, flag, fun, having, type Kinds, requireOptions } from "../arguments.ts"
+import { flag, fun, having, type Kinds, oneOf, requireOptions, text } from "../arguments.ts"
 import type { Report } from "../types.ts"
 import { isPeppolReport, isUnofficialPeppol, uncheckedPeppol } from "../unsupported.ts"
 import { checkInput } from "./check.ts"
@@ -25,8 +25,8 @@ const checked = (input: CoreInvoiceInput, profile: Profile | undefined, syntax?:
 }
 
 export const CREATE_OPTIONS: Kinds<CreateOptions> = {
-  syntax: checkedLater,
-  profile: checkedLater,
+  syntax: oneOf("ubl", "cii"),
+  profile: text, // see profileOf
   validate: flag,
   validator: having("a validator, such as createValidator returns", { validate: fun }),
 }

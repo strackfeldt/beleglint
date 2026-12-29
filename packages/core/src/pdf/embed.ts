@@ -1,6 +1,6 @@
 // embedInvoice: an existing PDF and a CII invoice become a hybrid invoice.
 import { within } from "../advice.ts"
-import { checkedLater, flag, requireBytes, requireInput, requireOptions, time } from "../arguments.ts"
+import { bytes as file, checkedLater, flag, requireBytes, requireInput, requireOptions, time } from "../arguments.ts"
 import type { Document } from "../dom.ts"
 import { rootOf } from "../encoding.ts"
 import { decodeXml, isPdfInput, parseInput, toBytes } from "../input.ts"
@@ -45,7 +45,7 @@ export const readInvoice = async (xml: Input, { maxTags }: Pick<EmbedOptions, "m
 }
 
 export const embedInvoice = async (pdf: Uint8Array | ArrayBuffer, xml: Input, options: EmbedOptions = {}): Promise<InvoicePdf> => {
-  requireOptions("embedInvoice", options, { allowNonConformant: flag, outputProfile: checkedLater, date: time, maxTags: checkedLater })
+  requireOptions("embedInvoice", options, { allowNonConformant: flag, outputProfile: file, date: time, maxTags: checkedLater })
   requireBytes("embedInvoice", pdf, "the PDF as a Uint8Array or ArrayBuffer")
   requireInput("embedInvoice", xml)
   const bytes = pdf instanceof Uint8Array ? pdf : new Uint8Array(pdf)
