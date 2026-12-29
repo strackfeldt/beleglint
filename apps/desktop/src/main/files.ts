@@ -1,5 +1,6 @@
-import { readdir, readFile, stat, writeFile } from "node:fs/promises"
-import { extname, isAbsolute, join } from "node:path"
+import { randomUUID } from "node:crypto"
+import { access, chmod, constants, open, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises"
+import { dirname, extname, isAbsolute, join } from "node:path"
 
 const isInvoice = (path: string) => [".xml", ".pdf"].includes(extname(path).toLowerCase())
 const MB = 1024 * 1024
@@ -29,10 +30,42 @@ const read = async (path: string, isAllowed: (path: string) => boolean, otherwis
   return new Uint8Array(await readFile(path))
 }
 
+/** Writes a file that does not exist yet (`EEXIST` if it does): all of it, or nothing. */
+export const writeNew = async (path: string, content: string | Uint8Array) => {
+  const file = await open(path, "wx")
+  try {
+    try {
+      await file.writeFile(content)
+      await file.sync()
+    } finally {
+      await file.close()
+    }
+  } catch (e) {
+    await rm(path, { force: true }).catch(() => {})
+    throw e
+  }
+}
+
+/** Writes beside the file first and then puts the new one in its place, so that the old one stays if anything fails. */
+export const replaceFile = async (path: string, content: string | Uint8Array) => {
+  const target = await realpath(path) // a link stays a link
+  await access(target, constants.W_OK) // renaming would also replace a file that is write-protected
+  const { mode } = await stat(target)
+  const written = join(dirname(target), `.beleglint-${randomUUID()}.tmp`)
+  await writeNew(written, content)
+  try {
+    await chmod(written, mode & 0o777)
+    await rename(written, target)
+  } catch (e) {
+    await rm(written, { force: true }).catch(() => {})
+    throw e
+  }
+}
+
 /** Never replaces a file: an assistant chooses the path, and nobody has confirmed it. */
 export const writeNewInvoice = async (path: string, content: string | Uint8Array) => {
   checkNewPath(path, typeof content === "string" ? ".xml" : ".pdf")
-  await writeFile(path, content, { flag: "wx" })
+  await writeNew(path, content)
 }
 export const checkNewPath = (path: string, extension: ".xml" | ".pdf") => {
   if (!isAbsolute(path) || extname(path).toLowerCase() !== extension) throw new Error(`Give an absolute path that ends in ${extension}.`)

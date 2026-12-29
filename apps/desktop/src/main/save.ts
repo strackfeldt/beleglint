@@ -1,11 +1,10 @@
 // Asks where to save a file. An existing one is only replaced if the user says so, and the invoice or the PDF
 // that the new file was made from never is.
-import { writeFile } from "node:fs/promises"
 import { basename, extname } from "node:path"
 import { dialog, type BrowserWindow } from "electron"
 import type { Locale } from "../shared/decimal.ts"
 import type { FileResult } from "../shared/types.ts"
-import { isSameFile } from "./files.ts"
+import { isSameFile, replaceFile, writeNew } from "./files.ts"
 
 const texts = {
   en: { exists: (name: string) => `“${name}” already exists. Replace it?`, lost: "Its content will be lost.", replace: "Replace", cancel: "Cancel", source: (name: string) => `“${name}” is the file this one was made from. Choose another name.` },
@@ -21,7 +20,7 @@ export const saveAs = async (window: BrowserWindow, defaultPath: string, content
   try {
     if ((await Promise.all(sources.map((source) => isSameFile(source, filePath)))).includes(true)) return { status: "failed", message: t.source(name) }
     try {
-      await writeFile(filePath, content, { flag: "wx" })
+      await writeNew(filePath, content)
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e
       // The dialogs of Windows and macOS have asked already. Those of Linux may not have.
@@ -29,7 +28,7 @@ export const saveAs = async (window: BrowserWindow, defaultPath: string, content
         const { response } = await dialog.showMessageBox(window, { type: "warning", message: t.exists(name), detail: t.lost, buttons: [t.cancel, t.replace], defaultId: 0, cancelId: 0 })
         if (response !== 1) return { status: "cancelled" }
       }
-      await writeFile(filePath, content)
+      await replaceFile(filePath, content)
     }
   } catch (e) {
     return { status: "failed", message: `${name}: ${(e as Error).message}` }
