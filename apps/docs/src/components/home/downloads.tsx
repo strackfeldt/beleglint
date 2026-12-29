@@ -1,5 +1,6 @@
 import type { Locale } from "@/lib/i18n"
 import { gitConfig, repoUrl } from "@/lib/shared"
+import { DownloadLink } from "./download-link"
 import { button, link } from "./styles"
 
 const text = {
@@ -68,9 +69,9 @@ export async function Downloads({ locale }: { locale: Locale }) {
           const url = release.assets.find((a) => a.name === name)?.browser_download_url
           return (
             url && (
-              <a key={name} href={url} className={button.secondary}>
+              <DownloadLink key={name} href={url} system={system} className={button.secondary}>
                 {system}
-              </a>
+              </DownloadLink>
             )
           )
         })}
