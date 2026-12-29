@@ -12,10 +12,11 @@ on:
     branches: [main]
     paths: *paths
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
-  group: peppol-${{ github.ref }}
+  group: peppol-${{ github.workflow }}-${{ github.ref }} # apart from the runs for a release (tests.yml)
   cancel-in-progress: true
 jobs:
   download:

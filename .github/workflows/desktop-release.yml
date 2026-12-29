@@ -1,5 +1,5 @@
 # The desktop app: when its version on main has no GitHub release yet, build the installers and publish
-# them as desktop-v<version>. The version changes when the "chore: version packages" PR is merged (release.yml).
+# them as desktop-v<version>, if all tests pass for that commit (tests.yml). The version changes when the "chore: version packages" PR is merged (release.yml).
 # Installed apps look for these releases (apps/desktop/src/main/releases.ts), so publishing one updates them.
 # Pull requests that change the packaging or the main process build the installers without publishing. If a
 # release fails, run the workflow again; it does nothing once the release exists.
@@ -112,8 +112,13 @@ jobs:
           path: |
             apps/desktop/release/beleglint-*
             apps/desktop/release/latest*.yml
+  tests:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    permissions: { contents: read, pull-requests: write }
+    uses: ./.github/workflows/tests.yml
   publish:
-    needs: [check, build]
+    needs: [check, build, tests]
     if: needs.check.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:
