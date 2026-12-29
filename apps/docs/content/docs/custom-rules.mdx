@@ -43,3 +43,5 @@ A custom rule set runs instead of the official rules, not on top of them, so val
 - `severityOverrides` changes the severity by rule ID.
 - `match` selects the rule set automatically, by an XPath expression on the document. Without it, you [select it by ID](/docs/rule-sets#choose-yourself).
 - For `<include>`, add the included files to `schematron` under the name used in `href`.
+
+A field that is missing, misspelt or wrong is a [`TypeError`](/docs/errors), for example `severityOverrides` with another severity than `error`, `warning` or `information`.

@@ -378,8 +378,9 @@ UBL also has separate documents for invoices and credit notes; `typeCode` decide
 | --- | --- |
 | `InvoiceInputError` | A field is missing, wrong or unknown, or `expectedTotals` differs. No XML was written. |
 | `InvoiceRejectedError` | An official rule rejects the invoice. `xml` and `report` are on the error. |
+| `TypeError` | An option is missing, misspelt or wrong, such as `profil` instead of `profile`. |
 
-Both have `issues`, each with the `path` of the input field, so you can show the problem next to it in a form:
+The first two have `issues`, each with the `path` of the input field, so you can show the problem next to it in a form:
 
 ```js
 import { createInvoice, formatPath, InvoiceInputError, InvoiceRejectedError } from "beleglint/create"

@@ -378,8 +378,9 @@ In UBL gibt es außerdem getrennte Dokumente für Rechnungen und Gutschriften; `
 | --- | --- |
 | `InvoiceInputError` | Ein Feld fehlt, ist falsch oder unbekannt, oder `expectedTotals` weicht ab. Es wurde kein XML geschrieben. |
 | `InvoiceRejectedError` | Eine offizielle Regel lehnt die Rechnung ab. `xml` und `report` stehen am Fehler. |
+| `TypeError` | Eine Option fehlt, ist falsch geschrieben oder falsch, zum Beispiel `profil` statt `profile`. |
 
-Beide haben `issues`, jeweils mit dem Pfad (`path`) des Eingabefelds. So kannst du das Problem in einem Formular direkt daneben anzeigen:
+Die ersten beiden haben `issues`, jeweils mit dem Pfad (`path`) des Eingabefelds. So kannst du das Problem in einem Formular direkt daneben anzeigen:
 
 ```js
 import { createInvoice, formatPath, InvoiceInputError, InvoiceRejectedError } from "beleglint/create"

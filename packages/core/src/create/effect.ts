@@ -1,6 +1,7 @@
 import { Effect } from "effect"
 import { NoMatchingRuleSet, type ValidationError } from "../errors.ts"
 import { Validator } from "../validator.ts"
+import { checkedLater, requireOptions } from "../arguments.ts"
 import { build, NO_LIMIT } from "./build.ts"
 import { InvoiceInputError, InvoiceRejectedError } from "./errors.ts"
 import { PEPPOL_BILLING } from "../unsupported.ts"
@@ -23,7 +24,10 @@ export const createInvoice = <P extends Profile = "xrechnung">(
   options: SyntaxOption<P> & ProfileOption<P>,
 ): Effect.Effect<CreatedInvoice, InvoiceInputError | InvoiceRejectedError | ValidationError, Validator.Service> =>
   Effect.gen(function* () {
-    const built = yield* attempt(() => build(input, options))
+    const built = yield* attempt(() => {
+      requireOptions<SyntaxOption & ProfileOption>("createInvoice", options as SyntaxOption & ProfileOption, { syntax: checkedLater, profile: checkedLater })
+      return build(input, options)
+    })
     const validator = yield* Validator.Service
     const report = yield* validator.validate(built.xml, NO_LIMIT)
     const reason = built.unchecked(report)

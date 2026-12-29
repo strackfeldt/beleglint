@@ -43,3 +43,5 @@ Ein eigener Regelsatz läuft anstelle der offiziellen Regeln, nicht zusätzlich.
 - `severityOverrides` ändert den Schweregrad je Regel-ID.
 - `match` wählt den Regelsatz automatisch, über einen XPath-Ausdruck auf dem Dokument. Ohne `match` [wählst du ihn über die ID](/de/docs/rule-sets#selbst-wählen).
 - Bei `<include>` nimm die eingebundenen Dateien unter dem Namen aus `href` in `schematron` auf.
+
+Fehlt ein Feld oder ist es falsch geschrieben oder falsch, ist das ein [`TypeError`](/de/docs/errors), zum Beispiel `severityOverrides` mit einem anderen Schweregrad als `error`, `warning` oder `information`.

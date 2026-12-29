@@ -1,5 +1,6 @@
 // The part of createInvoice that needs no rules: input → XML, and report → result.
 import type { Explained } from "../advice.ts"
+import { checkedLater, flag, fun, having, type Kinds, requireOptions } from "../arguments.ts"
 import type { Report } from "../types.ts"
 import { isPeppolReport, isUnofficialPeppol, uncheckedPeppol } from "../unsupported.ts"
 import { checkInput } from "./check.ts"
@@ -23,6 +24,13 @@ const checked = (input: CoreInvoiceInput, profile: Profile | undefined, syntax?:
   return calculated
 }
 
+export const CREATE_OPTIONS: Kinds<CreateOptions> = {
+  syntax: checkedLater,
+  profile: checkedLater,
+  validate: flag,
+  validator: having("a validator, such as createValidator returns", { validate: fun }),
+}
+
 /**
  * Totals of an invoice, calculated as EN 16931 prescribes. Works offline and without rules, for
  * example in a form.
@@ -32,6 +40,8 @@ export function calculateTotals<P extends Profile = "xrechnung">(input: InputFor
 /** For `invoices.map(calculateTotals)`. */
 export function calculateTotals(input: InvoiceInput): InvoiceTotals
 export function calculateTotals(input: CoreInvoiceInput, options?: ProfileOption): InvoiceTotals {
+  // The second argument may be an index, see above. The options of createInvoice may be given here, too.
+  if (typeof options !== "number") requireOptions<CreateOptions>("calculateTotals", options as CreateOptions | undefined, CREATE_OPTIONS)
   return checked(input, options?.profile).totals
 }
 

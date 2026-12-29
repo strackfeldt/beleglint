@@ -12,7 +12,7 @@ An invalid invoice is a result, not an error. `validate` rejects only if it coul
 | `RuleSetNotFound` | The `ruleSet` you passed does not exist | Fix the ID or version |
 | `RuleFileError` | A rule file could not be loaded | Check the URL in `error.path`; try again. For [Peppol](/docs/peppol) rules, the message says what is wrong with the file |
 | `RuleSetCompileError` | A rule set could not be compiled | Check your [custom rules](/docs/custom-rules) |
-| `TypeError` | An option is wrong, such as a `date` that is not an existing day as `YYYY-MM-DD` | Fix the call |
+| `TypeError` | A mistake in the call: the input is neither text nor bytes, such as `undefined`, a `Blob` or a Promise, or an option is misspelt or wrong, such as a `date` that is not an existing day as `YYYY-MM-DD` | Fix the call; the file is not to blame |
 
 ```ts
 import { InputError, NoMatchingRuleSet, validate } from "beleglint"
@@ -29,6 +29,8 @@ try {
 ```
 
 If `instanceof` does not work, for example across a worker boundary, compare `error._tag`: `"beleglint/InputError"` and so on.
+
+The other functions of this package reject mistakes in the call with a `TypeError`, too. `undefined` or `null` as the value of an option means that it is not given.
 
 `createInvoice` has errors of its own, for wrong input and for invoices that the rules reject: see [Create an invoice](/docs/create#errors).
 

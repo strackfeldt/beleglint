@@ -1,5 +1,6 @@
 // Where rule data comes from, as plain Promise code without Effect: both entries (and both copies of
 // Effect they may run on) share these. rule-files.ts adapts a source to the Effect service.
+import { fun, requireOptions } from "./arguments.ts"
 import type { Manifest } from "./types.ts"
 
 /**
@@ -42,6 +43,7 @@ export const fromReader = (read: (path: string, signal?: AbortSignal) => Promise
 
 /** Rule files served over HTTP(S): `${baseUrl}/manifest.json` and `${baseUrl}/data/<path>`. */
 export const fromUrl = (baseUrl: string | URL, options: FromUrlOptions = {}): RuleSource => {
+  requireOptions("rulesFromUrl", options, { fetch: fun })
   const base = new URL(String(baseUrl).replace(/\/?$/, "/"))
   return fromReader(async (path, signal) => {
     const url = new URL(path, base)

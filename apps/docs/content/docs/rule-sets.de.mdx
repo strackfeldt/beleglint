@@ -33,7 +33,7 @@ await validate(xml, { ruleSet: "en16931-cii@1.3.17" })        // genau diese Ver
 await validate(xml, { date: "2026-12-01" })                   // die an diesem Tag gültigen Regeln
 ```
 
-`date` muss ein Tag sein, den es gibt, als `YYYY-MM-DD`; alles andere ist ein [`TypeError`](/de/docs/errors). Lege eine Version fest, wenn du später dasselbe Ergebnis brauchst, zum Beispiel in Tests. Sonst überlass die Wahl beleglint und halte das Paket aktuell.
+`date` muss ein Tag sein, den es gibt, als `YYYY-MM-DD`; alles andere ist ein [`TypeError`](/de/docs/errors), ebenso ein leeres `ruleSet` und eine Option, die es nicht gibt. Lege eine Version fest, wenn du später dasselbe Ergebnis brauchst, zum Beispiel in Tests. Sonst überlass die Wahl beleglint und halte das Paket aktuell.
 
 ## Verfügbare Regelsätze
 
