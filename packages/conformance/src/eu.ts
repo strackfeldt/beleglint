@@ -1,12 +1,15 @@
 // beleglint vs. the European Commission's eInvoicing Conformance Testing Service, which runs the EN 16931 rules
 // in the Interoperability Test Bed: https://www.itb.ec.europa.eu/invoice/upload
 //
-//   node --conditions=source src/eu.ts [--limit N] [--filter substr]
+//   node --conditions=source src/eu.ts [--limit N] [--filter substr] [--update-fixtures]
 //
 // Compared per document: whether the XML Schema accepts it, how often each rule fires with which level, and
 // accept/reject. The service also has to accept every invoice written by createInvoice. The documents go through its
-// REST API for many documents at once, and one of each kind also through the SOAP service that the Commission documents. All of them are public
-// samples or made up: never send a real invoice there.
+// REST API for many documents at once, and one of each kind also through the SOAP service that the Commission
+// documents. All of them are public samples or made up: never send a real invoice there.
+//
+// The broken invoices are listed in eu-fixtures.json. beleglint must not choose them during a comparison: if it missed a
+// rule, it would leave out the invoice that shows this. --update-fixtures writes the list anew, for new rules or invoices.
 //
 // This needs the network and a server of others, so it runs weekly (eu.yml) and not on pull requests.
 // Not covered: sending and receiving over AS4, which beleglint does not do.
@@ -55,29 +58,33 @@ const ours = (doc: Document, ruleSet: RuleSet): Result => {
   return result(schema ? ["schema|error"] : run.findings.map((f) => `${f.ruleId}|${level(f.declared)}`), !run.findings.some((f) => f.severity === "error"))
 }
 
+const FIXTURES = join(CORPUS_DIR, "../eu-fixtures.json")
+const fixture = (name: string): Document => document(name, readFileSync(join(CORPUS_DIR, "..", name)))
+const broken = (): Document[] => (JSON.parse(readFileSync(FIXTURES, "utf8")) as string[]).map(fixture)
+
 /**
- * The fewest invoices of the comparison with KoSIT (more or less) that break every rule that any of them breaks and
- * that the schema accepts. Those with values that no rule can calculate with are left out: that ends the run of the
- * rules, which the report of the service cannot express. The unit tests of EN 16931 do not help here: they are fragments, which the service rejects
- * for their schema before it gets to the rules. `unit-tests.ts` runs those.
+ * About the fewest invoices of the comparison with KoSIT that break every rule that any of them breaks. Those with values
+ * that no rule can calculate with are left out: the service answers them with an error instead of a report. The unit
+ * tests of EN 16931 do not help here: they are fragments, which the service rejects for their schema before it gets to
+ * the rules. `unit-tests.ts` runs those.
  */
-const broken = (ruleSets: Record<Type, RuleSet>): Document[] => {
+const chooseFixtures = (ruleSets: Record<Type, RuleSet>): string[] => {
   const seen = new Set<string>()
-  return ["targeted", "mutated", "generated"].flatMap((dir) =>
-    (JSON.parse(readFileSync(join(CORPUS_DIR, "..", dir, "index.json"), "utf8")) as string[]).flatMap((f) => {
-      const doc = document(`${dir}/${f}`, readFileSync(join(CORPUS_DIR, "..", dir, f)))
+  return ["targeted", "mutated", "generated"]
+    .flatMap((dir) => (JSON.parse(readFileSync(join(CORPUS_DIR, "..", dir, "index.json"), "utf8")) as string[]).map((f) => `${dir}/${f}`))
+    .filter((name) => {
+      const doc = fixture(name)
       let own: Result
       try {
         own = ours(doc, ruleSets[doc.type])
       } catch (e) {
-        if (e instanceof Incomplete) return []
+        if (e instanceof Incomplete) return false
         throw e
       }
       const fresh = own.findings.map((x) => `${doc.type}:${x}`).filter((x) => !x.includes(":schema|") && !seen.has(x))
       for (const x of fresh) seen.add(x)
-      return fresh.length ? [doc] : []
-    }),
-  )
+      return fresh.length > 0
+    })
 }
 
 const wait = (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000))
@@ -139,7 +146,9 @@ const ruleSets = Object.fromEntries(
   }),
 ) as Record<Type, RuleSet>
 
-let documents = [...upstreamInvoices().map((i) => document(i.name, i.bytes)), ...broken(ruleSets), ...(await createdInvoices(25)).map((i) => document(i.name, i.bytes, true))]
+if (args.includes("--update-fixtures")) writeFileSync(FIXTURES, `${JSON.stringify(chooseFixtures(ruleSets), null, 2)}\n`)
+
+let documents = [...upstreamInvoices().map((i) => document(i.name, i.bytes)), ...broken(), ...(await createdInvoices(25)).map((i) => document(i.name, i.bytes, true))]
 const filter = opt("--filter")
 if (filter) documents = documents.filter((d) => d.name.includes(filter))
 documents = documents.slice(0, Number(opt("--limit") ?? Infinity))
