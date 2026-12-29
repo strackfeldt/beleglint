@@ -202,16 +202,19 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     const all = await candidates()
 
     let unclear: ReadonlyArray<UnclearMatch> = []
+    /** Thrown for a document that the rule set chosen by hand is not for. */
+    let mismatch: Failure | undefined
     let chosen: { ruleSet: RuleSet; reason: string; inForce: boolean; selection: "auto" | "manual" }
     if (opts.ruleSet) {
       chosen = { ...resolveRequested(opts.ruleSet, all, date, dateSource), selection: "manual" }
       const { ruleSet } = chosen
-      // An XML Schema rejects any other document itself. Rules without one would find nothing wrong with it.
-      if (isOwn(ruleSet) && !ruleSet.steps.some((s) => s.kind === "xsd") && !(await withMissing(() => isForDocument(ruleSet, doc, info.syntax))))
-        throw new Failure("NoMatchingRuleSet", otherSyntax(ruleSet, info.syntax), {
+      if (!(await withMissing(() => isForDocument(ruleSet, doc, info.syntax))))
+        mismatch = new Failure("NoMatchingRuleSet", otherSyntax(ruleSet, info.syntax), {
           ...(info.specificationId ? { specificationId: info.specificationId } : {}),
           ...(info.profile ? { profile: info.profile } : {}),
         })
+      // An XML Schema says itself what is wrong with another document. Rules without one would find nothing.
+      if (mismatch && !ruleSet.steps.some((s) => s.kind === "xsd")) throw mismatch
     } else {
       const sel = await withMissing(() => selectRuleSet(all, doc, date, dateSource, isOwn))
       unclear = sel.unclear ?? []
@@ -236,6 +239,8 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       throw new Failure("InputError", `the XML cannot be checked: ${e.message}`)
     })
     const { counts, omittedFindings } = run
+    // Those of UBL and CII accept many of their elements as a document. With only a schema of the user's own, that is meant.
+    if (mismatch && counts.error === 0 && chosen.ruleSet.steps.some((s) => s.kind === "schematron")) throw mismatch
     const allProblems = [...unclear.map((u) => ({ step: "selection", ruleId: undefined, expr: u.expr, error: `it is not known whether ${u.ruleSet} is for this document: ${u.error}` })), ...run.problems]
     const problems = allProblems.slice(0, MAX_PROBLEMS)
     const omittedProblems = run.omittedProblems + allProblems.length - problems.length

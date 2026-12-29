@@ -1,7 +1,7 @@
 // Which custom rule sets are an error because they, or some of their rules, would check nothing, and which are fine.
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { createValidator, customRuleSet, NoMatchingRuleSet, RuleSetCompileError } from "../src/index.ts"
+import { createValidator, customRuleSet, NoMatchingRuleSet, rulesFromMemory, RuleSetCompileError } from "../src/index.ts"
 import type { CustomRuleSet } from "../src/types.ts"
 
 const ubl = readFileSync(new URL("./fixtures/en16931.ubl.xml", import.meta.url), "utf8")
@@ -93,6 +93,23 @@ describe("a document that custom rules are not for", () => {
     for (const ruleSet of ["own", ""]) expect(await validate("<Order/>", { match }, ruleSet)).toMatchObject({ valid: true, ruleSet: { id: "own" } })
     await expect(validate("<foo/>", { match })).rejects.toThrow(NoMatchingRuleSet)
     await expect(validate("<foo/>", { match: { xpath: "error()" } })).rejects.toThrow(NoMatchingRuleSet)
+  })
+
+  it("is an error if the rules come with the manifest", async () => {
+    const { ruleSet, files } = own({ "a.sch": sch(pattern()) })
+    const manifest = { syncedAt: "", sources: [], ruleSets: [ruleSet], files: [] }
+    await expect(createValidator({ rules: rulesFromMemory(manifest, files as Record<string, string>) }).validate("<foo/>", { ruleSet: "own" })).rejects.toThrow(NoMatchingRuleSet)
+  })
+
+  it("is an error if an official schema has its element, but no invoice", async () => {
+    const id = '<cbc:ID xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">123</cbc:ID>'
+    const official = (await createValidator().ruleSets()).find((r) => r.id === "en16931-ubl-invoice")!
+    const copy = createValidator({ customRuleSets: [{ ruleSet: { ...official, id: "own" }, files: {} }] })
+    for (const ruleSet of ["own", "en16931-ubl-invoice"]) {
+      await expect(copy.validate(id, { ruleSet })).rejects.toThrow(NoMatchingRuleSet)
+      // The errors of the schema say more.
+      expect(await copy.validate(cii, { ruleSet })).toMatchObject({ valid: false, complete: false })
+    }
   })
 
   it("is for an XML Schema to reject, if there is one", async () => {
