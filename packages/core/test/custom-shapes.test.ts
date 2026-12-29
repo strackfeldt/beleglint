@@ -112,6 +112,18 @@ describe("a document that custom rules are not for", () => {
     }
   })
 
+  it("is an error or not whatever severity the rules have", async () => {
+    const id = '<cbc:ID xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">123</cbc:ID>'
+    const official = (await createValidator().ruleSets()).find((r) => r.id === "en16931-ubl-invoice")!
+    const { ruleSet, files } = own({ "a.sch": sch(pattern()) })
+    const steps = [official.steps.find((s) => s.kind === "xsd")!, ...ruleSet.steps]
+    for (const severity of ["error", "warning"] as const) {
+      const v = createValidator({ customRuleSets: [{ ruleSet: { ...ruleSet, steps, severityOverrides: { OWN: severity, XSD: severity } }, files }] })
+      await expect(v.validate(id, { ruleSet: "own" })).rejects.toThrow(NoMatchingRuleSet)
+      expect(await v.validate("<foo/>", { ruleSet: "own" })).toMatchObject({ valid: false, findings: [{ ruleId: "XSD", severity }] })
+    }
+  })
+
   it("is for an XML Schema to reject, if there is one", async () => {
     const report = await createValidator({ customRuleSets: [xsd()] }).validate("<foo/>", { ruleSet: "own" })
     expect(report).toMatchObject({ valid: false, counts: { error: 1 } })

@@ -239,8 +239,9 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       throw new Failure("InputError", `the XML cannot be checked: ${e.message}`)
     })
     const { counts, omittedFindings } = run
+    const failedSchema = run.steps.some((s) => s.kind === "xsd" && s.status === "failed")
     // Those of UBL and CII accept many of their elements as a document. With only a schema of the user's own, that is meant.
-    if (mismatch && counts.error === 0 && chosen.ruleSet.steps.some((s) => s.kind === "schematron")) throw mismatch
+    if (mismatch && !failedSchema && chosen.ruleSet.steps.some((s) => s.kind === "schematron")) throw mismatch
     const allProblems = [...unclear.map((u) => ({ step: "selection", ruleId: undefined, expr: u.expr, error: `it is not known whether ${u.ruleSet} is for this document: ${u.error}` })), ...run.problems]
     const problems = allProblems.slice(0, MAX_PROBLEMS)
     const omittedProblems = run.omittedProblems + allProblems.length - problems.length
