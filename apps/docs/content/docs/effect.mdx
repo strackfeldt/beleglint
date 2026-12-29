@@ -67,7 +67,7 @@ Until version 0.8, this entry also had parts of the engine, such as `compileSche
 | `compileSchematron`, `runSchematron`, `compileRuleSet`, `runRuleSet`, `filesOf` | [`customRuleSet`](/docs/custom-rules) from `beleglint` for rules of your own, and `validate` |
 | `selectRuleSet`, `inspect`, `pickVersion`, `ruleSetKey` | `ruleSet` and `document` in the [report](/docs/report), and `ruleSets` of the service |
 | `parseInput`, `parseInputAsync`, `decodeXml` | [`readInvoice`](/docs/read), or `extractInvoiceFromPdf` and an XML library |
-| `Model` | The types themselves, such as `Report` and `RuleSet`. `RuleFiles` checks a manifest itself |
+| `Model` | The types themselves, such as `Report` and `RuleSet`. For `Flag`, `Source` and `Step`, write `Finding["declared"]`, `Manifest["sources"][number]` and `RuleSet["steps"][number]`. `RuleFiles` checks a manifest itself |
 | `isPdf`, `PROFILES` | `document.source` and `document.profile` in the report |
 
 The main entry, `beleglint`, does not need `effect` to be installed.

@@ -67,7 +67,7 @@ Bis Version 0.8 enthielt dieser Einstiegspunkt auch Teile der Engine, etwa `comp
 | `compileSchematron`, `runSchematron`, `compileRuleSet`, `runRuleSet`, `filesOf` | [`customRuleSet`](/de/docs/custom-rules) aus `beleglint` für eigene Regeln, und `validate` |
 | `selectRuleSet`, `inspect`, `pickVersion`, `ruleSetKey` | `ruleSet` und `document` im [Prüfbericht](/de/docs/report) und `ruleSets` des Service |
 | `parseInput`, `parseInputAsync`, `decodeXml` | [`readInvoice`](/de/docs/read), oder `extractInvoiceFromPdf` und eine XML-Bibliothek |
-| `Model` | Die Typen selbst, etwa `Report` und `RuleSet`. Ein Manifest prüft `RuleFiles` selbst |
+| `Model` | Die Typen selbst, etwa `Report` und `RuleSet`. Statt `Flag`, `Source` und `Step` schreibst du `Finding["declared"]`, `Manifest["sources"][number]` und `RuleSet["steps"][number]`. Ein Manifest prüft `RuleFiles` selbst |
 | `isPdf`, `PROFILES` | `document.source` und `document.profile` im Prüfbericht |
 
 Für den Haupteinstiegspunkt `beleglint` muss `effect` nicht installiert sein.
