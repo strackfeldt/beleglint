@@ -110,8 +110,8 @@ GitHub does not start workflows by itself for pull requests that a workflow open
 `upstream-watch.yml` looks for new official rules every night and opens a pull request with them and their changeset. They
 reach users like any other change: when a maintainer merges it and then the release.
 
-Installed desktop apps find the new release themselves. If building the app fails, run `desktop-release` again
-from the Actions tab.
+Installed desktop apps find the new release themselves. If building the app fails, re-run the failed
+jobs of `desktop-release` in the Actions tab. A new run publishes nothing while changesets are waiting.
 
 The macOS app is signed and notarized with the secrets listed in [`desktop-release.yml`](.github/workflows/desktop-release.yml).
 macOS accepts an update only from the Apple team that signed the installed version, so another team's certificate would

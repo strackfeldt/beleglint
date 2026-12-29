@@ -37,7 +37,8 @@ jobs:
           # 0.0.0: the first version is still waiting in the "chore: version packages" PR.
           if [ "$GITHUB_REF" = refs/heads/main ] && [ "$version" != 0.0.0 ]; then
             exists=$(node scripts/release-exists.mjs "$tag") # ends the job if GitHub gives no clear answer
-            if [ "$exists" = false ]; then release=true; fi
+            # While changesets are waiting, the code has changes that this version and its changelog do not name.
+            if [ "$exists" = false ] && ! compgen -G ".changeset/*.md" > /dev/null; then release=true; fi
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "release=$release" | tee -a "$GITHUB_OUTPUT"
@@ -126,7 +127,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: files, merge-multiple: true }
+        with: { path: files, pattern: desktop-*, merge-multiple: true } # not the results of the tests
       # The release stays a draft until every file is uploaded. "Latest" is left to the npm package.
       - run: |
           awk '/^## /{n++; next} n==1' apps/desktop/CHANGELOG.md > notes.md

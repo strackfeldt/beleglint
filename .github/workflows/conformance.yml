@@ -15,7 +15,7 @@ permissions:
   contents: read
   pull-requests: write
 concurrency:
-  group: conformance-${{ github.workflow }}-${{ github.ref }} # apart from the runs for a release (tests.yml)
+  group: conformance-${{ github.workflow == 'conformance' && github.ref || github.run_id }} # nothing cancels the tests of a release (tests.yml)
   cancel-in-progress: true
 jobs:
   conformance:

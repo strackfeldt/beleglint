@@ -92,6 +92,6 @@ jobs:
             packages/rules/data/**
             packages/rules/manifest.json
             packages/conformance/corpus.json
-            .changeset/official-rules-*.md
+            .changeset
           assignees: ${{ github.repository_owner }}
           labels: upstream

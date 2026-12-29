@@ -136,6 +136,13 @@ test("workflows: whatever publishes waits for all tests", () => {
     assert.doesNotMatch(publishing[0], /^    if: .*(always|failure|cancelled)\(/m, file)
     assert.match(jobs.find((job) => job.startsWith("  tests:")), /^    uses: \.\/\.github\/workflows\/tests\.yml$/m, file)
   }
+  // The names by which the test workflows tell their own runs from those of a release.
+  const tests = readFileSync(new URL("../.github/workflows/tests.yml", import.meta.url), "utf8")
+  for (const [, name] of tests.matchAll(/uses: \.\/\.github\/workflows\/(.+)\.yml/g)) {
+    const text = readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8")
+    assert.match(text, new RegExp(`^name: ${name}$`, "m"))
+    assert.ok(text.includes(`group: ${name}-\${{ github.workflow == '${name}' && github.ref || github.run_id }}`), name)
+  }
 })
 
 const manifest = (version, content, testsuite = "1") => ({
