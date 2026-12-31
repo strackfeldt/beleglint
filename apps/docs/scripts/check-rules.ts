@@ -1,0 +1,96 @@
+// Checks the texts of the rule pages: every rule has a title, an explanation and a fix in both languages, every
+// field is where src/lib/invoice-fields.ts says, and the codes given as examples are in the official lists.
+import assert from "node:assert/strict"
+import { globSync, readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+import type { RuleData } from "./generate-rules.ts"
+import { fieldIds, invoiceFields } from "../src/lib/invoice-fields.ts"
+import { ruleHelp } from "../src/lib/rule-help.ts"
+import { ruleTitles } from "../src/lib/rule-titles.ts"
+import { ruleTitles as germanTitles } from "../src/lib/rule-titles.de.ts"
+import { syntaxHelp } from "../src/lib/syntax-help.ts"
+
+const { rules } = JSON.parse(readFileSync(join(import.meta.dirname, "../src/generated/rules.json"), "utf8")) as RuleData
+const isSyntax = (id: string) => /^(CII|UBL|FX-SCH)-/.test(id)
+const business = rules.filter((r) => !isSyntax(r.id))
+
+// ---- Texts ----
+
+const languages = ["en", "de"] as const
+const texts: Array<readonly [string, string, "en" | "de"]> = []
+assert.deepEqual(Object.keys(ruleHelp).sort(), business.map((r) => r.id).sort(), "rule-help.ts has a text for every business rule, and for no other")
+for (const r of rules) {
+  const help = isSyntax(r.id) ? syntaxHelp(r) : ruleHelp[r.id]!
+  for (const locale of languages) {
+    const title = isSyntax(r.id) ? syntaxHelp(r).title[locale] : { en: ruleTitles, de: germanTitles }[locale][r.id]
+    assert.ok(title, `${r.id} has no title (${locale})`)
+    assert.doesNotMatch(title, /\.$|undefined/, r.id)
+    texts.push([r.id, title, locale])
+    for (const text of [help.why[locale], help.fix[locale]]) {
+      assert.match(text, /[.!?“”)]$/, `${r.id}: a sentence has no end: ${text}`)
+      texts.push([r.id, text, locale])
+    }
+  }
+}
+for (const [id, text, locale] of texts) {
+  assert.doesNotMatch(text, /undefined|\$\{| {2}|\[object|\.\.| [.,;:]/, `${id}: ${text}`)
+  if (locale === "de") assert.doesNotMatch(text, /\b(the|and|or|Ihre?[mnrs]?|Ihnen|(können|müssen|sollten) Sie|(?<!^|[.:?] )Sie)\b/, `${id}: German texts are in German and say “du”: ${text}`)
+  else assert.doesNotMatch(text, /\b(und|oder|nicht|der|die|das)\b|„/, `${id}: German in an English text: ${text}`)
+}
+console.log(`${rules.length} rules: titles and explanations ok`)
+
+// ---- Fields ----
+
+const root = dirname(fileURLToPath(import.meta.resolve("@beleglint/rules/manifest.json")))
+/** The children of every type and the types of the elements, from the XML Schemas. That is enough to follow a path. */
+const load = (pattern: string) => {
+  const types = new Map<string, Map<string, string>>()
+  const elements = new Map<string, string>()
+  const files = globSync(pattern, { cwd: root })
+  assert.ok(files.length, pattern)
+  const local = (name: string) => name.replace(/^.*:/, "")
+  for (const file of files) {
+    const xsd = readFileSync(join(root, file), "utf8")
+    for (const [, name, body] of xsd.matchAll(/<xsd?:complexType name="([^"]+)">([^]*?)<\/xsd?:complexType>/g)) {
+      const children = new Map<string, string>()
+      for (const [tag] of body!.matchAll(/<xsd?:element [^>]*>/g)) {
+        const ref = / ref="([^"]+)"/.exec(tag)?.[1]
+        const child = / name="([^"]+)"/.exec(tag)?.[1]
+        if (ref) children.set(local(ref), `ref ${local(ref)}`)
+        else if (child) children.set(child, local(/ type="([^"]+)"/.exec(tag)?.[1] ?? ""))
+      }
+      // UBL has two types named LocationType; the one without children is a text.
+      if (children.size) types.set(name!, children)
+    }
+    for (const [, name, type] of xsd.replace(/<xsd?:complexType [^]*?<\/xsd?:complexType>/g, "").matchAll(/<xsd?:element name="([^"]+)" type="([^"]+)"/g)) elements.set(name!, local(type!))
+  }
+  return (start: string, path: string) => {
+    let type = elements.get(start)
+    for (const step of path.replace(/\[[^\]]*\]/g, "").split("/")) {
+      if (step.startsWith("@")) return true
+      const next: string | undefined = type && types.get(type)?.get(local(step))
+      if (next === undefined) return false
+      type = next.startsWith("ref ") ? elements.get(local(next.slice(4))) : next
+    }
+    return true
+  }
+}
+const inUbl = load("data/kosit-config/*/resources/ubl/2.1/xsd/{common/UBL-Common*,maindoc/UBL-Invoice-*}.xsd")
+const inCii = load("data/zugferd/*/EXTENDED/*.xsd")
+assert.ok(inUbl("Invoice", "cac:InvoiceLine/cac:Item/cbc:Name") && !inUbl("Invoice", "cac:InvoiceLine/cbc:Name"), "the lookup works")
+const lost: string[] = []
+for (const [id, { ubl, cii }] of Object.entries(invoiceFields)) {
+  for (const [path, found, start] of [[ubl, inUbl, "Invoice"], [cii, inCii, "CrossIndustryInvoice"]] as const) {
+    if (!path) continue
+    if (!found(start, path)) lost.push(`${id}: ${path}`)
+    // `[cbc:ChargeIndicator="false"]` names an element, too.
+    for (const m of path.matchAll(/\[([^\]="!]+)!?="[^"]*"\]/g)) if (!m[1]!.startsWith("@") && !found(start, `${path.slice(0, m.index)}/${m[1]}`)) lost.push(`${id}: ${path.slice(0, m.index)}/${m[1]}`)
+  }
+}
+assert.deepEqual(lost, [], "paths that are not in the XML Schema")
+const used = new Set(business.flatMap((r) => fieldIds(r.id, r.messages)))
+assert.deepEqual(Object.keys(invoiceFields).filter((id) => !used.has(id)), [], "fields that no rule is about")
+const named = business.filter((r) => !fieldIds(r.id, r.messages).length).map((r) => r.id)
+assert.deepEqual(named, ["PEPPOL-EN16931-R008"], "business rules without a field")
+console.log(`${Object.keys(invoiceFields).length} fields: ok`)

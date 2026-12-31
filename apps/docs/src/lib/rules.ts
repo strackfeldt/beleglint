@@ -1,9 +1,12 @@
-import type { Rule, RuleData } from "../../scripts/generate-rules"
+import type { Rule, RuleData, RuleExample } from "../../scripts/generate-rules"
 import data from "@/generated/rules.json"
+import examples from "@/generated/examples.json"
 import { localize, type Locale, type Localized } from "./i18n"
-import { ruleFixes } from "./rule-fixes"
+import { fieldAt, fieldIds, invoiceFields } from "./invoice-fields"
+import { ruleHelp, type RuleHelp } from "./rule-help"
 import { ruleTitles as en } from "./rule-titles"
 import { ruleTitles as de } from "./rule-titles.de"
+import { syntaxHelp } from "./syntax-help"
 
 export type { Rule } from "../../scripts/generate-rules"
 export const { rules, syncedAt } = data as RuleData
@@ -18,17 +21,23 @@ export const isSyntaxRule = (r: Rule) => /^(CII|UBL|FX-SCH)-/.test(r.id)
 
 const ruleTitles: Localized<Record<string, string>> = { en, de }
 
-/** What is wrong when the rule fires, e.g. "amount due for payment wrong". Missing for syntax rules. */
+/** What is wrong when a business rule fires, e.g. "amount due for payment wrong". */
 export const shortTitle = (id: string, locale: Locale) => ruleTitles[locale][id]
+const problem = (r: Rule, locale: Locale) => (isSyntaxRule(r) ? syntaxHelp(r).title[locale] : ruleTitles[locale][r.id]!)
 /** ID and problem, e.g. "BR-CO-16: amount due for payment wrong". */
-export const ruleTitle = (r: Rule, locale: Locale) => `${r.id}: ${ruleTitles[locale][r.id] ?? r.messages[0]!.replace(/\.$/, "")}`
+export const ruleTitle = (r: Rule, locale: Locale) => `${r.id}: ${problem(r, locale)}`
+/** The problem alone, as a line of text: "Amount due for payment wrong". */
+export const ruleSummary = (r: Rule, locale: Locale) => {
+  const text = problem(r, locale)
+  // The name of an attribute, such as schemeID, keeps its spelling.
+  return /^(format|name|filename|[a-z]+[A-Z]\w*)\b/.test(text) ? text : text[0]!.toUpperCase() + text.slice(1)
+}
+/** What the rule wants and how to fix the invoice, in plain words. */
+export const helpFor = (r: Rule): RuleHelp => (isSyntaxRule(r) ? syntaxHelp(r) : ruleHelp[r.id]!)
+/** The part of an invoice around a mistake that the rule reports, wrong and right. A few rules have none. */
+export const exampleFor = (r: Rule) => (examples as Record<string, RuleExample>)[r.id]
 /** The language of an official message: German for most XRechnung rules, otherwise English. */
 export const messageLocale = (message: string): Locale => (/\b(muss|müssen|muessen|dürfen|soll|sollen|sollte|darf|benutzt|maximale|wählen)\b/.test(message) ? "de" : "en")
-/** One sentence in the language of the page: the official message if there is one, else the title. */
-export const ruleSummary = (r: Rule, locale: Locale) => {
-  const title = ruleTitles[locale][r.id]
-  return r.messages.find((m) => messageLocale(m) === locale) ?? (title ? title[0]!.toUpperCase() + title.slice(1) : r.messages[0]!)
-}
 /** The standard that defines the rule. XRechnung takes over some Peppol rules. */
 export const ruleStandard = (r: Rule) => (/^(BR-(DE|DEX|TMP)|PEPPOL)-/.test(r.id) ? "XRechnung" : /^(BR-FXEXT|FX-SCH)-/.test(r.id) ? "ZUGFeRD" : "EN 16931")
 
@@ -78,25 +87,113 @@ export const ruleGroups = (list: ReadonlyArray<Rule>, locale: Locale) => {
 
 export const businessRules = rules.filter((r) => !isSyntaxRule(r))
 
-/** The fields of an invoice (BT-…, BG-…) that the messages of a rule name. */
-const ruleTerms = (r: Rule) => new Set(r.messages.join(" ").match(/\bB[TG]-(?:[A-Z]+-)*\d+/g))
-const termsById = new Map(businessRules.map((r) => [r.id, ruleTerms(r)]))
-const termCounts = new Map<string, number>()
-for (const terms of termsById.values()) for (const t of terms) termCounts.set(t, (termCounts.get(t) ?? 0) + 1)
+// ---- Fields ----
 
-/** Up to five business rules about the same fields. A field that few rules name counts more. */
-export const relatedRules = (rule: Rule): Rule[] => {
-  const terms = [...ruleTerms(rule)]
-  return businessRules
-    .filter((r) => r.id !== rule.id)
-    .map((r) => ({ r, score: terms.reduce((sum, t) => sum + (termsById.get(r.id)!.has(t) ? 1 / termCounts.get(t)! : 0), 0) }))
-    .filter(({ score }) => score >= 0.1)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 5)
-    .map(({ r }) => r)
+/** A place in the invoice that a rule is about. */
+export interface RulePlace {
+  /** "Invoice number (BT-1)". Missing if the element is no field of EN 16931. */
+  name?: string
+  paths: Array<{ syntax: string; path: string }>
 }
 
-/** The texts that the rule pages and their Markdown versions share. */
+export const rulePlaces = (r: Rule, locale: Locale): RulePlace[] => {
+  const used = new Set(r.implementations.flatMap((i) => i.syntaxes))
+  if (isSyntaxRule(r))
+    return syntaxHelp(r).paths.map((path) => {
+      const field = fieldAt(path)
+      return { ...(field ? { name: `${field.name[locale]} (${field.id})` } : {}), paths: [{ syntax: used.has("cii") ? "CII" : "UBL", path: path.replace(/^\/(ubl:Invoice|rsm:CrossIndustryInvoice)\/(?=.)/, "") }] }
+    })
+  return fieldIds(r.id, r.messages).map((id) => {
+    const { name, ubl, cii } = invoiceFields[id]!
+    const hasUbl = used.has("ubl-invoice") || used.has("ubl-creditnote")
+    return { name: `${name[locale]} (${id})`, paths: [...(ubl && hasUbl ? [{ syntax: "UBL", path: ubl }] : []), ...(cii && used.has("cii") ? [{ syntax: "CII", path: cii }] : [])] }
+  })
+}
+/** Explains the formats and the numbers of the fields, if the places have them. */
+export const placesIntro = (places: ReadonlyArray<RulePlace>, locale: Locale) => {
+  const t = rulesText[locale]
+  const syntaxes = new Set(places.flatMap((p) => p.paths.map((x) => x.syntax)))
+  return `${syntaxes.size > 1 ? t.formats : ""} ${places.some((p) => p.name) ? t.terms : ""}`.trim()
+}
+/** Whether a path has another name in a credit note: the lines are called CreditNoteLine there. */
+export const differsInCreditNote = (r: Rule, places: ReadonlyArray<RulePlace>) =>
+  r.implementations.some((i) => i.syntaxes.includes("ubl-creditnote")) && places.some((p) => p.paths.some(({ path }) => /cac:InvoiceLine|cbc:Invoice(TypeCode|dQuantity)/.test(path)))
+
+// ---- Related rules ----
+
+/** What a rule is about: the fields of a business rule, the element and its parent of a syntax rule. */
+const topics = new Map<string, ReadonlyArray<string>>()
+const byTopic = new Map<string, Rule[]>()
+for (const r of rules) {
+  let list: string[]
+  if (isSyntaxRule(r)) {
+    const path = syntaxHelp(r).paths[0]
+    const field = path && fieldAt(path)
+    const steps = (path ?? r.implementations[0]!.context).replace(/\[[^\]]*\]/g, "").split("/").filter(Boolean)
+    list = [`${r.id.slice(0, 3)} ${steps.slice(-2).join("/")}`, `${r.id.slice(0, 3)} ${steps.at(-1)}`, ...(field ? [field.id] : [])]
+  } else list = [...fieldIds(r.id, r.messages)]
+  topics.set(r.id, list)
+  for (const topic of list) byTopic.set(topic, [...(byTopic.get(topic) ?? []), r])
+}
+
+/**
+ * Up to five rules about the same thing. What few rules are about counts more. If there are not enough, the
+ * neighbours in the group follow, so that every page leads on to others.
+ */
+export const relatedRules = (rule: Rule): Rule[] => {
+  const scores = new Map<Rule, number>()
+  for (const topic of topics.get(rule.id)!) {
+    const same = byTopic.get(topic)!
+    for (const r of same) if (r !== rule && (isSyntaxRule(rule) || !isSyntaxRule(r))) scores.set(r, (scores.get(r) ?? 0) + 1 / same.length)
+  }
+  const found = [...scores].filter(([, score]) => isSyntaxRule(rule) || score >= 0.1).sort(([, a], [, b]) => b - a).slice(0, 5).map(([r]) => r)
+  if (found.length >= 3) return found
+  const group = rules.filter((r) => groupTitle(r) === groupTitle(rule))
+  const at = group.indexOf(rule)
+  const near = group.filter((r) => r !== rule && !found.includes(r)).sort((a, b) => Math.abs(group.indexOf(a) - at) - Math.abs(group.indexOf(b) - at))
+  return [...found, ...near.slice(0, 3 - found.length)]
+}
+
+// ---- Severities ----
+
+const seriousness = ["error", "warning", "information"] as const
+/** The severities of a rule, the most serious first. Some rule sets contain rules that only run in one variant of XRechnung. */
+export const ruleSeverities = (r: Rule) => {
+  const variant = ["CVD", "Extension"].find((v) => r.implementations.every((i) => i.context.includes(`$is${v}`)))?.toLowerCase()
+  const only = (list: ReadonlyArray<string>) => (variant && list.some((key) => key.includes(variant)) ? list.filter((key) => key.includes(variant)) : list)
+  return [...r.severities].sort((a, b) => seriousness.indexOf(a.severity) - seriousness.indexOf(b.severity)).map((s) => ({ severity: s.severity, ruleSets: only(s.ruleSets) }))
+}
+
+const ruleSetNames: ReadonlyArray<readonly [prefix: string, name: Localized]> = [
+  ["en16931", { en: "EN 16931", de: "EN 16931" }],
+  ["xrechnung-cvd", { en: "XRechnung for clean vehicles (CVD)", de: "XRechnung für saubere Fahrzeuge (CVD)" }],
+  ["xrechnung-extension", { en: "XRechnung extension", de: "XRechnung-Extension" }],
+  ["xrechnung", { en: "XRechnung", de: "XRechnung" }],
+  ["zugferd-minimum", { en: "ZUGFeRD MINIMUM", de: "ZUGFeRD MINIMUM" }],
+  ["zugferd-basic-wl", { en: "ZUGFeRD BASIC WL", de: "ZUGFeRD BASIC WL" }],
+  ["zugferd-basic", { en: "ZUGFeRD BASIC", de: "ZUGFeRD BASIC" }],
+  ["zugferd-extended", { en: "ZUGFeRD EXTENDED", de: "ZUGFeRD EXTENDED" }],
+]
+
+/**
+ * The rule sets of a list in words. The syntax and the version are only named if the other lists, for example those
+ * of the other severities, have the same rule set, too.
+ */
+export const ruleSetLabels = (list: ReadonlyArray<string>, lists: ReadonlyArray<ReadonlyArray<string>>, locale: Locale): string[] => {
+  const parse = (key: string) => {
+    const [id, version] = key.split("@") as [string, string]
+    const name = ruleSetNames.find(([prefix]) => id.startsWith(prefix))![1][locale]
+    const syntax = id.endsWith("-cii") ? "CII" : id.endsWith("-ubl-invoice") ? rulesText[locale].syntaxes["ubl-invoice"] : id.endsWith("-ubl-creditnote") ? rulesText[locale].syntaxes["ubl-creditnote"] : ""
+    return [name, syntax ? `${name}, ${syntax}` : name, `${name} ${version}`, `${name} ${version}${syntax ? `, ${syntax}` : ""}`]
+  }
+  const others = lists.filter((l) => !list.every((key) => l.includes(key))).flat().map(parse)
+  return [...new Set(list.map((key) => {
+    const names = parse(key)
+    return names.find((name, level) => !others.some((o) => o[level] === name)) ?? names.at(-1)!
+  }))]
+}
+
+/** The texts that the rule pages and their Markdown versions share. Every page has the same sections in the same order. */
 export const rulesText = {
   en: {
     breadcrumb: "Rules",
@@ -104,15 +201,29 @@ export const rulesText = {
     fix: "How to fix it",
     wrong: "Wrong",
     right: "Right",
-    severity: "Severity",
-    severities: { error: "error", warning: "warning", information: "information" },
+    places: "Where it is in the invoice",
+    formats: "UBL and CII are the two file formats for e-invoices; yours uses one of them.",
+    terms: "Codes such as BT-1 are the numbers of the fields in the standard EN 16931.",
+    wholeInvoice: "The rule is about several parts of the invoice, not about a single field.",
+    creditNote: "In a UBL credit note, the lines are called CreditNoteLine, the quantity CreditedQuantity and the type code CreditNoteTypeCode.",
+    severity: "How serious it is",
+    severities: { error: "Error", warning: "Warning", information: "Note" },
+    consequences: {
+      error: "The invoice is invalid, and the recipient can reject it.",
+      warning: "This does not make the invoice invalid, but you should correct it.",
+      information: "This does not make the invoice invalid. You do not have to change anything.",
+    },
+    appliesTo: "Applies to:",
     reading: "How to read a finding",
     readingUrl: "/docs/report#findings",
+    official: "Official wording",
+    officialOnly: { en: "", de: "The official text is only available in German." },
     related: "Related rules",
-    implementation: "Implementation",
+    implementation: "The exact check",
+    implementationIntro: "For developers: the XPath expressions from the official rule files, as beleglint runs them.",
     syntaxes: { "ubl-invoice": "UBL invoice", "ubl-creditnote": "UBL credit note", cii: "CII" },
     and: " and ",
-    ruleSets: "Rule sets",
+    usedBy: "Used by:",
     context: "Checked on",
     assert: "Must be true",
     report: "Must not be true",
@@ -120,62 +231,77 @@ export const rulesText = {
   de: {
     breadcrumb: "Regeln",
     reference: "Regelübersicht",
-    fix: "So behebst du den Fehler",
+    fix: "So behebst du das Problem",
     wrong: "Falsch",
     right: "Richtig",
-    severity: "Schweregrad",
+    places: "Wo es in der Rechnung steht",
+    formats: "UBL und CII sind die beiden Dateiformate für E-Rechnungen; deine verwendet eines davon.",
+    terms: "Kürzel wie BT-1 sind die Nummern der Felder in der Norm EN 16931.",
+    wholeInvoice: "Die Regel betrifft mehrere Stellen der Rechnung, nicht ein einzelnes Feld.",
+    creditNote: "In einer UBL-Gutschrift heißen die Positionen CreditNoteLine, die Menge CreditedQuantity und der Code für den Rechnungstyp CreditNoteTypeCode.",
+    severity: "Wie schwerwiegend es ist",
     severities: { error: "Fehler", warning: "Warnung", information: "Hinweis" },
+    consequences: {
+      error: "Die Rechnung ist ungültig, und der Empfänger kann sie ablehnen.",
+      warning: "Die Rechnung wird dadurch nicht ungültig, du solltest sie aber korrigieren.",
+      information: "Die Rechnung wird dadurch nicht ungültig. Du musst nichts ändern.",
+    },
+    appliesTo: "Gilt für:",
     reading: "So liest du einen Befund",
     readingUrl: "/docs/report#befunde",
+    official: "Offizieller Wortlaut",
+    officialOnly: { en: "Den offiziellen Text gibt es nur auf Englisch.", de: "" },
     related: "Verwandte Regeln",
-    implementation: "Umsetzung",
+    implementation: "Die genaue Prüfung",
+    implementationIntro: "Für Entwickler: die XPath-Ausdrücke aus den offiziellen Regeldateien, so wie beleglint sie ausführt.",
     syntaxes: { "ubl-invoice": "UBL-Rechnung", "ubl-creditnote": "UBL-Gutschrift", cii: "CII" },
     and: " und ",
-    ruleSets: "Regelsätze",
+    usedBy: "Verwendet von:",
     context: "Geprüft an",
     assert: "Muss wahr sein",
     report: "Darf nicht wahr sein",
   },
 }
 
+/** Says that the official text exists only in the other language. */
+export const officialNote = (r: Rule, locale: Locale) => (r.messages.some((m) => messageLocale(m) === locale) ? "" : rulesText[locale].officialOnly[messageLocale(r.messages[0]!)])
+/** Whether the versions of a rule set check differently, so that it is worth saying which one an expression belongs to. */
+export const needsRuleSets = (r: Rule, i: Rule["implementations"][number]) => r.implementations.some((x) => x !== i && x.syntaxes.some((y) => i.syntaxes.includes(y)))
+
 export const implementationTitle = (i: Rule["implementations"][number], locale: Locale) =>
   i.syntaxes.map((s) => rulesText[locale].syntaxes[s]).join(rulesText[locale].and)
-
-/**
- * Rule sets for display: the ID alone if all its versions agree, else ID and version. `groups` are
- * the lists that could disagree, e.g. one per severity.
- */
-export const shortRuleSets = (list: ReadonlyArray<string>, groups: ReadonlyArray<ReadonlyArray<string>>) => {
-  const id = (key: string) => key.split("@")[0]!
-  const differs = (key: string) => groups.filter((g) => g.some((k) => id(k) === id(key))).length > 1
-  return [...new Set(list.map((key) => (differs(key) ? key : id(key))))]
-}
-
-/** Removes the indentation all lines share. */
-export const dedent = (text: string) => {
-  const lines = text.split("\n")
-  const n = Math.min(...lines.map((l) => l.length - l.trimStart().length))
-  return lines.map((l) => l.slice(n)).join("\n")
-}
 
 /** A rule as Markdown, for agents: everything the HTML page shows. */
 export const ruleMarkdown = (rule: Rule, locale: Locale) => {
   const t = rulesText[locale]
-  const fix = ruleFixes[rule.id]
-  const related = relatedRules(rule)
+  const { why, fix } = helpFor(rule)
+  const example = exampleFor(rule)
+  const places = rulePlaces(rule, locale)
+  const note = officialNote(rule, locale)
   const code = (lang: string, text: string) => `\`\`\`${lang}\n${text}\n\`\`\``
   return [
     `# ${ruleTitle(rule, locale)}`,
-    ...rule.messages,
-    ...(fix ? [`## ${t.fix}`, fix.why[locale], `${t.wrong}:`, code("xml", dedent(fix.wrong)), `${t.right}:`, code("xml", dedent(fix.right))] : []),
+    why[locale],
+    `## ${t.fix}`,
+    fix[locale],
+    ...(example ? [`${t.wrong}:`, code("xml", example.wrong), `${t.right}:`, code("xml", example.right)] : []),
     `## ${t.severity}`,
-    rule.severities.map((s) => `- ${t.severities[s.severity]}: ${shortRuleSets(s.ruleSets, rule.severities.map((x) => x.ruleSets)).join(", ")}`).join("\n"),
+    ruleSeverities(rule).map((s) => `- **${t.severities[s.severity]}:** ${t.consequences[s.severity]} ${t.appliesTo} ${ruleSetLabels(s.ruleSets, ruleSeverities(rule).map((x) => x.ruleSets), locale).join("; ")}`).join("\n"),
     `[${t.reading}](${localize(locale, t.readingUrl.replace("#", ".md#"))})`,
-    ...(related.length ? [`## ${t.related}`, related.map((r) => `- [${ruleTitle(r, locale)}](${localize(locale, `/rules/${r.id}`)}.md)`).join("\n")] : []),
+    `## ${t.places}`,
+    ...(placesIntro(places, locale) ? [placesIntro(places, locale)] : []),
+    places.length ? places.map((p) => [...(p.name ? [`- ${p.name}`] : []), ...p.paths.map(({ syntax, path }) => `${p.name ? "  " : ""}- ${syntax}: \`${path}\``)].join("\n")).join("\n") : t.wholeInvoice,
+    ...(differsInCreditNote(rule, places) ? [t.creditNote] : []),
+    `## ${t.official}`,
+    ...rule.messages.map((m) => `> ${m}`),
+    ...(note ? [note] : []),
+    `## ${t.related}`,
+    relatedRules(rule).map((r) => `- [${ruleTitle(r, locale)}](${localize(locale, `/rules/${r.id}`)}.md)`).join("\n"),
     `## ${t.implementation}`,
+    t.implementationIntro,
     ...rule.implementations.flatMap((i) => [
       `### ${implementationTitle(i, locale)}`,
-      `${t.ruleSets}: ${shortRuleSets(i.ruleSets, rule.implementations.map((x) => x.ruleSets)).join(", ")}`,
+      ...(needsRuleSets(rule, i) ? [`${t.usedBy} ${ruleSetLabels(i.ruleSets, rule.implementations.map((x) => x.ruleSets), locale).join("; ")}`] : []),
       `${t.context}:`,
       code("xpath", i.context),
       `${t[i.kind]}:`,

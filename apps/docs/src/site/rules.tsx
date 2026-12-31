@@ -10,7 +10,7 @@ const synced = syncedAt.slice(0, 10)
 
 const text = {
   en: {
-    metaDescription: "Every EN 16931, XRechnung and ZUGFeRD business rule beleglint checks, with its message, severity and test.",
+    metaDescription: "Every EN 16931, XRechnung and ZUGFeRD business rule beleglint checks: what it means, how to fix the invoice, and the exact test.",
     description: `The ${businessRules.length} business rules, taken from the official rule files (last sync ${synced}). Got a rule ID from a report? Search for it.`,
     syntax: (
       <>
@@ -20,7 +20,7 @@ const text = {
     ),
   },
   de: {
-    metaDescription: "Alle Geschäftsregeln aus EN 16931, XRechnung und ZUGFeRD, die beleglint prüft, mit Meldung, Schweregrad und Prüfausdruck.",
+    metaDescription: "Alle Geschäftsregeln aus EN 16931, XRechnung und ZUGFeRD, die beleglint prüft: was sie bedeuten, wie du den Fehler behebst und wie genau geprüft wird.",
     description: `Die ${businessRules.length} Geschäftsregeln aus den offiziellen Regeldateien (Stand ${synced}). Du hast eine Regel-ID aus einem Prüfbericht? Such danach.`,
     syntax: (
       <>
@@ -60,7 +60,7 @@ export function RulesPage({ locale }: { locale: Locale }) {
                       {r.id}
                     </Link>
                   </dt>
-                  <dd className="line-clamp-2 text-sm text-fd-muted-foreground">{ruleSummary(r, locale)}</dd>
+                  <dd className="text-sm text-fd-muted-foreground">{ruleSummary(r, locale)}</dd>
                 </div>
               ))}
             </dl>

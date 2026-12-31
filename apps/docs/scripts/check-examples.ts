@@ -1,4 +1,4 @@
-// Checks what the site shows against the validator itself: the demo invoices and every rule fix.
+// Checks what the site shows against the validator itself: the demo invoices and the example of every rule.
 // Also checks that the German version is complete.
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
@@ -6,9 +6,9 @@ import { once } from "node:events"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createValidator } from "beleglint"
-import { ruleFixes } from "../src/lib/rule-fixes.ts"
 import { ruleTitles } from "../src/lib/rule-titles.ts"
 import { ruleTitles as germanTitles } from "../src/lib/rule-titles.de.ts"
+import { buildExample, examples } from "./rule-examples.ts"
 
 const sample = (name: string) => readFileSync(join(import.meta.dirname, "../public/samples", name), "utf8")
 const validator = createValidator()
@@ -25,12 +25,24 @@ const broken = await ids(sample("broken.xml"))
 assert.ok(broken.report.complete && !broken.report.valid)
 console.log("broken.xml:", broken.ids.join(", "))
 
-for (const [id, { wrong, right }] of Object.entries(ruleFixes)) {
-  assert.equal(valid.split(right).length, 2, `${id}: "right" must occur exactly once in valid.xml`)
-  const found = await ids(valid.replace(right, () => wrong))
-  assert.ok(found.ids.includes(id), `${id} is not reported, but: ${found.ids.join(", ")}`)
-  console.log(`${id}: ok (${found.ids.join(", ")})`)
+// Every mistake is reported by its rule, in an invoice that is fine without it. Some rules only run in another rule set
+// than the one that fits the invoice, and some look at things that the schema has already refused.
+const results = new Map<string, ReturnType<typeof validator.validate>>()
+const validate = (xml: string, ruleSet: string | undefined) => {
+  const key = `${ruleSet} ${xml}`
+  const result = results.get(key) ?? validator.validate(xml, { schematronAfterXsdErrors: true, ...(ruleSet ? { ruleSet } : {}) })
+  results.set(key, result)
+  return result
 }
+for (const [id, example] of Object.entries(examples)) {
+  const { invoice, mistake, right, wrong } = buildExample(example)
+  assert.ok(right && wrong && right !== wrong, `the example of ${id} shows nothing`)
+  const before = (await validate(invoice, example.ruleSet)).findings
+  assert.deepEqual(before.filter((f) => f.severity !== "information" || f.ruleId === id).map((f) => f.ruleId), [], `the invoice of ${id} has findings without the mistake`)
+  const found = (await validate(mistake, example.ruleSet)).findings.map((f) => f.ruleId)
+  assert.ok(found.includes(id), `${id} is not reported, but: ${found.join(", ")}`)
+}
+console.log(`${Object.keys(examples).length} rule examples: ok`)
 
 // The example of the guide on creating invoices prints what its comment says.
 const docs = join(import.meta.dirname, "../content/docs")
