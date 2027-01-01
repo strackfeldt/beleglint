@@ -60,11 +60,12 @@ Bei einem PDF [jenseits der Grenzen](/de/docs/errors#große-pdfs) gibt `extractI
 
 ## Was nicht exportiert wird
 
-Bis Version 0.8 enthielt dieser Einstiegspunkt auch Teile der Engine, etwa `compileSchematron`, `runSchematron`, `selectRuleSet` und `parseInput`. Sie ändern sich mit der Engine und werden nicht mehr exportiert. Verwende stattdessen:
+Bis Version 0.9 enthielt dieser Einstiegspunkt auch Teile der Engine, etwa `compileSchematron`, `runSchematron`, `selectRuleSet` und `parseInput`. Sie ändern sich mit der Engine und werden nicht mehr exportiert. Verwende stattdessen:
 
 | Bisher | Jetzt |
 | --- | --- |
 | `compileSchematron`, `runSchematron`, `compileRuleSet`, `runRuleSet`, `filesOf` | [`customRuleSet`](/de/docs/custom-rules) aus `beleglint` für eigene Regeln, und `validate` |
+| `SchematronCompileError` | `RuleSetCompileError`, mit dem `validate` fehlschlägt, wenn sich ein Regelsatz nicht kompilieren lässt |
 | `selectRuleSet`, `inspect`, `pickVersion`, `ruleSetKey` | `ruleSet` und `document` im [Prüfbericht](/de/docs/report) und `ruleSets` des Service |
 | `parseInput`, `parseInputAsync`, `decodeXml` | [`readInvoice`](/de/docs/read), oder `extractInvoiceFromPdf` und eine XML-Bibliothek |
 | `Model` | Die Typen selbst, etwa `Report` und `RuleSet`. Statt `Flag`, `Source` und `Step` schreibst du `Finding["declared"]`, `Manifest["sources"][number]` und `RuleSet["steps"][number]`. Ein Manifest prüft `RuleFiles` selbst |

@@ -60,11 +60,12 @@ For a PDF [beyond the limits](/docs/errors#large-pdfs), `extractInvoiceFromPdf` 
 
 ## What is not exported
 
-Until version 0.8, this entry also had parts of the engine, such as `compileSchematron`, `runSchematron`, `selectRuleSet` and `parseInput`. They change with the engine and are no longer exported. Use these instead:
+Until version 0.9, this entry also had parts of the engine, such as `compileSchematron`, `runSchematron`, `selectRuleSet` and `parseInput`. They change with the engine and are no longer exported. Use these instead:
 
 | Before | Now |
 | --- | --- |
 | `compileSchematron`, `runSchematron`, `compileRuleSet`, `runRuleSet`, `filesOf` | [`customRuleSet`](/docs/custom-rules) from `beleglint` for rules of your own, and `validate` |
+| `SchematronCompileError` | `RuleSetCompileError`, with which `validate` fails if it cannot compile a rule set |
 | `selectRuleSet`, `inspect`, `pickVersion`, `ruleSetKey` | `ruleSet` and `document` in the [report](/docs/report), and `ruleSets` of the service |
 | `parseInput`, `parseInputAsync`, `decodeXml` | [`readInvoice`](/docs/read), or `extractInvoiceFromPdf` and an XML library |
 | `Model` | The types themselves, such as `Report` and `RuleSet`. For `Flag`, `Source` and `Step`, write `Finding["declared"]`, `Manifest["sources"][number]` and `RuleSet["steps"][number]`. `RuleFiles` checks a manifest itself |
