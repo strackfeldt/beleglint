@@ -3,7 +3,7 @@
 // For the recipient of an invoice with mistakes: checks the file and writes the email that asks the sender for a
 // correction. It never changes the invoice, because only its issuer may do that.
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react"
-import type { Report } from "beleglint"
+import type { Report, ValidateOptions } from "beleglint"
 import type { ReadResult } from "beleglint/read"
 import { Findings, useTitles, Verdict } from "@/components/checker/report"
 import { startValidator } from "@/components/checker/start-validator"
@@ -96,14 +96,14 @@ export function RequestCorrection({ locale }: { locale: Locale }) {
   }, [])
 
   const open = useCallback(
-    async (file: File) => {
+    async (file: File, rules?: ValidateOptions) => {
       run.current?.abort()
       const { signal } = (run.current = new AbortController())
       setState({ phase: "busy" })
       const opened = await readFile(file, signal)
       if (!opened || signal.aborted) return
       if (!opened.ok) return setState({ phase: "failed", message: viewerText[locale].errors(opened.error) })
-      const r = await validator.current!.check(opened.bytes, signal)
+      const r = await validator.current!.check(opened.bytes, signal, rules)
       if (!r || signal.aborted) return
       if (r === "stalled") return setState({ phase: "failed", message: viewerText[locale].checkStalled })
       if (r.ok && "report" in r) return setState({ phase: "checked", name: file.name, read: opened.result, report: r.report })
@@ -112,8 +112,9 @@ export function RequestCorrection({ locale }: { locale: Locale }) {
     [locale],
   )
   useEffect(() => {
-    const [file] = takeOver("correction") ?? []
-    if (file instanceof File) void open(file)
+    const found = takeOver("correction")
+    const file = found?.files[0]
+    if (file instanceof File) void open(file, found?.rules)
     return () => run.current?.abort()
   }, [open])
 
@@ -174,12 +175,13 @@ function MailDraft({ checked: { name, read, report }, locale }: { checked: Check
   const t = text[locale]
   const [language, setLanguage] = useState(locale)
   const titles = useTitles(language, {})
-  /** What was changed by hand. Another language starts again. */
-  const [changed, setChanged] = useState<Partial<Mail>>({})
+  /** What was changed by hand. Each language has a text of its own; the recipient stays the same. */
+  const [changed, setChanged] = useState<Partial<Record<Locale, Partial<Mail>>>>({})
+  const [to, setTo] = useState<string>()
   const [copied, setCopied] = useState<"yes" | "failed">()
-  const mail: Mail = { ...correctionMail(read, report, titles, language), ...changed }
+  const mail: Mail = { ...correctionMail(read, report, titles, language), ...changed[language], ...(to === undefined ? {} : { to }) }
   const { href, hasBody } = mailLink(mail)
-  const change = (part: Partial<Mail>) => (setChanged({ ...changed, ...part }), setCopied(undefined))
+  const change = (part: Partial<Mail>) => (setChanged({ ...changed, [language]: { ...changed[language], ...part } }), setCopied(undefined))
   const today = new Date().toLocaleDateString("sv-SE") // YYYY-MM-DD, in local time
 
   return (
@@ -196,14 +198,14 @@ function MailDraft({ checked: { name, read, report }, locale }: { checked: Check
       <div className="mt-6 grid max-w-3xl gap-4 text-sm font-medium">
         <label>
           {t.language}
-          <select className={`${field} max-w-48`} value={language} onChange={(e) => (setLanguage(e.target.value as Locale), setChanged({}), setCopied(undefined))}>
+          <select className={`${field} max-w-48`} value={language} onChange={(e) => (setLanguage(e.target.value as Locale), setCopied(undefined))}>
             <option value="de">Deutsch</option>
             <option value="en">English</option>
           </select>
         </label>
         <label>
           {t.to}
-          <input type="email" className={field} value={mail.to} placeholder={t.noAddress} onChange={(e) => change({ to: e.target.value })} />
+          <input type="email" className={field} value={mail.to} placeholder={t.noAddress} onChange={(e) => setTo(e.target.value)} />
         </label>
         <label>
           {t.subject}

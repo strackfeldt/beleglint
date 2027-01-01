@@ -70,6 +70,15 @@ for (const locale of ["en", "de"] as const) {
   assert.equal(body.match(/cvc-complex-type\.2\.4\.a$/gm)?.length, 2)
 }
 
+// With self-billing the buyer wrote the invoice. Names are cut between characters.
+{
+  const [read, report] = await open(valid)
+  const party = (email: string) => ({ contact: { email } })
+  const to = (typeCode: string) => correctionMail({ ...read, invoice: { ...read.invoice, typeCode, seller: party("seller@example.org"), buyer: party("buyer@example.org") } }, report, en, "en").to
+  assert.deepEqual(["380", "381", "389", "261"].map(to), ["seller@example.org", "seller@example.org", "buyer@example.org", "buyer@example.org"])
+  assert.doesNotThrow(() => mailLink(correctionMail({ ...read, invoice: { ...read.invoice, number: `${"a".repeat(99)}😀😀` } }, report, en, "en")))
+}
+
 // A file with very many mistakes.
 {
   const [read, report] = await open(valid)

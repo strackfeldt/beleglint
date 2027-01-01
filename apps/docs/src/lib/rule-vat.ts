@@ -33,7 +33,7 @@ const labels: ReadonlyArray<readonly [VatRelevance, RegExp]> = [
   ["required", /^BR-CL-(17|18)$/],
   ["check", /^BR-CL-(01|03|04|05|06|14|22|23)$/],
   ["other", /^BR-CL-\d\d$/],
-  ["required", /^BR-(FXEXT-)?CO-(04|09|13|14|17|18)$/],
+  ["required", /^BR-(FXEXT-)?CO-(04|13|14|17|18)$/],
   ["required", /^BR-FXEXT-CO-32$/],
   ["other", /^BR-CO-(05|06|07|08|25)$/],
   ["check", /^BR-(FXEXT-)?CO-\d\d$/],

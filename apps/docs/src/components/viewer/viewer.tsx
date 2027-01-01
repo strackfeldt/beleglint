@@ -83,7 +83,7 @@ export function Viewer({ locale }: { locale: Locale }) {
   }
 
   useEffect(() => {
-    const [file] = takeOver("viewer") ?? []
+    const [file] = takeOver("viewer")?.files ?? []
     if (file instanceof File) open(file)
     return () => run.current?.abort()
   }, [open])

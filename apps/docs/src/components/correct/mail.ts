@@ -62,10 +62,17 @@ const text: Localized<typeof en> = {
 /** Text from a stranger's file as part of a line. */
 const inline = (value: string | undefined, max = 100) => {
   const line = withoutInvisible(value ?? "").replace(/\s+/g, " ").trim()
-  return line.length > max ? `${line.slice(0, max)}…` : line
+  // By characters: half an emoji cannot be part of a link.
+  const characters = [...line]
+  return characters.length > max ? `${characters.slice(0, max).join("")}…` : line
 }
 /** A plain address, so that the link cannot get other recipients or fields. */
 const address = (value: string | undefined) => (value && value.length <= 254 && /^[\w.+-]+@[a-z\d-]+(\.[a-z\d-]+)+$/i.test(value.trim()) ? value.trim() : undefined)
+
+/** Self-billed invoices, credit notes and debit notes. */
+const SELF_BILLED = new Set(["261", "389", "471", "473", "500", "501", "502", "527"])
+/** Whoever wrote the invoice: usually the seller, with self-billing the buyer. */
+const issuerOf = ({ invoice }: ReadResult) => (SELF_BILLED.has(invoice.typeCode ?? "") ? invoice.buyer : invoice.seller)
 
 /** "Rechnung 2027-14 vom 4. Januar 2027", as far as the file says so. */
 const nameOf = ({ invoice }: ReadResult, locale: Locale) => {
@@ -82,7 +89,7 @@ const mistakes = (report: Report) => [...new Map(report.findings.filter((f) => f
 
 export const correctionMail = (read: ReadResult, report: Report, titles: Titles, locale: Locale): Mail => {
   const t = text[locale]
-  const { seller } = read.invoice
+  const issuer = issuerOf(read)
   const entry = (f: Finding) => {
     const url = ruleUrl(f, locale)
     const title = titleOf(f, titles, locale)
@@ -99,9 +106,9 @@ export const correctionMail = (read: ReadResult, report: Report, titles: Titles,
     return list.length ? [`${k === "rest" && list.length === listed.length ? t.only : t[k]}\n${list.map(entry).join("\n")}`] : []
   })
   const more = ordered.length - listed.length
-  const electronic = seller?.electronicAddress
+  const electronic = issuer?.electronicAddress
   return {
-    to: address(seller?.contact?.email) ?? (electronic?.scheme === "EM" ? address(electronic.value) : undefined) ?? "",
+    to: address(issuer?.contact?.email) ?? (electronic?.scheme === "EM" ? address(electronic.value) : undefined) ?? "",
     subject: t.subject(nameOf(read, locale)),
     body: [t.start(nameOf(read, locale)), ...(groups.length ? groups : [t.nothing]), ...(more > 0 ? [t.more(more)] : []), t.end].join("\n\n"),
   }

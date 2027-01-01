@@ -190,7 +190,7 @@ export const paths: Record<PathId, Path> = {
   },
   adviser: {
     title: { en: "A case for a tax adviser", de: "Ein Fall für die Steuerberatung" },
-    why: { en: "Whoever shows too much VAT on an invoice owes it all the same. How to get it back depends on the case, for example on whether the customer has paid.", de: "Wer zu viel Umsatzsteuer ausweist, schuldet sie trotzdem. Wie man sie zurückbekommt, hängt vom Einzelfall ab, zum Beispiel davon, ob der Kunde schon bezahlt hat." },
+    why: { en: "Whoever shows too much VAT on an invoice to another business owes it all the same. With private customers this can be different. How to get it back depends on the case, for example on whether the customer has paid.", de: "Wer in einer Rechnung an ein anderes Unternehmen zu viel Umsatzsteuer ausweist, schuldet sie trotzdem. Bei Privatkunden kann das anders sein. Wie man sie zurückbekommt, hängt vom Einzelfall ab, zum Beispiel davon, ob der Kunde schon bezahlt hat." },
     steps: {
       en: ["A tax adviser needs the invoice, the payment and the VAT return.", "An important question is whether the customer has to be repaid before the VAT can be corrected."],
       de: ["Die Steuerberatung braucht die Rechnung, die Zahlung und die Umsatzsteuer-Voranmeldung.", "Eine wichtige Frage ist, ob der Kunde erst Geld zurückbekommen muss, bevor die Steuer berichtigt werden kann."],

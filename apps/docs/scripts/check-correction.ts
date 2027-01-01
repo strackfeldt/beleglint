@@ -21,7 +21,7 @@ for (const [id, expected] of [
   ["BR-DE-15", "other"], // the buyer reference (BT-10) is the ministry's own example
   ["BR-S-09", "required"], ["BR-CO-17", "required"], // the VAT does not match the rate
   ["BR-02", "required"], ["BR-DE-TMP-32", "required"], ["BR-DE-16", "required"], ["BR-IC-02", "required"],
-  ["BR-AE-02", "check"], ["BR-G-02", "check"], ["BR-DE-19", "other"], ["BR-DEC-14", "check"],
+  ["BR-AE-02", "check"], ["BR-G-02", "check"], ["BR-DE-19", "other"], ["BR-DEC-14", "check"], ["BR-CO-09", "check"], // the number can be right without its country
 ] as const) assert.equal(vatRelevance(id), expected, id)
 const counts = Object.entries(Object.groupBy(business, (id) => vatRelevance(id)!)).map(([label, ids]) => `${ids.length} ${label}`)
 console.log(`${business.length} rules labelled: ${counts.join(", ")}`)

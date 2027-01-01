@@ -129,10 +129,28 @@ try {
     assert.match(decodeURIComponent(await link.getAttribute("href")), /https:\/\/beleglint\.com\/(de\/)?rules\/BR-DE-15/)
     await body.fill("My own words")
     assert.match(await link.getAttribute("href"), /body=My%20own%20words$/)
+    // Another language has its own text. What was written stays, and so does the recipient.
+    const language = page.locator("section select")
+    const first = await language.inputValue()
+    await page.locator("section input[type=email]").fill("someone@example.org")
+    await language.selectOption(first === "de" ? "en" : "de")
+    assert.notEqual(await body.inputValue(), "My own words")
+    assert.equal(await page.locator("section input[type=email]").inputValue(), "someone@example.org")
+    await language.selectOption(first)
+    assert.equal(await body.inputValue(), "My own words")
     const [report] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /report|Prüfbericht/ }).click()])
     assert.match(readFileSync(await report.path(), "utf8"), /BR-DE-15/)
     assert.deepEqual(requests.filter((r) => !r.includes("/_vercel/")), [], "something was sent")
     console.log(`ok ${path}: a correction can be requested`)
+
+    // Rules chosen by hand go along: without them, this file could not be checked at all.
+    await page.goto(url + path, { waitUntil: "networkidle" })
+    await page.locator("#checker input[type=file]:not([webkitdirectory])").first().setInputFiles(file("unknown.xml", unknown.replace(/<cbc:BuyerReference>[^<]*<\/cbc:BuyerReference>/, "")))
+    await page.waitForFunction(() => document.querySelector("#checker details.how")?.open)
+    await page.locator("#checker details.how select").selectOption("xrechnung-ubl-invoice")
+    await page.locator("#checker .toolbar").getByRole("link", { name: words.request }).click()
+    await page.waitForFunction(() => /BR-DE-15/.test(document.querySelector("textarea")?.value ?? ""), undefined, { timeout: 20_000 })
+    console.log(`ok ${path}: the chosen rules are used for the request`)
     await page.close()
   }
 } finally {
