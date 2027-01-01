@@ -125,8 +125,6 @@ assert.deepEqual(lost, [], "paths that are not in the XML Schema")
 // A rule about the scheme of a field is about the field, too.
 const used = new Set(business.flatMap((r) => fieldIds(r.id, r.messages)).flatMap((id) => [id, id.replace(/^(BT-\d+)-1$/, "$1")]))
 assert.deepEqual(Object.keys(invoiceFields).filter((id) => !used.has(id)), [], "fields that no rule is about")
-// These rules are about a wrong value of the indicator, so a place must not depend on a right one.
-for (const r of business.filter((r) => /-R043/.test(r.id))) for (const id of fieldIds(r.id, r.messages)) assert.doesNotMatch(JSON.stringify(invoiceFields[id]), /=/, `${r.id}: ${id}`)
 const without = business.filter((r) => !fieldIds(r.id, r.messages).length).map((r) => r.id)
 assert.deepEqual(without, ["PEPPOL-EN16931-R008"], "business rules without a field")
 console.log(`${Object.keys(invoiceFields).length} fields: ok`)

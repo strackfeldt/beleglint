@@ -471,7 +471,10 @@ export const examples: Record<string, Example> = {
   "BR-DE-19": ex(text(`${means}/cac:PayeeFinancialAccount/cbc:ID`, "DE02120300000000202052")),
   "BR-DE-20": inInvoice(directDebit, text(`${means}/cac:PaymentMandate/cac:PayerFinancialAccount/cbc:ID`, "DE75512108001245126190")),
   "BR-DE-21": withRules("xrechnung-ubl-invoice", ex(text("cbc:CustomizationID", "urn:cen.eu:en16931:2017"))),
-  "BR-DE-22": ex(attribute(`${attachment}/cbc:EmbeddedDocumentBinaryObject`, "filename", "stunden.csv")),
+  "BR-DE-22": comparing(
+    inInvoice(variant(...[2, 3].map((n) => swap(`cac:AdditionalDocumentReference[${n}]/cac:Attachment`, `<cac:Attachment>\n  <cbc:EmbeddedDocumentBinaryObject filename="stundenzettel-${n - 1}.pdf" mimeCode="application/pdf">JVBERi0xLjQK</cbc:EmbeddedDocumentBinaryObject>\n</cac:Attachment>`))), attribute(`${attachment}/cbc:EmbeddedDocumentBinaryObject`, "filename", "stundenzettel-1.pdf")),
+    "cac:AdditionalDocumentReference[2]/cac:Attachment",
+  ),
   "BR-DE-23-a": ex(remove(`${means}/cac:PayeeFinancialAccount`)),
   "BR-DE-23-b": ex(insertAfter(`${means}/cac:PayeeFinancialAccount`, mandate)),
   "BR-DE-24-a": inInvoice(cardPayment, remove(`${means}/cac:CardAccount`)),
@@ -593,7 +596,7 @@ export const examples: Record<string, Example> = {
   // In UBL the two fields are far apart; here one excerpt shows both.
   "BR-CO-03": inInvoice(apply(xrechnung(XRECHNUNG), [insertAfter(`${settlement}/ram:ApplicableTradeTax/ram:CategoryCode`, '<ram:TaxPointDate>\n  <udt:DateString format="102">20261201</udt:DateString>\n</ram:TaxPointDate>')]), insertAfter(`${settlement}/ram:ApplicableTradeTax/ram:TaxPointDate`, "<ram:DueDateTypeCode>29</ram:DueDateTypeCode>")),
   "BR-DEX-15": inInvoice(xrechnung(EXTENSION), insertAfter(`${item}/${document}/ram:LineID`, "<ram:ParentLineID>2</ram:ParentLineID>")),
-  "BR-TMP-3": inInvoice(xrechnung(XRECHNUNG), text(`${item}/${prices}/ram:GrossPriceProductTradePrice/ram:BasisQuantity`, "10")),
+  "BR-TMP-3": comparing(inInvoice(xrechnung(XRECHNUNG), text(`${item}/${prices}/ram:GrossPriceProductTradePrice/ram:BasisQuantity`, "10")), `${item}/${prices}/ram:NetPriceProductTradePrice/ram:BasisQuantity`),
   "BR-TMP-4": inInvoice(xrechnung(XRECHNUNG), insertAfter(`${supporting}/ram:Name`, "<ram:Name>Anlage 1</ram:Name>")),
   "BR-TMP-5": inInvoice(xrechnung(XRECHNUNG), insertAfter(`${supporting}/ram:AttachmentBinaryObject`, '<ram:AttachmentBinaryObject mimeCode="application/pdf" filename="anlage.pdf">JVBERi0xLjQK</ram:AttachmentBinaryObject>')),
   "BR-TMP-7": inInvoice(xrechnung(XRECHNUNG), text(`${settlement}/ram:SpecifiedTradePaymentTerms/ram:DueDateDateTime/udt:DateTimeString`, "2026-12-31")),
