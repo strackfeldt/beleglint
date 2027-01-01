@@ -3,6 +3,8 @@ import type { Metadata } from "next"
 import { DocsBody, DocsDescription, DocsPage, DocsTitle, MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page"
 import { alternates, localize, type Locale } from "@/lib/i18n"
 import { businessRules, ruleGroups, rules, rulesText, ruleSummary, syncedAt } from "@/lib/rules"
+import { schemaErrorSummary, schemaText } from "@/lib/schema-error-page"
+import { schemaErrors } from "@/lib/schema-errors"
 import { zugferdNotice } from "@/lib/shared"
 
 const syntaxRules = rules.length - businessRules.length
@@ -37,11 +39,28 @@ export const rulesMetadata = (locale: Locale): Metadata => ({
   alternates: alternates(locale, "/rules"),
 })
 
+function RuleList({ locale, entries }: { locale: Locale; entries: ReadonlyArray<readonly [id: string, summary: string]> }) {
+  return (
+    <dl className="not-prose">
+      {entries.map(([id, summary]) => (
+        <div key={id} className="grid gap-x-6 border-b py-2.5 sm:grid-cols-[13rem_1fr]">
+          <dt>
+            <Link href={localize(locale, `/rules/${id}`)} prefetch={false} className="font-medium text-fd-primary underline underline-offset-4 wrap-anywhere">
+              {id}
+            </Link>
+          </dt>
+          <dd className="text-sm text-fd-muted-foreground">{summary}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 export function RulesPage({ locale }: { locale: Locale }) {
   const t = text[locale]
   const groups = ruleGroups(businessRules, locale)
   return (
-    <DocsPage toc={groups.map((g) => ({ title: g.title, url: `#${g.id}`, depth: 2 }))}>
+    <DocsPage toc={[{ id: "xml-schema", title: schemaText[locale].group }, ...groups].map((g) => ({ title: g.title, url: `#${g.id}`, depth: 2 }))}>
       <DocsTitle>{rulesText[locale].reference}</DocsTitle>
       <DocsDescription className="mb-0">{t.description}</DocsDescription>
       <div className="flex flex-row items-center gap-2 border-b pb-6">
@@ -49,21 +68,15 @@ export function RulesPage({ locale }: { locale: Locale }) {
       </div>
       <DocsBody>
         <p>{t.syntax}</p>
+        <section>
+          <h2 id="xml-schema">{schemaText[locale].group}</h2>
+          <p>{schemaText[locale].intro}</p>
+          <RuleList locale={locale} entries={schemaErrors.map((e) => [e.id, schemaErrorSummary(e, locale)])} />
+        </section>
         {groups.map((g) => (
           <section key={g.id}>
             <h2 id={g.id}>{g.title}</h2>
-            <dl className="not-prose">
-              {g.rules.map((r) => (
-                <div key={r.id} className="grid gap-x-6 border-b py-2.5 sm:grid-cols-[11rem_1fr]">
-                  <dt>
-                    <Link href={localize(locale, `/rules/${r.id}`)} prefetch={false} className="font-medium text-fd-primary underline underline-offset-4">
-                      {r.id}
-                    </Link>
-                  </dt>
-                  <dd className="text-sm text-fd-muted-foreground">{ruleSummary(r, locale)}</dd>
-                </div>
-              ))}
-            </dl>
+            <RuleList locale={locale} entries={g.rules.map((r) => [r.id, ruleSummary(r, locale)])} />
           </section>
         ))}
         <p className="text-sm text-fd-muted-foreground">{zugferdNotice[locale]}</p>

@@ -626,6 +626,41 @@ export const examples: Record<string, Example> = {
   "PEPPOL-EN16931-R130": comparing(ex(attribute(`${line}/cac:Price/cbc:BaseQuantity`, "unitCode", "DAY")), `${line}/cbc:InvoicedQuantity`),
 }
 
+const inUbl = (...edits: Edit[]): Example => withRules("xrechnung-ubl-invoice", ex(...edits))
+const inXrechnungCii = (...edits: Edit[]): Example => withRules("xrechnung-cii", inInvoice(xrechnung(XRECHNUNG), ...edits))
+/** Examples of the XML Schema errors, in the order of their causes in src/lib/schema-errors.ts. */
+export const schemaExamples: Record<string, ReadonlyArray<Example>> = {
+  "cvc-complex-type.2.4.a": [
+    inXrechnungCii(remove("rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery")),
+    inUbl(swap("cbc:DueDate", "<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>"), swap("cbc:InvoiceTypeCode[2]", "<cbc:DueDate>2026-12-31</cbc:DueDate>")),
+    inUbl(insertAfter("cbc:BuyerReference", "<cbc:BuyerReference>PO-4711</cbc:BuyerReference>")),
+    inUbl(swap("cbc:BuyerReference", "<cbc:LeitwegID>04011000-12345-34</cbc:LeitwegID>")),
+  ],
+  "cvc-complex-type.2.4.b": [
+    inXrechnungCii(swap("rsm:ExchangedDocument/ram:IssueDateTime", "<ram:IssueDateTime>\n</ram:IssueDateTime>")),
+    inUbl(remove(`${seller}/cac:PartyTaxScheme/cac:TaxScheme`)),
+  ],
+  "cvc-datatype-valid.1.2.1": [
+    inUbl(text("cac:LegalMonetaryTotal/cbc:PayableAmount", "1.000,00")),
+    inUbl(text("cbc:IssueDate", "01.12.2026")),
+    inUbl(text("cbc:DueDate", "")),
+    inXrechnungCii(text(`${settlement}/ram:SpecifiedTradeAllowanceCharge/ram:ChargeIndicator/udt:Indicator`, "nein")),
+  ],
+  "cvc-complex-type.4": [inUbl(attribute("cac:LegalMonetaryTotal/cbc:PayableAmount", "currencyID")), inUbl(attribute(`${attachment}/cbc:EmbeddedDocumentBinaryObject`, "mimeCode"))],
+  "cvc-complex-type.3.2.2": [inUbl(attribute("cbc:IssueDate", "format", "102")), inXrechnungCii(attribute(`${settlement}/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:TaxTotalAmount`, "currencyID"), attribute(`${settlement}/ram:SpecifiedTradeSettlementHeaderMonetarySummation/ram:TaxTotalAmount`, "currencyId", "EUR"))],
+  "cvc-complex-type.2.3": [
+    inXrechnungCii(swap("rsm:ExchangedDocument/ram:IssueDateTime", "<ram:IssueDateTime>20261201</ram:IssueDateTime>")),
+    inUbl(swap(`${seller}/cac:PartyTaxScheme/cac:TaxScheme`, "<cac:TaxScheme>VAT</cac:TaxScheme>")),
+  ],
+  // The first line of the invoice, which has no path.
+  "cvc-elt.1.a": [
+    inUbl((lines) => {
+      const at = lines.findIndex((l) => l.startsWith("<Invoice"))
+      return { lines: lines.with(at, lines[at]!.replace("Invoice-2", "Invoice-3")), at, removed: 1, added: 1 }
+    }),
+  ],
+}
+
 /** The invoice without and with the mistake, and the part that a page shows. */
 export const buildExample = ({ invoice, edits, compared }: Example) => {
   const wrong = apply(invoice, edits)

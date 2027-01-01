@@ -10,7 +10,9 @@ import { ruleTitles } from "../src/lib/rule-titles.ts"
 import { ruleTitles as germanTitles } from "../src/lib/rule-titles.de.ts"
 import { fieldIds, invoiceFields } from "../src/lib/invoice-fields.ts"
 import type { RuleData } from "./generate-rules.ts"
-import { buildExample, examples } from "./rule-examples.ts"
+import { schemaErrorKind } from "../src/lib/schema-error-kinds.ts"
+import { schemaErrors } from "../src/lib/schema-errors.ts"
+import { buildExample, examples, schemaExamples } from "./rule-examples.ts"
 
 const sample = (name: string) => readFileSync(join(import.meta.dirname, "../public/samples", name), "utf8")
 const validator = createValidator()
@@ -102,6 +104,19 @@ for (const [id, example] of Object.entries(examples)) {
   assert.ok(!places.length || !locations.length || listed, `${id} is found at ${locations.join(", ")}, but its page lists ${places.join(", ")}`)
 }
 console.log(`${Object.keys(examples).length} rule examples: ok`)
+
+// The same for the schema errors: each example shows a cause, and its finding leads to its page.
+assert.deepEqual(Object.keys(schemaExamples), schemaErrors.map((e) => e.id))
+for (const { id, causes } of schemaErrors) {
+  assert.equal(schemaExamples[id]!.length, causes.length, `${id}: examples and causes`)
+  for (const example of schemaExamples[id]!) {
+    const { invoice, mistake } = buildExample(example)
+    assert.deepEqual((await validate(invoice, example.ruleSet)).findings.filter((f) => f.severity !== "information"), [], id)
+    const [first] = (await validate(mistake, example.ruleSet)).findings
+    assert.equal(first?.ruleId === "XSD" && schemaErrorKind(first.message)?.id, id, first?.message)
+  }
+}
+console.log(`${schemaErrors.length} kinds of schema errors: ok`)
 
 // The example of the guide on creating invoices prints what its comment says.
 const docs = join(import.meta.dirname, "../content/docs")

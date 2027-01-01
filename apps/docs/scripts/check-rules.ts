@@ -9,6 +9,7 @@ import { fieldIds, invoiceFields } from "../src/lib/invoice-fields.ts"
 import { ruleHelp } from "../src/lib/rule-help.ts"
 import { ruleTitles } from "../src/lib/rule-titles.ts"
 import { ruleTitles as germanTitles } from "../src/lib/rule-titles.de.ts"
+import { schemaErrors } from "../src/lib/schema-errors.ts"
 import { syntaxHelp } from "../src/lib/syntax-help.ts"
 
 const { rules } = JSON.parse(readFileSync(join(import.meta.dirname, "../src/generated/rules.json"), "utf8")) as RuleData
@@ -33,6 +34,7 @@ for (const r of rules) {
     }
   }
 }
+for (const e of schemaErrors) for (const locale of languages) for (const text of [e.why, e.fix, e.title, ...e.causes]) texts.push([e.id, text[locale], locale])
 for (const [id, text, locale] of texts) {
   assert.doesNotMatch(text, /undefined|\$\{| {2}|\[object|\.\.| [.,;:]/, `${id}: ${text}`)
   if (locale === "de") assert.doesNotMatch(text, /\b(the|and|or|Ihre?[mnrs]?|Ihnen|(können|müssen|sollten) Sie|(?<!^|[.:?] )Sie)\b/, `${id}: German texts are in German and say “du”: ${text}`)

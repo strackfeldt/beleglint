@@ -1,6 +1,8 @@
 import { createI18nSearchAPI, type AdvancedIndex } from "fumadocs-core/search/server"
 import { i18n, localize } from "@/lib/i18n"
 import { source } from "@/lib/source"
+import { schemaErrorSummary, schemaText } from "@/lib/schema-error-page"
+import { schemaErrors } from "@/lib/schema-errors"
 import { businessRules, helpFor, ruleSummary, rulesText } from "@/lib/rules"
 
 // zbsearch 4.0.4 crashes on the word "constructor" (it looks words up in plain objects), and with it
@@ -36,6 +38,28 @@ export const { GET } = createI18nSearchAPI("advanced", {
           }),
         ),
       )),
+      // Reports call all XML Schema errors XSD.
+      ...i18n.languages.map((locale) => ({
+        id: localize(locale, "/rules/XSD"),
+        locale,
+        url: localize(locale, "/rules#xml-schema"),
+        title: "XSD",
+        breadcrumbs: [rulesText[locale].breadcrumb],
+        structuredData: { headings: [], contents: [schemaText[locale].group, schemaText[locale].intro].map((content) => ({ heading: undefined, content })) },
+      })),
+      ...i18n.languages.flatMap((locale) =>
+        schemaErrors.map((e) => ({
+          id: localize(locale, `/rules/${e.id}`),
+          locale,
+          url: localize(locale, `/rules/${e.id}`),
+          title: e.id,
+          breadcrumbs: [schemaText[locale].group],
+          structuredData: {
+            headings: [],
+            contents: [schemaErrorSummary(e, locale), e.why[locale], e.fix[locale], ...e.also, e.messages.beleglint, e.messages.java.en, e.messages.java.de].map((content) => ({ heading: undefined, content })),
+          },
+        })),
+      ),
       ...i18n.languages.flatMap((locale) =>
         businessRules.map((r) => ({
           id: localize(locale, `/rules/${r.id}`),
