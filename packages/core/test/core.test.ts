@@ -8,6 +8,7 @@ import { createValidator, customRuleSet, rulesFromMemory, validate } from "../sr
 import { extractInvoiceFromPdf } from "../src/pdf/extract.ts"
 import { evaluateXPath } from "../src/xpath.ts"
 import { compileSchematron } from "../src/schematron/compile.ts"
+import { pickVersion } from "../src/select.ts"
 import { ERRATA } from "../src/schematron/errata.ts"
 import { readManifest } from "../src/manifest.ts"
 import { decodeManifest, Manifest as ManifestSchema } from "../src/model.ts"
@@ -17,6 +18,29 @@ import { makePdf } from "./helpers/pdf.ts"
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url))
 const xr = fixture("xrechnung.cii.xml")
 const en = fixture("en16931.ubl.xml")
+
+describe("beleglint/effect", () => {
+  // Whatever is here cannot change without breaking someone's code. Parts of the engine belong in internals.ts.
+  it("exports only what is meant to stay", () => {
+    expect(Object.keys(Beleglint).sort()).toEqual([
+      "InputError",
+      "InvoiceInputError",
+      "InvoiceRejectedError",
+      "NoMatchingRuleSet",
+      "RuleFileError",
+      "RuleFiles",
+      "RuleSetCompileError",
+      "RuleSetNotFound",
+      "Validator",
+      "calculateTotals",
+      "createInvoice",
+      "extractInvoiceFromPdf",
+      "formatPath",
+      "listAttachments",
+      "readInvoice",
+    ])
+  })
+})
 
 describe("decimal arithmetic (patched fontoxpath)", () => {
   const num = (expr: string) => String(evaluateXPath(`string(${expr})`, null))
@@ -681,13 +705,13 @@ describe("the date that the rules are chosen for", () => {
     }
   })
 
-  it("must exist for the parts of the Effect API, too", () => {
-    expect(() => Beleglint.pickVersion(manifest.ruleSets, "2026-02-30")).toThrow(TypeError)
+  it("must exist for whoever picks a version, too", () => {
+    expect(() => pickVersion(manifest.ruleSets, "2026-02-30")).toThrow(TypeError)
   })
 
   it("chooses the latest version that had started, even if the next one is closer", () => {
     const versions = [{ ...official, version: "1", validFrom: "2020-01-01", validUntil: "2021-01-01" }, { ...official, version: "2", validFrom: "2026-01-01" }]
-    expect(Beleglint.pickVersion(versions, "2025-12-31")).toMatchObject({ ruleSet: { version: "1" }, inForce: false })
+    expect(pickVersion(versions, "2025-12-31")).toMatchObject({ ruleSet: { version: "1" }, inForce: false })
   })
 
   it("is not there if one was, or if the version was asked for", async () => {

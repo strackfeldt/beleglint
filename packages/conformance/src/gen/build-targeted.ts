@@ -18,7 +18,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync }
 import { basename, dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Element, type Document, type Node } from "slimdom"
-import { runRuleSet, runSchematron, selectRuleSet, type CompiledRuleSet, type CompiledSchematron } from "beleglint/effect"
+import { runRuleSet, runSchematron, selectRuleSet, type CompiledRuleSet, type CompiledSchematron } from "../../../core/src/internals.ts"
 import type { RuleSet } from "beleglint"
 import { compiled, coverageKey, kositConfigs, loadManifest, runOurs } from "../compare.ts"
 import { parse, serialize } from "./mutate.ts"

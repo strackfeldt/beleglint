@@ -1,7 +1,7 @@
 // Per-rule unit tests in the testSet format of difi/vefa, as CEN and OpenPeppol publish them: small
 // invoices, and which rules must fire on each.
 import { parseXmlDocument, serializeToWellFormedString, type Element } from "slimdom"
-import { parseInput, runSchematron, type CompiledSchematron } from "beleglint/effect"
+import { parseInput, runSchematron, type CompiledSchematron } from "../../core/src/internals.ts"
 
 const VEFA = "http://difi.no/xsd/vefa/validator/1.0"
 
