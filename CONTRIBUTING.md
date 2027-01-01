@@ -129,7 +129,17 @@ make everyone install by hand once.
 ## Languages
 
 The website is in English and German. Every guide in `apps/docs/content/docs` has a German version beside
-it (`create.mdx`, `create.de.mdx`), and every rule title in `apps/docs/src/lib/rule-titles.ts` has one in
-`rule-titles.de.ts`. Change both; `pnpm --filter @beleglint/docs test` fails if one is missing.
+it (`create.mdx`, `create.de.mdx`), and so do the texts of the rule pages, all in `apps/docs/src/lib`:
+
+| File | Content |
+| --- | --- |
+| `rule-titles.ts`, `rule-titles.de.ts` | what is wrong when a business rule fires |
+| `rule-help.ts` | what each business rule wants and how to fix the invoice, in both languages |
+| `syntax-help.ts` | the same and the titles for the syntax rules, mostly built from the official test |
+| `invoice-fields.ts` | the names of the fields and where they are in UBL and CII |
+
+Write for someone who has to repair an invoice and does not know the standard. Change both languages;
+`pnpm --filter @beleglint/docs test` fails if one is missing, for example for a new rule. The wrong and right XML on a rule
+page comes from `apps/docs/scripts/rule-examples.ts`, and the same test has the validator confirm each example.
 
 The README of the npm package is `packages/core/README.md`: npm shows only that one.

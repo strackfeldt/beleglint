@@ -1,22 +1,23 @@
 // The German titles; see rule-titles.ts. The terms stay close to the German edition of EN 16931-1.
 
-const vatCategories: Record<string, string> = {
-  S: "Regelsteuersatz",
-  Z: "Nullsatz",
-  E: "Steuerbefreiung",
-  AE: "Reverse Charge",
-  IC: "innergemeinschaftlicher Lieferung",
-  G: "Ausfuhr aus der EU",
-  O: "Kategorie O (nicht steuerbar)",
-  AF: "IGIC",
-  AG: "IPSI",
+/** A VAT category after "Eintrag für", and after the amount it belongs to. */
+const vatCategories: Record<string, readonly [name: string, on: string]> = {
+  S: ["Kategorie S (steuerpflichtig)", "mit Kategorie S (steuerpflichtig)"],
+  Z: ["Nullsatz", "mit Nullsatz"],
+  E: ["Steuerbefreiung", "mit Steuerbefreiung"],
+  AE: ["Reverse Charge", "mit Reverse Charge"],
+  IC: ["innergemeinschaftliche Lieferung", "für eine innergemeinschaftliche Lieferung"],
+  G: ["Ausfuhr aus der EU", "für eine Ausfuhr aus der EU"],
+  O: ["Kategorie O (nicht steuerbar)", "mit Kategorie O (nicht steuerbar)"],
+  AF: ["IGIC", "mit IGIC"],
+  AG: ["IPSI", "mit IPSI"],
   // The UBL and CII files use these two IDs the other way round.
-  IG: "IGIC oder IPSI",
-  IP: "IGIC oder IPSI",
+  IG: ["IGIC oder IPSI", "mit IGIC oder IPSI"],
+  IP: ["IGIC oder IPSI", "mit IGIC oder IPSI"],
 }
 
 /** The rules 01 to 10 exist once for each VAT category. */
-const vatTitles = (id: string, name: string): ReadonlyArray<string> => {
+const vatTitles = (id: string, name: string, on: string): ReadonlyArray<string> => {
   const local = ["AF", "AG", "IG", "IP"].includes(id)
   const parties =
     id === "AE" || id === "IC"
@@ -29,30 +30,30 @@ const vatTitles = (id: string, name: string): ReadonlyArray<string> => {
   const rate = id === "S" ? "Steuersatz muss über 0 liegen" : id === "O" ? "Steuersatz nicht erlaubt" : local ? "ungültiger Steuersatz" : "Steuersatz muss 0 sein"
   const places = ["Position", "Nachlass", "Zuschlag"]
   return [
-    `Umsatzsteueraufschlüsselung fehlt${id === "S" || local ? "" : " oder ist mehrfach vorhanden"} bei ${name}`,
-    ...places.map((on) => `${parties} bei ${on} mit ${name}`),
-    ...places.map((on) => `${rate} bei ${on} mit ${name}`),
-    `Steuerbasisbetrag falsch bei ${name}`,
-    id === "S" || local ? `Steuerbetrag falsch bei ${name}` : `Steuerbetrag muss 0 sein bei ${name}`,
-    `Befreiungsgrund ${id === "S" || id === "Z" || local ? "nicht erlaubt" : "fehlt"} bei ${name}`,
+    `Eintrag für ${name} in der Umsatzsteueraufschlüsselung fehlt${id === "S" || local ? "" : " oder ist mehrfach vorhanden"}`,
+    ...places.map((place) => `${parties} bei ${place} ${on}`),
+    ...places.map((place) => `${rate} bei ${place} ${on}`),
+    `Steuerbasisbetrag für ${name} falsch`,
+    id === "S" || local ? `Steuerbetrag für ${name} falsch` : `Steuerbetrag für ${name} muss 0 sein`,
+    `Befreiungsgrund für ${name} ${id === "S" || id === "Z" || local ? "nicht erlaubt" : "fehlt"}`,
   ]
 }
 
 /** See rule-titles.ts. */
 const extendedVatTitles = Object.fromEntries(
-  Object.entries({ ...vatCategories, IG: "IGIC", IP: "IPSI" })
+  Object.entries({ ...vatCategories, IG: ["IGIC"], IP: ["IPSI"] })
     .filter(([id]) => id !== "AF" && id !== "AG")
-    .flatMap(([id, name]) => [
-      [`BR-FXEXT-${id}-01`, `Umsatzsteueraufschlüsselung fehlt bei ${name}`],
-      [`BR-FXEXT-${id}-08b`, `Steuerbasisbetrag falsch bei ${name}`],
-      [`BR-FXEXT-${id}-08ini`, `Steuerbasisbetrag weicht von der Summe ab bei ${name}`],
-      [`BR-FXEXT-${id}-08rev`, `Steuerbasisbetrag weicht von der Summe ab bei ${name} mit gleichem Befreiungsgrund`],
+    .flatMap(([id, [name]]) => [
+      [`BR-FXEXT-${id}-01`, `Eintrag für ${name} in der Umsatzsteueraufschlüsselung fehlt`],
+      [`BR-FXEXT-${id}-08b`, `Steuerbasisbetrag für ${name} falsch`],
+      [`BR-FXEXT-${id}-08ini`, `Steuerbasisbetrag für ${name} weicht von der Summe ab`],
+      [`BR-FXEXT-${id}-08rev`, `Steuerbasisbetrag für ${name} weicht von der Summe mit gleichem Befreiungsgrund ab`],
     ]),
 )
 
 export const ruleTitles: Record<string, string> = {
   ...Object.fromEntries(
-    Object.entries(vatCategories).flatMap(([id, name]) => vatTitles(id, name).map((title, i) => [`BR-${id}-${String(i + 1).padStart(2, "0")}`, title])),
+    Object.entries(vatCategories).flatMap(([id, [name, on]]) => vatTitles(id, name, on).map((title, i) => [`BR-${id}-${String(i + 1).padStart(2, "0")}`, title])),
   ),
   "BR-IC-11": "Lieferdatum oder Abrechnungszeitraum fehlt bei innergemeinschaftlicher Lieferung",
   "BR-IC-12": "Lieferland fehlt bei innergemeinschaftlicher Lieferung",
@@ -119,7 +120,7 @@ export const ruleTitles: Record<string, string> = {
   "BR-61": "Zahlungskonto (IBAN) für die Überweisung fehlt",
   "BR-62": "Schema der elektronischen Adresse des Verkäufers fehlt",
   "BR-63": "Schema der elektronischen Adresse des Käufers fehlt",
-  "BR-64": "Schema der Artikelkennung fehlt",
+  "BR-64": "Schema der standardisierten Artikelnummer fehlt",
   "BR-65": "Schema der Artikelklassifizierung fehlt",
 
   "BR-CL-01": "ungültiger Code für den Rechnungstyp",
@@ -133,16 +134,16 @@ export const ruleTitles: Record<string, string> = {
   "BR-CL-11": "ungültiges Schema der Registrierungsnummer",
   "BR-CL-13": "ungültiges Schema der Artikelklassifizierung",
   "BR-CL-14": "ungültiger Ländercode",
-  "BR-CL-15": "ungültiger Ländercode",
+  "BR-CL-15": "ungültiger Code für das Herkunftsland",
   "BR-CL-16": "ungültiger Code für die Zahlungsart",
   "BR-CL-17": "ungültiger Code der Steuerkategorie",
-  "BR-CL-18": "ungültiger Code der Steuerkategorie",
+  "BR-CL-18": "ungültiger Code der Steuerkategorie einer Position",
   "BR-CL-19": "ungültiger Code für den Nachlassgrund",
   "BR-CL-20": "ungültiger Code für den Zuschlagsgrund",
-  "BR-CL-21": "ungültiges Schema der Artikelkennung",
+  "BR-CL-21": "ungültiges Schema der standardisierten Artikelnummer",
   "BR-CL-22": "ungültiger Code für den Befreiungsgrund (VATEX)",
   "BR-CL-23": "ungültige Einheit",
-  "BR-CL-24": "ungültiger MIME-Typ eines Anhangs",
+  "BR-CL-24": "nicht erlaubter Dateityp (MIME-Typ) eines Anhangs",
   "BR-CL-25": "ungültiges Schema der elektronischen Adresse (EAS)",
   "BR-CL-26": "ungültiges Schema des Lieferorts",
 
@@ -162,8 +163,8 @@ export const ruleTitles: Record<string, string> = {
   "BR-CO-16": "fälliger Betrag falsch",
   "BR-CO-17": "Steuerbetrag passt nicht zu Steuerbasisbetrag und Steuersatz",
   "BR-CO-18": "Umsatzsteueraufschlüsselung fehlt",
-  "BR-CO-19": "Abrechnungszeitraum ohne Anfangs- und Enddatum",
-  "BR-CO-20": "Zeitraum der Rechnungsposition ohne Anfangs- und Enddatum",
+  "BR-CO-19": "Abrechnungszeitraum ohne Beginn und Ende",
+  "BR-CO-20": "Zeitraum der Rechnungsposition ohne Beginn und Ende",
   "BR-CO-21": "Grund für den Nachlass auf Rechnungsebene fehlt",
   "BR-CO-22": "Grund für den Zuschlag auf Rechnungsebene fehlt",
   "BR-CO-23": "Grund für den Nachlass auf Positionsebene fehlt",
@@ -194,7 +195,7 @@ export const ruleTitles: Record<string, string> = {
   "BR-DEC-28": "Grundbetrag des Zuschlags auf Positionsebene hat mehr als 2 Nachkommastellen",
 
   "BR-DE-1": "Zahlungsangaben fehlen",
-  "BR-DE-2": "Ansprechpartner des Verkäufers fehlt",
+  "BR-DE-2": "Ansprechpartner beim Verkäufer fehlt",
   "BR-DE-3": "Ort des Verkäufers fehlt",
   "BR-DE-4": "Postleitzahl des Verkäufers fehlt",
   "BR-DE-5": "Name des Ansprechpartners beim Verkäufer fehlt",
@@ -211,7 +212,7 @@ export const ruleTitles: Record<string, string> = {
   "BR-DE-18": "ungültiges Skonto-Format in den Zahlungsbedingungen",
   "BR-DE-19": "ungültige IBAN für SEPA-Überweisung",
   "BR-DE-20": "ungültige IBAN für SEPA-Lastschrift",
-  "BR-DE-21": "Spezifikationskennung ist nicht die von XRechnung",
+  "BR-DE-21": "Spezifikationskennung passt nicht zu XRechnung",
   "BR-DE-22": "Dateinamen der Anhänge sind nicht eindeutig",
   "BR-DE-23-a": "Angaben zur Überweisung fehlen",
   "BR-DE-23-b": "Karten- oder Lastschriftangaben bei Überweisung nicht erlaubt",
@@ -220,8 +221,8 @@ export const ruleTitles: Record<string, string> = {
   "BR-DE-25-a": "Angaben zur Lastschrift fehlen",
   "BR-DE-25-b": "Überweisungs- oder Kartenangaben bei Lastschrift nicht erlaubt",
   "BR-DE-26": "korrigierte Rechnung ohne Verweis auf die vorausgegangene Rechnung",
-  "BR-DE-27": "Telefonnummer des Verkäufers hat weniger als 3 Ziffern",
-  "BR-DE-28": "ungültige E-Mail-Adresse des Verkäufers",
+  "BR-DE-27": "Telefonnummer des Ansprechpartners beim Verkäufer hat weniger als 3 Ziffern",
+  "BR-DE-28": "ungültige E-Mail-Adresse des Ansprechpartners beim Verkäufer",
   "BR-DE-30": "Gläubiger-ID für die Lastschrift fehlt",
   "BR-DE-31": "belastetes Konto (IBAN) für die Lastschrift fehlt",
   "BR-DE-TMP-32": "Lieferdatum oder Abrechnungszeitraum fehlt",
@@ -233,12 +234,12 @@ export const ruleTitles: Record<string, string> = {
   "BR-DE-CVD-06-a": "Fahrzeugkategorie ohne Attribut cva (saubere Fahrzeuge)",
   "BR-DE-CVD-06-b": "Attribut cva ohne Fahrzeugkategorie (saubere Fahrzeuge)",
 
-  "BR-DEX-01": "MIME-Typ des Anhangs nicht erlaubt",
+  "BR-DEX-01": "nicht erlaubter Dateityp (MIME-Typ) eines Anhangs",
   "BR-DEX-02": "Nettobetrag der Position ist nicht die Summe ihrer Unterpositionen",
-  "BR-DEX-03": "Unterposition ohne genau eine Umsatzsteuerangabe",
+  "BR-DEX-03": "Unterposition braucht genau eine Umsatzsteuerangabe",
   "BR-DEX-04": "ungültiges Schema einer Kennung",
-  "BR-DEX-05": "ungültiges Schema einer Kennung",
-  "BR-DEX-06": "ungültiges Schema einer Kennung",
+  "BR-DEX-05": "ungültiges Schema der Registrierungsnummer",
+  "BR-DEX-06": "ungültiges Schema der standardisierten Artikelnummer",
   "BR-DEX-07": "ungültiges Schema der elektronischen Adresse (EAS)",
   "BR-DEX-08": "ungültiges Schema des Lieferorts",
   "BR-DEX-09": "fälliger Betrag falsch bei Zahlung durch Dritte",
@@ -249,8 +250,8 @@ export const ruleTitles: Record<string, string> = {
   "BR-DEX-14": "Zahlung durch Dritte in einer anderen Währung",
   "BR-DEX-15": "Unterpositionen werden in CII nicht unterstützt",
 
-  "BR-TMP-2": "Ort des externen Dokuments ist keine absolute URL",
-  "BR-TMP-3": "Basismenge von Brutto- und Nettopreis unterscheidet sich",
+  "BR-TMP-2": "Link zur Unterlage ist keine vollständige URL",
+  "BR-TMP-3": "Brutto- und Nettopreis haben verschiedene Basismengen",
   "BR-TMP-4": "mehr als eine Beschreibung einer rechnungsbegründenden Unterlage",
   "BR-TMP-5": "mehr als ein Anhang in einer rechnungsbegründenden Unterlage",
   "BR-TMP-6": "Datum nicht im Format JJJJ-MM-TT (UBL)",
@@ -270,28 +271,28 @@ export const ruleTitles: Record<string, string> = {
   "PEPPOL-EN16931-R043-2": "ChargeIndicator muss true oder false sein",
   "PEPPOL-EN16931-R044": "Zuschlag auf den Preis nicht erlaubt",
   "PEPPOL-EN16931-R046": "Nettopreis ist nicht Bruttopreis minus Nachlass",
-  "PEPPOL-EN16931-R053": "nicht genau ein Gesamtbetrag der Umsatzsteuer in Rechnungswährung",
-  "PEPPOL-EN16931-R054": "nicht genau ein Gesamtbetrag der Umsatzsteuer in Abrechnungswährung",
+  "PEPPOL-EN16931-R053": "Gesamtbetrag der Umsatzsteuer in Rechnungswährung fehlt oder ist mehrfach vorhanden",
+  "PEPPOL-EN16931-R054": "Gesamtbetrag der Umsatzsteuer in Abrechnungswährung fehlt, ist mehrfach vorhanden oder überflüssig",
   "PEPPOL-EN16931-R055": "Umsatzsteuerbeträge beider Währungen haben verschiedene Vorzeichen",
   "PEPPOL-EN16931-R061": "Mandatsreferenz für die Lastschrift fehlt",
   "PEPPOL-EN16931-R101": "Dokumentverweis einer Position ist keine Objektkennung",
   "PEPPOL-EN16931-R110": "Zeitraum der Position beginnt außerhalb des Abrechnungszeitraums",
   "PEPPOL-EN16931-R111": "Zeitraum der Position endet außerhalb des Abrechnungszeitraums",
   "PEPPOL-EN16931-R120": "Nettobetrag der Rechnungsposition falsch",
-  "PEPPOL-EN16931-R121": "Basismenge muss über null liegen",
-  "PEPPOL-EN16931-R130": "Einheit von Basismenge und Menge unterscheidet sich",
+  "PEPPOL-EN16931-R121": "Basismenge muss über 0 liegen",
+  "PEPPOL-EN16931-R130": "Basismenge und Menge haben verschiedene Einheiten",
   ...extendedVatTitles,
-  "BR-FXEXT-S-09b": "Steuerbetrag falsch bei Regelsteuersatz",
+  "BR-FXEXT-S-09b": "Steuerbetrag für Kategorie S (steuerpflichtig) falsch",
   "BR-FXEXT-01": "Text der Bemerkung zur Rechnung fehlt",
   "BR-FXEXT-02": "Text der Bemerkung zur Rechnungsposition fehlt",
   "BR-FXEXT-03": "Steuernummer bei diesem Beteiligten nicht erlaubt",
-  "BR-FXEXT-06": "Art der Rechnungsposition fehlt, obwohl sie eine übergeordnete Position hat",
+  "BR-FXEXT-06": "Art der Rechnungsposition fehlt bei einer untergeordneten Position",
   "BR-FXEXT-08": "Nettobetrag einer Gruppenposition ist nicht die Summe ihrer Positionen",
   "BR-FXEXT-11": "übergeordnete Position gibt es nicht",
   "BR-FXEXT-12": "Nettobetrag fehlt bei einer Gruppenposition innerhalb einer Gruppe",
   "BR-FXEXT-13": "mehrere Bruttopreise ohne Preisart",
   "BR-FXEXT-14": "mehrere Nettopreise ohne Preisart",
-  "BR-FXEXT-27": "Typcode steht nicht in seiner Codeliste",
+  "BR-FXEXT-27": "Code des Artikelattributs steht nicht in seiner Codeliste",
   "BR-FXEXT-BR-22": "Menge der Rechnungsposition fehlt",
   "BR-FXEXT-BR-23": "Einheit der Menge fehlt",
   "BR-FXEXT-BR-24": "Nettobetrag der Rechnungsposition fehlt",
@@ -300,7 +301,7 @@ export const ruleTitles: Record<string, string> = {
   "BR-FXEXT-BR-44": "Grund für Zuschlag oder Abgabe auf Positionsebene fehlt",
   "BR-FXEXT-BR-54-1": "Name oder Code eines Artikelattributs fehlt",
   "BR-FXEXT-BR-54-2": "Artikelattribut braucht entweder einen Wert oder einen Messwert",
-  "BR-FXEXT-CII-DT-097a": "Datum und Uhrzeit nicht im Format JJJJMMTTHHMMSS",
+  "BR-FXEXT-CII-DT-097a": "Datum und Uhrzeit nicht im Format JJJJMMTTHHMM",
   "BR-FXEXT-CO-04": "Steuerkategorie der Rechnungsposition fehlt",
   "BR-FXEXT-CO-10": "Summe der Nettobeträge der Positionen falsch",
   "BR-FXEXT-CO-11": "Summe der Nachlässe auf Rechnungsebene falsch",
