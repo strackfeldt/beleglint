@@ -1,10 +1,11 @@
 // Saving with the dialogs of Electron replaced, and real files. Content that ends with an error stands for a full disk.
-import { chmod, link, lstat, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
+import { chmod, chown, link, lstat, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises"
+import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { BrowserWindow } from "electron"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { writeNewInvoice } from "../src/main/files.ts"
+import { replaceFile, writeNewInvoice } from "../src/main/files.ts"
 import { saveAs } from "../src/main/save.ts"
 
 const dialog = vi.hoisted(() => ({ showSaveDialog: vi.fn(), showMessageBox: vi.fn() }))
@@ -72,6 +73,51 @@ describe("saveAs", () => {
     expect(await save("new", [source])).toMatchObject({ status: "failed" })
     expect(await readFile(source, "utf8")).toBe("source")
     expect(dialog.showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it.runIf(process.platform === "linux").each(["link to the source", "link to another file"])("does not follow a %s that appears during the question", async (kind) => {
+    const source = join(dir, "source.xml")
+    const other = join(dir, "other.xml")
+    await Promise.all([writeFile(path, "old"), writeFile(source, "source"), writeFile(other, "other")])
+    dialog.showMessageBox.mockImplementation(async () => {
+      await rm(path)
+      await symlink(kind === "link to the source" ? source : other, path)
+      return { response: REPLACE }
+    })
+    expect(await save("new", [source])).toMatchObject({ status: "failed" })
+    expect(await readFile(source, "utf8")).toBe("source")
+    expect(await readFile(other, "utf8")).toBe("other")
+    expect((await readdir(dir)).sort()).toEqual(["invoice.xml", "other.xml", "source.xml"])
+  })
+
+  it.skipIf(isWindows)("does not delete a file that another program puts there while writing fails", async () => {
+    const content = (async function* () {
+      yield "half of it"
+      await writeFile(join(dir, "theirs"), "theirs")
+      await rename(join(dir, "theirs"), path)
+      throw new Error("ENOSPC")
+    })() as unknown as string
+    expect(await save(content)).toMatchObject({ status: "failed" })
+    expect(await readFile(path, "utf8")).toBe("theirs")
+  })
+
+  const otherGroup = process.getgroups?.().find((group) => group !== process.getgid?.())
+  it.runIf(otherGroup !== undefined)("keeps the group of the file", async () => {
+    await writeFile(path, "old")
+    await chown(path, process.getuid!(), otherGroup!)
+    await chmod(path, 0o640)
+    expect(await save("new")).toMatchObject({ status: "saved" })
+    const { gid, mode } = await stat(path)
+    expect({ gid, mode: mode & 0o777 }).toEqual({ gid: otherGroup, mode: 0o640 })
+  })
+
+  it.skipIf(isWindows)("does not replace what is not a file", async () => {
+    const socket = join(dir, "s")
+    const server = createServer()
+    await new Promise<void>((resolve) => server.listen(socket, resolve))
+    await expect(replaceFile(socket, "new")).rejects.toThrow("not a regular file")
+    expect((await lstat(socket)).isSocket()).toBe(true)
+    await new Promise((resolve) => server.close(resolve))
   })
 
   it("does not replace a write-protected file", async () => {

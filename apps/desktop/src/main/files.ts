@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
-import { access, chmod, constants, open, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises"
+import type { BigIntStats } from "node:fs"
+import { access, chmod, chown, constants, lstat, open, readdir, readFile, rename, rm, stat } from "node:fs/promises"
 import { dirname, extname, isAbsolute, join } from "node:path"
 
 const isInvoice = (path: string) => [".xml", ".pdf"].includes(extname(path).toLowerCase())
@@ -33,27 +34,37 @@ const read = async (path: string, isAllowed: (path: string) => boolean, otherwis
 /** Writes a file that does not exist yet (`EEXIST` if it does): all of it, or nothing. */
 export const writeNew = async (path: string, content: string | Uint8Array, mode = 0o666) => {
   const file = await open(path, "wx", mode)
+  let written: BigIntStats | undefined
   try {
     try {
+      written = await file.stat({ bigint: true })
       await file.writeFile(content)
       await file.sync()
     } finally {
       await file.close()
     }
   } catch (e) {
-    await rm(path, { force: true }).catch(() => {})
+    // Another program may have put its own file there in the meantime.
+    const there = await lstat(path, { bigint: true }).catch(() => undefined)
+    if (isSame(written, there)) await rm(path, { force: true }).catch(() => {})
     throw e
   }
 }
 
-/** Writes beside the file first and then puts the new one in its place, so that the old one stays if anything fails. */
-export const replaceFile = async (path: string, content: string | Uint8Array) => {
-  const target = await realpath(path) // a link stays a link
+/**
+ * Writes beside the file first and then puts the new one in its place, so that the old one stays if anything fails.
+ * Does not follow links: to keep a link, give the file it leads to.
+ */
+export const replaceFile = async (target: string, content: string | Uint8Array) => {
+  const { mode, gid, isFile } = await lstat(target).then((s) => ({ mode: s.mode, gid: s.gid, isFile: s.isFile() }))
+  if (!isFile) throw new Error("This is not a regular file.")
   await access(target, constants.W_OK) // renaming would also replace a file that is write-protected
-  const { mode } = await stat(target)
   const written = join(dirname(target), `.beleglint-${randomUUID()}.tmp`)
   await writeNew(written, content, 0o600) // until it is as readable as the old one, it is for nobody else
   try {
+    // The folder can give new files another group, which must not get the permissions of the old one.
+    const created = await stat(written)
+    if (created.gid !== gid) await chown(written, created.uid, gid)
     await chmod(written, mode & 0o777)
     await rename(written, target)
   } catch (e) {
@@ -74,8 +85,9 @@ export const checkNewPath = (path: string, extension: ".xml" | ".pdf") => {
 /** Also through links, and with other spellings where the file system does not tell them apart. */
 export const isSameFile = async (a: string, b: string): Promise<boolean> => {
   const [one, other] = await Promise.all([a, b].map((path) => stat(path, { bigint: true }).catch(() => undefined)))
-  return one !== undefined && other !== undefined && one.ino === other.ino && one.dev === other.dev
+  return isSame(one, other)
 }
+const isSame = (a: BigIntStats | undefined, b: BigIntStats | undefined) => a !== undefined && b !== undefined && a.ino === b.ino && a.dev === b.dev
 
 export const expand = async (paths: ReadonlyArray<string>): Promise<string[]> => {
   const files = await Promise.all(
