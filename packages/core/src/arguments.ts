@@ -24,7 +24,7 @@ const isA = (value: unknown, ...types: ReadonlyArray<string>) => types.includes(
 export const isBytes = (value: unknown): boolean => ArrayBuffer.isView(value) && isA(value, "Uint8Array")
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value)
 /** With fields of its own to go through. A Map, a Promise and the like seem to have none, so what is in them would be lost. */
-const isPlain = (value: unknown): value is Readonly<Record<string, unknown>> => isObject(value) && isA(value, "Object", "Module")
+export const isPlain = (value: unknown): value is Readonly<Record<string, unknown>> => isObject(value) && isA(value, "Object", "Module")
 
 /** With names and values of its own only. Inherited ones would be used, but not checked or copied with the others. */
 export const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => {

@@ -1,6 +1,6 @@
 // Where rule data comes from, as plain Promise code without Effect: both entries (and both copies of
 // Effect they may run on) share these. rule-files.ts adapts a source to the Effect service.
-import { checkedLater, fun, recordOf, requireOptions, textOrBytes, wrongArgument } from "./arguments.ts"
+import { fun, isPlain, isRecord, recordOf, requireOptions, textOrBytes, wrongArgument } from "./arguments.ts"
 import type { Manifest } from "./types.ts"
 
 /**
@@ -56,13 +56,12 @@ export const fromUrl = (baseUrl: string | URL, options: FromUrlOptions = {}): Ru
 }
 
 const FILES = "an object with the content of each rule file as text or a Uint8Array"
-const anyRecord = recordOf("", checkedLater)
 const contents = recordOf("", textOrBytes)
 
 /** Rule files kept in memory: `files` maps data paths to content. */
 export const fromMemory = (manifest: Manifest, files: Readonly<Record<string, string | Uint8Array>>): RuleSource => {
-  if (!anyRecord.test(manifest)) wrongArgument("rulesFromMemory", manifest, "the manifest as an object")
-  if (!anyRecord.test(files)) wrongArgument("rulesFromMemory", files, FILES)
+  if (!isPlain(manifest)) wrongArgument("rulesFromMemory", manifest, "the manifest as an object")
+  if (!isRecord(files)) wrongArgument("rulesFromMemory", files, FILES)
   const wrong = contents.wrongIn!(files)
   if (wrong.length) wrongArgument("rulesFromMemory", wrong[0], FILES)
   return {

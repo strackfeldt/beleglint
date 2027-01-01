@@ -184,6 +184,10 @@ describe("other arguments", () => {
     expect(rulesFromUrl(new URL("https://example.org"))).toBeTruthy()
     for (const files of [undefined, new Map(), Object.create({ x: 4 }), { x: 4 }, { x: Promise.resolve("") }]) expect(await messageOf(() => loose(rulesFromMemory)({}, files))).toMatch(/^rulesFromMemory needs an object with the content of each rule file as text or a Uint8Array, not /)
     expect(await messageOf(() => loose(rulesFromMemory)(Promise.resolve({}), {}))).toMatch(/^rulesFromMemory needs the manifest as an object, not a Promise\. Await it first\.$/)
+    const ownClass = new (class Own {
+      ruleSets = []
+    })()
+    expect(await (loose(rulesFromMemory)(ownClass, {}) as { manifest: () => unknown }).manifest()).toBe(ownClass)
     for (const source of [undefined, Promise.resolve({}), { manifest: () => Promise.resolve({}) }]) expect(await messageOf(() => loose(Beleglint.RuleFiles.fromSource)(source))).toMatch(/^RuleFiles\.fromSource needs an object with the functions manifest and file, not /)
   })
 
