@@ -1,4 +1,4 @@
-import { type ComponentProps, Fragment } from "react"
+import { Fragment } from "react"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound, permanentRedirect } from "next/navigation"
@@ -9,6 +9,9 @@ import {
   businessRules, creditNoteDifferences, exampleFor, findRuleId, getRule, helpFor, implementationTitle, isSyntaxRule, messageLocale, needsRuleSets, officialNote, relatedRules, ruleGroup,
   placesIntro, rulePlaces, ruleSetLabels, ruleSeverities, ruleStandard, rulesText, ruleTitle,
 } from "@/lib/rules"
+import { findSchemaError, schemaErrors } from "@/lib/schema-errors"
+import { ExampleBlocks } from "./rule-example"
+import { SchemaErrorPage, schemaErrorMetadata } from "./schema-error"
 
 interface Props {
   params: Promise<{ id: string }>
@@ -18,10 +21,13 @@ export const rulePage = (locale: Locale) => ({
   Page: async ({ params }: Props) => <RulePage locale={locale} id={(await params).id} />,
 
   // Business rules are built ahead; the syntax rules render on their first visit.
-  generateStaticParams: () => businessRules.map(({ id }) => ({ id })),
+  generateStaticParams: () => [...schemaErrors, ...businessRules].map(({ id }) => ({ id })),
 
   async generateMetadata({ params }: Props): Promise<Metadata> {
-    const rule = getRule((await params).id)
+    const { id } = await params
+    const schemaError = findSchemaError(id)
+    if (schemaError) return schemaErrorMetadata(schemaError, locale)
+    const rule = getRule(id)
     if (!rule) return {}
     return {
       title: `${ruleTitle(rule, locale)} (${ruleStandard(rule)})`,
@@ -31,24 +37,15 @@ export const rulePage = (locale: Locale) => ({
   },
 })
 
-/** Highlights the lines of an example that the other one does not have. */
-const mark = (code: string, other: string): NonNullable<ComponentProps<typeof ServerCodeBlock>["transformers"]>[number] => {
-  const [a, b] = [code.split("\n"), other.split("\n")]
-  let start = 0
-  while (start < a.length && a[start] === b[start]) start++
-  let end = 0
-  while (end < a.length - start && end < b.length - start && a.at(-1 - end) === b.at(-1 - end)) end++
-  return {
-    line(node, n) {
-      if (n > start && n <= a.length - end) this.addClassToHast(node, "highlighted")
-    },
-  }
-}
-
 function RulePage({ locale, id }: { locale: Locale; id: string }) {
   const t = rulesText[locale]
+  const schemaError = findSchemaError(id)
+  if (schemaError && schemaError.id !== id) permanentRedirect(localize(locale, `/rules/${schemaError.id}`))
+  if (schemaError) return <SchemaErrorPage locale={locale} error={schemaError} />
   const rule = getRule(id)
   if (!rule) {
+    // The ID that beleglint gives all schema errors.
+    if (id.toUpperCase() === "XSD") permanentRedirect(`${localize(locale, "/rules")}#xml-schema`)
     const official = findRuleId(id)
     if (official) permanentRedirect(localize(locale, `/rules/${official}`))
     notFound()
@@ -86,12 +83,7 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
       <DocsBody>
         <h2 id="fix">{t.fix}</h2>
         <p>{fix[locale]}</p>
-        {example && (
-          <>
-            <ServerCodeBlock lang="xml" code={example.wrong} codeblock={{ title: t.wrong }} transformers={[mark(example.wrong, example.right)]} />
-            <ServerCodeBlock lang="xml" code={example.right} codeblock={{ title: t.right }} transformers={[mark(example.right, example.wrong)]} />
-          </>
-        )}
+        {example && <ExampleBlocks example={example} locale={locale} />}
         <h2 id="severity">{t.severity}</h2>
         <ul>
           {severities.map((s) => (

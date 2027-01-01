@@ -323,9 +323,11 @@ const indexIntro: Localized<(business: number, syntax: number, synced: string) =
     `Die ${business} Geschäftsregeln, die beleglint ausführt, aus den offiziellen Regeldateien zu EN 16931, XRechnung und ZUGFeRD (Stand ${synced}). Mit \`.md\` am Ende der URL gibt es jede Regel als Markdown. Die ${syntax} Syntaxregeln CII-*, UBL-* und FX-SCH-* fehlen in dieser Liste, haben aber eigene Seiten, z. B. /de/rules/UBL-CR-001.md.`,
 }
 
-export const rulesIndexMarkdown = (locale: Locale) =>
+/** @param first a section before the groups of rules */
+export const rulesIndexMarkdown = (locale: Locale, first: string) =>
   [
     `# ${rulesText[locale].reference}`,
     indexIntro[locale](businessRules.length, rules.length - businessRules.length, syncedAt.slice(0, 10)),
+    first,
     ...ruleGroups(businessRules, locale).flatMap((g) => [`## ${g.title}`, g.rules.map((r) => `- [${r.id}](${localize(locale, `/rules/${r.id}`)}.md): ${ruleSummary(r, locale)}`).join("\n")]),
   ].join("\n\n") + "\n"

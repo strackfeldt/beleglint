@@ -1,7 +1,8 @@
 // How a report is shown, for one invoice and in the list of many invoices.
 import { useEffect, useState } from "react"
-import type { Report } from "beleglint"
+import type { Finding, Report } from "beleglint"
 import { localize, type Locale } from "@/lib/i18n"
+import { schemaErrorKind } from "@/lib/schema-error-kinds"
 import { NotInForceNote, ProfileNote } from "./profile-note"
 import { bySeverity } from "./severity"
 import { text, type CheckerText } from "./text"
@@ -20,8 +21,11 @@ export function Verdict({ kind, title, text }: { kind: "valid" | "invalid" | "in
   )
 }
 
-/** Rules with a page in the rule reference; XML Schema errors have none. */
-export const ruleUrl = (id: string, locale: Locale) => (/^(BR|PEPPOL|CII|UBL|FX-SCH)-/.test(id) ? localize(locale, `/rules/${id}`) : undefined)
+/** The page about a finding in the rule reference. XML Schema errors share an ID and have a page for each kind. */
+export const ruleUrl = ({ ruleId, message }: Pick<Finding, "ruleId" | "message">, locale: Locale) => {
+  const id = ruleId === "XSD" ? (schemaErrorKind(message)?.id ?? ruleId) : /^(BR|PEPPOL|CII|UBL|FX-SCH)-/.test(ruleId) ? ruleId : undefined
+  return id && localize(locale, `/rules/${id}`)
+}
 
 /** "2 errors, 1 warning", or nothing if there are no findings. */
 export const countsOf = ({ counts: { error, warning, information } }: Report, t: CheckerText) =>
@@ -83,8 +87,8 @@ export function FindingList({ report, locale, titles, active, onActive }: Findin
       {findings.length > 0 && (
         <ol className="findings">
           {findings.map((f, i) => {
-            const url = ruleUrl(f.ruleId, locale)
-            const title = titles[f.ruleId]
+            const url = ruleUrl(f, locale)
+            const title = f.ruleId === "XSD" ? schemaErrorKind(f.message)?.title[locale] : titles[f.ruleId]
             return (
               <li
                 key={i}

@@ -1,13 +1,23 @@
 import { i18n, type Locale } from "@/lib/i18n"
 import { businessRules, findRuleId, getRule, ruleMarkdown } from "@/lib/rules"
+import { schemaErrorMarkdown, schemaErrorsMarkdown } from "@/lib/schema-error-page"
+import { findSchemaError, schemaErrors } from "@/lib/schema-errors"
+
+const headers = { "Content-Type": "text/markdown; charset=utf-8" }
+const markdownOf = (requested: string, locale: Locale) => {
+  if (requested.toUpperCase() === "XSD") return schemaErrorsMarkdown(locale)
+  const schemaError = findSchemaError(requested)
+  if (schemaError) return schemaErrorMarkdown(schemaError, locale)
+  const rule = getRule(findRuleId(requested) ?? "")
+  return rule && ruleMarkdown(rule, locale)
+}
 
 export const revalidate = false
 
 export async function GET(_req: Request, { params }: RouteContext<"/md/[locale]/rules/[id]">) {
-  const { locale, id: requested } = await params
-  const id = findRuleId(requested)
-  if (!id || !i18n.languages.includes(locale as Locale)) return new Response("No such rule. All rules: /rules.md\n", { status: 404 })
-  return new Response(ruleMarkdown(getRule(id)!, locale as Locale), { headers: { "Content-Type": "text/markdown; charset=utf-8" } })
+  const { locale, id } = await params
+  const markdown = i18n.languages.includes(locale as Locale) ? markdownOf(id, locale as Locale) : undefined
+  return markdown === undefined ? new Response("No such rule. All rules: /rules.md\n", { status: 404 }) : new Response(markdown, { headers })
 }
 
-export const generateStaticParams = () => i18n.languages.flatMap((locale) => businessRules.map(({ id }) => ({ locale, id })))
+export const generateStaticParams = () => i18n.languages.flatMap((locale) => ["XSD", ...[...schemaErrors, ...businessRules].map(({ id }) => id)].map((id) => ({ locale, id })))

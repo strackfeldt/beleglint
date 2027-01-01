@@ -6,7 +6,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Severity, Syntax } from "beleglint"
 import { Model, compileRuleSet, filesOf } from "beleglint/effect"
-import { buildExample, examples } from "./rule-examples.ts"
+import { buildExample, examples, schemaExamples } from "./rule-examples.ts"
 
 export interface Implementation {
   syntaxes: Array<Syntax>
@@ -94,12 +94,17 @@ mkdirSync(out, { recursive: true })
 writeFileSync(join(out, "rules.json"), JSON.stringify(data))
 console.log(`src/generated/rules.json: ${data.rules.length} rules`)
 
+const excerptOf = (example: Parameters<typeof buildExample>[0]): RuleExample => {
+  const { wrong, right } = buildExample(example)
+  return { wrong, right }
+}
 const excerpts = Object.fromEntries(
   Object.entries(examples).map(([id, example]): [string, RuleExample] => {
     if (!rules.has(id)) throw new Error(`example for ${id}, which is no rule`)
-    const { wrong, right } = buildExample(example)
-    return [id, { wrong, right }]
+    return [id, excerptOf(example)]
   }),
 )
 writeFileSync(join(out, "examples.json"), JSON.stringify(excerpts))
 console.log(`src/generated/examples.json: ${Object.keys(excerpts).length} examples`)
+
+writeFileSync(join(out, "schema-examples.json"), JSON.stringify(Object.fromEntries(Object.entries(schemaExamples).map(([id, list]) => [id, list.map(excerptOf)]))))

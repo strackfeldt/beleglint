@@ -10,6 +10,8 @@ import { SidebarItem } from "@/components/sidebar-item"
 import { alternates, localize, type Locale } from "@/lib/i18n"
 import { baseOptions } from "@/lib/layout.shared"
 import { businessRules, ruleGroups, ruleSummary, rulesText } from "@/lib/rules"
+import { schemaErrorSummary, schemaText } from "@/lib/schema-error-page"
+import { schemaErrors } from "@/lib/schema-errors"
 import { docsRoute, getPageImageUrl, gitConfig, repoUrl } from "@/lib/shared"
 import { source } from "@/lib/source"
 import { LegalLinks } from "./legal-links"
@@ -24,6 +26,12 @@ const rulesTree = (locale: Locale): Root => ({
   name: rulesText[locale].breadcrumb,
   children: [
     { type: "page", name: rulesText[locale].reference, url: localize(locale, "/rules") },
+    {
+      type: "folder",
+      $id: `${locale}-xml-schema`,
+      name: schemaText[locale].group,
+      children: schemaErrors.map((e) => ({ type: "page", name: e.id, description: schemaErrorSummary(e, locale), url: localize(locale, `/rules/${e.id}`) })),
+    },
     ...ruleGroups(businessRules, locale).map(
       (group): Folder => ({
         type: "folder",

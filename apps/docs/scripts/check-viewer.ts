@@ -67,10 +67,12 @@ for (const file of files) {
   count++
 }
 assert.ok(count > 100)
-// Every rule has a page, and the report links to it. XML Schema errors have none.
+// Every rule has a page, and the report links to it. An XML Schema error leads to the page about its kind.
 const { rules } = JSON.parse(readFileSync(join(root, "src/generated/rules.json"), "utf8")) as { rules: ReadonlyArray<{ readonly id: string }> }
-assert.deepEqual(rules.filter(({ id }) => ruleUrl(id, "en") !== `/rules/${id}` || ruleUrl(id, "de") !== `/de/rules/${id}`), [])
-assert.equal(ruleUrl("cvc-elt.1", "en"), undefined)
+assert.deepEqual(rules.filter(({ id }) => ruleUrl({ ruleId: id, message: "" }, "en") !== `/rules/${id}` || ruleUrl({ ruleId: id, message: "" }, "de") !== `/de/rules/${id}`), [])
+assert.equal(ruleUrl({ ruleId: "XSD", message: "Element 'a': Missing child element(s). Expected is ( b )." }, "de"), "/de/rules/cvc-complex-type.2.4.b")
+assert.equal(ruleUrl({ ruleId: "XSD", message: "?" }, "en"), "/rules/XSD")
+assert.equal(ruleUrl({ ruleId: "own-rule", message: "" }, "en"), undefined)
 assert.deepEqual([CREDIT_NOTE_CODES, INVOICE_CODES], [CREATED_CREDIT_NOTES, CREATED_INVOICES])
 // The viewer and a PDF drawn from the same invoice agree on who pays whom.
 assert.deepEqual([WITHOUT_CLAIM, FACTORED], [WITHOUT_CLAIM_IN_PDF, FACTORED_IN_PDF])

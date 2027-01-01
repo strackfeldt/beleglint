@@ -645,7 +645,7 @@ export const syntaxHelp = (r: Rule): SyntaxHelp => {
       const value = isAttribute ? attributeValues.find(([pattern]) => pattern.test(path)) : undefined
       // The element that could be left out: what has the attribute, or the parent of the element. Some values cannot be left out alone, only with the element around them.
       const wrapper = isAttribute && /\/(SpecifiedTaxRegistration\/ID|URIID|DateTimeString|DateString)\/@\w+$/.test(path) ? path.split("/").at(-3)! : undefined
-      const needed = /\/(SellerTaxRepresentativeTradeParty\/SpecifiedTaxRegistration\/ID|OccurrenceDateTime\/DateTimeString|CompleteDateTime\/DateTimeString)\/@\w+$/.test(path)
+      const needed = /\/((Seller|Buyer)TaxRepresentativeTradeParty\/SpecifiedTaxRegistration\/ID|OccurrenceDateTime\/DateTimeString|CompleteDateTime\/DateTimeString)\/@\w+$/.test(path)
       const optional = !needed && !(isAttribute ? steps.slice(-3) : steps.slice(-2)).slice(0, isAttribute ? 2 : 1).some((step) => mandatory.test(step.replace(/\[.*\]/, "")))
       const owner = wrapper ? { en: wrapper, de: wrapper } : isAttribute ? { en: "this element", de: "dieses Element" } : { en: inParent.en.replace(" in ", ""), de: inParent.de.replace(" in ", "") }
       return make(
