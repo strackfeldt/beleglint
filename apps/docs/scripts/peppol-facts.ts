@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { compileSchematron } from "beleglint/effect"
+import { compileSchematron } from "../../../packages/core/src/internals.ts"
 import type { Severity } from "beleglint"
 import { PEPPOL_VERSIONS, loadPeppolFiles } from "../../../packages/core/src/peppol-rules.ts"
 import { checksOf, definitionsIn, dependenciesOf } from "./rule-source.ts"

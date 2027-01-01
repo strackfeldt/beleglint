@@ -58,6 +58,11 @@ html > body[data-scroll-locked] {
   --removed-body-scroll-bar-size: 0px !important;
 }
 
+/* Headings of our own pages stop below the header, which has a second row on phones, as those from MDX do. */
+.prose :is(h2, h3)[id] {
+  scroll-margin-top: 7rem;
+}
+
 /* Code blocks placed by our own pages, not by MDX, come without margins. */
 figure.shiki {
   margin-block: 0.75rem;

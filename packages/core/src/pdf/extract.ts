@@ -9,6 +9,7 @@
 // - reads file specifications (/EF) and their names (/UF, /F; PDFDocEncoding or UTF-16).
 // - counts what it unpacks and stops at the limits of limits.ts.
 // PDF/A-3 conformance is NOT checked.
+import { bytes as file, wrongArgument } from "../arguments.ts"
 import { decodePart, rootOf, type Root } from "../encoding.ts"
 import { Budget, PdfLimitError } from "./limits.ts"
 
@@ -1243,6 +1244,7 @@ const findFiles = (objects: PdfObjects, budget: Budget): Set<PdfDict> => {
 
 /** Rejects with an error named `PdfLimitError` if the PDF takes up too much memory. */
 export const listAttachments = async (pdf: Uint8Array): Promise<Attachment[]> => {
+  if (!file.test(pdf)) wrongArgument("listAttachments", pdf, "the PDF as a Uint8Array")
   const budget = new Budget(pdf.length)
   const objects = await PdfObjects.open(pdf, budget)
   const resolve = (v: PdfValue | PdfString | undefined): PdfValue | undefined => {
@@ -1362,6 +1364,7 @@ const isWhole = (b: Uint8Array, root: Root) => {
 const short = (s: string) => (s.length > 100 ? `${s.slice(0, 100)}…` : s)
 
 export const extractInvoiceFromPdf = async (pdf: Uint8Array): Promise<ExtractResult> => {
+  if (!file.test(pdf)) wrongArgument("extractInvoiceFromPdf", pdf, "the PDF as a Uint8Array")
   try {
     return await extractInvoice(pdf)
   } catch (e) {

@@ -10,7 +10,7 @@ import { join } from "node:path"
 import { ruleHelp } from "../src/lib/rule-texts.ts"
 import { officialPage } from "../src/lib/peppol.ts"
 import { isSyntaxRule, syntaxHelp } from "../src/lib/syntax-help.ts"
-import type { RuleData } from "./generate-rules.ts"
+import type { Rule, RuleData } from "./generate-rules.ts"
 
 const file = join(import.meta.dirname, "reviewed-rules.json")
 const generated = (name: string) => JSON.parse(readFileSync(join(import.meta.dirname, "../src/generated", name), "utf8")) as unknown
@@ -21,6 +21,16 @@ const reviewed = JSON.parse(readFileSync(file, "utf8")) as Record<string, string
 export const unreviewed = Object.keys(current).filter((id) => current[id] !== reviewed[id])
 /** Rules that are gone. */
 export const gone = Object.keys(reviewed).filter((id) => !(id in current))
+
+/** The text of a syntax rule. A new kind of rule has none yet, and must not keep the rest from being shown. */
+const explained = (r: Rule) => {
+  if (!isSyntaxRule(r)) return undefined
+  try {
+    return syntaxHelp(r)
+  } catch {
+    return undefined
+  }
+}
 
 if (import.meta.main) {
   const [flag, ...ids] = process.argv.slice(2)
@@ -35,7 +45,7 @@ if (import.meta.main) {
   } else {
     const { rules } = generated("rules.json") as RuleData
     for (const r of rules.filter((r) => unreviewed.includes(r.id))) {
-      const help = ruleHelp[r.id] ?? (isSyntaxRule(r) ? syntaxHelp(r) : undefined)
+      const help = ruleHelp[r.id] ?? explained(r)
       console.log(`\n${r.id in reviewed ? "CHANGED" : "NEW"} ${r.id} (${r.severities.map((s) => s.severity).join(", ")})`)
       for (const m of r.messages) console.log(`  Official: ${m}`)
       if (officialPage(r.id)) console.log(`  Peppol: ${officialPage(r.id)}`)

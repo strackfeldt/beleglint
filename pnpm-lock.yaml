@@ -331,6 +331,9 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+      fflate:
+        specifier: ^0.8.4
+        version: 0.8.4
       playwright-core:
         specifier: 1.66.1
         version: 1.66.1

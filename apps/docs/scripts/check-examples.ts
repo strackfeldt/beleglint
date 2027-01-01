@@ -39,7 +39,11 @@ const validate = (xml: string, ruleSet: string | undefined) => {
 }
 const { rules } = JSON.parse(readFileSync(join(import.meta.dirname, "../src/generated/rules.json"), "utf8")) as RuleData
 const byId = new Map(rules.map((r) => [r.id, r]))
-for (const [id, example] of Object.entries(examples)) await checkExample(byId.get(id)!, example, (xml) => validate(xml, example.ruleSet))
+for (const [id, example] of Object.entries(examples)) {
+  const rule = byId.get(id)
+  assert.ok(rule, `example for ${id}, which is no rule`)
+  await checkExample(rule, example, (xml) => validate(xml, example.ruleSet))
+}
 console.log(`${Object.keys(examples).length} rule examples: ok`)
 
 // The same for the schema errors: each example shows a cause, and its finding leads to its page.

@@ -1,4 +1,5 @@
 // Node, Bun, Deno: the rules of OpenPeppol from files the user has.
+import { requireName } from "./arguments.ts"
 import { PathError, readFiles } from "./peppol-directory.ts"
 import { peppolRules } from "./peppol-rules.ts"
 import { publicError, RuleFileError } from "./public-errors.ts"
@@ -11,6 +12,7 @@ import type { CustomRuleSet } from "./types.ts"
  * Rejects with a `RuleFileError` that names the file or directory if there are no rules or they cannot be used.
  */
 export const readPeppolRules = async (path: string): Promise<CustomRuleSet[]> => {
+  requireName("readPeppolRules", path, "the path of a directory or file")
   let at = path
   try {
     const files = await readFiles(path)

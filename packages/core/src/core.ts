@@ -1,12 +1,14 @@
 // Load rule files, compile (cached), select, run, report. Plain Promises: index.ts and validator.ts
 // (Effect) are thin layers on top, each with its own error classes.
 import { compileRuleSet, filesOf, isSameStep, runRuleSet, SchemaError, type CompiledRuleSet, type CompiledStep } from "./engine.ts"
+import { checkedLater, flag, having, type Kinds, listOf, name, recordOf, requireInput, requireName, requireOptions, textOrBytes } from "./arguments.ts"
 import { checksum } from "./checksum.ts"
 import { requireDate } from "./dates.ts"
 import { schemaLocations } from "./fast/xsd.ts"
 import { readImage, type Image } from "./image/image.ts"
 import { parseInputAsync, UnreadableError } from "./input.ts"
 import { fontoxpath, libxml2, Missing, schematron, withMissing, xmlParser } from "./lazy.ts"
+import { isRuleSet } from "./manifest.ts"
 import { MAX_PROBLEMS, shorten } from "./limited.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
 import { missingOfficial, ownSteps, withOfficialSteps } from "./official-steps.ts"
@@ -40,6 +42,15 @@ export interface CoreOptions {
   }
   readonly customRuleSets?: ReadonlyArray<CustomRuleSet> | undefined
   readonly cacheCapacity?: number | undefined
+}
+
+const VALIDATE_OPTIONS: Kinds<ValidateOptions> = { ruleSet: name, date: checkedLater, schematronAfterXsdErrors: flag, maxTags: checkedLater }
+
+const files = recordOf("", textOrBytes)
+/** The options that the validators of both entries have. */
+export const VALIDATOR_OPTIONS: Kinds<Pick<CoreOptions, "customRuleSets" | "cacheCapacity">> = {
+  customRuleSets: listOf("an array of rule sets, such as customRuleSet returns", having("", { ruleSet: { expected: "", test: isRuleSet }, files })),
+  cacheCapacity: { expected: "a whole number of at least 1", test: (v) => typeof v === "number" && v >= 1 && (Number.isInteger(v) || v === Infinity) },
 }
 
 const decoder = new TextDecoder()
@@ -188,6 +199,8 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
 
   const validate = async (input: Input, opts: ValidateOptions = {}, now: () => number = Date.now): Promise<Report> => {
     const started = now()
+    requireOptions("validate", opts, VALIDATE_OPTIONS)
+    requireInput("validate", input)
     if (opts.date != null) requireDate(opts.date)
     const parsed = await withMissing(() => parseInputAsync(input, opts))
     if (!parsed.ok) throw new Failure("InputError", parsed.error, parsed.advice ? { advice: parsed.advice } : {})
@@ -273,6 +286,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
 
   /** Load everything a validation with this rule set could need. */
   const warmUp = async (requested: string, now: () => number = Date.now): Promise<void> => {
+    requireName("warmUp", requested, "the ID of a rule set")
     const { ruleSet } = resolveRequested(requested, await candidates(), new Date(now()).toISOString().slice(0, 10))
     const c = await compiled(ruleSet)
     await using(ruleSet, () => {

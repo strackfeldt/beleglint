@@ -16,7 +16,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseXmlDocument } from "slimdom"
-import { parseInput, runRuleSet } from "beleglint/effect"
+import { parseInput, runRuleSet } from "../../core/src/internals.ts"
 import type { RuleSet } from "beleglint"
 import { compiled, loadManifest } from "./compare.ts"
 import { CORPUS_DIR, createdInvoices, upstreamInvoices } from "./corpus.ts"

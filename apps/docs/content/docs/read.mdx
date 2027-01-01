@@ -131,7 +131,7 @@ An empty list means that both documents state the same invoice: every field, lin
 
 ## Errors
 
-`readInvoice` rejects only with an `InputError`, if the input is not well-formed XML, not a UBL or CII invoice, or a PDF without one, or [too large](/docs/errors#large-invoices). For larger invoices, raise the limit with `readInvoice(bytes, { maxTags: 5_000_000 })`. The class is exported from `beleglint/read`, too.
+If the file is the problem, `readInvoice` rejects with an `InputError`: the input is not well-formed XML, not a UBL or CII invoice, or a PDF without one, or [too large](/docs/errors#large-invoices). For larger invoices, raise the limit with `readInvoice(bytes, { maxTags: 5_000_000 })`. A [`TypeError`](/docs/errors) means a mistake in the call. `beleglint/read` exports `InputError`, too.
 
 ## Browsers and Workers
 

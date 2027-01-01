@@ -178,7 +178,6 @@ describe("Peppol rules of the user", () => {
     ["a huge file", [rules("3.1.0") + " ".repeat(6_000_000)], /larger than 5 MB/],
     ["a huge file of characters with several bytes", [rules("3.1.0", `<!-- ${"€".repeat(2_000_000)} -->`)], /larger than 5 MB/],
     ["binary data", [new Uint8Array(1000).fill(255)], /not OpenPeppol's file/],
-    ["something else than text", [{} as string], /as text or bytes/],
     ["no file", [], /no file given/],
     ["old rules", [rules("3.0.17")], /3\.0\.17, which have been replaced.*3\.0\.22 and later/],
     ["two files for a version", [rules("3.1.0"), rules("3.1.0", "<!-- -->")], /two different files/],
