@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Severity, Syntax } from "beleglint"
-import { Model, compileRuleSet, filesOf } from "beleglint/effect"
+import { compileRuleSet, decodeManifest, filesOf } from "../../../packages/core/src/internals.ts"
 import { buildExample, examples, schemaExamples } from "./rule-examples.ts"
 
 export interface Implementation {
@@ -37,7 +37,7 @@ export interface RuleData {
 }
 
 const root = dirname(fileURLToPath(import.meta.resolve("@beleglint/rules/manifest.json")))
-const manifest = Model.decodeManifest(JSON.parse(readFileSync(join(root, "manifest.json"), "utf8")))
+const manifest = decodeManifest(JSON.parse(readFileSync(join(root, "manifest.json"), "utf8")))
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
 const add = <T>(list: Array<T>, item: T) => void (list.includes(item) || list.push(item))
 

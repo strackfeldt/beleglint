@@ -4,7 +4,8 @@
 // mention Effect in its types (scripts/check-package.mjs checks the published files). It loads
 // quickly because it imports neither Effect nor fontoxpath nor libxml2; see lazy.ts.
 import { defaultImage, defaultRuleSource } from "#default-rules"
-import { createCore, Failure } from "./core.ts"
+import { fun, having, isBytes, type Kinds, name, oneOf, recordOf, requireFields, requireOptions, text } from "./arguments.ts"
+import { createCore, Failure, VALIDATOR_OPTIONS } from "./core.ts"
 import { fontoxpath, libxml2, schematron, xmlParser } from "./lazy.ts"
 import { readManifest } from "./manifest.ts"
 import { toPublicError } from "./public-errors.ts"
@@ -26,6 +27,7 @@ export interface ValidatorOptions {
   /** Where rule files come from. Default: the installed @beleglint/rules package (Node only). */
   readonly rules?: RuleSource
   readonly customRuleSets?: ReadonlyArray<CustomRuleSet>
+  /** How many compiled rule sets to keep, at least 1, default 8. Each takes up a few MB. */
   readonly cacheCapacity?: number
 }
 
@@ -38,8 +40,14 @@ export interface BeleglintValidator {
   readonly dispose: () => Promise<void>
 }
 
-/** Create a validator. Compiled rule sets are cached per validator; reuse it. */
+const OPTIONS: Kinds<ValidatorOptions> = { rules: having("a source of rules, such as rulesFromUrl returns", { manifest: fun, file: fun }), ...VALIDATOR_OPTIONS }
+
+/**
+ * Create a validator. Compiled rule sets are cached per validator; reuse it.
+ * @throws {TypeError} if an option is wrong or unknown
+ */
 export const createValidator = (options: ValidatorOptions = {}): BeleglintValidator => {
+  requireOptions("createValidator", options, OPTIONS)
   const source = options.rules ?? defaultRuleSource()
   const loading = async <A>(path: string, load: () => Promise<A>): Promise<A> => {
     try {
@@ -58,8 +66,8 @@ export const createValidator = (options: ValidatorOptions = {}): BeleglintValida
       file: (path) => loading(path, () => source.file(path)),
       ...(options.rules ? {} : { image: defaultImage }),
     },
-    customRuleSets: options.customRuleSets,
-    cacheCapacity: options.cacheCapacity || undefined,
+    customRuleSets: options.customRuleSets ?? undefined,
+    cacheCapacity: options.cacheCapacity ?? undefined,
   })
   let disposed = false
   const run = async <A>(f: () => Promise<A>): Promise<A> => {
@@ -86,11 +94,7 @@ let shared: BeleglintValidator | undefined
 /** Validate with a shared default validator (Node: rules from @beleglint/rules). */
 export const validate = (input: Input, options?: ValidateOptions): Promise<Report> => (shared ??= createValidator()).validate(input, options)
 
-/**
- * Build a custom rule set from your own Schematron files (queryBinding xslt2/xpath2+).
- * It is used when you pass its id as `ruleSet`, or auto-selected if `match` is given.
- */
-export const customRuleSet = (def: {
+interface CustomRules {
   readonly id: string
   readonly version?: string
   readonly title?: string
@@ -100,7 +104,27 @@ export const customRuleSet = (def: {
   /** XPath deciding whether a document belongs to this rule set; default: never auto-selected. */
   readonly match?: { readonly xpath: string; readonly namespaces?: Readonly<Record<string, string>> }
   readonly severityOverrides?: Readonly<Record<string, "error" | "warning" | "information">>
-}): CustomRuleSet => {
+}
+
+const FIELDS: Kinds<CustomRules> = {
+  id: name,
+  version: name,
+  title: text,
+  syntax: oneOf("ubl-invoice", "ubl-creditnote", "cii"),
+  // Bytes work as well as text, if someone forgets the encoding when reading the file.
+  schematron: recordOf("an object with the files as text", { expected: "", test: (v) => typeof v === "string" || isBytes(v) }),
+  match: having("an object such as { xpath: \"…\" }", {}),
+  severityOverrides: recordOf('an object with "error", "warning" or "information" for each rule ID', oneOf("error", "warning", "information")),
+}
+
+/**
+ * Build a custom rule set from your own Schematron files (queryBinding xslt2/xpath2+).
+ * It is used when you pass its id as `ruleSet`, or auto-selected if `match` is given.
+ * @throws {TypeError} if a field is missing, wrong or unknown
+ */
+export const customRuleSet = (def: CustomRules): CustomRuleSet => {
+  requireFields("customRuleSet", def, FIELDS, ["id", "syntax", "schematron"])
+  if (def.match) requireFields<NonNullable<CustomRules["match"]>>("customRuleSet", def.match, { xpath: name, namespaces: recordOf("an object with a namespace for each prefix", text) }, ["xpath"], "match.")
   const prefix = `custom/${def.id}/`
   const files = Object.fromEntries(Object.entries(def.schematron).map(([name, content]) => [prefix + name, content]))
   return {

@@ -38,6 +38,15 @@ export const { GET } = createI18nSearchAPI("advanced", {
           }),
         ),
       )),
+      // Reports call all XML Schema errors XSD.
+      ...i18n.languages.map((locale) => ({
+        id: localize(locale, "/rules/XSD"),
+        locale,
+        url: localize(locale, "/rules#xml-schema"),
+        title: "XSD",
+        breadcrumbs: [rulesText[locale].breadcrumb],
+        structuredData: { headings: [], contents: [schemaText[locale].group, schemaText[locale].intro].map((content) => ({ heading: undefined, content })) },
+      })),
       ...i18n.languages.flatMap((locale) =>
         schemaErrors.map((e) => ({
           id: localize(locale, `/rules/${e.id}`),

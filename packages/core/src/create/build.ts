@@ -1,5 +1,6 @@
 // The part of createInvoice that needs no rules: input → XML, and report → result.
 import type { Explained } from "../advice.ts"
+import { flag, fun, having, type Kinds, oneOf, requireAwaited, requireOptions, text } from "../arguments.ts"
 import type { Report } from "../types.ts"
 import { isPeppolReport, isUnofficialPeppol, uncheckedPeppol } from "../unsupported.ts"
 import { checkInput } from "./check.ts"
@@ -23,6 +24,13 @@ const checked = (input: CoreInvoiceInput, profile: Profile | undefined, syntax?:
   return calculated
 }
 
+export const CREATE_OPTIONS: Kinds<CreateOptions> = {
+  syntax: oneOf("ubl", "cii"),
+  profile: text, // see profileOf
+  validate: flag,
+  validator: having("a validator, such as createValidator returns", { validate: fun }),
+}
+
 /**
  * Totals of an invoice, calculated as EN 16931 prescribes. Works offline and without rules, for
  * example in a form.
@@ -32,6 +40,9 @@ export function calculateTotals<P extends Profile = "xrechnung">(input: InputFor
 /** For `invoices.map(calculateTotals)`. */
 export function calculateTotals(input: InvoiceInput): InvoiceTotals
 export function calculateTotals(input: CoreInvoiceInput, options?: ProfileOption): InvoiceTotals {
+  // The second argument may be an index, see above. The options of createInvoice may be given here, too.
+  if (typeof options !== "number") requireOptions<CreateOptions>("calculateTotals", options as CreateOptions | undefined, CREATE_OPTIONS)
+  requireAwaited("calculateTotals", input)
   return checked(input, options?.profile).totals
 }
 
@@ -63,6 +74,7 @@ export const NO_LIMIT = { maxTags: Infinity } as const
 export const build = (input: CoreInvoiceInput, options: { readonly syntax: CreateOptions["syntax"]; readonly profile?: Profile } | undefined): Built => {
   const syntax = options?.syntax
   if (syntax !== "ubl" && syntax !== "cii") throw new TypeError('createInvoice needs the option syntax: "ubl" or "cii".')
+  requireAwaited("createInvoice", input)
   const profile = profileOf(options?.profile)
   if (profile.isPeppol && syntax !== "ubl") throw new TypeError('Peppol invoices can only be created as UBL. Use syntax: "ubl".')
   if (profile.isExtended && syntax !== "cii") throw new TypeError('The ZUGFeRD profile EXTENDED only exists in CII. Use syntax: "cii".')
