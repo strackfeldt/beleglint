@@ -487,8 +487,8 @@ const greece: Record<string, PeppolHelp> = {
   ),
   "GR-R-008-3": rule(
     ["BT-124"],
-    ["link to the Greek invoice is empty", `${from(GREECE).en}, a supporting document with the description ${URL_MARK} stands for the link to the invoice. The link itself is missing here.`, "Enter the link (BT-124). If you have none, remove the document; you then only get the warning GR-S-008-1."],
-    ["Link zur griechischen Rechnung ist leer", `${from(GREECE).de}, steht eine Unterlage mit der Beschreibung ${URL_MARK} für den Link zur Rechnung. Der Link selbst fehlt hier.`, "Gib den Link an (BT-124). Hast du keinen, entferne die Unterlage, dann bleibt nur die Warnung GR-S-008-1."],
+    ["link to the Greek invoice is empty", `${from(GREECE).en}, a supporting document with the description ${URL_MARK} stands for the link to the invoice. The link itself is missing here.`, "Enter the link (BT-124). If you have none, remove the document. The warning GR-S-008-1 may then remain if there is no other link."],
+    ["Link zur griechischen Rechnung ist leer", `${from(GREECE).de}, steht eine Unterlage mit der Beschreibung ${URL_MARK} für den Link zur Rechnung. Der Link selbst fehlt hier.`, "Gib den Link an (BT-124). Hast du keinen, entferne die Unterlage. Gibt es dann keinen anderen Link, kann die Warnung GR-S-008-1 bleiben."],
   ),
   "GR-R-009": greekAddress("seller", "BT-34"),
   "GR-R-010": greekAddress("buyer", "BT-49"),
