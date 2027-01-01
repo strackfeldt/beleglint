@@ -154,6 +154,7 @@ it (`create.mdx`, `create.de.mdx`), and so do the texts of the rule pages, all i
 
 Write for someone who has to repair an invoice and does not know the standard. Change both languages;
 `pnpm --filter @beleglint/docs test` fails if one is missing, for example for a new rule. The wrong and right XML on a rule
-page comes from `apps/docs/scripts/rule-examples.ts`, and the same test has the validator confirm each example.
+page comes from `apps/docs/scripts/rule-examples.ts`, and the same test has the validator confirm each example. Most are in UBL;
+`examples-in-cii.ts` translates them into CII, and `examplesForCii` has those that need another mistake there.
 
 The README of the npm package is `packages/core/README.md`: npm shows only that one.

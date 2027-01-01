@@ -11,7 +11,8 @@ import type { PeppolFacts } from "./peppol-facts.ts"
 import peppolFacts from "../src/lib/peppol-facts.json" with { type: "json" }
 import { peppolExamples } from "./peppol-examples.ts"
 import { peppolHelp } from "../src/lib/peppol-help.ts"
-import { buildExample, examples, schemaExamples } from "./rule-examples.ts"
+import { examplesOf } from "./examples-in-cii.ts"
+import { buildExample, schemaExamples, syntaxOf } from "./rule-examples.ts"
 import { fieldIds } from "../src/lib/invoice-fields.ts"
 import { checksOf, definitionsIn, dependenciesOf } from "./rule-source.ts"
 
@@ -41,6 +42,7 @@ export interface Rule {
 }
 /** The part of an invoice around a mistake, and the same part without it. */
 export interface RuleExample {
+  syntax: "UBL" | "CII"
   wrong: string
   right: string
 }
@@ -136,12 +138,15 @@ writeFileSync(join(out, "fingerprints.json"), JSON.stringify(Object.fromEntries(
 
 const excerptOf = (example: Parameters<typeof buildExample>[0]): RuleExample => {
   const { wrong, right } = buildExample(example)
-  return { wrong, right }
+  return { syntax: syntaxOf(example), wrong, right }
 }
 const excerpts = Object.fromEntries(
-  Object.entries({ ...examples, ...peppolExamples }).map(([id, example]): [string, RuleExample] => [id, excerptOf(example)]),
+  data.rules.flatMap((rule): Array<[string, RuleExample[]]> => {
+    const list = peppolExamples[rule.id] ? [peppolExamples[rule.id]!] : examplesOf(rule)
+    return list.length ? [[rule.id, list.map(excerptOf)]] : []
+  }),
 )
 writeFileSync(join(out, "examples.json"), JSON.stringify(excerpts))
-console.log(`src/generated/examples.json: ${Object.keys(excerpts).length} examples`)
+console.log(`src/generated/examples.json: examples of ${Object.keys(excerpts).length} rules`)
 
 writeFileSync(join(out, "schema-examples.json"), JSON.stringify(Object.fromEntries(Object.entries(schemaExamples).map(([id, list]) => [id, list.map(excerptOf)]))))

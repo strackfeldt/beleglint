@@ -6,14 +6,14 @@ import { ServerCodeBlock } from "fumadocs-ui/components/codeblock.rsc"
 import { DocsBody, DocsPage, DocsTitle, MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page"
 import { alternates, localize, type Locale } from "@/lib/i18n"
 import {
-  businessRules, creditNoteDifferences, exampleFor, findRuleId, getRule, helpFor, implementationTitle, isOnlyPeppol, isSyntaxRule, messageLocale, needsRuleSets, officialNote, officialPeppol, relatedRules, retiredRules, ruleGroup,
+  businessRules, creditNoteDifferences, examplesFor, findRuleId, getRule, helpFor, implementationTitle, isOnlyPeppol, isSyntaxRule, messageLocale, needsRuleSets, officialNote, officialPeppol, relatedRules, retiredRules, ruleGroup,
   placesIntro, rulePlaces, ruleSetLabels, ruleSeverities, ruleStandard, rulesText, ruleTitle,
 } from "@/lib/rules"
 import { ruleVersions } from "@/lib/rule-changes"
 import { findSchemaError, schemaErrors } from "@/lib/schema-errors"
 import { RetiredRulePage, retiredMetadata } from "./retired-rule"
 import { Feedback, RuleChanges } from "./rule-changes"
-import { ExampleBlocks } from "./rule-example"
+import { ExampleTabs } from "./rule-example"
 import { SchemaErrorPage, schemaErrorMetadata } from "./schema-error"
 
 interface Props {
@@ -56,7 +56,6 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
     notFound()
   }
   const { why, fix } = helpFor(rule)
-  const example = exampleFor(rule)
   const group = ruleGroup(rule, locale)
   const places = rulePlaces(rule, locale)
   const intro = placesIntro(places, locale)
@@ -89,7 +88,7 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
       <DocsBody>
         <h2 id="fix">{t.fix}</h2>
         <p>{fix[locale]}</p>
-        {example && <ExampleBlocks example={example} locale={locale} />}
+        <ExampleTabs examples={examplesFor(rule)} locale={locale} />
         <h2 id="severity">{t.severity}</h2>
         <ul>
           {severities.map((s) => (

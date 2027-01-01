@@ -18,10 +18,12 @@ const byId = new Map(rules.map((r) => [r.id, r]))
 export const getRule = (id: string) => byId.get(id)
 /** Rules that no version in use has any more. Their pages say what applies instead. */
 export const retiredRules = Object.keys(retired).filter((id) => !byId.has(id) && !successors[id]?.renamed)
+/** The old IDs of rules that only got another one, with the new one. */
+export const renamedRules = Object.fromEntries(Object.keys(retired).flatMap((id) => (!byId.has(id) && successors[id]?.renamed ? [[id, successors[id].rules[0]!]] : [])))
 /** The ID in its official spelling, for links typed in another case, or the new one of a rule that only got another ID. */
 export const findRuleId = (id: string) => {
   const known = [...byId.keys(), ...Object.keys(retired)].find((known) => known.toLowerCase() === id.toLowerCase())
-  return known && !byId.has(known) && successors[known]?.renamed ? successors[known].rules[0] : known
+  return known && (renamedRules[known] ?? known)
 }
 
 export { isSyntaxRule }
@@ -32,15 +34,15 @@ const problem = (r: Rule, locale: Locale) => (isSyntaxRule(r) ? syntaxHelp(r).ti
 /** ID and problem, e.g. "BR-CO-16: amount due for payment wrong". */
 export const ruleTitle = (r: Rule, locale: Locale) => `${r.id}: ${problem(r, locale)}`
 /** The problem alone, as a line of text: "Amount due for payment wrong". */
-export const ruleSummary = (r: Rule, locale: Locale) => {
-  const text = problem(r, locale)
+export const ruleSummary = (r: Rule, locale: Locale) => asLine(problem(r, locale))
+export const asLine = (text: string) => {
   // The name of an attribute, such as schemeID, keeps its spelling.
   return /^(format|name|filename|[a-z]+[A-Z]\w*)\b/.test(text) ? text : text[0]!.toUpperCase() + text.slice(1)
 }
 /** What the rule wants and how to fix the invoice, in plain words. */
 export const helpFor = (r: Rule): RuleHelp => (isSyntaxRule(r) ? syntaxHelp(r) : ruleHelp[r.id]!)
-/** The part of an invoice around a mistake that the rule reports, wrong and right. A few rules have none. */
-export const exampleFor = (r: Rule) => (examples as Record<string, RuleExample>)[r.id]
+/** The part of an invoice around a mistake that the rule reports, wrong and right, in each syntax. A few rules have none. */
+export const examplesFor = (r: Rule) => (examples as Record<string, RuleExample[]>)[r.id] ?? []
 /** The language of an official message: German for most XRechnung rules, otherwise English. */
 export const messageLocale = (message: string): Locale => (/\b(muss|müssen|muessen|dürfen|soll|sollen|sollte|darf|benutzt|maximale|wählen)\b/.test(message) ? "de" : "en")
 /** Whether OpenPeppol's terms keep the official text and the test from being shown here. */
@@ -336,7 +338,6 @@ export const implementationTitle = (i: Rule["implementations"][number], locale: 
 export const ruleMarkdown = (rule: Rule, locale: Locale) => {
   const t = rulesText[locale]
   const { why, fix } = helpFor(rule)
-  const example = exampleFor(rule)
   const places = rulePlaces(rule, locale)
   const note = officialNote(rule, locale)
   const peppol = officialPeppol(rule, locale)
@@ -346,7 +347,7 @@ export const ruleMarkdown = (rule: Rule, locale: Locale) => {
     why[locale],
     `## ${t.fix}`,
     fix[locale],
-    ...(example ? [`${t.wrong}:`, code("xml", example.wrong), `${t.right}:`, code("xml", example.right)] : []),
+    ...examplesFor(rule).flatMap((e) => [`${t.wrong} (${e.syntax}):`, code("xml", e.wrong), `${t.right} (${e.syntax}):`, code("xml", e.right)]),
     `## ${t.severity}`,
     ruleSeverities(rule).map((s) => `- **${t.severities[s.severity]}:** ${t.consequences[s.severity]} ${t.appliesTo} ${ruleSetLabels(s.ruleSets, ruleSeverities(rule).map((x) => x.ruleSets), locale).join("; ")}`).join("\n"),
     `[${t.reading}](${localize(locale, t.readingUrl.replace("#", ".md#"))})`,

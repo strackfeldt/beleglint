@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react"
+import { Tab, Tabs } from "fumadocs-ui/components/tabs"
 import { ServerCodeBlock } from "fumadocs-ui/components/codeblock.rsc"
 import type { Locale } from "@/lib/i18n"
 import { rulesText } from "@/lib/rules"
@@ -19,12 +20,28 @@ const mark = (code: string, other: string): NonNullable<ComponentProps<typeof Se
 }
 
 /** The same part of an invoice, wrong and right. */
-export function ExampleBlocks({ example: { wrong, right }, locale }: { example: RuleExample; locale: Locale }) {
+export function ExampleBlocks({ example: { syntax, wrong, right }, locale }: { example: RuleExample; locale: Locale }) {
   const t = rulesText[locale]
   return (
     <>
-      <ServerCodeBlock lang="xml" code={wrong} codeblock={{ title: t.wrong }} transformers={[mark(wrong, right)]} />
-      <ServerCodeBlock lang="xml" code={right} codeblock={{ title: t.right }} transformers={[mark(right, wrong)]} />
+      <ServerCodeBlock lang="xml" code={wrong} codeblock={{ title: `${t.wrong} (${syntax})` }} transformers={[mark(wrong, right)]} />
+      <ServerCodeBlock lang="xml" code={right} codeblock={{ title: `${t.right} (${syntax})` }} transformers={[mark(right, wrong)]} />
     </>
+  )
+}
+
+const tabs = { UBL: "UBL", CII: "CII (ZUGFeRD)" }
+
+/** The examples of a rule. If there is one for each syntax, the reader chooses, and every page remembers it. */
+export function ExampleTabs({ examples, locale }: { examples: ReadonlyArray<RuleExample>; locale: Locale }) {
+  if (examples.length < 2) return examples.map((e) => <ExampleBlocks key={e.syntax} example={e} locale={locale} />)
+  return (
+    <Tabs items={examples.map((e) => tabs[e.syntax])} groupId="invoice-syntax" persist>
+      {examples.map((e) => (
+        <Tab key={e.syntax} value={tabs[e.syntax]}>
+          <ExampleBlocks example={e} locale={locale} />
+        </Tab>
+      ))}
+    </Tabs>
   )
 }

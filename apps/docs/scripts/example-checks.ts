@@ -4,13 +4,13 @@ import assert from "node:assert/strict"
 import type { Report } from "beleglint"
 import { fieldIds, invoiceFields } from "../src/lib/invoice-fields.ts"
 import type { Rule } from "./generate-rules.ts"
-import { buildExample, type Example } from "./rule-examples.ts"
+import { buildExample, type Example, syntaxOf } from "./rule-examples.ts"
 
 const steps = (path: string) => path.replace(/\[[^\]]*\]/g, "").replace(/^\/(ubl:Invoice|ubl-invoice:Invoice|cn:CreditNote|ubl-creditnote:CreditNote|rsm:CrossIndustryInvoice)\/?/, "")
 
 /** An element of an invoice, which has at most one element without children per line. */
-interface Node { name: string; attributes: string; text: string; line: number; parent?: Node; children: Node[] }
-const parse = (lines: ReadonlyArray<string>) => {
+export interface Node { name: string; attributes: string; text: string; line: number; parent?: Node; children: Node[] }
+export const parse = (lines: ReadonlyArray<string>) => {
   const top: Node = { name: "", attributes: "", text: "", line: -1, children: [] }
   let open = top
   lines.forEach((l, line) => {
@@ -38,12 +38,17 @@ const select = (root: Node, path: string) => {
 const within = (node: Node | undefined, other: Node): boolean => node !== undefined && (node === other || within(node.parent, other))
 const at = (node: Node, from: number, to: number): Node[] => [...(node.line >= from && node.line < to ? [node] : []), ...node.children.flatMap((c) => at(c, from, to))]
 /** Examples that change something else than the places on the page, which depend on it. */
-const elsewhere = /^(BR-B-01|BR-CO-18|PEPPOL-EN16931-R008|BR-FXEXT-(E|AE|IC|G|O)-08rev)$/
+const elsewhere = /^(BR-B-01|BR-CO-18 UBL|PEPPOL-EN16931-R008|BR-FXEXT-(E|AE|IC|G|O)-08rev)$/
+
+/** Rules that CII reports at the element that needs another one: at each line, and at the payment means. */
+const foundElsewhere = ["BR-CO-18", "PEPPOL-EN16931-R061"]
 
 /** Checks the example of a rule: that the mistake is reported, that the excerpt shows all of it, and that the places on the page lead to it.
  * @param known rules that report the invoice even though it is right */
 export const checkExample = async (rule: Rule, example: Example, validate: (xml: string) => Promise<Report>, known: ReadonlyArray<string> = []) => {
   const { id } = rule
+  const syntax = syntaxOf(example)
+  const isElsewhere = elsewhere.test(id) || elsewhere.test(`${id} ${syntax}`)
   const { invoice, mistake, right, wrong } = buildExample(example)
   assert.ok(right && wrong && right !== wrong, `the example of ${id} shows nothing`)
   const before = (await validate(invoice)).findings
@@ -56,7 +61,7 @@ export const checkExample = async (rule: Rule, example: Example, validate: (xml:
   const found = findings.map((f) => f.ruleId)
   assert.ok(found.includes(id), `${id} is not reported, but: ${found.join(", ")}`)
   // With its conditions, a place on the page leads to what the example changes: to the wrong value, or to one that is missing.
-  const paths = fieldIds(rule).flatMap((f) => invoiceFields[f]![mistake.includes("<rsm:CrossIndustryInvoice") ? "cii" : "ubl"] ?? [])
+  const paths = fieldIds(rule).flatMap((f) => invoiceFields[f]![syntax === "CII" ? "cii" : "ubl"] ?? [])
   let lines = example.invoice
   const leads = example.edits.map((edit) => {
     const change = edit(lines)
@@ -65,10 +70,10 @@ export const checkExample = async (rule: Rule, example: Example, validate: (xml:
     const changed = at(root, change.at, change.at + (change.added || change.removed))
     return paths.some((path) => path.startsWith("//@") || select(root, path).some((n) => changed.some((c) => within(n, c) || within(c, n))))
   })
-  assert.equal(leads.some(Boolean), !elsewhere.test(id), `${id}: the places on the page ${elsewhere.test(id) ? "lead" : "do not lead"} to the mistake`)
+  assert.equal(leads.some(Boolean), !isElsewhere, `${id}: the places on the page ${isElsewhere ? "lead" : "do not lead"} to the mistake`)
   // The page lists the place where the validator finds the mistake, an element in it, or one around it.
   const places = paths.map(steps)
-  const locations = findings.flatMap((f) => (f.ruleId === id && f.location ? [steps(f.location)] : []))
+  const locations = findings.flatMap((f) => (f.ruleId === id && f.location ? [steps(f.location).replace(/\/ram:ChargeIndicator$/, "")] : [])) // CII: the rule is about the amount next to it
   const listed = locations.some((l) => !l || places.some((p) => p.startsWith("//") || `${p}/`.startsWith(`${l}/`) || `${l}/`.startsWith(`${p}/`)))
-  assert.ok(!places.length || !locations.length || listed, `${id} is found at ${locations.join(", ")}, but its page lists ${places.join(", ")}`)
+  assert.ok(!places.length || !locations.length || listed || (syntax === "CII" && foundElsewhere.includes(id)), `${id} is found at ${locations.join(", ")}, but its page lists ${places.join(", ")}`)
 }
