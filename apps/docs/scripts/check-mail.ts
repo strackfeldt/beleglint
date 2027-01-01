@@ -64,10 +64,11 @@ for (const locale of ["en", "de"] as const) {
 {
   const [read, report] = await open(valid)
   const xsd = (message: string, line: number) => ({ ruleId: "XSD", severity: "error", declared: "error", message, line, step: "xsd" }) as const
-  const findings = [xsd("Element 'a': Missing child element(s). Expected is ( b ).", 3), xsd("Element 'c': This element is not expected.", 5), xsd("Element 'c': This element is not expected.", 9)]
+  // Two of them are on the same line.
+  const findings = [xsd("Element 'a': Missing child element(s). Expected is ( b ).", 3), xsd("Element 'c': This element is not expected.", 5), xsd("Element 'c': This element is not expected.", 9), xsd("Element 'c': This element is not expected.", 9)]
   const { body } = correctionMail(read, { ...report, findings }, de, "de")
   assert.match(body, /technische Format nicht ein:\n- Pflichtelement fehlt: Element 'a'[^\n]* \(Zeile 3\)\n  https:\/\/beleglint\.com\/de\/rules\/cvc-complex-type\.2\.4\.b\n/)
-  assert.equal(body.match(/cvc-complex-type\.2\.4\.a$/gm)?.length, 2)
+  assert.equal(body.match(/cvc-complex-type\.2\.4\.a$/gm)?.length, 3)
 }
 
 // With self-billing the buyer wrote the invoice. Names are cut between characters.

@@ -84,8 +84,8 @@ const nameOf = ({ invoice }: ReadResult, locale: Locale) => {
 
 /** The file breaks the format, not a rule about the content. */
 const isFormat = (f: Finding) => f.ruleId === "XSD" || !ruleUrl(f, "en")
-/** The errors, each rule once. Errors in the format share an ID, so each place counts. */
-const mistakes = (report: Report) => [...new Map(report.findings.filter((f) => f.severity === "error").map((f) => [isFormat(f) ? `${f.ruleId} ${f.line} ${f.message}` : f.ruleId, f])).values()]
+/** Each rule once. Errors in the format share an ID, and even two that look the same are two mistakes. */
+const distinct = (findings: ReadonlyArray<Finding>) => findings.filter((f, i) => isFormat(f) || findings.findIndex(({ ruleId }) => ruleId === f.ruleId) === i)
 
 export const correctionMail = (read: ReadResult, report: Report, titles: Titles, locale: Locale): Mail => {
   const t = text[locale]
@@ -98,7 +98,7 @@ export const correctionMail = (read: ReadResult, report: Report, titles: Titles,
     return `- ${what}${url ? `\n  ${new URL(url, SITE).href}` : ""}`
   }
   const kind = (f: Finding) => (isFormat(f) ? "format" : vatRelevance(f.ruleId) === "required" ? "required" : "rest")
-  const all = mistakes(report)
+  const all = distinct(report.findings.filter((f) => f.severity === "error"))
   const ordered = (["format", "required", "rest"] as const).flatMap((k) => all.filter((f) => kind(f) === k))
   const listed = ordered.slice(0, MAX_LISTED)
   const groups = (["format", "required", "rest"] as const).flatMap((k) => {
