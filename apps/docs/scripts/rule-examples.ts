@@ -638,6 +638,15 @@ export const examples: Record<string, Example> = {
 }
 
 const ipsi = "en16931-ubl-invoice@1.3.17"
+/** Only one line has the category. Everything else has the other one. */
+const singleLine = (code: string, others: string) =>
+  inInvoice(
+    variant(
+      ...[allowance, charge].map((path) => text(`${path}/cac:TaxCategory/cbc:ID`, others)),
+      ...[others, code].flatMap((id, i) => [text(`${line}[${i + 1}]/cac:Item/cac:ClassifiedTaxCategory/cbc:ID`, id), text(`${subtotal}[${i + 1}]/cac:TaxCategory/cbc:ID`, id)]),
+    ),
+    text(`${subtotal}[2]/cac:TaxCategory/cbc:ID`, "Z"),
+  )
 /**
  * The rules of CII that need another example than the one in UBL, which examples-in-cii.ts translates, or that have none.
  * These are in UBL as well, unless they start from an invoice in CII.
@@ -654,10 +663,16 @@ export const examplesForCii: Record<string, Example | undefined> = {
   "PEPPOL-EN16931-R053": ex(insertAfter("cac:TaxTotal", noBreakdown)),
   // The other rule is about the other tax.
   ...Object.fromEntries(Object.entries({ ...forCategory("IG", "M", "7"), ...forCategory("IP", "L", "7") }).map(([id, example]) => [id, withRules(ipsi, example)])),
-  // Only reports an invoice without a mandate, a creditor identifier and an account, which breaks other rules first.
-  "BR-DE-25-a": undefined,
-  // These count the entries of the lines and of the breakdown together, and so do not notice that the breakdown has none.
-  ...Object.fromEntries(["S", "O", "AF", "AG", "IG", "IP"].map((id) => [`BR-${id}-01`, undefined])),
+  // Only reports an invoice without a mandate, a creditor identifier and an account.
+  "BR-DE-25-a": inInvoice(variant(text(`${means}/cbc:PaymentMeansCode`, "10"), remove(`${means}/cac:PayeeFinancialAccount`)), text(`${means}/cbc:PaymentMeansCode`, "59")),
+  // These count the entries of the lines and of the breakdown together, and so only notice a missing entry for a single line.
+  "BR-S-01": singleLine("S", "L"),
+  "BR-AF-01": singleLine("L", "S"),
+  "BR-AG-01": singleLine("M", "S"),
+  "BR-IG-01": withRules(ipsi, singleLine("M", "S")),
+  "BR-IP-01": withRules(ipsi, singleLine("L", "S")),
+  // Only looks at whether there is more than one entry in the breakdown.
+  "BR-O-01": inInvoice(notSubject, replace(subtotal, (old) => [...old, ...old])),
   // These never report anything, because of a mistake in the official test.
   ...Object.fromEntries(["AF", "AG", "IG", "IP"].flatMap((id) => [`BR-${id}-08`, `BR-${id}-09`]).map((id) => [id, undefined])),
 }

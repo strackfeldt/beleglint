@@ -34,18 +34,33 @@ const load = (locale: Locale) => {
   return loading
 }
 
+interface State {
+  report: string
+  /** Missing while the rules are loading. */
+  result?: FoundRules | "failed"
+}
+/** Only in memory, for the way back from the page of a rule. */
+let last: State = { report: "" }
+
 /** A field for a whole report, and the pages of the rules in it. */
 export function ReportRules({ locale }: { locale: Locale }) {
   const t = text[locale]
   const id = useId()
-  const [report, setReport] = useState("")
-  const [result, setResult] = useState<{ report: string; found?: FoundRules }>()
-  const change = (report: string) => {
-    setReport(report)
-    if (report.trim()) load(locale).then((index) => setResult({ report, found: findRules(report, index) }), () => setResult({ report }))
+  const [{ report, result }, setState] = useState(last)
+  const show = (state: State) => {
+    last = state
+    setState(state)
   }
-  // An answer for an older text must not show.
-  const shown = report.trim() && result?.report === report ? result : undefined
+  const change = (report: string) => {
+    show({ report })
+    if (!report.trim()) return
+    const answer = (result: State["result"]) => {
+      // Not for an older text.
+      if (last.report === report) show({ report, result })
+    }
+    load(locale).then((index) => answer(findRules(report, index)), () => answer("failed"))
+  }
+  const found = result === "failed" ? undefined : result
   return (
     <div className="not-prose my-6 rounded-xl border bg-fd-card p-4">
       <label htmlFor={id} className="font-medium">
@@ -65,12 +80,12 @@ export function ReportRules({ locale }: { locale: Locale }) {
         className="mt-3 block w-full resize-y rounded-lg border bg-fd-background px-3 py-2 font-mono text-base outline-none focus-visible:ring-2 focus-visible:ring-fd-ring sm:text-[13px]"
       />
       <div role="status" className="text-sm">
-        {shown && (
+        {result && (
           <div className="mt-4">
-            {!shown.found ? <p>{t.failed}</p> : shown.found.rules.length ? <p className="font-medium">{t.found(shown.found.rules.length)}</p> : !shown.found.unknown.length && <p>{t.none}</p>}
-            {!!shown.found?.rules.length && (
+            {!found ? <p>{t.failed}</p> : found.rules.length ? <p className="font-medium">{t.found(found.rules.length)}</p> : !found.unknown.length && <p>{t.none}</p>}
+            {!!found?.rules.length && (
               <ul className="mt-1">
-                {shown.found.rules.map((r) => (
+                {found.rules.map((r) => (
                   <li key={r.id} className="grid gap-x-6 border-b py-2.5 last:border-b-0 sm:grid-cols-[13rem_1fr]">
                     <Link href={localize(locale, r.id === "XSD" ? "/rules#xml-schema" : `/rules/${r.id}`)} prefetch={false} className="font-medium text-fd-primary underline underline-offset-4 wrap-anywhere">
                       {r.id}
@@ -80,9 +95,9 @@ export function ReportRules({ locale }: { locale: Locale }) {
                 ))}
               </ul>
             )}
-            {!!shown.found?.unknown.length && (
+            {!!found?.unknown.length && (
               <p className="mt-2 text-fd-muted-foreground wrap-anywhere">
-                {t.unknown} {shown.found.unknown.join(", ")}
+                {t.unknown} {found.unknown.join(", ")}
               </p>
             )}
           </div>

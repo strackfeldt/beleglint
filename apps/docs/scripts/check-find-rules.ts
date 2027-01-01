@@ -32,8 +32,17 @@ for (const [id, examples] of Object.entries(schemaExamples))
     assert.ok(found.includes(id) && !found.includes("XSD"), `${id}: ${found.join(", ")}`)
   }
 await validator.dispose()
+// All on one line, as the server writes its JSON.
+assert.deepEqual(ids(JSON.stringify([{ message: "Element 'cbc:IssueDate': '1' is not a valid value of the atomic type 'xs:date'." }, { message: "Element 'cbc:TaxAmount': The attribute 'currencyID' is required but missing." }])), ["cvc-datatype-valid.1.2.1", "cvc-complex-type.4"])
 // An old ID leads to the new one, a rule without a page is named, and other text has no rules.
 assert.deepEqual(ids("BR-DE-26-old"), ["BR-DE-15"])
 assert.deepEqual(findRules("BR-DE-99 und BR-01", index), { rules: [{ id: "BR-01", title: "title of BR-01" }], unknown: ["BR-DE-99"] })
+assert.deepEqual(findRules("DK-R-999, br-999, BR-01-2 and BR-98-An Invoice", index), { rules: [], unknown: ["DK-R-999", "br-999", "BR-01-2", "BR-98"] })
+// A file name can be that of something every object has.
+assert.deepEqual(ids("constructor.xml: invalid BR-01"), ["BR-01"])
+// An attachment in the report must not stop the page.
+const started = performance.now()
+assert.deepEqual(ids(`${"a".repeat(1e6)} ${"a.".repeat(5e5)}a BR-01`), ["BR-01"])
+assert.ok(performance.now() - started < 2000, "long words take too long")
 assert.deepEqual(findRules("urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0 UBL-Invoice-2.1.xsd EN16931-UBL-validation rechnung@example.org 2026-12-01", index), { rules: [], unknown: [] })
 console.log("rules in reports: ok")
