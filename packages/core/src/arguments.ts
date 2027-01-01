@@ -9,7 +9,7 @@ const shown = (value: unknown): string => {
   if (typeof value === "function") return "a function"
   if (typeof value !== "object" || value === null) return String(value)
   const type = Object.prototype.toString.call(value).slice(8, -1)
-  return type === "Object" ? "an object" : `${/^[AEIO]/.test(type) ? "an" : "a"} ${type}`
+  return type === "Object" ? (isRecord(value) ? "an object" : "an object that inherits from another") : `${/^[AEIO]/.test(type) ? "an" : "a"} ${type}`
 }
 
 /** What people forget most often. */
@@ -25,6 +25,13 @@ export const isBytes = (value: unknown): boolean => ArrayBuffer.isView(value) &&
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value)
 /** With fields of its own to go through. A Map, a Promise and the like seem to have none, so what is in them would be lost. */
 const isPlain = (value: unknown): value is Readonly<Record<string, unknown>> => isObject(value) && isA(value, "Object", "Module")
+
+/** With names and values of its own only. Inherited ones would be used, but not checked or copied with the others. */
+export const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => {
+  if (!isPlain(value)) return false
+  const prototype = Object.getPrototypeOf(value) as object | null
+  return prototype === null || Object.getPrototypeOf(prototype) === null // that of any realm
+}
 
 /** @param what `the invoice as …` */
 export const wrongArgument = (caller: string, value: unknown, what: string): never => {
@@ -62,8 +69,8 @@ export const checkedLater = kind("", () => true)
 export const oneOf = (...values: ReadonlyArray<string>) => kind(values.map((v) => `"${v}"`).join(" or "), (v) => values.includes(v as string))
 const itemsOf = (what: string, { test }: Kind, isList: boolean): Kind => {
   // Array.from, as holes in a list are wrong, too.
-  const wrongIn = (v: unknown) => (isList ? (Array.isArray(v) ? Array.from(v as unknown[]) : []) : isPlain(v) ? Object.values(v) : []).filter((item) => !test(item))
-  return { expected: what, test: (v) => (isList ? Array.isArray(v) : isPlain(v)) && !wrongIn(v).length, wrongIn }
+  const wrongIn = (v: unknown) => (isList ? (Array.isArray(v) ? Array.from(v as unknown[]) : []) : isRecord(v) ? Object.values(v) : []).filter((item) => !test(item))
+  return { expected: what, test: (v) => (isList ? Array.isArray(v) : isRecord(v)) && !wrongIn(v).length, wrongIn }
 }
 export const recordOf = (what: string, item: Kind) => itemsOf(what, item, false)
 export const listOf = (what: string, item: Kind) => itemsOf(what, item, true)

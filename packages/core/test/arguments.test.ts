@@ -103,7 +103,7 @@ describe("options", () => {
     createInvoicePdf: { call: (o) => loose(createInvoicePdf)(cii, o), good: { language: "de" }, wrong: { langauge: "de", language: "fr", date: "2026-12-31", fonts: "Arial", design: "letter" } },
     createDraftPdf: { call: (o) => loose(createDraftPdf)(cii, o), good: { language: "de" }, wrong: { desing: {}, fonts: [] } },
     rulesFromUrl: { call: (o) => loose(rulesFromUrl)("https://example.com", o), good: {}, wrong: { fetsh: fetch, fetch: "x" } },
-    loadPeppolRules: { call: loose(loadPeppolRules), good: { fetch: () => Promise.reject(new Error("offline")) }, wrong: { timeout: 5, fetch: "x", signal: 5 } },
+    loadPeppolRules: { call: loose(loadPeppolRules), good: { fetch: () => Promise.reject(new Error("offline")) }, wrong: { timeout: 5, fetch: "x", signal: new EventTarget() } },
   }
 
   it.each(Object.entries(functions))("of %s must be known and right", async (name, { call, good, wrong }) => {
@@ -141,7 +141,7 @@ describe("options", () => {
     const own = customRuleSet({ id: "own", syntax: "ubl-invoice", schematron: { "own.sch": "<schema/>" } })
     expect(loose(createValidator)({ customRuleSets: [{ ...own, ruleSet: { ...own.ruleSet, validUntil: undefined } }] })).toBeTruthy()
     const { steps: _, ...withoutSteps } = own.ruleSet
-    for (const wrong of [{ ruleSet: {}, files: {} }, { ...own, ruleSet: withoutSteps }, { ruleSet: own.ruleSet }, { ...own, files: { "own.sch": 5 } }])
+    for (const wrong of [{ ruleSet: {}, files: {} }, { ...own, ruleSet: withoutSteps }, { ruleSet: own.ruleSet }, { ...own, files: { "own.sch": 5 } }, { ...own, files: Object.create({ "own.sch": 5 }) }, { ...own, ruleSet: { ...own.ruleSet, severityOverrides: Object.create({ X: "fatal" }) } }, { ...own, ruleSet: { ...own.ruleSet, steps: Array(1) } }])
       expect(await messageOf(() => loose(createValidator)({ customRuleSets: [own, wrong] }))).toBe("The option customRuleSets must be an array of rule sets, such as customRuleSet returns, but it has an object.")
     expect(await messageOf(() => loose(createValidator)({ customRuleSets: Array(1) }))).toMatch(/but it has undefined\.$/)
   })
@@ -182,7 +182,7 @@ describe("other arguments", () => {
   it("rule files must be there", async () => {
     for (const url of [undefined, ["https://example.org"], 5]) expect(await messageOf(() => loose(rulesFromUrl)(url))).toMatch(/^rulesFromUrl needs the address as a string or URL, not /)
     expect(rulesFromUrl(new URL("https://example.org"))).toBeTruthy()
-    for (const files of [undefined, new Map(), { x: 4 }, { x: Promise.resolve("") }]) expect(await messageOf(() => loose(rulesFromMemory)({}, files))).toMatch(/^rulesFromMemory needs an object with the content of each rule file as text or a Uint8Array, not /)
+    for (const files of [undefined, new Map(), Object.create({ x: 4 }), { x: 4 }, { x: Promise.resolve("") }]) expect(await messageOf(() => loose(rulesFromMemory)({}, files))).toMatch(/^rulesFromMemory needs an object with the content of each rule file as text or a Uint8Array, not /)
     expect(await messageOf(() => loose(rulesFromMemory)(Promise.resolve({}), {}))).toMatch(/^rulesFromMemory needs the manifest as an object, not a Promise\. Await it first\.$/)
     for (const source of [undefined, Promise.resolve({}), { manifest: () => Promise.resolve({}) }]) expect(await messageOf(() => loose(Beleglint.RuleFiles.fromSource)(source))).toMatch(/^RuleFiles\.fromSource needs an object with the functions manifest and file, not /)
   })
@@ -219,6 +219,7 @@ describe("customRuleSet", () => {
     [{ match: { xPath: "true()" } }, "customRuleSet has no field match.xPath. There are xpath, namespaces."],
     [{ match: {} }, "customRuleSet needs the field match.xpath: a string that is not empty."],
     [{ severityOverrides: new Map([["A-1", "error"]]) }, 'The field severityOverrides must be an object with "error", "warning" or "information" for each rule ID, not a Map.'],
+    [{ severityOverrides: Object.create({ "A-1": "fatal" }) }, 'The field severityOverrides must be an object with "error", "warning" or "information" for each rule ID, not an object that inherits from another.'],
     [{ severityOverrides: { "A-1": "fatal" } }, 'The field severityOverrides must be an object with "error", "warning" or "information" for each rule ID, but it has "fatal".'],
   ])("refuses %o", async (more, message) => {
     expect(await messageOf(make(more))).toBe(message)

@@ -1,5 +1,6 @@
 // Reads the manifest without Effect. Anything unexpected is left to the schemas in model.ts, which
 // decide whether it is an error and say what is wrong; both keep only the declared fields.
+import { isRecord } from "./arguments.ts"
 import type { Manifest, RuleSet, Step } from "./types.ts"
 
 const MISMATCH = Symbol()
@@ -12,9 +13,9 @@ const text: Reader<string> = (v) => (typeof v === "string" ? v : mismatch())
 const number: Reader<number> = (v) => (typeof v === "number" ? v : mismatch())
 const boolean: Reader<boolean> = (v) => (typeof v === "boolean" ? v : mismatch())
 const oneOf = <const A extends string>(...values: ReadonlyArray<A>): Reader<A> => (v) => (values.includes(v as A) ? (v as A) : mismatch())
-const list = <A>(item: Reader<A>): Reader<A[]> => (v) => (Array.isArray(v) ? v.map(item) : mismatch())
+const list = <A>(item: Reader<A>): Reader<A[]> => (v) => (Array.isArray(v) ? Array.from(v as unknown[], (x) => item(x)) : mismatch()) // unlike map, not skipping holes
 const object = (v: unknown): object => (typeof v === "object" && v !== null && !Array.isArray(v) ? v : mismatch())
-const record = <A>(value: Reader<A>): Reader<Record<string, A>> => (v) => Object.fromEntries(Object.entries(object(v)).map(([k, x]) => [k, value(x)]))
+const record = <A>(value: Reader<A>): Reader<Record<string, A>> => (v) => Object.fromEntries(Object.entries(isRecord(v) ? v : mismatch()).map(([k, x]) => [k, value(x)]))
 const struct = <A extends object>(fields: { readonly [K in keyof Required<A>]: Reader<A[K]> }, optional: ReadonlyArray<keyof A> = []): Reader<A> => {
   const entries = Object.entries(fields) as Array<[string, Reader<unknown>]>
   return (v) => {

@@ -4,7 +4,7 @@
 //
 // The rules come in two files. One is CEN's for EN 16931 and has the same rules as the file in @beleglint/rules
 // (since 3.1.0 with other texts for UBL-SR-25 and UBL-SR-59); the other, PEPPOL-EN16931-UBL.sch, is the one needed here.
-import { fun, having, isBytes, requireOptions, wrongArgument } from "./arguments.ts"
+import { flag, fun, having, isBytes, requireOptions, wrongArgument } from "./arguments.ts"
 import { publicError } from "./public-errors.ts"
 import { IS_PEPPOL_BILLING, PEPPOL_RULE_SETS, PEPPOL_STEP } from "./unsupported.ts"
 import { officialSteps } from "./official-steps.ts"
@@ -233,6 +233,6 @@ export const loadPeppolFiles = async (versions: ReadonlyArray<PeppolVersion>, op
  * checksums are compared. Rejects with a `RuleFileError` if that fails.
  */
 export const loadPeppolRules = async (options: LoadPeppolRulesOptions = {}): Promise<CustomRuleSet[]> => {
-  requireOptions("loadPeppolRules", options, { fetch: fun, signal: having("an AbortSignal", { addEventListener: fun }) })
+  requireOptions("loadPeppolRules", options, { fetch: fun, signal: having("an AbortSignal", { aborted: flag, addEventListener: fun, removeEventListener: fun }) })
   return peppolRules(await loadPeppolFiles(PEPPOL_VERSIONS, options))
 }
