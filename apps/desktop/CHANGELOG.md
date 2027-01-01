@@ -1,5 +1,14 @@
 # @beleglint/desktop
 
+## 0.7.2
+
+### Patch Changes
+
+- d5fd867: **The verdict always belongs to the invoice you see.** If a file changes after it was checked, the app no longer shows or prints the new invoice beside the old verdict: it checks the file again and says so. The same goes for ZUGFeRD PDFs made from it.
+- d5fd867: **A failed save keeps your old file.** If replacing a file fails partway, for example because the disk is full, the old one stays as it was. No half-written files are left behind.
+- Updated dependencies [797c01b]
+  - beleglint@0.9.0
+
 ## 0.7.1
 
 ### Patch Changes
