@@ -44,9 +44,33 @@ console.log(`${rules.length} rules: titles and explanations ok`)
 for (const r of business.filter((r) => /^BR-DEC-/.test(r.id)))
   assert.equal(/12\.300/.test(ruleHelp[r.id]!.fix.en), r.implementations.every((i) => i.test.includes("string-length")), `${r.id}: zeros at the end`)
 
-// ---- Fields ----
+// ---- Codes ----
 
 const root = dirname(fileURLToPath(import.meta.resolve("@beleglint/rules/manifest.json")))
+/** The codes that a test allows: a list in the test itself, or one in a file of ZUGFeRD. */
+const allowed = (test: string) => {
+  const [, file, id] = /document\('([^']+)'\)\/codedb\/cl\[@id=(\d+)\]/.exec(test) ?? []
+  if (!file) return [...test.matchAll(/contains\('( [^']+ )'/g)].flatMap((m) => m[1]!.trim().split(" "))
+  const [path] = globSync(`data/zugferd/*/*/${file}`, { cwd: root }).sort().slice(-1)
+  const list = new RegExp(`<cl id="${id}">([^]*?)</cl>`).exec(readFileSync(join(root, path!), "utf8"))![1]!
+  return [...list.matchAll(/value="([^"]*)"/g)].map((m) => m[1]!)
+}
+let suggested = 0
+for (const r of rules.filter((r) => r.codes || /^BR-CL-/.test(r.id))) {
+  const lists = r.implementations.map((i) => allowed(i.test)).filter((l) => l.length)
+  const help = isSyntax(r.id) ? syntaxHelp(r) : ruleHelp[r.id]!
+  for (const text of [help.why.en, help.fix.en])
+    for (const m of text.matchAll(/for example ([\w-]+)(?: for an? [\w ]+?)?(?: or ([\w-]+))?/g))
+      for (const code of [m[1], m[2]].filter((c) => c && /^(\d{2,4}|[A-Z][A-Z\d-]*|[a-z]{3})$/.test(c))) {
+        for (const list of lists) assert.ok(list.includes(code!), `${r.id} suggests ${code}, which is not in its list`)
+        if (lists.length) suggested++
+      }
+}
+assert.ok(suggested > 200, `only ${suggested} suggested codes found`)
+console.log(`${suggested} suggested codes: ok`)
+
+// ---- Fields ----
+
 /** The children of every type and the types of the elements, from the XML Schemas. That is enough to follow a path. */
 const load = (pattern: string) => {
   const types = new Map<string, Map<string, string>>()
@@ -96,6 +120,8 @@ assert.deepEqual(lost, [], "paths that are not in the XML Schema")
 // A rule about the scheme of a field is about the field, too.
 const used = new Set(business.flatMap((r) => fieldIds(r.id, r.messages)).flatMap((id) => [id, id.replace(/^(BT-\d+)-1$/, "$1")]))
 assert.deepEqual(Object.keys(invoiceFields).filter((id) => !used.has(id)), [], "fields that no rule is about")
+// These rules are about a wrong value of the indicator, so a place must not depend on a right one.
+for (const r of business.filter((r) => /-R043/.test(r.id))) for (const id of fieldIds(r.id, r.messages)) assert.doesNotMatch(JSON.stringify(invoiceFields[id]), /=/, `${r.id}: ${id}`)
 const named = business.filter((r) => !fieldIds(r.id, r.messages).length).map((r) => r.id)
 assert.deepEqual(named, ["PEPPOL-EN16931-R008"], "business rules without a field")
 console.log(`${Object.keys(invoiceFields).length} fields: ok`)

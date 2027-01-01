@@ -68,6 +68,7 @@ export const invoiceFields: Record<string, InvoiceField> = {
   "BT-25": field("Number of the preceding invoice", "Nummer der vorausgegangenen Rechnung", "cac:BillingReference/cac:InvoiceDocumentReference/cbc:ID", `${SETTLEMENT}/ram:InvoiceReferencedDocument/ram:IssuerAssignedID`),
 
   "BG-4": field("Seller", "Verkäufer", SELLER, C_SELLER),
+  "BT-26": field("Date of the preceding invoice", "Datum der vorausgegangenen Rechnung", "cac:BillingReference/cac:InvoiceDocumentReference/cbc:IssueDate", `${SETTLEMENT}/ram:InvoiceReferencedDocument/ram:FormattedIssueDateTime/qdt:DateTimeString`),
   "BT-27": field("Seller name", "Name des Verkäufers", `${SELLER}/cac:PartyLegalEntity/cbc:RegistrationName`, `${C_SELLER}/ram:Name`),
   "BT-29": field("Seller identifier", "Kennung des Verkäufers", `${SELLER}/cac:PartyIdentification/cbc:ID`, `${C_SELLER}/ram:ID`),
   "BT-30": field("Seller registration number", "Registrierungsnummer des Verkäufers", `${SELLER}/cac:PartyLegalEntity/cbc:CompanyID`, `${C_SELLER}/ram:SpecifiedLegalOrganization/ram:ID`),
@@ -233,6 +234,12 @@ export const invoiceFields: Record<string, InvoiceField> = {
   "line-indicator": field("Allowance or charge on an invoice line", "Nachlass oder Zuschlag auf Positionsebene", `${LINE}/cac:AllowanceCharge/cbc:ChargeIndicator`, `${C_LINE_SETTLEMENT}/ram:SpecifiedTradeAllowanceCharge/ram:ChargeIndicator/udt:Indicator`),
   "price-indicator": field("Discount on the gross price", "Rabatt auf den Bruttopreis", undefined, `${C_LINE_AGREEMENT}/ram:GrossPriceProductTradePrice/ram:AppliedTradeAllowanceCharge/ram:ChargeIndicator/udt:Indicator`),
 
+  "vat-currency": field("Currency of the total VAT", "Währung des Gesamtbetrags der Umsatzsteuer", "cac:TaxTotal/cbc:TaxAmount/@currencyID", `${C_SUMS}/ram:TaxTotalAmount/@currencyID`),
+  "total-currency": field("Currency of the other totals, for example the amount due", "Währung der anderen Summen, zum Beispiel des fälligen Betrags", "cac:LegalMonetaryTotal/cbc:PayableAmount/@currencyID"),
+  "line-currency": field("Currency of the net amount of an invoice line", "Währung des Nettobetrags einer Rechnungsposition", `${LINE}/cbc:LineExtensionAmount/@currencyID`),
+  "price-currency": field("Currency of an item price", "Währung eines Artikelpreises", `${LINE}/cac:Price/cbc:PriceAmount/@currencyID`),
+  "allowance-currency": field("Currency of an allowance or charge", "Währung eines Nachlasses oder Zuschlags", "cac:AllowanceCharge/cbc:Amount/@currencyID"),
+
   "BT-X-304": field("Number of the parent line", "Kennung der übergeordneten Position", undefined, `${C_LINE_DOC}/ram:ParentLineID`),
   "BT-X-617": field("Type of the gross price", "Art des Bruttopreises", undefined, `${C_LINE_AGREEMENT}/ram:GrossPriceProductTradePrice/ram:TypeCode`),
   "BT-X-618": field("Type of the net price", "Art des Nettopreises", undefined, `${C_LINE_AGREEMENT}/ram:NetPriceProductTradePrice/ram:TypeCode`),
@@ -242,7 +249,7 @@ export const invoiceFields: Record<string, InvoiceField> = {
 const fieldsOfRule: Record<string, ReadonlyArray<string>> = {
   "BR-51": ["BT-87"],
   "BR-CL-01": ["BT-3"],
-  "BR-CL-03": ["BT-106", "BT-109", "BT-110", "BT-112", "BT-115", "BT-131"],
+  "BR-CL-03": ["vat-currency", "total-currency", "line-currency", "price-currency", "allowance-currency"],
   "BR-CL-04": ["BT-5"],
   "BR-CL-05": ["BT-6"],
   "BR-CL-06": ["BT-8"],
@@ -274,8 +281,8 @@ const fieldsOfRule: Record<string, ReadonlyArray<string>> = {
   "BR-FXEXT-03": ["BT-31", "BT-32", "BT-48", "BT-63"],
   "BR-FXEXT-27": ["BT-X-11"],
   "BR-FXEXT-CII-DT-097a": ["BT-72"],
-  "BR-TMP-6": ["BT-2", "BT-7", "BT-9", "BT-72", "BT-73", "BT-74"],
-  "BR-TMP-7": ["BT-2", "BT-7", "BT-9", "BT-72", "BT-73", "BT-74"],
+  "BR-TMP-6": ["BT-2", "BT-7", "BT-9", "BT-26", "BT-72", "BT-73", "BT-74", "BT-134", "BT-135"],
+  "BR-TMP-7": ["BT-2", "BT-7", "BT-9", "BT-26", "BT-72", "BT-73", "BT-74", "BT-134", "BT-135"],
   "PEPPOL-EN16931-R001": ["BT-23"],
   "PEPPOL-EN16931-R005": ["BT-5", "BT-6"],
   "PEPPOL-EN16931-R008": [],
@@ -309,7 +316,8 @@ export const fieldIds = (id: string, messages: ReadonlyArray<string>): ReadonlyA
 const normalized = (path: string) => path.replace(/^\/(ubl:Invoice|rsm:CrossIndustryInvoice)\//, "").replace(/'/g, '"').replace(/\s+/g, "").replace(/normalize-space\(([^)]*)\)/g, "$1")
 const byPath = new Map<string, string | null>()
 for (const [id, { ubl, cii }] of Object.entries(invoiceFields))
-  for (const path of [ubl, cii]) if (path) byPath.set(normalized(path), byPath.has(normalized(path)) ? null : id)
+  // Only fields with a number of EN 16931 are named in the texts of the syntax rules.
+  for (const path of [ubl, cii]) if (path && /^B[TG]-/.test(id)) byPath.set(normalized(path), byPath.has(normalized(path)) ? null : id)
 
 /** "Invoice number (BT-1)", or the name alone if the element has no number. */
 export const fieldName = (id: string, locale: keyof Localized) => `${invoiceFields[id]!.name[locale]}${/^B[TG]-/.test(id) ? ` (${id})` : ""}`

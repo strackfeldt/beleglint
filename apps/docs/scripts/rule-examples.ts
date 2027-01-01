@@ -84,6 +84,34 @@ const excerpt = (lines: Lines, at: number, count: number, indent: number, whole:
   return shown.map((l) => l.slice(least)).join("\n")
 }
 
+/** Only the elements at some places, in the smallest element around them all. What is left out becomes `…`. */
+const focused = (lines: Lines, spans: ReadonlyArray<{ at: number; to: number }>) => {
+  const first = Math.min(...spans.map((s) => s.at))
+  const last = Math.max(...spans.map((s) => s.to))
+  let around = parentOf(lines, first, depth(lines[first]!))
+  while (around && around.to < last) around = parentOf(lines, around.from, depth(lines[around.from]!))
+  const show = (from: number, to: number): string[] => {
+    const shown: string[] = []
+    for (let i = from; i < to; i = end(lines, i)) {
+      const next = end(lines, i)
+      if (spans.some((s) => s.at <= i && next <= s.to)) shown.push(...lines.slice(i, next))
+      else if (spans.some((s) => i < s.at && s.to <= next)) shown.push(lines[i]!, ...show(i + 1, next - 1), lines[next - 1]!)
+      else if (shown.at(-1)?.trim() !== "…") shown.push(`${" ".repeat(depth(lines[i]!))}…`)
+    }
+    return shown
+  }
+  let shown: string[]
+  if (around) shown = show(around.from, around.to)
+  else {
+    const root = lines.findIndex((l) => /^<(Invoice|rsm:CrossIndustryInvoice)\b/.test(l))
+    shown = show(root + 1, end(lines, root) - 1)
+    if (shown[0]!.trim() === "…") shown.shift()
+    if (shown.at(-1)!.trim() === "…") shown.pop()
+  }
+  const least = Math.min(...shown.map(depth))
+  return shown.map((l) => l.slice(least)).join("\n")
+}
+
 // ---- Invoices ----
 
 const ubl = file("ubl.xml")
@@ -183,8 +211,11 @@ export interface Example {
   edits: ReadonlyArray<Edit>
   /** For rules that the rule set picked for the invoice does not have. */
   ruleSet?: string
+  /** Other values that the rule compares with the wrong one. The excerpt shows them, too. */
+  compared?: ReadonlyArray<string>
 }
 const withRules = (ruleSet: string, example: Example): Example => ({ ...example, ruleSet })
+const comparing = (example: Example, ...compared: string[]): Example => ({ ...example, compared })
 const ex = (...edits: Edit[]): Example => ({ invoice: ubl, edits })
 const inInvoice = (invoice: Lines, ...edits: Edit[]): Example => ({ invoice, edits })
 
@@ -404,12 +435,12 @@ export const examples: Record<string, Example> = {
   "BR-B-02": inInvoice(italian, text(`${line}/cac:Item/cac:ClassifiedTaxCategory/cbc:ID`, "S")),
   "BR-CO-04": ex(remove(`${line}/cac:Item/cac:ClassifiedTaxCategory`)),
   "BR-CO-09": ex(text(`${seller}/cac:PartyTaxScheme/cbc:CompanyID`, "123456789")),
-  "BR-CO-10": ex(text(`${totals}/cbc:LineExtensionAmount`, "1100.01")),
-  "BR-CO-11": ex(text(`${totals}/cbc:AllowanceTotalAmount`, "0.00")),
-  "BR-CO-12": ex(text(`${totals}/cbc:ChargeTotalAmount`, "0.00")),
+  "BR-CO-10": comparing(ex(text(`${totals}/cbc:LineExtensionAmount`, "1100.01")), `${line}[1]/cbc:LineExtensionAmount`, `${line}[2]/cbc:LineExtensionAmount`),
+  "BR-CO-11": comparing(ex(text(`${totals}/cbc:AllowanceTotalAmount`, "0.00")), `${allowance}/cbc:ChargeIndicator`, `${allowance}/cbc:Amount`),
+  "BR-CO-12": comparing(ex(text(`${totals}/cbc:ChargeTotalAmount`, "0.00")), `${charge}/cbc:ChargeIndicator`, `${charge}/cbc:Amount`),
   "BR-CO-13": ex(text(`${totals}/cbc:TaxExclusiveAmount`, "1100.00")),
-  "BR-CO-14": ex(text("cac:TaxTotal/cbc:TaxAmount", "191.31")),
-  "BR-CO-15": ex(text(`${totals}/cbc:TaxInclusiveAmount`, "1261.31")),
+  "BR-CO-14": comparing(ex(text("cac:TaxTotal/cbc:TaxAmount", "191.31")), `${subtotal}[1]/cbc:TaxAmount`, `${subtotal}[2]/cbc:TaxAmount`),
+  "BR-CO-15": comparing(ex(text(`${totals}/cbc:TaxInclusiveAmount`, "1261.31")), "cac:TaxTotal/cbc:TaxAmount", `${totals}/cbc:TaxExclusiveAmount`),
   "BR-CO-16": ex(text(`${totals}/cbc:PayableAmount`, "1261.30")),
   "BR-CO-17": ex(text(`${subtotal}/cbc:TaxAmount`, "150.00")),
   "BR-CO-18": ex(swap("cac:TaxTotal", noBreakdown)),
@@ -466,14 +497,14 @@ export const examples: Record<string, Example> = {
   "BR-TMP-CVD-01": inInvoice(cvd, attribute(`${vehicle}/cac:CommodityClassification/cbc:ItemClassificationCode`, "listID", "Fahrzeug")),
 
   "BR-DEX-01": inInvoice(extension, attribute("cac:AdditionalDocumentReference[2]/cac:Attachment/cbc:EmbeddedDocumentBinaryObject", "mimeCode", "text/plain")),
-  "BR-DEX-02": inInvoice(extension, text(`${line}[2]/cac:SubInvoiceLine/cbc:LineExtensionAmount`, "90.00")),
+  "BR-DEX-02": comparing(inInvoice(extension, text(`${line}[2]/cac:SubInvoiceLine/cbc:LineExtensionAmount`, "90.00")), `${line}[2]/cbc:LineExtensionAmount`),
   "BR-DEX-03": inInvoice(extension, remove(`${line}[2]/cac:SubInvoiceLine/cac:Item/cac:ClassifiedTaxCategory`)),
   "BR-DEX-04": inInvoice(extension, attribute(`${seller}/cac:PartyIdentification/cbc:ID`, "schemeID", "GLN")),
   "BR-DEX-05": inInvoice(extension, attribute(`${seller}/cac:PartyLegalEntity/cbc:CompanyID`, "schemeID", "DUNS")),
   "BR-DEX-06": inInvoice(extension, attribute(`${line}/cac:Item/cac:StandardItemIdentification/cbc:ID`, "schemeID", "GTIN")),
   "BR-DEX-07": inInvoice(extension, attribute(`${seller}/cbc:EndpointID`, "schemeID", "E-Mail")),
   "BR-DEX-08": inInvoice(extension, attribute("cac:Delivery/cac:DeliveryLocation/cbc:ID", "schemeID", "GLN")),
-  "BR-DEX-09": inInvoice(extension, text(`${totals}/cbc:PayableAmount`, "1000.00")),
+  "BR-DEX-09": comparing(inInvoice(extension, text(`${totals}/cbc:PayableAmount`, "1000.00")), "cac:PrepaidPayment/cbc:PaidAmount", `${totals}/cbc:TaxInclusiveAmount`, `${totals}/cbc:PrepaidAmount`, `${totals}/cbc:PayableRoundingAmount`),
   "BR-DEX-10": inInvoice(extension, remove("cac:PrepaidPayment/cbc:ID")),
   "BR-DEX-11": inInvoice(extension, remove("cac:PrepaidPayment/cbc:PaidAmount")),
   "BR-DEX-12": inInvoice(extension, remove("cac:PrepaidPayment/cbc:InstructionID")),
@@ -535,7 +566,7 @@ export const examples: Record<string, Example> = {
   "BR-FXEXT-02": inCii(remove(`${item}/${document}/ram:IncludedNote/ram:Content`)),
   "BR-FXEXT-03": inCii(attribute(`${agreement}/ram:BuyerTradeParty/ram:SpecifiedTaxRegistration/ram:ID`, "schemeID", "FC")),
   "BR-FXEXT-06": inCii(remove(`${item}[4]/${document}/ram:LineStatusReasonCode`)),
-  "BR-FXEXT-08": inCii(text(`${item}[2]/${itemTotal}`, "90.00")),
+  "BR-FXEXT-08": comparing(inCii(text(`${item}[2]/${itemTotal}`, "90.00")), `${item}[2]/${document}/ram:LineID`, `${item}[3]/${document}/ram:ParentLineID`, `${item}[3]/${itemTotal}`),
   "BR-FXEXT-11": inCii(text(`${item}[4]/${document}/ram:ParentLineID`, "3")),
   "BR-FXEXT-12": inCii(remove(`${item}[3]/${itemTotal}`)),
   "BR-FXEXT-13": inCii(insertAfter(`${item}/${prices}/ram:GrossPriceProductTradePrice`, "<ram:GrossPriceProductTradePrice>\n  <ram:ChargeAmount>160.00</ram:ChargeAmount>\n</ram:GrossPriceProductTradePrice>")),
@@ -551,13 +582,13 @@ export const examples: Record<string, Example> = {
   "BR-FXEXT-BR-54-2": inCii(remove(`${item}/${characteristic}/ram:Value`)),
   "BR-FXEXT-CII-DT-097a": inCii(swap(`${trade}/ram:ApplicableHeaderTradeDelivery/ram:ActualDeliverySupplyChainEvent/ram:OccurrenceDateTime/udt:DateTimeString`, '<udt:DateTimeString format="205">2026-11-30 14:30</udt:DateTimeString>')),
   "BR-FXEXT-CO-04": inCii(remove(`${item}[4]/${itemTax}/ram:CategoryCode`)),
-  "BR-FXEXT-CO-10": inCii(text(`${sums}/ram:LineTotalAmount`, "1000.00")),
-  "BR-FXEXT-CO-11": inCii(text(`${sums}/ram:AllowanceTotalAmount`, "0.00")),
-  "BR-FXEXT-CO-12": inCii(text(`${sums}/ram:ChargeTotalAmount`, "0.00")),
+  "BR-FXEXT-CO-10": comparing(inCii(text(`${sums}/ram:LineTotalAmount`, "1000.00")), `${item}[1]/${document}/ram:LineStatusReasonCode`, `${item}[1]/${itemTotal}`, `${item}[2]/${document}/ram:LineStatusReasonCode`, `${item}[2]/${itemTotal}`, `${item}[3]/${document}/ram:LineStatusReasonCode`, `${item}[3]/${itemTotal}`, `${item}[4]/${document}/ram:LineStatusReasonCode`, `${item}[4]/${itemTotal}`),
+  "BR-FXEXT-CO-11": comparing(inCii(text(`${sums}/ram:AllowanceTotalAmount`, "0.00")), `${settlement}/ram:SpecifiedTradeAllowanceCharge[1]/ram:ChargeIndicator`, `${settlement}/ram:SpecifiedTradeAllowanceCharge[1]/ram:ActualAmount`),
+  "BR-FXEXT-CO-12": comparing(inCii(text(`${sums}/ram:ChargeTotalAmount`, "0.00")), `${settlement}/ram:SpecifiedTradeAllowanceCharge[2]/ram:ChargeIndicator`, `${settlement}/ram:SpecifiedTradeAllowanceCharge[2]/ram:ActualAmount`),
   "BR-FXEXT-CO-13": inCii(text(`${sums}/ram:TaxBasisTotalAmount`, "1100.00")),
   "BR-FXEXT-CO-15": inCii(text(`${sums}/ram:GrandTotalAmount`, "1250.00")),
   "BR-FXEXT-CO-16": inCii(text(`${sums}/ram:DuePayableAmount`, "1261.30")),
-  "BR-FXEXT-CO-32": inCii(text(`${item}/${itemTotal}`, "1080.00")),
+  "BR-FXEXT-CO-32": comparing(inCii(text(`${item}/${itemTotal}`, "1080.00")), `${item}/${prices}/ram:NetPriceProductTradePrice`, `${item}/ram:SpecifiedLineTradeDelivery/ram:BilledQuantity`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[1]/ram:ChargeIndicator`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[1]/ram:ActualAmount`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[2]/ram:ChargeIndicator`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[2]/ram:ActualAmount`),
   "BR-CO-25": inCii(remove(`${settlement}/ram:SpecifiedTradePaymentTerms`)),
   // In UBL the two fields are far apart; here one excerpt shows both.
   "BR-CO-03": inInvoice(apply(xrechnung(XRECHNUNG), [insertAfter(`${settlement}/ram:ApplicableTradeTax/ram:CategoryCode`, '<ram:TaxPointDate>\n  <udt:DateString format="102">20261201</udt:DateString>\n</ram:TaxPointDate>')]), insertAfter(`${settlement}/ram:ApplicableTradeTax/ram:TaxPointDate`, "<ram:DueDateTypeCode>29</ram:DueDateTypeCode>")),
@@ -579,23 +610,27 @@ export const examples: Record<string, Example> = {
   "PEPPOL-EN16931-R042": ex(remove(`${allowance}/cbc:MultiplierFactorNumeric`)),
   "PEPPOL-EN16931-R043": ex(text(`${allowance}/cbc:ChargeIndicator`, "0")),
   "PEPPOL-EN16931-R044": ex(text(`${line}/cac:Price/cac:AllowanceCharge/cbc:ChargeIndicator`, "true")),
-  "PEPPOL-EN16931-R046": ex(text(`${line}/cac:Price/cac:AllowanceCharge/cbc:Amount`, "10.00")),
+  "PEPPOL-EN16931-R046": comparing(ex(text(`${line}/cac:Price/cac:AllowanceCharge/cbc:Amount`, "10.00")), `${line}/cac:Price/cbc:PriceAmount`, `${line}/cac:Price/cac:AllowanceCharge/cbc:BaseAmount`),
   "PEPPOL-EN16931-R053": ex(swap("cac:TaxTotal", noBreakdown)),
   "PEPPOL-EN16931-R054": inInvoice(twoCurrencies, remove("cac:TaxTotal[2]")),
   "PEPPOL-EN16931-R055": inInvoice(twoCurrencies, text("cac:TaxTotal[2]/cbc:TaxAmount", "-180.00")),
   "PEPPOL-EN16931-R061": inInvoice(directDebit, remove(`${means}/cac:PaymentMandate/cbc:ID`)),
   "PEPPOL-EN16931-R101": ex(remove(`${line}/cac:DocumentReference/cbc:DocumentTypeCode`)),
-  "PEPPOL-EN16931-R110": ex(text(`${line}/cac:InvoicePeriod/cbc:StartDate`, "2026-10-26")),
-  "PEPPOL-EN16931-R111": ex(text(`${line}/cac:InvoicePeriod/cbc:EndDate`, "2026-12-04")),
-  "PEPPOL-EN16931-R120": ex(text(`${line}/cbc:LineExtensionAmount`, "1080.00")),
+  "PEPPOL-EN16931-R110": comparing(ex(text(`${line}/cac:InvoicePeriod/cbc:StartDate`, "2026-10-26")), "cac:InvoicePeriod/cbc:StartDate"),
+  "PEPPOL-EN16931-R111": comparing(ex(text(`${line}/cac:InvoicePeriod/cbc:EndDate`, "2026-12-04")), "cac:InvoicePeriod/cbc:EndDate"),
+  "PEPPOL-EN16931-R120": comparing(ex(text(`${line}/cbc:LineExtensionAmount`, "1080.00")), `${line}/cbc:InvoicedQuantity`, `${line}/${allowance}/cbc:ChargeIndicator`, `${line}/${allowance}/cbc:Amount`, `${line}/${charge}/cbc:ChargeIndicator`, `${line}/${charge}/cbc:Amount`, `${line}/cac:Price/cbc:PriceAmount`, `${line}/cac:Price/cbc:BaseQuantity`),
   "PEPPOL-EN16931-R121": ex(text(`${line}/cac:Price/cbc:BaseQuantity`, "0")),
-  "PEPPOL-EN16931-R130": ex(attribute(`${line}/cac:Price/cbc:BaseQuantity`, "unitCode", "DAY")),
+  "PEPPOL-EN16931-R130": comparing(ex(attribute(`${line}/cac:Price/cbc:BaseQuantity`, "unitCode", "DAY")), `${line}/cbc:InvoicedQuantity`),
 }
 
 /** The invoice without and with the mistake, and the part that a page shows. */
-export const buildExample = ({ invoice, edits }: Example) => {
+export const buildExample = ({ invoice, edits, compared }: Example) => {
   const wrong = apply(invoice, edits)
   const first = edits[0]!(invoice)
+  if (compared) {
+    const focus = (lines: Lines, count: number) => focused(lines, [{ at: first.at, to: first.at + count }, ...compared.map((path) => find(lines, path))])
+    return { invoice: invoice.join("\n"), mistake: wrong.join("\n"), right: focus(invoice, first.removed), wrong: focus(wrong, first.added) }
+  }
   // Later changes show as well, unless they are before the first and move its lines.
   const ats = edits.map((edit, i) => edit(apply(invoice, edits.slice(0, i))).at)
   const shown = ats.every((at) => at >= first.at) ? wrong : first.lines
