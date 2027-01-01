@@ -38,6 +38,14 @@ The unusual values take turns: each field gets some of them. Before larger chang
 
 If a comment or a processing instruction divides the specification identifier, KoSIT looks at the parts, and beleglint at the whole. KoSIT therefore checks `urn:cen.eu:en16931:2017<!-- -->#something` as an EN 16931 invoice, while beleglint reports [`NoMatchingRuleSet`](/docs/errors), or uses the ZUGFeRD profile that the whole identifier names.
 
+## The European Commission's test service
+
+The Commission runs a [conformance testing service](https://ec.europa.eu/digital-building-blocks/sites/spaces/DIGITAL/pages/467108669/eInvoicing+Conformance+Testing) for EN 16931. A weekly run [sends it](https://github.com/strackfeldt/beleglint/blob/main/packages/conformance/src/eu.ts) more than 500 public samples and made-up invoices. Schema result, rules that fired and accept or reject must be the same as in beleglint, and the service must accept all 100 invoices in it that `createInvoice` wrote.
+
+Every pull request that can change a result also runs the 1,140 unit tests that EN 16931 publishes for its rules.
+
+This is not a certification. The Commission lists only solutions that send or receive invoices over the AS4 network protocol, which beleglint does not do.
+
 ## ZUGFeRD profiles
 
 KoSIT has no rules for the profiles MINIMUM, BASIC WL, BASIC and EXTENDED, so it cannot confirm these results. The reference is what the publishers of ZUGFeRD and Factur-X, FeRD and FNFE-MPE, deliver themselves: the same rules compiled to XSLT, run with Saxon, and their XML Schemas, run with Xerces.

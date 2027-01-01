@@ -2,8 +2,8 @@
 
 Unmodified upstream validation artefacts for [beleglint](https://www.npmjs.com/package/beleglint),
 plus a generated `manifest.json` (rule sets, versions, validity dates, SHA-256 of every file).
-Updated automatically from upstream releases; every update is checked against the official KoSIT
-validator, or for the ZUGFeRD profiles with the publisher's own compiled rules, before release.
+beleglint looks for new upstream releases every night. A maintainer reviews and releases each update after it was
+compared with the official KoSIT validator, or for the ZUGFeRD profiles with the publisher's own compiled rules.
 
 ## Contents and licences
 

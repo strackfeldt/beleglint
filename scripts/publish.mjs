@@ -1,9 +1,12 @@
+// node scripts/publish.mjs [--check]
 // Publish the public packages that are not on npm yet. pnpm packs (rewrites workspace:*
 // versions), npm publishes (npm ≥ 11.5.1 does the trusted-publishing OIDC exchange and adds
 // provenance; no token needed). For each one it creates the git tag and prints "New tag:
 // name@version", which tells changesets/action to push that tag and create the GitHub release.
+// --check only prints "true" if there is something to publish, else "false". Not while changesets are waiting: the
+// code then has changes that its version and changelog do not name.
 import { execFileSync, spawnSync } from "node:child_process"
-import { readFileSync, rmSync } from "node:fs"
+import { readdirSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 
 const PACKAGES = ["packages/rules", "packages/core"] // dependencies first
@@ -28,6 +31,12 @@ const packages = PACKAGES.map((dir) => {
   const { name, version } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))
   return { dir, name, version, published: isPublished(name, version, dir) }
 })
+
+if (process.argv.includes("--check")) {
+  const isWaiting = readdirSync(".changeset").some((file) => file.endsWith(".md") && file !== "README.md")
+  console.log(!isWaiting && packages.some(({ published }) => !published))
+  process.exit()
+}
 
 for (const { dir, name, version, published } of packages) {
   if (published) {

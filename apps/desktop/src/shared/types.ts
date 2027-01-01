@@ -25,6 +25,12 @@ export type CheckResult = { readonly ok: true; readonly report: Report } | { rea
 /** An invoice to look at. `input`: the file has none. */
 export type Opened = { readonly ok: true; readonly result: ReadResult } | { readonly ok: false; readonly kind: "input" | "other"; readonly message: string }
 
+/** `fingerprint` stands for the content that was checked. Missing if the file could not be read. */
+export type Checked = CheckResult & { readonly fingerprint?: string }
+/** `changed`: the file is no longer the one that was checked, so the verdict is out of date. */
+export type CheckedInvoice = Opened | { readonly ok: false; readonly kind: "changed" }
+export type CheckedPdf = PreparedPdf | { readonly status: "changed" }
+
 export type CreateResult =
   | { readonly status: "created"; readonly xml: string; readonly totals: InvoiceTotals; readonly issues: ReadonlyArray<InvoiceIssue> }
   | Rejected
@@ -162,8 +168,9 @@ export interface Api {
   readonly pickFiles: () => Promise<ReadonlyArray<string>>
   /** Replaces directories by the .xml and .pdf files in them. */
   readonly expand: (paths: ReadonlyArray<string>) => Promise<ReadonlyArray<string>>
-  readonly check: (path: string, options: ValidateOptions) => Promise<CheckResult>
-  readonly read: (path: string) => Promise<Opened>
+  readonly check: (path: string, options: ValidateOptions) => Promise<Checked>
+  /** Reads a checked file for looking at it. */
+  readonly read: (path: string, fingerprint: string | undefined) => Promise<CheckedInvoice>
   readonly ruleSets: () => Promise<ReadonlyArray<RuleSet>>
   readonly preview: (draft: Draft) => Promise<Preview>
   /** Checks the draft and asks where to save it. */
@@ -176,8 +183,8 @@ export interface Api {
   readonly previewPages: (draft: Draft, language: Locale, design: Design) => Promise<PagesPreview>
   /** Asks for the PDF whose pages an invoice gets. */
   readonly pickPages: () => Promise<string | undefined>
-  /** Makes a ZUGFeRD PDF from an XML invoice, without saving it. */
-  readonly preparePdf: (path: string, language: Locale) => Promise<PreparedPdf>
+  /** Makes a ZUGFeRD PDF from a checked XML invoice, without saving it. */
+  readonly preparePdf: (path: string, language: Locale, fingerprint: string | undefined) => Promise<CheckedPdf>
   /** Asks where to save the PDF made from the invoice at `path`. */
   readonly savePdf: (path: string, pdf: Uint8Array, locale: Locale) => Promise<FileResult>
   /** Asks where to save a file, which never replaces one of `sources`. */

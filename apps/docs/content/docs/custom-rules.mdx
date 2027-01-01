@@ -39,9 +39,17 @@ console.log(official.valid && custom.valid, custom.findings)
 
 A custom rule set runs instead of the official rules, not on top of them, so validate twice as above. Both calls return a normal [report](/docs/report).
 
+## Which invoices the rules are for
+
+These rules are for UBL invoices, as `syntax` says. For any other document, such as a CII invoice or a UBL credit note, `validate` rejects with [`NoMatchingRuleSet`](/docs/errors), because rules written for UBL would find nothing wrong with it. If you receive several syntaxes, write a rule set for each and choose it by `official.document.syntax`.
+
+A rule only checks an invoice that has what its `context` names. If none of your rules applies, the report has `ruleSet.noRuleApplied: true`. That is fine for a rule about discounts and an invoice without any, so `valid` stays `true`. If you see it for every invoice, a path or namespace in your rules is wrong. A rule for the document element, such as `/ubl:Invoice` above, applies to every invoice.
+
+## Options
+
 - `flag="fatal"` and `flag="error"` make the invoice invalid; `warning` and `information` do not.
 - `severityOverrides` changes the severity by rule ID.
-- `match` selects the rule set automatically, by an XPath expression on the document. Without it, you [select it by ID](/docs/rule-sets#choose-yourself).
+- `match` is an XPath expression that names the documents the rules are for, whatever their syntax. The rule set can then be selected automatically, but the official rules for EN 16931 and XRechnung come first if they match too. Give your rule set an ID of its own: with the ID of an official one, it replaces that one. Rules that must always run are best [selected by ID](/docs/rule-sets#choose-yourself), as above.
 - For `<include>`, add the included files to `schematron` under the name used in `href`.
 
 A field that is missing, misspelt or wrong is a [`TypeError`](/docs/errors), for example `severityOverrides` with another severity than `error`, `warning` or `information`.

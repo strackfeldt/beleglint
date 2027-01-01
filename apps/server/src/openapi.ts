@@ -44,6 +44,7 @@ const report = object<Report>(
             { description: "Only if no version of these rules was in force on that date. Then the latest one that had started by then was used, or else the earliest." },
           ),
         ),
+        noRuleApplied: may(boolean("Only there, as `true`, if none of the business rules is for anything in the document.")),
       }),
     ),
     document: must(

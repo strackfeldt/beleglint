@@ -2,10 +2,11 @@ import { basename, dirname, extname, join } from "node:path"
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, shell } from "electron"
 import { webAddress } from "@beleglint/docs/src/components/viewer/untrusted.ts"
 import type { Locale } from "../shared/decimal.ts"
-import type { CheckResult, Design, Draft, FileResult, Format, LogoResult, Opened, PreparedPdf, SaveResult, ValidateOptions } from "../shared/types.ts"
+import type { Design, Draft, FileResult, Format, LogoResult, SaveResult } from "../shared/types.ts"
+import { createChecks } from "./checks.ts"
 import { createDesignStore } from "./design.ts"
 import { engine } from "./engine-client.ts"
-import { expand, readInvoice, readLogo, readPdf } from "./files.ts"
+import { expand, readLogo, readPdf } from "./files.ts"
 import { createMcp } from "./mcp.ts"
 import type { PageSource } from "./pdf.ts"
 import { preview } from "./preview.ts"
@@ -84,23 +85,7 @@ const designs = createDesignStore(join(app.getPath("userData"), "design.json"), 
 
 const updates = createUpdates((update) => send("update", update))
 
-const check = async (path: string, options: ValidateOptions): Promise<CheckResult> => {
-  let bytes
-  try {
-    bytes = await readInvoice(path)
-  } catch (e) {
-    return { ok: false, error: { kind: "ReadError", message: (e as Error).message } }
-  }
-  return engine.validate(bytes, options).catch((e: Error) => ({ ok: false, error: { kind: "other", message: e.message } }))
-}
-
-const read = async (path: string): Promise<Opened> => {
-  try {
-    return await engine.read(await readInvoice(path))
-  } catch (e) {
-    return { ok: false, kind: "other", message: (e as Error).message }
-  }
-}
+const checks = createChecks(engine)
 
 const linkTexts = {
   en: { ask: "Open this address in your browser?", about: "It is from the invoice, so its sender chose it.", open: "Open", cancel: "Cancel" },
@@ -152,17 +137,6 @@ const pickLogo = async (): Promise<LogoResult> => {
   }
 }
 
-/** Reads the file again: the PDF must be about what is on the disk now, not about what was checked before. */
-const preparePdf = async (path: string, language: Locale): Promise<PreparedPdf> => {
-  let bytes
-  try {
-    bytes = await readInvoice(path)
-  } catch (e) {
-    return { status: "unchecked", error: { kind: "ReadError", message: (e as Error).message } }
-  }
-  return engine.preparePdf(bytes, { language }).catch(failed)
-}
-
 const handlers = {
   pickFiles: async () => {
     if (!window) return []
@@ -170,8 +144,7 @@ const handlers = {
     return filePaths
   },
   expand,
-  check,
-  read,
+  ...checks,
   ruleSets: engine.ruleSets,
   preview,
   save,
@@ -184,7 +157,6 @@ const handlers = {
     const { filePaths } = await dialog.showOpenDialog(window, { properties: ["openFile"], filters: [{ name: "PDF", extensions: ["pdf"] }] })
     return filePaths[0]
   },
-  preparePdf,
   savePdf: (path: string, pdf: Uint8Array, locale: Locale): FileResult | Promise<FileResult> =>
     window ? saveAs(window, join(dirname(path), `${basename(path, extname(path))}-zugferd.pdf`), pdf, locale, [path]) : { status: "cancelled" },
   saveFile: (name: string, content: string | Uint8Array, locale: Locale, sources: ReadonlyArray<string>): FileResult | Promise<FileResult> =>

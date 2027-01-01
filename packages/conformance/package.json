@@ -6,6 +6,7 @@
     "conformance": "node --conditions=source src/cli.ts",
     "expressions": "node --conditions=source src/expressions.ts",
     "unit": "node --conditions=source src/unit-tests.ts",
+    "eu": "node --conditions=source src/eu.ts",
     "fuzz": "node --conditions=source src/fuzz.ts",
     "test": "node --conditions=source --test test/*.test.ts",
     "typecheck": "tsc --noEmit"

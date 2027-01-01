@@ -1,28 +1,35 @@
 // The checked invoice as a sheet of paper, the same as in the viewer on the website.
-import { useEffect, useState, type MouseEvent } from "react"
+import { useEffect, useEffectEvent, useState, type MouseEvent } from "react"
 import { toast } from "sonner"
 import { InvoiceView } from "@beleglint/docs/src/components/viewer/invoice-view.tsx"
 import { usePrintTitle } from "@beleglint/docs/src/components/viewer/print-title.ts"
-import type { Opened } from "../shared/types"
+import type { Checked, Opened } from "../shared/types"
 import { useText, viewer } from "./lib/text"
 import "@beleglint/docs/src/components/checker/checker.css"
 import "@beleglint/docs/src/components/viewer/viewer.css"
 
-/** `check`: a new object for each check. The file may have changed by then, so it is read again. */
-export function InvoicePanel({ path, name, check, onShown }: { path: string; name: string; check: object; onShown: (isShown: boolean) => void }) {
+/** `checked`: missing until the check is done. Only the invoice that was checked is shown; `onChanged` is told if the file has another one now. */
+export function InvoicePanel({ path, name, checked, onShown, onChanged }: { path: string; name: string; checked: Checked | undefined; onShown: (isShown: boolean) => void; onChanged: () => void }) {
   const { t, locale } = useText()
   const v = viewer[locale]
-  const [opened, setOpened] = useState<Opened>()
+  const [latest, setLatest] = useState<{ readonly of: Checked; readonly opened: Opened }>()
+  // Never that of an earlier check, not even for a moment.
+  const opened = latest?.of === checked ? latest?.opened : undefined
+  const changed = useEffectEvent(onChanged)
 
   useEffect(() => {
+    if (!checked) return
     let isLate = false
-    setOpened(undefined)
     void window.api
-      .read(path)
+      .read(path, checked.fingerprint)
       .catch((e: Error): Opened => ({ ok: false, kind: "other", message: e.message }))
-      .then((next) => !isLate && setOpened(next))
+      .then((next) => {
+        if (isLate) return
+        if (!next.ok && next.kind === "changed") changed()
+        else setLatest({ of: checked, opened: next })
+      })
     return () => void (isLate = true)
-  }, [path, check])
+  }, [path, checked])
 
   const isShown = opened?.ok === true
   useEffect(() => {

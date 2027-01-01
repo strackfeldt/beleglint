@@ -165,6 +165,11 @@ export interface Report {
       /** The first day on which they no longer apply, if there is one. */
       readonly validUntil?: string
     }
+    /**
+     * Only if none of the Schematron rules is for anything in the document. It can still be `valid`: rules about discounts, for
+     * example, do not apply to an invoice without any. If it is always there, the `context` of your own rules is wrong.
+     */
+    readonly noRuleApplied?: true
   }
   readonly document: DocumentInfo
   /** At most 100,000, with 50 million characters in all; errors are kept before warnings. */

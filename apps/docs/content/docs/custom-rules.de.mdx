@@ -39,9 +39,17 @@ console.log(official.valid && custom.valid, custom.findings)
 
 Ein eigener Regelsatz läuft anstelle der offiziellen Regeln, nicht zusätzlich. Prüfe deshalb zweimal, wie oben. Beide Aufrufe liefern einen normalen [Prüfbericht](/de/docs/report).
 
+## Für welche Rechnungen die Regeln gelten
+
+Diese Regeln sind für UBL-Rechnungen, wie `syntax` sagt. Bei jedem anderen Dokument, etwa einer CII-Rechnung oder einer UBL-Gutschrift, bricht `validate` mit [`NoMatchingRuleSet`](/de/docs/errors) ab, denn Regeln für UBL fänden daran nichts auszusetzen. Bekommst du mehrere Syntaxen, schreib für jede einen Regelsatz und wähl ihn nach `official.document.syntax`.
+
+Eine Regel prüft eine Rechnung nur, wenn darin vorkommt, was ihr `context` nennt. Trifft keine deiner Regeln zu, steht im Bericht `ruleSet.noRuleApplied: true`. Bei einer Regel zu Rabatten und einer Rechnung ohne Rabatt ist das in Ordnung, deshalb bleibt `valid` dann `true`. Steht es bei jeder Rechnung da, stimmt ein Pfad oder Namensraum in deinen Regeln nicht. Eine Regel für das Wurzelelement, wie oben `/ubl:Invoice`, trifft auf jede Rechnung zu.
+
+## Optionen
+
 - `flag="fatal"` und `flag="error"` machen die Rechnung ungültig, `warning` und `information` nicht.
 - `severityOverrides` ändert den Schweregrad je Regel-ID.
-- `match` wählt den Regelsatz automatisch, über einen XPath-Ausdruck auf dem Dokument. Ohne `match` [wählst du ihn über die ID](/de/docs/rule-sets#selbst-wählen).
+- `match` ist ein XPath-Ausdruck für die Dokumente, für die die Regeln gelten, egal in welcher Syntax. Der Regelsatz kann dann automatisch gewählt werden, aber die offiziellen Regeln für EN 16931 und XRechnung haben Vorrang, wenn sie auch passen. Gib deinem Regelsatz eine eigene ID: Mit der ID eines offiziellen ersetzt er diesen. Regeln, die immer laufen müssen, [wählst du besser über die ID](/de/docs/rule-sets#selbst-wählen), wie oben.
 - Bei `<include>` nimm die eingebundenen Dateien unter dem Namen aus `href` in `schematron` auf.
 
 Fehlt ein Feld oder ist es falsch geschrieben oder falsch, ist das ein [`TypeError`](/de/docs/errors), zum Beispiel `severityOverrides` mit einem anderen Schweregrad als `error`, `warning` oder `information`.
