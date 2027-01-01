@@ -1,18 +1,14 @@
 // Effect-native API: provide `Validator.layer()` with a `RuleFiles` layer and use `Validator.Service`.
+// Everything exported here is public. What only the tools of this repository need is in internals.ts.
 import "./eager.ts"
 export { Validator } from "./validator.ts"
 export { RuleFiles } from "./rule-files.ts"
 export * from "./errors.ts"
+// The same types as in the main entry.
 export type { Advice } from "./advice.ts"
-export * as Model from "./model.ts"
-export type { Input } from "./input.ts"
-// Low-level functions for parsing documents and compiling or running rules directly.
-export { compileSchematron, SchematronCompileError, type CompiledSchematron } from "./schematron/compile.ts"
-export { runSchematron, type SchematronFinding, type SchematronResult, type RunHooks } from "./schematron/run.ts"
-export { compileRuleSet, runRuleSet, filesOf, type CompiledRuleSet } from "./engine.ts"
-export { inspect, selectRuleSet, pickVersion, ruleSetKey, PROFILES } from "./select.ts"
-export { parseInput, parseInputAsync, decodeXml } from "./input.ts"
-export { extractInvoiceFromPdf, listAttachments, isPdf, type Attachment } from "./pdf/extract.ts"
+export type { CustomRuleSet, DocumentInfo, EngineProblem, Finding, Input, Manifest, Report, RuleSet, Severity, StepReport, Syntax, ValidateOptions } from "./types.ts"
+// The files in a PDF, without checking or reading the invoice.
+export { extractInvoiceFromPdf, listAttachments, type Attachment } from "./pdf/extract.ts"
 // Creating invoices. The types are those of beleglint/create.
 export { createInvoice } from "./create/effect.ts"
 export { calculateTotals } from "./create/build.ts"

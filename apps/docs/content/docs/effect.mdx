@@ -39,6 +39,36 @@ import { createInvoice } from "beleglint/effect"
 const created = createInvoice(input, { syntax: "ubl" }).pipe(Effect.provide(BeleglintLive))
 ```
 
-See [Create an invoice](/docs/create) for the input. The entry also exports the parts the validator is made of, such as `compileSchematron`, `runSchematron`, `selectRuleSet` and `extractInvoiceFromPdf`. They may change between minor versions. For a PDF [beyond the limits](/docs/errors#large-pdfs), `extractInvoiceFromPdf` returns `ok: false` with the reason. `listAttachments` rejects with an error named `PdfLimitError` if the PDF unpacks to too much or has too many objects; it does not check the size of the invoice. The document that `parseInput` and `parseInputAsync` return is read-only; to edit or serialize the XML, use a separate DOM library.
+See [Create an invoice](/docs/create) for the input. `readInvoice` returns an Effect that fails with an `InputError`; see [Read an invoice](/docs/read).
+
+## Get the files out of a PDF
+
+Two functions unpack a PDF without checking or reading the invoice. They return Promises, not Effects:
+
+```ts
+import { writeFile } from "node:fs/promises"
+import { extractInvoiceFromPdf, listAttachments } from "beleglint/effect"
+
+const found = await extractInvoiceFromPdf(pdf) // the invoice, chosen as in a check
+if (found.ok) await writeFile("invoice.xml", found.value.bytes)
+else console.error(found.error)
+
+for (const { name, bytes } of await listAttachments(pdf)) console.log(name, bytes.length)
+```
+
+For a PDF [beyond the limits](/docs/errors#large-pdfs), `extractInvoiceFromPdf` returns `ok: false` with the reason. `listAttachments` rejects with an error named `PdfLimitError` if the PDF unpacks to too much or has too many objects; it does not check the size of the invoice.
+
+## What is not exported
+
+Until version 0.9, this entry also had parts of the engine, such as `compileSchematron`, `runSchematron`, `selectRuleSet` and `parseInput`. They change with the engine and are no longer exported. Use these instead:
+
+| Before | Now |
+| --- | --- |
+| `compileSchematron`, `runSchematron`, `compileRuleSet`, `runRuleSet`, `filesOf` | [`customRuleSet`](/docs/custom-rules) from `beleglint` for rules of your own, and `validate` |
+| `SchematronCompileError` | `RuleSetCompileError`, with which `validate` fails if it cannot compile a rule set |
+| `selectRuleSet`, `inspect`, `pickVersion`, `ruleSetKey` | `ruleSet` and `document` in the [report](/docs/report), and `ruleSets` of the service |
+| `parseInput`, `parseInputAsync`, `decodeXml` | [`readInvoice`](/docs/read), or `extractInvoiceFromPdf` and an XML library |
+| `Model` | The types themselves, such as `Report` and `RuleSet`. For `Flag`, `Source` and `Step`, write `Finding["declared"]`, `Manifest["sources"][number]` and `RuleSet["steps"][number]`. `RuleFiles` checks a manifest itself |
+| `isPdf`, `PROFILES` | `document.source` and `document.profile` in the report |
 
 The main entry, `beleglint`, does not need `effect` to be installed.
