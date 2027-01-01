@@ -24,14 +24,14 @@ const rule = (fields: ReadonlyArray<string>, [titleEn, whyEn, fixEn]: Text, [tit
 
 // ---- Germany: the rules of XRechnung, for invoices within Germany ----
 
-const withinGermany = (like: string, own?: { why: Localized }): PeppolHelp => {
+const withinGermany = (like: string, own?: Partial<RuleHelp>): PeppolHelp => {
   const { why, fix } = others[like]!
   const first = { en: why.en.replace(/^XRechnung requires/, "If seller and buyer are both in Germany, Peppol requires"), de: why.de.replace(/^XRechnung verlangt/, "Sitzen Verkäufer und Käufer beide in Deutschland, verlangt Peppol") }
   return {
     title: { en: en[like]!, de: de[like]! },
     why: own?.why ?? (first.en === why.en ? { en: `${why.en} This rule applies if seller and buyer are both in Germany.`, de: `${why.de} Diese Regel gilt, wenn Verkäufer und Käufer beide in Deutschland sitzen.` } : first),
     // These rules are for UBL only.
-    fix: { en: fix.en.replace(/ In CII, .*$/, ""), de: fix.de.replace(/ Entferne in CII .*$/, "") },
+    fix: own?.fix ?? { en: fix.en.replace(/ In CII, .*$/, ""), de: fix.de.replace(/ Entferne in CII .*$/, "") },
     like,
   }
 }
@@ -40,7 +40,13 @@ const germany: Record<string, PeppolHelp> = {
   ...Object.fromEntries(same.map((n) => [`DE-R-${n.replace(/^\d+/, (d) => d.padStart(3, "0")).replace("-a", "-1").replace("-b", "-2")}`, withinGermany(`BR-DE-${n}`)])),
   "DE-R-010": withinGermany("BR-DE-10", { why: { en: "If seller and buyer are both in Germany and the invoice contains a delivery address, Peppol requires its city.", de: "Sitzen Verkäufer und Käufer beide in Deutschland und enthält die Rechnung eine Lieferanschrift, verlangt Peppol darin den Ort." } }),
   "DE-R-011": withinGermany("BR-DE-11", { why: { en: "If seller and buyer are both in Germany and the invoice contains a delivery address, Peppol requires its postcode.", de: "Sitzen Verkäufer und Käufer beide in Deutschland und enthält die Rechnung eine Lieferanschrift, verlangt Peppol darin die Postleitzahl." } }),
-  "DE-R-017": withinGermany("BR-DE-17", { why: { en: "If seller and buyer are both in Germany, only a few types of invoice are expected. This one has a different code.", de: "Sitzen Verkäufer und Käufer beide in Deutschland, sind nur wenige Rechnungsarten vorgesehen. Diese Rechnung hat einen anderen Code." } }),
+  "DE-R-017": withinGermany("BR-DE-17", {
+    why: { en: "If seller and buyer are both in Germany, only a few types of invoice are expected. This one has a different code.", de: "Sitzen Verkäufer und Käufer beide in Deutschland, sind nur wenige Rechnungsarten vorgesehen. Diese Rechnung hat einen anderen Code." },
+    fix: {
+      en: "Use one of these codes in BT-3: 380 (invoice), 381 (credit note), 384 (corrected invoice), 326 (partial invoice), or 875, 876 and 877 for construction invoices. Peppol allows 389 (self-billed invoice) only from version 3.1.0 on.",
+      de: "Verwende in BT-3 einen dieser Codes: 380 (Rechnung), 381 (Gutschrift), 384 (korrigierte Rechnung), 326 (Teilrechnung) oder 875, 876 und 877 für Bauleistungen. 389 (Rechnung, die der Käufer ausstellt) erlaubt Peppol erst ab Version 3.1.0.",
+    },
+  }),
   "DE-R-018": withinGermany("BR-DE-18", {
     why: {
       en: "If seller and buyer are both in Germany, a cash discount (Skonto) has a fixed format, so that software can read it. Every line in the payment terms that starts with # must follow it.",
@@ -136,8 +142,8 @@ const general: Record<string, PeppolHelp> = {
   ),
   "PEPPOL-EN16931-R051": rule(
     ["BT-5", "currency"],
-    ["amount is not in the invoice currency", "All amounts must be in the currency of the invoice (BT-5). Only the second VAT total (BT-111) may be in another one.", "Set the attribute currencyID on every amount to the invoice currency, for example EUR. If the amounts themselves are in another currency, convert them or change the invoice currency."],
-    ["Betrag ist nicht in Rechnungswährung", "Alle Beträge müssen in der Währung der Rechnung (BT-5) angegeben sein. Nur der zweite Gesamtbetrag der Umsatzsteuer (BT-111) darf eine andere haben.", "Setz das Attribut currencyID bei jedem Betrag auf die Rechnungswährung, zum Beispiel EUR. Sind die Beträge selbst in einer anderen Währung, rechne sie um oder ändere die Rechnungswährung."],
+    ["amount is not in the invoice currency", "All amounts must be in the currency of the invoice (BT-5). Only the second VAT total (BT-111) may be in another one.", "Set the attribute currencyID to the invoice currency, for example EUR. Only the second VAT total (BT-111) keeps the currency for VAT accounting (BT-6). If the amounts themselves are in another currency, convert them or change the invoice currency."],
+    ["Betrag ist nicht in Rechnungswährung", "Alle Beträge müssen in der Währung der Rechnung (BT-5) angegeben sein. Nur der zweite Gesamtbetrag der Umsatzsteuer (BT-111) darf eine andere haben.", "Setz das Attribut currencyID auf die Rechnungswährung, zum Beispiel EUR. Nur der zweite Gesamtbetrag der Umsatzsteuer (BT-111) behält die Abrechnungswährung (BT-6). Sind die Beträge selbst in einer anderen Währung, rechne sie um oder ändere die Rechnungswährung."],
   ),
   "PEPPOL-EN16931-R080": rule(
     ["credit-note-project"],
@@ -196,14 +202,14 @@ const general: Record<string, PeppolHelp> = {
   ),
   "PEPPOL-EN16931-P0112": rule(
     ["BT-3"],
-    ["invoice type code only allowed within Germany or Slovakia", "Three types of invoice are only allowed within certain countries: partial invoices (326) and self-billed invoices (389) if seller and buyer are both in Germany, corrected invoices (384) if both are in Germany or both in Slovakia.", "Use 380 for a normal or partial invoice (BT-3). To correct an invoice, send a credit note (381) and then a new invoice. For self-billing, Peppol has a specification of its own."],
-    ["Code für den Rechnungstyp nur innerhalb Deutschlands oder der Slowakei erlaubt", "Drei Rechnungsarten sind nur innerhalb bestimmter Länder erlaubt: Teilrechnungen (326) und Rechnungen, die der Käufer ausstellt (389), wenn Verkäufer und Käufer beide in Deutschland sitzen, und korrigierte Rechnungen (384), wenn beide in Deutschland oder beide in der Slowakei sitzen.", "Verwende 380 für eine normale Rechnung oder eine Teilrechnung (BT-3). Um eine Rechnung zu korrigieren, schick eine Gutschrift (381) und danach eine neue Rechnung. Für Rechnungen, die der Käufer ausstellt, hat Peppol eine eigene Spezifikation."],
+    ["invoice type code only allowed within Germany or Slovakia", "Three types of invoice are only allowed within certain countries: partial invoices (326) and self-billed invoices (389, only from Peppol 3.1.0 on) if seller and buyer are both in Germany, corrected invoices (384) if both are in Germany or both in Slovakia.", "Use 380 for a normal or partial invoice (BT-3). To correct an invoice, send a credit note (381) and then a new invoice. For self-billing, Peppol has a specification of its own."],
+    ["Code für den Rechnungstyp nur innerhalb Deutschlands oder der Slowakei erlaubt", "Drei Rechnungsarten sind nur innerhalb bestimmter Länder erlaubt: Teilrechnungen (326) und Rechnungen, die der Käufer ausstellt (389, erst ab Peppol 3.1.0), wenn Verkäufer und Käufer beide in Deutschland sitzen, und korrigierte Rechnungen (384), wenn beide in Deutschland oder beide in der Slowakei sitzen.", "Verwende 380 für eine normale Rechnung oder eine Teilrechnung (BT-3). Um eine Rechnung zu korrigieren, schick eine Gutschrift (381) und danach eine neue Rechnung. Für Rechnungen, die der Käufer ausstellt, hat Peppol eine eigene Spezifikation."],
   ),
   "PEPPOL-EN16931-P0104": exemption("VATEX-EU-G", "G", { en: "an export outside the EU", de: "einer Ausfuhr aus der EU" }),
   "PEPPOL-EN16931-P0105": exemption("VATEX-EU-O", "O", { en: "a supply that is not subject to VAT", de: "eines nicht steuerbaren Umsatzes" }),
   "PEPPOL-EN16931-P0106": exemption("VATEX-EU-IC", "K", { en: "an intra-community supply", de: "einer innergemeinschaftlichen Lieferung" }),
   "PEPPOL-EN16931-P0107": exemption("VATEX-EU-AE", "AE", { en: "reverse charge, which means that the buyer owes the VAT", de: "Reverse Charge, der Käufer schuldet also die Umsatzsteuer" }),
-  "PEPPOL-EN16931-P0108": exemption("VATEX-EU-D", "E", { en: "the margin scheme for second-hand means of transport", de: "der Differenzbesteuerung gebrauchter Fahrzeuge" }),
+  "PEPPOL-EN16931-P0108": exemption("VATEX-EU-D", "E", { en: "a purchase of second-hand vehicles from another EU country for which VAT has already been paid under the transitional arrangements", de: "eines innergemeinschaftlichen Erwerbs gebrauchter Fahrzeuge, für die nach der Übergangsregelung schon Umsatzsteuer gezahlt ist" }),
   "PEPPOL-EN16931-P0109": exemption("VATEX-EU-F", "E", { en: "the margin scheme for second-hand goods", de: "der Differenzbesteuerung gebrauchter Gegenstände" }),
   "PEPPOL-EN16931-P0110": exemption("VATEX-EU-I", "E", { en: "the margin scheme for works of art", de: "der Differenzbesteuerung von Kunstgegenständen" }),
   "PEPPOL-EN16931-P0111": exemption("VATEX-EU-J", "E", { en: "the margin scheme for collectors' items and antiques", de: "der Differenzbesteuerung von Sammlungsstücken und Antiquitäten" }),
@@ -404,6 +410,8 @@ const sweden: Record<string, PeppolHelp> = {
 }
 
 const GREECE = { en: "Greece", de: "Griechenland" }
+/** The VAT ID tells the country of the seller, but some rules want the address to be there as well. */
+const greekAddressToo: Localized = { en: `${from(GREECE).en} and has its address (BT-40) there, too`, de: `${from(GREECE).de} und hat er dort auch seine Anschrift (BT-40)` }
 /** The invoice number of a Greek seller, whose six parts myDATA prescribes. */
 const greekNumber = (title: Localized, part: Localized, fix: Localized) =>
   rule(
@@ -449,13 +457,13 @@ const greece: Record<string, PeppolHelp> = {
   ),
   "GR-R-004-1": rule(
     ["BT-123"],
-    ["MARK number missing or repeated", `${from(GREECE).en}, the invoice needs exactly one MARK. That is the number that the Greek system myDATA gives each registered invoice.`, `Add a supporting document (BG-24) with the MARK as its reference (BT-122) and ${MARK} as its description (BT-123). Register the invoice in myDATA first.`],
-    ["MARK-Nummer fehlt oder ist mehrfach vorhanden", `${from(GREECE).de}, braucht die Rechnung genau eine MARK. Das ist die Nummer, die das griechische System myDATA für jede gemeldete Rechnung vergibt.`, `Ergänze eine rechnungsbegründende Unterlage (BG-24) mit der MARK als Kennung (BT-122) und ${MARK} als Beschreibung (BT-123). Melde die Rechnung vorher bei myDATA.`],
+    ["MARK number missing or repeated", `${greekAddressToo.en}, the invoice needs exactly one MARK. That is the number that the Greek system myDATA gives each registered invoice.`, `Add a supporting document (BG-24) with the MARK as its reference (BT-122) and ${MARK} as its description (BT-123). Register the invoice in myDATA first.`],
+    ["MARK-Nummer fehlt oder ist mehrfach vorhanden", `${greekAddressToo.de}, braucht die Rechnung genau eine MARK. Das ist die Nummer, die das griechische System myDATA für jede gemeldete Rechnung vergibt.`, `Ergänze eine rechnungsbegründende Unterlage (BG-24) mit der MARK als Kennung (BT-122) und ${MARK} als Beschreibung (BT-123). Melde die Rechnung vorher bei myDATA.`],
   ),
   "GR-R-004-2": rule(
     ["BT-122"],
-    ["invalid MARK number", `${from(GREECE).en}, the MARK of the system myDATA must be a whole number that does not start with 0.`, `Copy the number from myDATA (BT-122, in the document with the description ${MARK}), without spaces or text in front of it.`],
-    ["ungültige MARK-Nummer", `${from(GREECE).de}, muss die MARK des Systems myDATA eine ganze Zahl sein, die nicht mit 0 beginnt.`, `Übernimm die Nummer aus myDATA (BT-122, in der Unterlage mit der Beschreibung ${MARK}), ohne Leerzeichen oder Text davor.`],
+    ["invalid MARK number", `${greekAddressToo.en}, the MARK of the system myDATA must be a whole number that does not start with 0.`, `Copy the number from myDATA (BT-122, in the document with the description ${MARK}), without spaces or text in front of it.`],
+    ["ungültige MARK-Nummer", `${greekAddressToo.de}, muss die MARK des Systems myDATA eine ganze Zahl sein, die nicht mit 0 beginnt.`, `Übernimm die Nummer aus myDATA (BT-122, in der Unterlage mit der Beschreibung ${MARK}), ohne Leerzeichen oder Text davor.`],
   ),
   "GR-R-005": greekName("buyer", "BT-45"),
   "GR-R-006": rule(
@@ -465,8 +473,8 @@ const greece: Record<string, PeppolHelp> = {
   ),
   "GR-R-008-2": rule(
     ["BT-123"],
-    ["more than one link to the Greek invoice", `${from(GREECE).en}, the invoice may contain only one link to itself (supporting document with the description ${URL_MARK}).`, "Keep the right link and remove the other documents with this description (BT-123)."],
-    ["mehr als ein Link zur griechischen Rechnung", `${from(GREECE).de}, darf die Rechnung nur einen Link zu sich selbst enthalten (Unterlage mit der Beschreibung ${URL_MARK}).`, "Behalte den richtigen Link und entferne die anderen Unterlagen mit dieser Beschreibung (BT-123)."],
+    ["more than one link to the Greek invoice", `${greekAddressToo.en}, the invoice may contain only one link to itself (supporting document with the description ${URL_MARK}).`, "Keep the right link and remove the other documents with this description (BT-123)."],
+    ["mehr als ein Link zur griechischen Rechnung", `${greekAddressToo.de}, darf die Rechnung nur einen Link zu sich selbst enthalten (Unterlage mit der Beschreibung ${URL_MARK}).`, "Behalte den richtigen Link und entferne die anderen Unterlagen mit dieser Beschreibung (BT-123)."],
   ),
   "GR-R-008-3": rule(
     ["BT-124"],
@@ -477,8 +485,8 @@ const greece: Record<string, PeppolHelp> = {
   "GR-R-010": greekAddress("buyer", "BT-49"),
   "GR-S-008-1": rule(
     ["BT-123"],
-    ["link to the Greek invoice missing", `${from(GREECE).en}, the invoice should contain one link under which it can be viewed online.`, `Add a supporting document (BG-24) with the link (BT-124) and ${URL_MARK} as its description (BT-123).`],
-    ["Link zur griechischen Rechnung fehlt", `${from(GREECE).de}, soll die Rechnung einen Link enthalten, unter dem man sie online ansehen kann.`, `Ergänze eine rechnungsbegründende Unterlage (BG-24) mit dem Link (BT-124) und ${URL_MARK} als Beschreibung (BT-123).`],
+    ["link to the Greek invoice missing", `${greekAddressToo.en}, the invoice should contain one link under which it can be viewed online.`, `Add a supporting document (BG-24) with the link (BT-124) and ${URL_MARK} as its description (BT-123).`],
+    ["Link zur griechischen Rechnung fehlt", `${greekAddressToo.de}, soll die Rechnung einen Link enthalten, unter dem man sie online ansehen kann.`, `Ergänze eine rechnungsbegründende Unterlage (BG-24) mit dem Link (BT-124) und ${URL_MARK} als Beschreibung (BT-123).`],
   ),
   "GR-S-011": rule(
     ["BT-31"],
@@ -532,13 +540,13 @@ const iceland: Record<string, PeppolHelp> = {
   ),
   "IS-R-009": rule(
     ["BT-9"],
-    ["final due date (Eindagi) without a due date", `${EINDAGI.en} ${from(ICELAND).en}, the invoice must then also have a normal due date.`, "Enter the due date (BT-9). It must not be later than the Eindagi."],
-    ["letzter Zahlungstag (Eindagi) ohne Fälligkeitsdatum", `${EINDAGI.de} ${from(ICELAND).de}, muss die Rechnung dann auch ein normales Fälligkeitsdatum haben.`, "Gib das Fälligkeitsdatum an (BT-9). Es darf nicht nach dem Eindagi liegen."],
+    ["final due date (Eindagi) without a due date", `${EINDAGI.en} ${from(ICELAND).en}, the invoice must then also have a normal due date.`, "Enter the due date (BT-9). It must not be later than the Eindagi. A credit note has no field for this date that the rule reads: remove the document with the Eindagi there, it is optional."],
+    ["letzter Zahlungstag (Eindagi) ohne Fälligkeitsdatum", `${EINDAGI.de} ${from(ICELAND).de}, muss die Rechnung dann auch ein normales Fälligkeitsdatum haben.`, "Gib das Fälligkeitsdatum an (BT-9). Es darf nicht nach dem Eindagi liegen. In einer Gutschrift gibt es kein Feld dafür, das die Regel auswertet: Entferne dort die Unterlage mit dem Eindagi, sie ist freiwillig."],
   ),
   "IS-R-010": rule(
     ["BT-9", "BT-122"],
-    ["final due date (Eindagi) before the due date", `${EINDAGI.en} ${from(ICELAND).en}, it must not be earlier than the due date.`, "Check both dates: the due date (BT-9) and the Eindagi (BT-122). They may be the same."],
-    ["letzter Zahlungstag (Eindagi) vor dem Fälligkeitsdatum", `${EINDAGI.de} ${from(ICELAND).de}, darf er nicht vor dem Fälligkeitsdatum liegen.`, "Prüfe beide Daten: das Fälligkeitsdatum (BT-9) und den Eindagi (BT-122). Sie dürfen gleich sein."],
+    ["final due date (Eindagi) before the due date", `${EINDAGI.en} ${from(ICELAND).en}, it must not be earlier than the due date.`, "Check both dates: the due date (BT-9) and the Eindagi (BT-122). They may be the same. In a credit note, remove the document with the Eindagi: it is optional, and the rule does not find the due date there."],
+    ["letzter Zahlungstag (Eindagi) vor dem Fälligkeitsdatum", `${EINDAGI.de} ${from(ICELAND).de}, darf er nicht vor dem Fälligkeitsdatum liegen.`, "Prüfe beide Daten: das Fälligkeitsdatum (BT-9) und den Eindagi (BT-122). Sie dürfen gleich sein. Entferne in einer Gutschrift die Unterlage mit dem Eindagi: Sie ist freiwillig, und die Regel findet das Fälligkeitsdatum dort nicht."],
   ),
 }
 

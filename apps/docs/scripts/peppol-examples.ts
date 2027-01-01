@@ -2,19 +2,13 @@
 // scripts/check-peppol.ts lets OpenPeppol's rules confirm them; it has to download these first.
 import { peppolHelp } from "../src/lib/peppol-help.ts"
 import {
-  allowance, apply, attachment, attribute, buyer, charge, comparing, examples, inInvoice, insertAfter, line, means, onlyCategory, remove, representative, seller, subtotal, swap, text, totals, ubl,
+  allowance, apply, attachment, attribute, buyer, charge, comparing, examples, inInvoice, insertAfter, line, means, onlyCategory, peppolAddresses, remove, representative, seller, subtotal, swap, text, totals, ubl,
   type Example, type Lines,
 } from "./rule-examples.ts"
 
 const PEPPOL = "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0"
-/** Peppol allows no email address as electronic address. */
-const addresses: Record<string, string> = {
-  "rechnung@muster-buero.example": '<cbc:EndpointID schemeID="0088">4000001123452</cbc:EndpointID>',
-  "eingang@stadt-beispiel.example": '<cbc:EndpointID schemeID="0204">04011000-12345-34</cbc:EndpointID>',
-}
 /** The same invoice for Peppol. No line moves, so that the same mistakes can be made in it. */
-const forPeppol = (lines: Lines): Lines =>
-  lines.map((l) => l.replace(/(<cbc:CustomizationID>)[^<]*/, (_, tag: string) => tag + PEPPOL).replace(/<cbc:EndpointID schemeID="EM">([^<]*)<\/cbc:EndpointID>/, (_, email: string) => addresses[email]!))
+export const forPeppol = (lines: Lines): Lines => apply(lines, [text("cbc:CustomizationID", PEPPOL), ...peppolAddresses])
 
 const taxScheme = (number: string, scheme = "VAT") => `<cac:PartyTaxScheme>\n  <cbc:CompanyID>${number}</cbc:CompanyID>\n  <cac:TaxScheme><cbc:ID>${scheme}</cbc:ID></cac:TaxScheme>\n</cac:PartyTaxScheme>`
 const companyNumber = (scheme: string, number: string) => `<cbc:CompanyID schemeID="${scheme}">${number}</cbc:CompanyID>`
@@ -88,7 +82,7 @@ const general: Record<string, Example> = {
   "PEPPOL-EN16931-P0105": exempt("VATEX-EU-O", "O", "Nicht steuerbarer Umsatz"),
   "PEPPOL-EN16931-P0106": exempt("VATEX-EU-IC", "K", "Innergemeinschaftliche Lieferung"),
   "PEPPOL-EN16931-P0107": exempt("VATEX-EU-AE", "AE", "Steuerschuldnerschaft des Leistungsempfängers"),
-  "PEPPOL-EN16931-P0108": exempt("VATEX-EU-D", "E", "Gebrauchtgegenstände/Sonderregelung"),
+  "PEPPOL-EN16931-P0108": exempt("VATEX-EU-D", "E", "Gebrauchtfahrzeuge: Umsatzsteuer nach der Übergangsregelung bereits entrichtet"),
   "PEPPOL-EN16931-P0109": exempt("VATEX-EU-F", "E", "Gebrauchtgegenstände/Sonderregelung"),
   "PEPPOL-EN16931-P0110": exempt("VATEX-EU-I", "E", "Kunstgegenstände/Sonderregelung"),
   "PEPPOL-EN16931-P0111": exempt("VATEX-EU-J", "E", "Sammlungsstücke und Antiquitäten/Sonderregelung"),

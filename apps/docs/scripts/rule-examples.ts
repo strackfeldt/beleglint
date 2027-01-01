@@ -95,7 +95,7 @@ const focused = (lines: Lines, spans: ReadonlyArray<{ at: number; to: number }>)
     for (let i = from; i < to; i = end(lines, i)) {
       const next = end(lines, i)
       if (spans.some((s) => s.at <= i && next <= s.to)) shown.push(...lines.slice(i, next))
-      else if (spans.some((s) => i < s.at && s.to <= next)) shown.push(lines[i]!, ...show(i + 1, next - 1), lines[next - 1]!)
+      else if (spans.some((s) => i < s.at && s.at < next)) shown.push(lines[i]!, ...show(i + 1, next - 1), lines[next - 1]!)
       else if (shown.at(-1)?.trim() !== "…") shown.push(`${" ".repeat(depth(lines[i]!))}…`)
     }
     return shown
@@ -175,6 +175,11 @@ const cvd = variant(
 /** An invoice whose lines, allowance and charge all have one VAT category. */
 export const seller = "cac:AccountingSupplierParty/cac:Party"
 export const buyer = "cac:AccountingCustomerParty/cac:Party"
+/** Electronic addresses for Peppol, which allows no email address. XRechnung allows them, too. */
+export const peppolAddresses = [
+  swap(`${seller}/cbc:EndpointID`, '<cbc:EndpointID schemeID="0088">4000001123452</cbc:EndpointID>'),
+  swap(`${buyer}/cbc:EndpointID`, '<cbc:EndpointID schemeID="0204">04011000-12345-34</cbc:EndpointID>'),
+]
 export const onlyCategory = (code: string, percent?: string, reason?: string) => {
   const of = category(code, percent, reason)
   const plain = category(code, percent)
@@ -603,11 +608,11 @@ export const examples: Record<string, Example> = {
   "PEPPOL-EN16931-R043-1": inInvoice(xrechnung(XRECHNUNG), text(`${settlement}/ram:SpecifiedTradeAllowanceCharge/ram:ChargeIndicator/udt:Indicator`, "0")),
   "PEPPOL-EN16931-R043-2": inInvoice(xrechnung(XRECHNUNG), text(`${item}/${prices}/ram:GrossPriceProductTradePrice/ram:AppliedTradeAllowanceCharge/ram:ChargeIndicator/udt:Indicator`, "0")),
 
-  "PEPPOL-EN16931-R001": ex(remove("cbc:ProfileID")),
+  "PEPPOL-EN16931-R001": comparing(ex(remove("cbc:ProfileID")), "cbc:ID"),
   "PEPPOL-EN16931-R005": inInvoice(twoCurrencies, text("cbc:TaxCurrencyCode", "EUR")),
   "PEPPOL-EN16931-R008": ex(text("cbc:Note", "")),
-  "PEPPOL-EN16931-R010": ex(remove(`${buyer}/cbc:EndpointID`)),
-  "PEPPOL-EN16931-R020": ex(remove(`${seller}/cbc:EndpointID`)),
+  "PEPPOL-EN16931-R010": inInvoice(variant(...peppolAddresses), remove(`${buyer}/cbc:EndpointID`)),
+  "PEPPOL-EN16931-R020": inInvoice(variant(...peppolAddresses), remove(`${seller}/cbc:EndpointID`)),
   "PEPPOL-EN16931-R040": ex(text(`${allowance}/cbc:MultiplierFactorNumeric`, "0.05")),
   "PEPPOL-EN16931-R041": ex(remove(`${allowance}/cbc:BaseAmount`)),
   "PEPPOL-EN16931-R042": ex(remove(`${allowance}/cbc:MultiplierFactorNumeric`)),
