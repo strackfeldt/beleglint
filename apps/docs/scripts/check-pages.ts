@@ -86,6 +86,8 @@ assert.ok(shows("E-Mail max-m@firma.example", "BT-43", "max-m@firma.example", "m
 assert.ok(!shows("E-Mail maxm@firma.example", "BT-43", "max-m@firma.example", "maxm@firma.example"))
 assert.deepEqual(compared("E-Mail max_m@firma.example", change("BT-43", "max-m@firma.example", "maxm@firma.example")).unsure, ["BT-43"])
 assert.ok(!shows("IBAN DE02 1203 0000 0000 2020 51", "BT-84", "DE02 1203 0000 0000 2020 51", "DE02120300000000202051"))
+// This short reference is the number of the invoice, which every page shows.
+assert.deepEqual(compared("", change("BT-10", "RE-1", "RE1")), { outdated: [], unsure: ["BT-10"], absent: [] })
 // The same address of another kind.
 const kinds: Change = { id: "BT-49", before: { value: "4012345000009", scheme: "0088" }, after: { value: "4012345000009", scheme: "0204" } }
 assert.deepEqual(compared("4012345000009 (GLN)", kinds).outdated, ["BT-49"])

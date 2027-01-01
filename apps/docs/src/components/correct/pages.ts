@@ -84,19 +84,21 @@ const oldOn = (text: string, { id, before, after }: Change): "old" | "unclear" |
   if (!before?.value) return
   const isPhone = id === "BT-42"
   const now = placesOf(text, after.value, isPhone)
+  // A short value can be on a page for another reason.
+  const sure = isShort(before.value) ? "unclear" : "old"
   const found = new Set<"old" | "unclear">()
   if (before.value !== after.value)
     for (const old of placesOf(text, before.value, isPhone)) {
       // The old value may be a part of the new one.
       const cover = now.find(({ from, to }) => from <= old.from && to >= old.to)
-      if (!cover) found.add(isShort(before.value) ? "unclear" : "old")
+      if (!cover) found.add(sure)
       // The same letters and digits, so only the punctuation tells, as in max-m@… and maxm@….
-      else if (cover.from === old.from && cover.to === old.to && !isPhone && compact(old.found) !== compact(after.value)) found.add(compact(old.found) === compact(before.value) ? "old" : "unclear")
+      else if (cover.from === old.from && cover.to === old.to && !isPhone && compact(old.found) !== compact(after.value)) found.add(compact(old.found) === compact(before.value) ? sure : "unclear")
     }
   if (before.scheme && before.scheme !== after.scheme && now.length) {
     const names = [before.scheme, schemeName(before.scheme, "de"), schemeName(before.scheme, "en")]
     const isNamed = now.some(({ from, to }) => names.some((name) => [text.slice(Math.max(0, from - NEAR), from), text.slice(to, to + NEAR)].some((near) => near.search(printed(name)) >= 0)))
-    found.add(isNamed ? "old" : "unclear")
+    found.add(isNamed ? sure : "unclear")
   }
   return found.has("old") ? "old" : found.has("unclear") ? "unclear" : undefined
 }
