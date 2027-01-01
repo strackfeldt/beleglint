@@ -8,10 +8,11 @@ import { join } from "node:path"
 import { createValidator } from "beleglint"
 import { ruleTitles } from "../src/lib/rule-texts.ts"
 import { checkExample } from "./example-checks.ts"
+import { examplesOf } from "./examples-in-cii.ts"
 import type { RuleData } from "./generate-rules.ts"
 import { schemaErrorKind } from "../src/lib/schema-error-kinds.ts"
 import { schemaErrors } from "../src/lib/schema-errors.ts"
-import { buildExample, examples, schemaExamples } from "./rule-examples.ts"
+import { buildExample, examples, schemaExamples, syntaxOf } from "./rule-examples.ts"
 
 const sample = (name: string) => readFileSync(join(import.meta.dirname, "../public/samples", name), "utf8")
 const validator = createValidator()
@@ -39,12 +40,16 @@ const validate = (xml: string, ruleSet: string | undefined) => {
 }
 const { rules } = JSON.parse(readFileSync(join(import.meta.dirname, "../src/generated/rules.json"), "utf8")) as RuleData
 const byId = new Map(rules.map((r) => [r.id, r]))
-for (const [id, example] of Object.entries(examples)) {
+let inCii = 0
+for (const id of Object.keys(examples)) {
   const rule = byId.get(id)
   assert.ok(rule, `example for ${id}, which is no rule`)
-  await checkExample(rule, example, (xml) => validate(xml, example.ruleSet))
+  for (const example of examplesOf(rule)) {
+    await checkExample(rule, example, (xml) => validate(xml, example.ruleSet))
+    if (syntaxOf(example) === "CII") inCii++
+  }
 }
-console.log(`${Object.keys(examples).length} rule examples: ok`)
+console.log(`examples of ${Object.keys(examples).length} rules, ${inCii} of them in CII: ok`)
 
 // The same for the schema errors: each example shows a cause, and its finding leads to its page.
 assert.deepEqual(Object.keys(schemaExamples), schemaErrors.map((e) => e.id))

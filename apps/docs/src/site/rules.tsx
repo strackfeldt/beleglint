@@ -1,6 +1,7 @@
 import Link from "next/link"
 import type { Metadata } from "next"
 import { DocsBody, DocsDescription, DocsPage, DocsTitle, MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page"
+import { ReportRules } from "@/components/report-rules"
 import { alternates, localize, type Locale } from "@/lib/i18n"
 import { businessRules, ruleGroups, rules, rulesText, ruleSummary, syncedAt } from "@/lib/rules"
 import { schemaErrorSummary, schemaText } from "@/lib/schema-error-page"
@@ -13,7 +14,7 @@ const synced = syncedAt.slice(0, 10)
 const text = {
   en: {
     metaDescription: "Every business rule of EN 16931, XRechnung, ZUGFeRD and Peppol that beleglint checks: what it means, how to fix the invoice, and what exactly is checked.",
-    description: `The ${businessRules.length} business rules of EN 16931, XRechnung, ZUGFeRD and Peppol (as of ${synced}). Got a rule ID from a report? Search for it.`,
+    description: `The ${businessRules.length} business rules of EN 16931, XRechnung, ZUGFeRD and Peppol (as of ${synced}). Paste your report to see what its rules mean.`,
     syntax: (
       <>
         The {syntaxRules.toLocaleString("en")} syntax rules (<code>CII-*</code>, <code>UBL-*</code>, for ZUGFeRD <code>FX-SCH-*</code> and for Peppol <code>PEPPOL-EN16931-R141</code> to <code>R276</code>) mostly say which elements and codes are allowed. They are not listed here, but each has a page, for example{" "}
@@ -23,7 +24,7 @@ const text = {
   },
   de: {
     metaDescription: "Alle Geschäftsregeln aus EN 16931, XRechnung, ZUGFeRD und Peppol, die beleglint prüft: was sie bedeuten, wie du den Fehler behebst und wie genau geprüft wird.",
-    description: `Die ${businessRules.length} Geschäftsregeln aus EN 16931, XRechnung, ZUGFeRD und Peppol (Stand ${synced}). Du hast eine Regel-ID aus einem Prüfbericht? Such danach.`,
+    description: `Die ${businessRules.length} Geschäftsregeln aus EN 16931, XRechnung, ZUGFeRD und Peppol (Stand ${synced}). Füg deinen Prüfbericht ein, um zu sehen, was seine Regeln bedeuten.`,
     syntax: (
       <>
         Die {syntaxRules.toLocaleString("de")} Syntaxregeln (<code>CII-*</code>, <code>UBL-*</code>, für ZUGFeRD <code>FX-SCH-*</code> und für Peppol <code>PEPPOL-EN16931-R141</code> bis <code>R276</code>) sagen meist, welche Elemente und Codes erlaubt sind. Sie stehen nicht in dieser Liste, haben
@@ -67,6 +68,7 @@ export function RulesPage({ locale }: { locale: Locale }) {
         <MarkdownCopyButton markdownUrl={localize(locale, "/rules.md")} />
       </div>
       <DocsBody>
+        <ReportRules locale={locale} />
         <p>{t.syntax}</p>
         <section>
           <h2 id="xml-schema">{schemaText[locale].group}</h2>

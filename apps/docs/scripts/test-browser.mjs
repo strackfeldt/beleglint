@@ -1,4 +1,4 @@
-// Opens the built website in Chromium and uses the invoice checker like a visitor. CI has Chrome; elsewhere, install the
+// Opens the built website in Chromium and uses the invoice checker and the rule reference like a visitor. CI has Chrome; elsewhere, install the
 // browser first: pnpm exec playwright-core install chromium-headless-shell
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
@@ -77,6 +77,31 @@ try {
     await ruleSet.selectOption("xrechnung-ubl-invoice")
     await shows(words.valid)
     console.log(`ok ${path}: rules can be chosen for an unknown specification`)
+    await page.close()
+  }
+
+  // A pasted report leads to the pages of its rules and is sent to nobody. The choice between UBL and CII stays for the next page.
+  for (const [path, label] of [["/rules", "Paste your report"], ["/de/rules", "Füg deinen Prüfbericht ein"]]) {
+    const page = await browser.newPage()
+    page.on("pageerror", (error) => console.error(error))
+    await page.goto(url + path, { waitUntil: "networkidle" })
+    const sent = []
+    page.on("request", (r) => sent.push(r.url() + (r.postData() ?? "")))
+    await page.getByLabel(label).fill("Rechnung geheim-4711\n[BR-CO-15]-Invoice total amount…\ncvc-type.3.1.3: The value '' …")
+    const found = page.getByRole("status").getByRole("link")
+    await found.first().waitFor()
+    assert.deepEqual(await found.allInnerTexts(), ["BR-CO-15", "cvc-datatype-valid.1.2.1"])
+    assert.ok(!sent.some((text) => text.includes("geheim")), "the report was sent")
+    await found.first().click()
+    await page.waitForURL(`${url}${path}/BR-CO-15`)
+    await page.getByRole("tab", { name: /CII/ }).click()
+    const blocks = page.getByRole("tabpanel").filter({ hasText: "ram:GrandTotalAmount" }).locator("figure")
+    await blocks.nth(1).waitFor()
+    const [wrong, right] = [await blocks.nth(0).boundingBox(), await blocks.nth(1).boundingBox()]
+    assert.ok(right.y - (wrong.y + wrong.height) >= 8, "the two examples touch")
+    await page.goto(`${url}${path}/BR-CO-16`, { waitUntil: "networkidle" })
+    await page.getByText("ram:DuePayableAmount").first().waitFor()
+    console.log(`ok ${path}: a report leads to its rules`)
     await page.close()
   }
 } finally {

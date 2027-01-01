@@ -70,6 +70,9 @@ figure.shiki {
 [role="tabpanel"] > figure.shiki {
   margin-block: 0;
 }
+[role="tabpanel"] > figure.shiki + figure.shiki {
+  margin-top: 0.75rem;
+}
 
 /* XPath expressions are one long line. */
 .wrap-code code,

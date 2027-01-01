@@ -46,7 +46,7 @@ export const schemaErrorMarkdown = (e: SchemaError, locale: Locale) => {
     `## ${t.fix}`,
     e.fix[locale],
     s.invoicingSoftware,
-    ...schemaErrorCauses(e, locale).flatMap((c) => [`### ${c.title}`, `${t.wrong}:`, code("xml", c.wrong), `${t.right}:`, code("xml", c.right)]),
+    ...schemaErrorCauses(e, locale).flatMap((c) => [`### ${c.title}`, `${t.wrong} (${c.syntax}):`, code("xml", c.wrong), `${t.right} (${c.syntax}):`, code("xml", c.right)]),
     `## ${t.severity}`,
     `- **${t.severities.error}:** ${s.consequence} ${t.appliesTo} ${s.appliesTo}`,
     `[${t.reading}](${localize(locale, t.readingUrl.replace("#", ".md#"))})`,

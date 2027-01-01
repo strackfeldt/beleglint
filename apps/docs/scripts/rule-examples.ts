@@ -8,7 +8,7 @@ import { join } from "node:path"
 /** An invoice as lines: one element per line, or `<a>`, its children, `</a>`. */
 export type Lines = ReadonlyArray<string>
 /** One change. It says which lines it is about, for the excerpt. */
-type Edit = (lines: Lines) => { lines: Lines; at: number; removed: number; added: number }
+export type Edit = (lines: Lines) => { lines: Lines; at: number; removed: number; added: number }
 
 const file = (name: string): Lines => readFileSync(join(import.meta.dirname, "examples", name), "utf8").trimEnd().split("\n")
 const depth = (line: string) => line.length - line.trimStart().length
@@ -20,7 +20,7 @@ const end = (lines: Lines, at: number) => {
   return i + 1
 }
 /** The line of the element at a path from the root, such as `cac:InvoiceLine[2]/cbc:ID`. */
-const find = (lines: Lines, path: string) => {
+export const find = (lines: Lines, path: string) => {
   let from = lines.findIndex((l) => /^<(Invoice|CreditNote|rsm:CrossIndustryInvoice)\b/.test(l))
   let to = lines.length
   for (const step of path.split("/")) {
@@ -165,12 +165,17 @@ const extension = variant(
   </cac:Price>
 </cac:SubInvoiceLine>`),
 )
+/** An invoice with the ID of the extension, which needs nothing else from it. */
+const inExtension = (...edits: Edit[]): Example => inInvoice(variant(text("cbc:CustomizationID", EXTENSION)), ...edits)
 const vehicle = "cac:InvoiceLine/cac:Item"
 const cvd = variant(
   text("cbc:CustomizationID", CVD),
   swap(`${vehicle}/cac:CommodityClassification`, `<cac:CommodityClassification>\n  <cbc:ItemClassificationCode listID="CVD">M1</cbc:ItemClassificationCode>\n</cac:CommodityClassification>`),
   swap(`${vehicle}/cac:AdditionalItemProperty`, `<cac:AdditionalItemProperty>\n  <cbc:Name>cva</cbc:Name>\n  <cbc:Value>zero-emission</cbc:Value>\n</cac:AdditionalItemProperty>`),
 )
+
+/** Outside XRechnung, an invoice in CII may contain only one file. */
+const oneFile = remove("cac:AdditionalDocumentReference[2]")
 
 /** An invoice whose lines, allowance and charge all have one VAT category. */
 export const seller = "cac:AccountingSupplierParty/cac:Party"
@@ -198,7 +203,7 @@ export const onlyCategory = (code: string, percent?: string, reason?: string) =>
   )
   // Without VAT there must be no VAT IDs. The other categories without VAT need the one of the buyer.
   return code === "O"
-    ? apply(lines, [remove(`${seller}/cac:PartyTaxScheme`), text("cbc:CustomizationID", "urn:cen.eu:en16931:2017")]) // XRechnung wants a VAT rate all the same
+    ? apply(lines, [remove(`${seller}/cac:PartyTaxScheme`), text("cbc:CustomizationID", "urn:cen.eu:en16931:2017"), oneFile]) // XRechnung wants a VAT rate all the same
     : code === "AE" || code === "K"
       ? apply(lines, [insertAfter(`${buyer}/cac:PostalAddress`, `<cac:PartyTaxScheme>\n  <cbc:CompanyID>ATU12345678</cbc:CompanyID>\n  <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>\n</cac:PartyTaxScheme>`)])
       : lines
@@ -214,6 +219,8 @@ export interface Example {
   /** Other values that the rule compares with the wrong one. The excerpt shows them, too. */
   compared?: ReadonlyArray<string>
 }
+/** The syntax of an example. A UBL credit note counts as UBL. */
+export const syntaxOf = ({ invoice }: Pick<Example, "invoice">) => (invoice.some((l) => l.startsWith("<rsm:CrossIndustryInvoice")) ? ("CII" as const) : ("UBL" as const))
 const withRules = (ruleSet: string, example: Example): Example => ({ ...example, ruleSet })
 export const comparing = (example: Example, ...compared: string[]): Example => ({ ...example, compared })
 const ex = (...edits: Edit[]): Example => ({ invoice: ubl, edits })
@@ -348,7 +355,7 @@ const forExtended = (id: string, code: string, reason?: string): Record<string, 
 const decimals = (path: string, value: string) => ex(text(path, value))
 
 export const examples: Record<string, Example> = {
-  "BR-01": withRules("en16931-ubl-invoice", ex(remove("cbc:CustomizationID"))),
+  "BR-01": withRules("en16931-ubl-invoice", inInvoice(variant(oneFile), remove("cbc:CustomizationID"))),
   "BR-02": ex(remove("cbc:ID")),
   "BR-03": ex(remove("cbc:IssueDate")),
   "BR-04": ex(remove("cbc:InvoiceTypeCode")),
@@ -433,6 +440,7 @@ export const examples: Record<string, Example> = {
   "BR-16": ex(remove(line), remove(line)),
   "BR-B-01": inInvoice(italian, text(`${buyer}/${country}/cbc:IdentificationCode`, "DE")),
   "BR-B-02": inInvoice(italian, text(`${line}/cac:Item/cac:ClassifiedTaxCategory/cbc:ID`, "S")),
+  "BR-CO-03": comparing(inInvoice(variant(insertAfter("cbc:Note", "<cbc:TaxPointDate>2026-12-01</cbc:TaxPointDate>")), insertAfter("cac:InvoicePeriod/cbc:EndDate", "<cbc:DescriptionCode>35</cbc:DescriptionCode>")), "cbc:TaxPointDate"),
   "BR-CO-04": ex(remove(`${line}/cac:Item/cac:ClassifiedTaxCategory`)),
   "BR-CO-09": ex(text(`${seller}/cac:PartyTaxScheme/cbc:CompanyID`, "123456789")),
   "BR-CO-10": comparing(ex(text(`${totals}/cbc:LineExtensionAmount`, "1100.01")), `${line}[1]/cbc:LineExtensionAmount`, `${line}[2]/cbc:LineExtensionAmount`),
@@ -499,14 +507,14 @@ export const examples: Record<string, Example> = {
   "BR-DE-CVD-06-b": inInvoice(cvd, remove(`${vehicle}/cac:CommodityClassification`)),
   "BR-TMP-CVD-01": inInvoice(cvd, attribute(`${vehicle}/cac:CommodityClassification/cbc:ItemClassificationCode`, "listID", "Fahrzeug")),
 
-  "BR-DEX-01": inInvoice(extension, attribute("cac:AdditionalDocumentReference[2]/cac:Attachment/cbc:EmbeddedDocumentBinaryObject", "mimeCode", "text/plain")),
+  "BR-DEX-01": inExtension(attribute("cac:AdditionalDocumentReference[2]/cac:Attachment/cbc:EmbeddedDocumentBinaryObject", "mimeCode", "text/plain")),
   "BR-DEX-02": comparing(inInvoice(extension, text(`${line}[2]/cac:SubInvoiceLine/cbc:LineExtensionAmount`, "90.00")), `${line}[2]/cbc:LineExtensionAmount`),
   "BR-DEX-03": inInvoice(extension, remove(`${line}[2]/cac:SubInvoiceLine/cac:Item/cac:ClassifiedTaxCategory`)),
-  "BR-DEX-04": inInvoice(extension, attribute(`${seller}/cac:PartyIdentification/cbc:ID`, "schemeID", "GLN")),
-  "BR-DEX-05": inInvoice(extension, attribute(`${seller}/cac:PartyLegalEntity/cbc:CompanyID`, "schemeID", "DUNS")),
-  "BR-DEX-06": inInvoice(extension, attribute(`${line}/cac:Item/cac:StandardItemIdentification/cbc:ID`, "schemeID", "GTIN")),
-  "BR-DEX-07": inInvoice(extension, attribute(`${seller}/cbc:EndpointID`, "schemeID", "E-Mail")),
-  "BR-DEX-08": inInvoice(extension, attribute("cac:Delivery/cac:DeliveryLocation/cbc:ID", "schemeID", "GLN")),
+  "BR-DEX-04": inExtension(attribute(`${seller}/cac:PartyIdentification/cbc:ID`, "schemeID", "GLN")),
+  "BR-DEX-05": inExtension(attribute(`${seller}/cac:PartyLegalEntity/cbc:CompanyID`, "schemeID", "DUNS")),
+  "BR-DEX-06": inExtension(attribute(`${line}/cac:Item/cac:StandardItemIdentification/cbc:ID`, "schemeID", "GTIN")),
+  "BR-DEX-07": inExtension(attribute(`${seller}/cbc:EndpointID`, "schemeID", "E-Mail")),
+  "BR-DEX-08": inExtension(attribute("cac:Delivery/cac:DeliveryLocation/cbc:ID", "schemeID", "GLN")),
   "BR-DEX-09": comparing(inInvoice(extension, text(`${totals}/cbc:PayableAmount`, "1000.00")), "cac:PrepaidPayment/cbc:PaidAmount", `${totals}/cbc:TaxInclusiveAmount`, `${totals}/cbc:PrepaidAmount`, `${totals}/cbc:PayableRoundingAmount`),
   "BR-DEX-10": inInvoice(extension, remove("cac:PrepaidPayment/cbc:ID")),
   "BR-DEX-11": inInvoice(extension, remove("cac:PrepaidPayment/cbc:PaidAmount")),
@@ -593,8 +601,6 @@ export const examples: Record<string, Example> = {
   "BR-FXEXT-CO-16": inCii(text(`${sums}/ram:DuePayableAmount`, "1261.30")),
   "BR-FXEXT-CO-32": comparing(inCii(text(`${item}/${itemTotal}`, "1080.00")), `${item}/${document}/ram:LineStatusReasonCode`, `${item}/${prices}/ram:NetPriceProductTradePrice`, `${item}/ram:SpecifiedLineTradeDelivery/ram:BilledQuantity`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[1]/ram:ChargeIndicator`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[1]/ram:ActualAmount`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[2]/ram:ChargeIndicator`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[2]/ram:ActualAmount`),
   "BR-CO-25": inCii(remove(`${settlement}/ram:SpecifiedTradePaymentTerms`)),
-  // In UBL the two fields are far apart; here one excerpt shows both.
-  "BR-CO-03": inInvoice(apply(xrechnung(XRECHNUNG), [insertAfter(`${settlement}/ram:ApplicableTradeTax/ram:CategoryCode`, '<ram:TaxPointDate>\n  <udt:DateString format="102">20261201</udt:DateString>\n</ram:TaxPointDate>')]), insertAfter(`${settlement}/ram:ApplicableTradeTax/ram:TaxPointDate`, "<ram:DueDateTypeCode>29</ram:DueDateTypeCode>")),
   "BR-DEX-15": inInvoice(xrechnung(EXTENSION), insertAfter(`${item}/${document}/ram:LineID`, "<ram:ParentLineID>2</ram:ParentLineID>")),
   "BR-TMP-3": comparing(inInvoice(xrechnung(XRECHNUNG), text(`${item}/${prices}/ram:GrossPriceProductTradePrice/ram:BasisQuantity`, "10")), `${item}/${prices}/ram:NetPriceProductTradePrice/ram:BasisQuantity`),
   "BR-TMP-4": inInvoice(xrechnung(XRECHNUNG), insertAfter(`${supporting}/ram:Name`, "<ram:Name>Anlage 1</ram:Name>")),
@@ -624,6 +630,31 @@ export const examples: Record<string, Example> = {
   "PEPPOL-EN16931-R120": comparing(ex(text(`${line}/cbc:LineExtensionAmount`, "1080.00")), `${line}/cbc:InvoicedQuantity`, `${line}/${allowance}/cbc:ChargeIndicator`, `${line}/${allowance}/cbc:Amount`, `${line}/${charge}/cbc:ChargeIndicator`, `${line}/${charge}/cbc:Amount`, `${line}/cac:Price/cbc:PriceAmount`, `${line}/cac:Price/cbc:BaseQuantity`),
   "PEPPOL-EN16931-R121": ex(text(`${line}/cac:Price/cbc:BaseQuantity`, "0")),
   "PEPPOL-EN16931-R130": comparing(ex(attribute(`${line}/cac:Price/cbc:BaseQuantity`, "unitCode", "DAY")), `${line}/cbc:InvoicedQuantity`),
+}
+
+const ipsi = "en16931-ubl-invoice@1.3.17"
+/**
+ * The rules of CII that need another example than the one in UBL, which examples-in-cii.ts translates, or that have none.
+ * These are in UBL as well, unless they start from an invoice in CII.
+ */
+export const examplesForCii: Record<string, Example | undefined> = {
+  "BR-CO-03": inInvoice(apply(xrechnung(XRECHNUNG), [insertAfter(`${settlement}/ram:ApplicableTradeTax/ram:CategoryCode`, '<ram:TaxPointDate>\n  <udt:DateString format="102">20261201</udt:DateString>\n</ram:TaxPointDate>')]), insertAfter(`${settlement}/ram:ApplicableTradeTax/ram:TaxPointDate`, "<ram:DueDateTypeCode>29</ram:DueDateTypeCode>")),
+  // Only the amount of VAT states its currency.
+  "BR-CL-03": ex(attribute("cac:TaxTotal/cbc:TaxAmount", "currencyID", "Euro")),
+  // Only looks at allowances and charges.
+  "BR-CL-17": ex(text(`${allowance}/cac:TaxCategory/cbc:ID`, "A")),
+  // The reference of the mandate is in another place, too far away for the excerpt.
+  "BR-DE-23-b": ex(insertAfter(`${means}/cac:PayeeFinancialAccount`, mandate.replace(/\n +<cbc:ID>MANDAT.*/, ""))),
+  // Here it forbids a second amount instead of a second breakdown.
+  "PEPPOL-EN16931-R053": ex(insertAfter("cac:TaxTotal", noBreakdown)),
+  // The other rule is about the other tax.
+  ...Object.fromEntries(Object.entries({ ...forCategory("IG", "M", "7"), ...forCategory("IP", "L", "7") }).map(([id, example]) => [id, withRules(ipsi, example)])),
+  // Only reports an invoice without a mandate, a creditor identifier and an account, which breaks other rules first.
+  "BR-DE-25-a": undefined,
+  // These count the entries of the lines and of the breakdown together, and so do not notice that the breakdown has none.
+  ...Object.fromEntries(["S", "O", "AF", "AG", "IG", "IP"].map((id) => [`BR-${id}-01`, undefined])),
+  // These never report anything, because of a mistake in the official test.
+  ...Object.fromEntries(["AF", "AG", "IG", "IP"].flatMap((id) => [`BR-${id}-08`, `BR-${id}-09`]).map((id) => [id, undefined])),
 }
 
 const inUbl = (...edits: Edit[]): Example => withRules("xrechnung-ubl-invoice", ex(...edits))
