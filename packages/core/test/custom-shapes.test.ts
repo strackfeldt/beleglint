@@ -92,7 +92,9 @@ describe("a document that custom rules are not for", () => {
     const match = { xpath: root }
     for (const ruleSet of ["own", ""]) expect(await validate("<Order/>", { match }, ruleSet)).toMatchObject({ valid: true, ruleSet: { id: "own" } })
     await expect(validate("<foo/>", { match })).rejects.toThrow(NoMatchingRuleSet)
-    await expect(validate("<foo/>", { match: { xpath: "error()" } })).rejects.toThrow(NoMatchingRuleSet)
+    const unclear = validate("<Order/>", { match: { xpath: "/ord:Order" } }) // the prefix is not declared
+    await expect(unclear).rejects.toThrow(NoMatchingRuleSet)
+    await expect(unclear).rejects.toThrow("Its match /ord:Order cannot be evaluated: ")
   })
 
   it("is an error if the rules come with the manifest", async () => {
