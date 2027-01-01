@@ -129,6 +129,23 @@ Eine leere Liste heißt, dass beide Dokumente dieselbe Rechnung enthalten: jedes
 
 `createInvoice` schreibt XRechnungen und verlangt deren Pflichtfelder. Fehlt der empfangenen Rechnung eines, nennt der Fehler es. Mit `profile: "en16931"` schreibt es reines EN 16931, das weniger verlangt, und mit `profile: "extended"` [ZUGFeRD EXTENDED](/de/docs/create#zugferd-extended). In TypeScript musst du den Typ vorher angeben: `invoice as InvoiceInput` oder für reines EN 16931 `invoice as CoreInvoiceInput`. `createInvoice` prüft jedes Feld zur Laufzeit.
 
+## Dateien aus einem PDF holen
+
+Zwei Funktionen entpacken ein PDF, ohne die Rechnung zu prüfen oder auszulesen:
+
+```ts
+import { writeFile } from "node:fs/promises"
+import { extractInvoiceFromPdf, listAttachments } from "beleglint/read"
+
+const found = await extractInvoiceFromPdf(pdf) // die Rechnung, ausgewählt wie bei einer Prüfung
+if (found.ok) await writeFile("invoice.xml", found.value.bytes)
+else console.error(found.error)
+
+for (const { name, bytes } of await listAttachments(pdf)) console.log(name, bytes.length)
+```
+
+Bei einem PDF [jenseits der Grenzen](/de/docs/errors#große-pdfs) gibt `extractInvoiceFromPdf` `ok: false` mit dem Grund zurück. `listAttachments` schlägt mit einem Fehler namens `PdfLimitError` fehl, wenn das PDF entpackt zu groß ist oder zu viele Objekte hat; die Größe der Rechnung prüft es nicht.
+
 ## Fehler
 
 Liegt es an der Datei, schlägt `readInvoice` mit einem `InputError` fehl: wenn die Eingabe kein wohlgeformtes XML ist, keine Rechnung in UBL oder CII, oder ein PDF ohne Rechnung, oder wenn sie [zu groß](/de/docs/errors#große-rechnungen) ist. Für größere Rechnungen erhöhst du die Grenze mit `readInvoice(bytes, { maxTags: 5_000_000 })`. Ein [`TypeError`](/de/docs/errors) bedeutet einen Fehler im Aufruf. Auch `beleglint/read` exportiert `InputError`.

@@ -10,6 +10,8 @@ export type * from "./read/types.ts"
 export type { Advice } from "./advice.ts"
 export type { Input, Syntax } from "./types.ts"
 export { InputError } from "./public-errors.ts"
+// The files in a PDF, without reading the invoice.
+export { extractInvoiceFromPdf, listAttachments, type Attachment } from "./pdf/extract.ts"
 
 xmlParser.loadWith(() => import("./xml.ts"))
 

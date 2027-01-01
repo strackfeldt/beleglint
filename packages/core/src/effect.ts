@@ -7,8 +7,6 @@ export * from "./errors.ts"
 // The same types as in the main entry.
 export type { Advice } from "./advice.ts"
 export type { CustomRuleSet, DocumentInfo, EngineProblem, Finding, Input, Manifest, Report, RuleSet, Severity, StepReport, Syntax, ValidateOptions } from "./types.ts"
-// The files in a PDF, without checking or reading the invoice.
-export { extractInvoiceFromPdf, listAttachments, type Attachment } from "./pdf/extract.ts"
 // Creating invoices. The types are those of beleglint/create.
 export { createInvoice } from "./create/effect.ts"
 export { calculateTotals } from "./create/build.ts"
