@@ -12,10 +12,11 @@ on:
     branches: [main]
     paths: *paths
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
-  group: peppol-${{ github.ref }}
+  group: peppol-${{ github.workflow == 'peppol' && github.ref || github.run_id }} # nothing cancels the tests of a release (tests.yml)
   cancel-in-progress: true
 jobs:
   download:

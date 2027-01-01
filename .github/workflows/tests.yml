@@ -1,0 +1,23 @@
+# All tests of what is published to npm and in the desktop app. Only release.yml and desktop-release.yml use this, each for
+# the commit that it is about to publish. The workflows also run by themselves, but not for every commit: some leave out
+# changes that cannot matter to them, and a newer commit on main cancels them.
+# The server has its own tests, in server.yml, which its release waits for.
+name: tests
+on: workflow_call
+permissions:
+  contents: read
+jobs:
+  core:
+    uses: ./.github/workflows/core.yml
+  package:
+    uses: ./.github/workflows/package.yml
+  conformance:
+    permissions: { contents: read, pull-requests: write } # what the workflow asks for; it only comments on pull requests
+    uses: ./.github/workflows/conformance.yml
+  peppol:
+    uses: ./.github/workflows/peppol.yml
+  performance:
+    permissions: { contents: read, pull-requests: read }
+    uses: ./.github/workflows/performance.yml
+  verapdf:
+    uses: ./.github/workflows/verapdf.yml

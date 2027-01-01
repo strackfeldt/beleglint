@@ -103,10 +103,24 @@ Pull requests are squashed, and their titles are conventional commits; [AGENTS.m
 1. A pull request with a user-visible change includes a changeset. [AGENTS.md](AGENTS.md) says when and how; it applies to people too.
 2. After the merge, `release.yml` opens or updates the pull request "chore: version packages" with the new versions and changelogs.
 3. Merging that one releases everything in it. `release.yml` publishes the packages to npm, and `desktop-release.yml`
-   builds the desktop app for Linux, Windows and macOS and publishes it on GitHub as `desktop-v<version>`.
+   builds the desktop app for Linux, Windows and macOS and publishes it on GitHub as `desktop-v<version>`. Both first run
+   [all tests](.github/workflows/tests.yml) for that commit, which takes about 15 minutes, and publish nothing if one fails.
 
-Installed desktop apps find the new release themselves. If building the app fails, run `desktop-release` again
-from the Actions tab.
+If a test failed only by chance, choose "Re-run failed jobs" in the Actions tab. Otherwise merge a fix with a changeset, and
+the new "chore: version packages" after it.
+
+If npm has a new version but its tag or GitHub release is missing, running the job again does not add them. Create the
+release by hand, for the commit that was published: `gh release create "beleglint@<version>" --target <commit>`, or
+`"@beleglint/rules@<version>"` for the rules, with the entry of that package's changelog as its text.
+
+GitHub does not start workflows by itself for pull requests that a workflow opened, such as "chore: version packages" and
+"fix(rules): sync upstream releases". Choose "Approve workflows to run" in them before merging.
+
+`upstream-watch.yml` looks for new official rules every night and opens a pull request with them and their changeset. They
+reach users like any other change: when a maintainer merges it and then the release.
+
+Installed desktop apps find the new release themselves. If building the app fails, re-run the failed
+jobs of `desktop-release` in the Actions tab. A new run publishes nothing while changesets are waiting.
 
 The macOS app is signed and notarized with the secrets listed in [`desktop-release.yml`](.github/workflows/desktop-release.yml).
 macOS accepts an update only from the Apple team that signed the installed version, so another team's certificate would
