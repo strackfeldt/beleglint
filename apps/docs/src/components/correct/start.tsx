@@ -8,6 +8,7 @@ import { directPaths, nextStep, paths, questions, type Answers, type PathId, typ
 import { takeOver } from "@/lib/hand-over"
 import type { Locale, Localized } from "@/lib/i18n"
 import { FixInvoice } from "./fix-invoice"
+import type { Given } from "./open-invoice"
 import { RequestCorrection } from "./request"
 import { WithTerms } from "./terms"
 
@@ -64,10 +65,11 @@ export function CorrectionStart({ locale }: { locale: Locale }) {
     setView(next)
   }
   /** From the checker. Only its user knows who wrote the invoice, and so which tool is right. */
-  const [file, setFile] = useState<File>()
+  const [given, setGiven] = useState<Given>()
   useEffect(() => {
-    const [given] = takeOver("correction") ?? []
-    if (given instanceof File) setFile(given)
+    const found = takeOver("correction")
+    const file = found?.files[0]
+    if (file instanceof File) setGiven({ file, rules: found?.rules })
   }, [])
   // The button that was pressed is gone: go on at the new heading.
   useEffect(() => {
@@ -80,9 +82,9 @@ export function CorrectionStart({ locale }: { locale: Locale }) {
         <h2 ref={title} tabIndex={-1} className={heading}>
           {t.title}
         </h2>
-        {file && (
+        {given && (
           <p className="mt-3 max-w-2xl break-words">
-            <bdi>{t.ready(file.name)}</bdi>
+            <bdi>{t.ready(given.file.name)}</bdi>
           </p>
         )}
         <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -108,25 +110,25 @@ export function CorrectionStart({ locale }: { locale: Locale }) {
     )
 
   const answers = view.kind === "guide" ? view.answers : {}
-  const given = Object.entries(answers) as ReadonlyArray<[QuestionId, string]>
-  const before = (n: number): View => ({ kind: "guide", answers: Object.fromEntries(given.slice(0, n)) })
+  const answered = Object.entries(answers) as ReadonlyArray<[QuestionId, string]>
+  const before = (n: number): View => ({ kind: "guide", answers: Object.fromEntries(answered.slice(0, n)) })
   const step = view.kind === "guide" ? nextStep(answers) : { path: view.path }
   const question = "question" in step ? questions[step.question] : undefined
   return (
     <section>
       <p className="flex gap-5 text-sm">
-        <button type="button" className={`${link} cursor-pointer`} onClick={() => go(given.length ? before(given.length - 1) : { kind: "start" })}>
+        <button type="button" className={`${link} cursor-pointer`} onClick={() => go(answered.length ? before(answered.length - 1) : { kind: "start" })}>
           {t.back}
         </button>
-        {given.length > 0 && (
+        {answered.length > 0 && (
           <button type="button" className={`${link} cursor-pointer`} onClick={() => go({ kind: "start" })}>
             {t.restart}
           </button>
         )}
       </p>
-      {given.length > 0 && (
+      {answered.length > 0 && (
         <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-fd-muted-foreground">
-          {given.map(([id, value], n) => {
+          {answered.map(([id, value], n) => {
             const label = questions[id].options.find((o) => o.value === value)!.label[locale]
             return (
               <li key={id}>
@@ -165,13 +167,13 @@ export function CorrectionStart({ locale }: { locale: Locale }) {
           </ul>
         </>
       )}
-      {"path" in step && <Answer key={step.path} path={step.path} file={file} onPath={(path) => go(path ? { kind: "path", path } : { kind: "guide", answers: { role: "issuer" } })} locale={locale} title={title} />}
+      {"path" in step && <Answer key={step.path} path={step.path} given={given} onPath={(path) => go(path ? { kind: "path", path } : { kind: "guide", answers: { role: "issuer" } })} locale={locale} title={title} />}
     </section>
   )
 }
 
 /** `onPath` goes to another answer, or to the questions for issuers. */
-function Answer({ path, file, onPath, locale, title }: { path: PathId; file: File | undefined; onPath: (path?: PathId) => void; locale: Locale; title: React.Ref<HTMLHeadingElement> }) {
+function Answer({ path, given, onPath, locale, title }: { path: PathId; given: Given | undefined; onPath: (path?: PathId) => void; locale: Locale; title: React.Ref<HTMLHeadingElement> }) {
   const t = text[locale]
   const { title: name, why, steps, sources, unsettled } = paths[path]
   return (
@@ -185,12 +187,12 @@ function Answer({ path, file, onPath, locale, title }: { path: PathId; file: Fil
       {path !== "request" && <p className="mt-2 max-w-2xl text-sm text-fd-muted-foreground">{t.general}</p>}
       {(path === "resend" || path === "send" || path === "ask-first") && (
         <div className="mt-10 max-sm:-mx-2">
-          <FixInvoice file={file} isUnsent={path === "send"} onGuide={() => onPath()} locale={locale} />
+          <FixInvoice given={given} isUnsent={path === "send"} onGuide={() => onPath()} locale={locale} />
         </div>
       )}
       {path === "request" ? (
         <div className="mt-6 max-sm:-mx-2">
-          <RequestCorrection file={file} locale={locale} />
+          <RequestCorrection given={given} locale={locale} />
         </div>
       ) : (
         <>

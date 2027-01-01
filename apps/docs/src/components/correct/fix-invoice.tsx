@@ -3,8 +3,8 @@
 // For the issuer of an invoice that was rejected: changes data that German VAT law does not require, and saves the same
 // invoice again, with the same number. Nothing can be saved that breaks the rules, or before every change was shown.
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import type { Report } from "beleglint"
-import { FindingList, ruleUrl, useTitles, Verdict, verdictOf } from "@/components/checker/report"
+import type { Finding, Report } from "beleglint"
+import { FindingList, ruleUrl, textOf, titleOf, useTitles, Verdict, verdictOf } from "@/components/checker/report"
 import { text as checkerText } from "@/components/checker/text"
 import { button, link } from "@/components/home/styles"
 import { runWorker } from "@/components/viewer/run-worker"
@@ -14,9 +14,9 @@ import { fieldText, schemeName, schemes } from "./field-text"
 import { fieldIds, fieldsOf, isIban, tidy, type FieldId, type Values } from "./fields"
 import type { Fields, Fixed } from "./fix"
 import type { FixRequest, FixResponse } from "./fix.worker"
-import { resendMail } from "./mail"
+import { distinct, resendMail } from "./mail"
 import { field, MailDraft } from "./mail-draft"
-import { OpenInvoice, useCheck, type Checked } from "./open-invoice"
+import { OpenInvoice, useCheck, type Checked, type Given } from "./open-invoice"
 import { WithTerms } from "./terms"
 
 const en = {
@@ -26,6 +26,7 @@ const en = {
   loading: "Reading the fields…",
   title: "What should change?",
   wrong: "The check found a mistake here:",
+  line: "line",
   others: "Change something else",
   fixed: "You can change only these fields here. Number, date, names, addresses, items, amounts and VAT stay as they are.",
   unfixable: (n: number): string => (n === 1 ? "This mistake cannot be corrected here:" : "These mistakes cannot be corrected here:"),
@@ -73,6 +74,7 @@ const text: Localized<typeof en> = {
     loading: "Felder werden gelesen…",
     title: "Was soll sich ändern?",
     wrong: "Hier hat die Prüfung einen Fehler gefunden:",
+    line: "Zeile",
     others: "Etwas anderes ändern",
     fixed: "Ändern kannst du hier nur diese Felder. Nummer, Datum, Namen, Anschriften, Positionen, Beträge und Umsatzsteuer bleiben, wie sie sind.",
     unfixable: (n) => (n === 1 ? "Dieser Fehler lässt sich hier nicht beheben:" : "Diese Fehler lassen sich hier nicht beheben:"),
@@ -126,13 +128,13 @@ interface Use {
   readonly locale: Locale
 }
 
-export function FixInvoice({ file, ...use }: { file?: File | undefined } & Use) {
+export function FixInvoice({ given, ...use }: { given?: Given | undefined } & Use) {
   const { locale } = use
   const t = text[locale]
   return (
     <>
       <p className="mb-4 max-w-2xl font-medium max-sm:mx-2">{t.own}</p>
-      <OpenInvoice file={file} title={t.empty} hint={t.emptyText} accept=".xml,.pdf,application/xml,text/xml,application/pdf" locale={locale}>
+      <OpenInvoice given={given} title={t.empty} hint={t.emptyText} accept=".xml,.pdf,application/xml,text/xml,application/pdf" locale={locale}>
         {(checked, key) => <Form key={key} checked={checked} {...use} />}
       </OpenInvoice>
     </>
@@ -143,7 +145,7 @@ type Result = { readonly fixed: Fixed; readonly report: Report }
 
 function Form({ checked, isUnsent, onGuide, locale }: { checked: Checked } & Use) {
   const t = text[locale]
-  const { bytes, read, report } = checked
+  const { bytes, read, report, rules } = checked
   const titles = useTitles(locale, {})
   const check = useCheck(locale)
   const [fields, setFields] = useState<Fields | string>()
@@ -175,10 +177,10 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Checked } & Use
   if ("refusal" in fields) return <Notice>{t.refusals[fields.refusal]}</Notice>
 
   const { values, locked } = fields
-  const broken = report.findings.filter((f) => f.severity === "error").map((f) => ({ rule: f.ruleId, fields: fieldsOf(f, read.document.syntax) }))
-  const rulesOf = (id: FieldId) => [...new Set(broken.filter(({ fields }) => fields.includes(id)).map(({ rule }) => rule))]
-  const unfixable = [...new Set(broken.filter(({ fields }) => fields.every((id) => locked.includes(id))).map(({ rule }) => rule))]
-  const first = fieldIds.filter((id) => rulesOf(id).length > 0 && !locked.includes(id))
+  const broken = report.findings.filter((f) => f.severity === "error").map((finding) => ({ finding, fields: fieldsOf(finding, read.document.syntax) }))
+  const mistakesIn = (id: FieldId) => distinct(broken.filter(({ fields }) => fields.includes(id)).map(({ finding }) => finding))
+  const unfixable = distinct(broken.filter(({ fields }) => fields.every((id) => locked.includes(id))).map(({ finding }) => finding))
+  const first = fieldIds.filter((id) => mistakesIn(id).length > 0 && !locked.includes(id))
   const rest = fieldIds.filter((id) => !first.includes(id))
   const changed = Object.fromEntries(
     Object.entries(typed).flatMap(([key, { value, scheme }]) => {
@@ -206,9 +208,18 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Checked } & Use
     if ("failure" in settled) return setState({ message: t.failures[settled.failure] })
     if (!settled.answer.ok || !("fixed" in settled.answer)) return setState({ message: `${t.failed}${settled.answer.ok ? "" : ` (${settled.answer.message})`}` })
     const { fixed } = settled.answer
-    const report = await check(fixed.xml, signal)
+    const report = await check(fixed.xml, signal, rules)
     if (report === undefined) return
     setState(typeof report === "string" ? { message: report } : { fixed, report })
+  }
+  const about = (f: Finding) => {
+    const url = ruleUrl(f, locale)
+    return (
+      <>
+        {titleOf(f, titles, locale) ?? withoutInvisible(textOf(f))} {url && <>(<a href={url} target="_blank" className={link}>{f.ruleId}</a>)</>}
+        {f.ruleId === "XSD" && f.line && `, ${t.line} ${f.line}`}
+      </>
+    )
   }
   const input = (id: FieldId) => {
     const { name, hint, usual } = fieldText[id]
@@ -219,9 +230,9 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Checked } & Use
     const original = values[id]?.value
     return (
       <div key={id}>
-        {rulesOf(id).map((rule) => (
-          <p key={rule} className="mb-1 text-sm">
-            {t.wrong} {titles[rule] ?? rule} (<a href={ruleUrl(rule, locale)} target="_blank" className={link}>{rule}</a>)
+        {mistakesIn(id).map((f, i) => (
+          <p key={i} className="mb-1 text-sm">
+            {t.wrong} {about(f)}
           </p>
         ))}
         <label className="block text-sm font-medium">
@@ -272,10 +283,8 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Checked } & Use
         <div className="mt-6 max-w-2xl rounded-lg border p-4">
           <p className="font-medium">{t.unfixable(unfixable.length)}</p>
           <ul className="my-2 list-disc ps-5">
-            {unfixable.slice(0, 20).map((rule) => (
-              <li key={rule}>
-                {titles[rule] ?? rule} {ruleUrl(rule, locale) && <>(<a href={ruleUrl(rule, locale)} target="_blank" className={link}>{rule}</a>)</>}
-              </li>
+            {unfixable.slice(0, 20).map((f, i) => (
+              <li key={i}>{about(f)}</li>
             ))}
             {unfixable.length > 20 && <li>…</li>}
           </ul>

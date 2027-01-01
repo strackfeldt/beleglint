@@ -43,12 +43,13 @@ export function MailDraft({ title, intro, compose, actions, notes, locale }: { t
   const t = text[locale]
   const [language, setLanguage] = useState(locale)
   const titles = useTitles(language, {})
-  /** What was changed by hand. Another language starts again. */
-  const [changed, setChanged] = useState<Partial<Mail>>({})
+  /** What was changed by hand. Each language has a text of its own; the recipient stays the same. */
+  const [changed, setChanged] = useState<Partial<Record<Locale, Partial<Mail>>>>({})
+  const [to, setTo] = useState<string>()
   const [copied, setCopied] = useState<"yes" | "failed">()
-  const mail: Mail = { ...compose(language, titles), ...changed }
+  const mail: Mail = { ...compose(language, titles), ...changed[language], ...(to === undefined ? {} : { to }) }
   const { href, hasBody } = mailLink(mail)
-  const change = (part: Partial<Mail>) => (setChanged({ ...changed, ...part }), setCopied(undefined))
+  const change = (part: Partial<Mail>) => (setChanged({ ...changed, [language]: { ...changed[language], ...part } }), setCopied(undefined))
 
   return (
     <section aria-labelledby="mail" className="mt-12">
@@ -60,14 +61,14 @@ export function MailDraft({ title, intro, compose, actions, notes, locale }: { t
       <div className="mt-6 grid max-w-3xl gap-4 text-sm font-medium">
         <label>
           {t.language}
-          <select className={`${field} max-w-48`} value={language} onChange={(e) => (setLanguage(e.target.value as Locale), setChanged({}), setCopied(undefined))}>
+          <select className={`${field} max-w-48`} value={language} onChange={(e) => (setLanguage(e.target.value as Locale), setCopied(undefined))}>
             <option value="de">Deutsch</option>
             <option value="en">English</option>
           </select>
         </label>
         <label>
           {t.to}
-          <input type="email" className={field} value={mail.to} placeholder={t.noAddress} onChange={(e) => change({ to: e.target.value })} />
+          <input type="email" className={field} value={mail.to} placeholder={t.noAddress} onChange={(e) => setTo(e.target.value)} />
         </label>
         <label>
           {t.subject}

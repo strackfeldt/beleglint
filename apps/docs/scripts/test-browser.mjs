@@ -227,6 +227,14 @@ try {
     await page.getByRole("heading", { name: "Die korrigierte Rechnung hat noch Fehler" }).waitFor({ timeout: 20_000 })
     assert.equal(await page.getByRole("button", { name: "Korrigierte Rechnung speichern" }).count(), 0)
     console.log("ok /de/correct: an invoice with other mistakes cannot be saved")
+
+    // Each error in the format is listed, with the page of its kind.
+    await page.locator("input[type=file]").setInputFiles(file("format.xml", valid.replace(/(<cbc:IssueDate>)[^<]*/, "$1gestern").replace(/<cbc:DueDate>[^<]*/, "<cbc:DueDate>morgen")))
+    const unfixable = page.locator("section li").filter({ hasText: "Wert im falschen Format" })
+    await unfixable.nth(1).waitFor({ timeout: 20_000 })
+    assert.match(await unfixable.nth(0).innerText(), /Zeile \d+/)
+    assert.match(await unfixable.nth(0).getByRole("link").getAttribute("href"), /\/de\/rules\/cvc-datatype-valid\.1\.2\.1$/)
+    console.log("ok /de/correct: errors in the format lead to their pages")
     await page.close()
   }
 } finally {

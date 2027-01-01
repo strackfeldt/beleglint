@@ -130,6 +130,13 @@ assert.equal((await readInvoice(await set(noIban, { "BT-84": { value: "de75 5121
 const withBic = noIban.replace("</cac:PayeeFinancialAccount>", "<cac:FinancialInstitutionBranch><cbc:ID>BYLADEM1001</cbc:ID></cac:FinancialInstitutionBranch></cac:PayeeFinancialAccount>")
 const repaired = await set(withBic, { "BT-84": wanted["BT-84"] })
 assert.deepEqual((await readInvoice(repaired)).invoice.payment, { method: "transfer", code: "58", iban: "DE75512108001245126199", bic: "BYLADEM1001" })
+// With some codes, only a valid IBAN makes it a transfer. The code must stay the same.
+const as42 = (xml: string) => xml.replace(/(<cbc:PaymentMeansCode[^>]*>)58/, "$142")
+const code42 = await set(as42(withBic), { "BT-84": wanted["BT-84"] })
+assert.deepEqual((await readInvoice(code42)).invoice.payment, { method: "transfer", code: "42", iban: "DE75512108001245126199", bic: "BYLADEM1001" })
+const code30 = await readInvoice(text(code42).replace(/(<cbc:PaymentMeansCode[^>]*>)42/, "$130"))
+const was42 = await readInvoice(as42(withBic))
+assert.throws(() => onlyChanged(was42, code30, [{ id: "BT-84", after: wanted["BT-84"] }]), /payment\.code would change as well/)
 const otherBic = await readInvoice(text(repaired).replace("BYLADEM1001", "COBADEFFXXX"))
 for (const from of [await readInvoice(withBic), await readInvoice(repaired)]) assert.throws(() => onlyChanged(from, otherBic, [{ id: "BT-84", after: wanted["BT-84"] }]), /would change as well/)
 assert.ok(isIban("DE02120300000000202051") && isIban("GB82WEST12345698765432"))

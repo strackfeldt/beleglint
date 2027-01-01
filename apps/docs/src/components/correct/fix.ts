@@ -67,9 +67,11 @@ export const onlyChanged = (before: ReadResult, after: ReadResult, changes: Read
   // Without a valid IBAN, the BIC and the name of the account have no place in the object. With one, they do.
   const placed = new Set<string>()
   if (allowed.includes("payment")) {
+    // The same goes for the method: some codes only mean a transfer if there is an account. The code itself is compared.
+    const isTransferNow = before.invoice.payment?.method === "other" && after.invoice.payment?.method === "transfer"
     const [was, is] = [before, after].map(({ invoice }) => new Map(Object.entries(invoice.payment ?? {}).filter(([key]) => key !== "iban" && key !== "accountId"))) as [Map<string, unknown>, Map<string, unknown>]
     for (const key of new Set([...was.keys(), ...is.keys()])) {
-      if (was.get(key) === is.get(key)) continue
+      if (was.get(key) === is.get(key) || (key === "method" && isTransferNow)) continue
       const from = before.unmapped.find(({ term, value }) => (term === "BT-85" || term === "BT-86") && value.trim() === is.get(key))
       if (was.has(key) || !from) throw new Error(`payment.${key} would change as well`)
       placed.add(from.location)

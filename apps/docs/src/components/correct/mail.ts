@@ -80,9 +80,10 @@ const address = (value: string | undefined) => (value && value.length <= 254 && 
 
 /** Self-billed invoices, credit notes and debit notes. */
 const SELF_BILLED = new Set(["261", "389", "471", "473", "500", "501", "502", "527"])
+export const isSelfBilled = ({ invoice }: ReadResult) => SELF_BILLED.has(invoice.typeCode ?? "")
 /** Whoever wrote the invoice: usually the seller, with self-billing the buyer. */
-const issuerOf = (read: ReadResult | undefined) => (read ? (SELF_BILLED.has(read.invoice.typeCode ?? "") ? read.invoice.buyer : read.invoice.seller) : undefined)
-const addressOf = (party: ReadResult["invoice"]["seller"] | ReadResult["invoice"]["buyer"]) =>
+const issuerOf = (read: ReadResult | undefined) => (read ? (isSelfBilled(read) ? read.invoice.buyer : read.invoice.seller) : undefined)
+const addressOf = (party: { readonly contact?: { readonly email?: string | undefined }; readonly electronicAddress?: { readonly scheme?: string | undefined; readonly value?: string | undefined } } | undefined) =>
   address(party?.contact?.email) ?? (party?.electronicAddress?.scheme === "EM" ? address(party.electronicAddress.value) : undefined) ?? ""
 
 /** "Rechnung 2027-14 vom 4. Januar 2027", as far as the file says so. */
@@ -96,7 +97,7 @@ const nameOf = (read: ReadResult | undefined, locale: Locale) => {
 /** The file breaks the format, not a rule about the content. */
 const isFormat = (f: Finding) => f.ruleId === "XSD" || !ruleUrl(f, "en")
 /** Each rule once. Errors in the format share an ID, and even two that look the same are two mistakes. */
-const distinct = (findings: ReadonlyArray<Finding>) => findings.filter((f, i) => isFormat(f) || findings.findIndex(({ ruleId }) => ruleId === f.ruleId) === i)
+export const distinct = (findings: ReadonlyArray<Finding>) => findings.filter((f, i) => isFormat(f) || findings.findIndex(({ ruleId }) => ruleId === f.ruleId) === i)
 
 export const correctionMail = (read: ReadResult | undefined, report: Report, titles: Titles, locale: Locale): Mail => {
   const t = text[locale]
@@ -156,20 +157,25 @@ const again: Localized<{ subject: (invoice: string) => string; start: (invoice: 
   },
 }
 
-/** To the customer, with the corrected file. */
+/** To whoever got the invoice, with the corrected file. That is the customer, or with self-billing the seller. */
 export const resendMail = (read: ReadResult, changes: ReadonlyArray<Change>, locale: Locale): Mail => {
   const t = again[locale]
   const invoice = read.invoice.number ? nameOf(read, locale) : { en: "our invoice", de: "Rechnung" }[locale]
   // The address that was in the invoice was wrong, so it is not used any more.
-  const corrected = changes.find(({ id }) => id === "BT-49")?.after
+  const isOwn = !isSelfBilled(read)
+  const recipient = isOwn ? read.invoice.buyer : read.invoice.seller
+  const now = (id: Change["id"]) => changes.find((c) => c.id === id)?.after
+  const corrected = now(isOwn ? "BT-49" : "BT-34")
+  const electronicAddress = corrected ?? recipient?.electronicAddress
+  const email = (!isOwn && now("BT-43")?.value) || recipient?.contact?.email
   const entry = ({ id, before, after }: Change) => {
     const say = ({ value, scheme }: Change["after"]) => `${inline(value)}${scheme && before?.scheme !== after.scheme ? `, ${inline(schemeName(scheme, locale))}` : ""}`
     return `- ${fieldText[id].name[locale]}: ${say(after)} (${before?.value ? t.before(say(before)) : t.added})`
   }
   return {
-    to: corrected ? ((corrected.scheme === "EM" && address(corrected.value)) || address(read.invoice.buyer?.contact?.email) || "") : addressOf(read.invoice.buyer),
+    to: (corrected?.scheme === "EM" && address(corrected.value)) || addressOf({ contact: { email }, ...(electronicAddress ? { electronicAddress } : {}) }),
     subject: t.subject(invoice),
-    body: [t.start(invoice), `${t.changed}\n${changes.map(entry).join("\n")}`, ...(changes.some(({ id }) => id === "BT-84") ? [t.account] : []), `${t.same} ${paymentFacts(read).owes ? t.bookAndPay : t.book}`, t.end].join("\n\n"),
+    body: [t.start(invoice), `${t.changed}\n${changes.map(entry).join("\n")}`, ...(isOwn && changes.some(({ id }) => id === "BT-84") ? [t.account] : []), `${t.same} ${isOwn && paymentFacts(read).owes ? t.bookAndPay : t.book}`, t.end].join("\n\n"),
   }
 }
 

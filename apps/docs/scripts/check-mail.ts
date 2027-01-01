@@ -135,5 +135,11 @@ for (const locale of ["en", "de"] as const) {
   const credit = resendMail({ ...read, invoice: { ...read.invoice, typeCode: "381" } }, [reference], "de").body
   assert.doesNotMatch(credit, /bezahlen/)
   assert.match(credit, /nur einmal/)
+  // With self-billing the seller gets the file, and the money.
+  const selfBilled = { ...read, invoice: { ...read.invoice, typeCode: "389", seller: { ...read.invoice.seller, contact: { email: "seller@example.org" } } } }
+  const toSeller = resendMail(selfBilled, [{ id: "BT-84", after: { value: "DE75512108001245126199" } }], "de")
+  assert.equal(toSeller.to, "seller@example.org")
+  assert.doesNotMatch(toSeller.body, /bezahlen|Unsere Bankverbindung|Die Bankverbindung/)
+  assert.equal(resendMail(selfBilled, [{ id: "BT-43", before: { value: "seller@example.org" }, after: { value: "new@example.org" } }], "de").to, "new@example.org")
 }
 console.log("Emails: ok")
