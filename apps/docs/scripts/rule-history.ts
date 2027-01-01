@@ -7,7 +7,7 @@
 import { writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { compileSchematron } from "beleglint/effect"
-import { type Check, checksOf, codesIn, definitionsIn, dependenciesOf } from "./rule-source.ts"
+import { type Check, checksOf, codesIn, definitionsIn, dependenciesOf, withoutCodes } from "./rule-source.ts"
 
 /** What a release changed. Only what differs is there. */
 export interface RuleChange {
@@ -22,7 +22,7 @@ export interface RuleChange {
   codes?: { added: ReadonlyArray<string>; removed: ReadonlyArray<string> }
 }
 export interface RuleHistory {
-  releases: ReadonlyArray<{ standard: "EN 16931" | "XRechnung"; version: string; date: string }>
+  releases: ReadonlyArray<{ standard: "EN 16931" | "XRechnung" | "Peppol BIS Billing"; version: string; date: string }>
   changes: Record<string, ReadonlyArray<RuleChange>>
   /** Rules that the newest releases do not have, with the last official messages. */
   retired: Record<string, { messages: ReadonlyArray<string>; last: number }>
@@ -42,6 +42,13 @@ const sources = [
     version: /^(?:v|release-)(\d+\.\d+\.\d+)$/,
     first: "2.0.0",
     files: { UBL: "src/validation/schematron/ubl/XRechnung-UBL-validation.sch", CII: "src/validation/schematron/cii/XRechnung-CII-validation.sch" },
+  },
+  {
+    standard: "Peppol BIS Billing",
+    repo: "OpenPEPPOL/peppol-bis-invoice-3",
+    version: /^v?(3\.\d+\.\d+)$/,
+    first: "3.0.15",
+    files: { UBL: "rules/sch/PEPPOL-EN16931-UBL.sch" },
   },
 ] as const
 
@@ -70,8 +77,9 @@ const readRules = async (repo: string, tag: string, path: string) => {
   for (const c of checksOf(schema)) {
     const old = rules.get(c.id)
     // Spaces mean nothing here, and the codes are compared on their own.
-    const plain = [c.kind, c.context, c.test, ...dependenciesOf(`${c.context} ${c.test}`, definitions)].join("\n").replace(/contains\(\s*'( [^']+ )'/g, "contains('codes'").replace(/\s+/g, "")
-    rules.set(c.id, { flag: old?.flag ?? c.flag, message: old?.message ?? c.message, test: `${old?.test ?? ""}${plain}`, codes: [...(old?.codes ?? []), ...codesIn(c.test)] })
+    const used = [c.test, ...dependenciesOf(`${c.context} ${c.test}`, definitions)].join("\n")
+    const plain = withoutCodes([c.kind, c.context, used].join("\n")).replace(/\s+/g, "")
+    rules.set(c.id, { flag: old?.flag ?? c.flag, message: old?.message ?? c.message, test: `${old?.test ?? ""}${plain}`, codes: [...(old?.codes ?? []), ...codesIn(used)] })
   }
   return rules
 }
@@ -101,7 +109,7 @@ for (const { standard, repo, version, first, files } of sources) {
       return v && !r.draft && !r.prerelease && byVersion(v, first) >= 0 ? [{ tag: r.tag_name, version: v, date: r.published_at.slice(0, 10) }] : []
     })
     .sort((a, b) => byVersion(a.version, b.version))
-  const all = await Promise.all(list.map(async (r) => ({ ...r, rules: { UBL: await readRules(repo, r.tag, files.UBL), CII: await readRules(repo, r.tag, files.CII) } })))
+  const all = await Promise.all(list.map(async (r) => ({ ...r, rules: { UBL: await readRules(repo, r.tag, files.UBL), CII: "CII" in files ? await readRules(repo, r.tag, files.CII) : new Map<string, Version>() } })))
   all.forEach((r, i) => {
     const release = releases.push({ standard, version: r.version, date: r.date }) - 1
     const before = all[i - 1]?.rules
@@ -118,7 +126,8 @@ for (const { standard, repo, version, first, files } of sources) {
     }
     for (const syntax of ["UBL", "CII"] as const)
       for (const [id, { message }] of before[syntax]) {
-        if (r.rules.UBL.has(id) || r.rules.CII.has(id)) continue
+        // Peppol's texts may not be in this repository, so its old rules have no pages.
+        if (r.rules.UBL.has(id) || r.rules.CII.has(id) || standard === "Peppol BIS Billing") continue
         const messages = retired[id]?.last === release - 1 ? retired[id].messages : []
         retired[id] = { messages: [...new Set([...messages, message])], last: release - 1 }
       }

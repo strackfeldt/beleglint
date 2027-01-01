@@ -23,7 +23,7 @@ export function Verdict({ kind, title, text }: { kind: "valid" | "invalid" | "in
 
 /** The page about a finding in the rule reference. XML Schema errors share an ID and have a page for each kind. */
 export const ruleUrl = ({ ruleId, message }: Pick<Finding, "ruleId" | "message">, locale: Locale) => {
-  const id = ruleId === "XSD" ? (schemaErrorKind(message)?.id ?? ruleId) : /^(BR|PEPPOL|CII|UBL|FX-SCH)-/.test(ruleId) ? ruleId : undefined
+  const id = ruleId === "XSD" ? (schemaErrorKind(message)?.id ?? ruleId) : /^(BR|PEPPOL|CII|UBL|FX-SCH|(DE|DK|GR|IS|IT|NL|NO|SE|SK)-[RS])-/.test(ruleId) ? ruleId : undefined
   return id && localize(locale, `/rules/${id}`)
 }
 

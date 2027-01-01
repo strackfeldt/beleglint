@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
 /** An invoice as lines: one element per line, or `<a>`, its children, `</a>`. */
-type Lines = ReadonlyArray<string>
+export type Lines = ReadonlyArray<string>
 /** One change. It says which lines it is about, for the excerpt. */
 type Edit = (lines: Lines) => { lines: Lines; at: number; removed: number; added: number }
 
@@ -21,7 +21,7 @@ const end = (lines: Lines, at: number) => {
 }
 /** The line of the element at a path from the root, such as `cac:InvoiceLine[2]/cbc:ID`. */
 const find = (lines: Lines, path: string) => {
-  let from = lines.findIndex((l) => /^<(Invoice|rsm:CrossIndustryInvoice)\b/.test(l))
+  let from = lines.findIndex((l) => /^<(Invoice|CreditNote|rsm:CrossIndustryInvoice)\b/.test(l))
   let to = lines.length
   for (const step of path.split("/")) {
     const [, name, n] = /^([\w:]+)(?:\[(\d+)\])?$/.exec(step)!
@@ -41,16 +41,16 @@ const replace = (path: string, change: (old: Lines, indent: string) => Lines): E
 }
 const block = (xml: string, indent: string) => xml.split("\n").map((l) => indent + l)
 
-const remove = (path: string) => replace(path, () => [])
+export const remove = (path: string) => replace(path, () => [])
 /** Another text in an element without children. */
-const text = (path: string, value: string) => replace(path, ([line]) => [line!.replace(/>[^<]*</, () => `>${value}<`)])
+export const text = (path: string, value: string) => replace(path, ([line]) => [line!.replace(/>[^<]*</, () => `>${value}<`)])
 /** Another value of an attribute, or none. */
-const attribute = (path: string, name: string, value?: string) =>
+export const attribute = (path: string, name: string, value?: string) =>
   replace(path, ([line, ...rest]) => [line!.includes(` ${name}=`) ? line!.replace(new RegExp(` ${name}="[^"]*"`), value === undefined ? "" : ` ${name}="${value}"`) : line!.replace(/(<[\w:]+)/, `$1 ${name}="${value}"`), ...rest])
-const insertAfter = (path: string, xml: string) => replace(path, (old, indent) => [...old, ...block(xml, indent)])
-const swap = (path: string, xml: string) => replace(path, (_, indent) => block(xml, indent))
+export const insertAfter = (path: string, xml: string) => replace(path, (old, indent) => [...old, ...block(xml, indent)])
+export const swap = (path: string, xml: string) => replace(path, (_, indent) => block(xml, indent))
 
-const apply = (lines: Lines, edits: ReadonlyArray<Edit>) => edits.reduce((l, edit) => edit(l).lines, lines)
+export const apply = (lines: Lines, edits: ReadonlyArray<Edit>) => edits.reduce((l, edit) => edit(l).lines, lines)
 
 /** The lines of the parent of a line, or undefined below the root, where the parent is the whole invoice. */
 const parentOf = (lines: Lines, at: number, indent: number) => {
@@ -103,7 +103,7 @@ const focused = (lines: Lines, spans: ReadonlyArray<{ at: number; to: number }>)
   let shown: string[]
   if (around) shown = show(around.from, around.to)
   else {
-    const root = lines.findIndex((l) => /^<(Invoice|rsm:CrossIndustryInvoice)\b/.test(l))
+    const root = lines.findIndex((l) => /^<(Invoice|CreditNote|rsm:CrossIndustryInvoice)\b/.test(l))
     shown = show(root + 1, end(lines, root) - 1)
     if (shown[0]!.trim() === "…") shown.shift()
     if (shown.at(-1)!.trim() === "…") shown.pop()
@@ -114,7 +114,7 @@ const focused = (lines: Lines, spans: ReadonlyArray<{ at: number; to: number }>)
 
 // ---- Invoices ----
 
-const ubl = file("ubl.xml")
+export const ubl = file("ubl.xml")
 const variant = (...edits: Edit[]) => apply(ubl, edits)
 const XRECHNUNG = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0"
 const EXTENSION = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0#conformant#urn:xeinkauf.de:kosit:extension:xrechnung_3.0"
@@ -173,9 +173,9 @@ const cvd = variant(
 )
 
 /** An invoice whose lines, allowance and charge all have one VAT category. */
-const seller = "cac:AccountingSupplierParty/cac:Party"
-const buyer = "cac:AccountingCustomerParty/cac:Party"
-const onlyCategory = (code: string, percent?: string, reason?: string) => {
+export const seller = "cac:AccountingSupplierParty/cac:Party"
+export const buyer = "cac:AccountingCustomerParty/cac:Party"
+export const onlyCategory = (code: string, percent?: string, reason?: string) => {
   const of = category(code, percent, reason)
   const plain = category(code, percent)
   const tax = ((1070 * Number(percent ?? 0)) / 100).toFixed(2)
@@ -215,20 +215,20 @@ export interface Example {
   compared?: ReadonlyArray<string>
 }
 const withRules = (ruleSet: string, example: Example): Example => ({ ...example, ruleSet })
-const comparing = (example: Example, ...compared: string[]): Example => ({ ...example, compared })
+export const comparing = (example: Example, ...compared: string[]): Example => ({ ...example, compared })
 const ex = (...edits: Edit[]): Example => ({ invoice: ubl, edits })
-const inInvoice = (invoice: Lines, ...edits: Edit[]): Example => ({ invoice, edits })
+export const inInvoice = (invoice: Lines, ...edits: Edit[]): Example => ({ invoice, edits })
 
-const totals = "cac:LegalMonetaryTotal"
-const line = "cac:InvoiceLine"
-const representative = "cac:TaxRepresentativeParty"
+export const totals = "cac:LegalMonetaryTotal"
+export const line = "cac:InvoiceLine"
+export const representative = "cac:TaxRepresentativeParty"
 const address = "cac:Delivery/cac:DeliveryLocation/cac:Address"
 const country = "cac:PostalAddress/cac:Country"
-const subtotal = "cac:TaxTotal/cac:TaxSubtotal"
-const allowance = "cac:AllowanceCharge[1]"
-const charge = "cac:AllowanceCharge[2]"
-const attachment = "cac:AdditionalDocumentReference[3]/cac:Attachment"
-const means = "cac:PaymentMeans"
+export const subtotal = "cac:TaxTotal/cac:TaxSubtotal"
+export const allowance = "cac:AllowanceCharge[1]"
+export const charge = "cac:AllowanceCharge[2]"
+export const attachment = "cac:AdditionalDocumentReference[3]/cac:Attachment"
+export const means = "cac:PaymentMeans"
 const noBreakdown = `<cac:TaxTotal>\n  <cbc:TaxAmount currencyID="EUR">191.30</cbc:TaxAmount>\n</cac:TaxTotal>`
 
 /** The rules 01 to 10 that every VAT category has. */

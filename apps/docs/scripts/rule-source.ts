@@ -55,5 +55,9 @@ export const checksOf = ({ patterns }: Pick<CompiledSchematron, "patterns">): Ch
     ),
   )
 
-/** The codes that a test lists itself, such as `contains(' 380 381 ', …)`. */
-export const codesIn = (test: string) => [...test.matchAll(/contains\(\s*'( [^']+ )'/g)].flatMap((m) => m[1]!.trim().split(/\s+/))
+/** A list of codes in a test: `contains(' 380 381 ', …)` or `tokenize('380 381', '\\s')`. */
+const codeLists = /contains\(\s*'( [^']+ )'|tokenize\(\s*'([^']+)'\s*,\s*'\\s'/g
+/** The codes that a text lists itself. */
+export const codesIn = (text: string) => [...text.matchAll(codeLists)].flatMap((m) => (m[1] ?? m[2]!).trim().split(/\s+/))
+/** The text without these codes, to compare the rest. */
+export const withoutCodes = (text: string) => text.replace(codeLists, "codes(")

@@ -3,6 +3,7 @@
 import type { Rule } from "../../scripts/generate-rules.ts"
 import type { RuleChange, RuleHistory } from "../../scripts/rule-history.ts"
 import type { Locale, Localized } from "./i18n.ts"
+import { newest } from "./peppol.ts"
 import history from "./rule-history.json" with { type: "json" }
 
 export const { releases, changes, retired } = history as unknown as RuleHistory
@@ -51,7 +52,7 @@ const describe: Localized<(c: RuleChange) => string[]> = {
 }
 
 export const releaseName = (n: number) => `${releases[n]!.standard} ${releases[n]!.version}`
-const dated = (n: number, locale: Locale) => `${releaseName(n)} (${new Date(releases[n]!.date).toLocaleDateString(locale === "de" ? "de-DE" : "en-GB", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })})`
+const dated = (n: number, locale: Locale) => `${releaseName(n)} (${day(releases[n]!.date, locale)})`
 
 /** What the releases changed in a rule, the newest first. */
 export const ruleChanges = (id: string, locale: Locale) => {
@@ -62,12 +63,15 @@ export const ruleChanges = (id: string, locale: Locale) => {
   }))
 }
 
+const standardOf = (ruleSet: string) => (ruleSet.startsWith("en16931") ? "EN 16931" : ruleSet.startsWith("zugferd") ? "ZUGFeRD" : ruleSet.startsWith("peppol") ? "Peppol BIS Billing" : "XRechnung")
+const day = (date: string, locale: Locale) => new Date(date).toLocaleDateString(locale === "de" ? "de-DE" : "en-GB", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })
+
 /** The official versions whose rule sets have a rule: "EN 16931 1.3.16 and 1.3.17". */
 const versionsOf = (r: Rule, and: string) => {
   const found = new Map<string, Set<string>>()
-  for (const key of r.implementations.flatMap((i) => i.ruleSets)) {
+  for (const key of r.severities.flatMap((s) => s.ruleSets)) {
     const [id, version] = key.split("@") as [string, string]
-    const name = id.startsWith("en16931") ? "EN 16931" : id.startsWith("zugferd") ? "ZUGFeRD" : "XRechnung"
+    const name = standardOf(id)
     found.set(name, (found.get(name) ?? new Set()).add(version.replace(/\+.*/, "")))
   }
   return [...found].map(([name, versions]) => `${name} ${[...versions].sort().join(and)}`).join(", ")
@@ -75,10 +79,11 @@ const versionsOf = (r: Rule, and: string) => {
 /** Which versions the page is about, and how far back its changes go. */
 export const ruleVersions = (r: Rule, locale: Locale) => {
   const versions = versionsOf(r, locale === "de" ? " und " : " and ")
-  const standards = new Set(r.implementations.flatMap((i) => i.ruleSets).flatMap((key) => (key.startsWith("zugferd") ? [] : [key.startsWith("en16931") ? "EN 16931" : "XRechnung"])))
-  const first = releases.findIndex((x) => x.standard === (standards.has("EN 16931") ? "EN 16931" : "XRechnung"))
+  const standards = new Set(r.severities.flatMap((s) => s.ruleSets).map(standardOf).filter((name) => name !== "ZUGFeRD"))
+  const first = releases.findIndex((x) => x.standard === (["EN 16931", "XRechnung", "Peppol BIS Billing"] as const).find((name) => standards.has(name)))
+  const next = newest(r.id)
   const isChanged = changes[r.id] !== undefined
   if (locale === "de")
-    return `Stand: ${versions}. ${!standards.size ? "Änderungen zwischen den ZUGFeRD-Versionen zeigen wir noch nicht." : isChanged ? `Das hat sich seit ${dated(first, locale)} geändert:` : `Seit ${dated(first, locale)} hat sich die Regel nicht geändert.`}`
-  return `As of ${versions}. ${!standards.size ? "We do not show changes between ZUGFeRD versions yet." : isChanged ? `What has changed since ${dated(first, locale)}:` : `The rule has not changed since ${dated(first, locale)}.`}`
+    return `Stand: ${versions}. ${next ? `Peppol BIS Billing ${next.version} ist ab dem ${day(next.validFrom, locale)} Pflicht. ` : ""}${!standards.size ? "Änderungen zwischen den ZUGFeRD-Versionen zeigen wir noch nicht." : isChanged ? `Das hat sich seit ${dated(first, locale)} geändert:` : `Seit ${dated(first, locale)} hat sich die Regel nicht geändert.`}`
+  return `As of ${versions}. ${next ? `Peppol BIS Billing ${next.version} must be used from ${day(next.validFrom, locale)}. ` : ""}${!standards.size ? "We do not show changes between ZUGFeRD versions yet." : isChanged ? `What has changed since ${dated(first, locale)}:` : `The rule has not changed since ${dated(first, locale)}.`}`
 }

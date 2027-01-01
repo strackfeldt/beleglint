@@ -6,7 +6,7 @@ import { ServerCodeBlock } from "fumadocs-ui/components/codeblock.rsc"
 import { DocsBody, DocsPage, DocsTitle, MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page"
 import { alternates, localize, type Locale } from "@/lib/i18n"
 import {
-  businessRules, creditNoteDifferences, exampleFor, findRuleId, getRule, helpFor, implementationTitle, isSyntaxRule, messageLocale, needsRuleSets, officialNote, relatedRules, retiredRules, ruleGroup,
+  businessRules, creditNoteDifferences, exampleFor, findRuleId, getRule, helpFor, implementationTitle, isOnlyPeppol, isSyntaxRule, messageLocale, needsRuleSets, officialNote, officialPeppol, relatedRules, retiredRules, ruleGroup,
   placesIntro, rulePlaces, ruleSetLabels, ruleSeverities, ruleStandard, rulesText, ruleTitle,
 } from "@/lib/rules"
 import { ruleVersions } from "@/lib/rule-changes"
@@ -62,6 +62,7 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
   const intro = placesIntro(places, locale)
   const severities = ruleSeverities(rule)
   const note = officialNote(rule, locale)
+  const peppol = officialPeppol(rule, locale)
   // Every rule has the same sections in the same order.
   const toc = (["fix", "severity", "places", "official", "related", "implementation", "changes"] as const).map((id) => ({ title: t[id], url: `#${id}`, depth: 2 }))
 
@@ -126,6 +127,11 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
           </blockquote>
         ))}
         {note && <p>{note}</p>}
+        {peppol && (
+          <p>
+            {peppol.text} <a href={peppol.url}>{peppol.label}</a>
+          </p>
+        )}
         <h2 id="related">{t.related}</h2>
         <ul>
           {relatedRules(rule).map((r) => (
@@ -137,7 +143,13 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
           ))}
         </ul>
         <h2 id="implementation">{t.implementation}</h2>
-        <p>{t.implementationIntro}</p>
+        {isOnlyPeppol(rule) ? (
+          <p>
+            {t.officialTest} <Link href={localize(locale, t.officialTestUrl)}>{t.officialTestLink}</Link>
+          </p>
+        ) : (
+          <p>{t.implementationIntro}</p>
+        )}
         {rule.implementations.map((i, n) => (
           <section key={n}>
             <h3>{implementationTitle(i, locale)}</h3>

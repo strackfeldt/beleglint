@@ -1,13 +1,15 @@
+import type { Syntax } from "beleglint"
 import type { Rule, RuleData, RuleExample } from "../../scripts/generate-rules"
 import data from "@/generated/rules.json"
 import examples from "@/generated/examples.json"
 import { localize, type Locale, type Localized } from "./i18n"
 import { fieldAt, fieldIds, fieldName, invoiceFields } from "./invoice-fields"
 import { releaseName, retired, ruleChanges, ruleVersions, successors } from "./rule-changes"
-import { ruleHelp, type RuleHelp } from "./rule-help"
-import { ruleTitles as en } from "./rule-titles"
-import { ruleTitles as de } from "./rule-titles.de"
-import { syntaxHelp } from "./syntax-help"
+import { officialPage } from "./peppol"
+import { peppolHelp } from "./peppol-help"
+import type { RuleHelp } from "./rule-help"
+import { ruleHelp, ruleTitles } from "./rule-texts"
+import { isSyntaxRule, syntaxHelp } from "./syntax-help"
 
 export type { Rule } from "../../scripts/generate-rules"
 export const { rules, syncedAt } = data as RuleData
@@ -22,10 +24,7 @@ export const findRuleId = (id: string) => {
   return known && !byId.has(known) && successors[known]?.renamed ? successors[known].rules[0] : known
 }
 
-/** Rules on which elements, attributes and codes a syntax or a ZUGFeRD profile allows: thousands, rarely looked up. */
-export const isSyntaxRule = (r: Rule) => /^(CII|UBL|FX-SCH)-/.test(r.id)
-
-const ruleTitles: Localized<Record<string, string>> = { en, de }
+export { isSyntaxRule }
 
 /** What is wrong when a business rule fires, e.g. "amount due for payment wrong". */
 export const shortTitle = (id: string, locale: Locale) => ruleTitles[locale][id]
@@ -44,15 +43,27 @@ export const helpFor = (r: Rule): RuleHelp => (isSyntaxRule(r) ? syntaxHelp(r) :
 export const exampleFor = (r: Rule) => (examples as Record<string, RuleExample>)[r.id]
 /** The language of an official message: German for most XRechnung rules, otherwise English. */
 export const messageLocale = (message: string): Locale => (/\b(muss|müssen|muessen|dürfen|soll|sollen|sollte|darf|benutzt|maximale|wählen)\b/.test(message) ? "de" : "en")
+/** Whether OpenPeppol's terms keep the official text and the test from being shown here. */
+export const isOnlyPeppol = (r: Rule) => !r.implementations.length
 /** The standard that defines the rule. XRechnung takes over some Peppol rules. */
-export const ruleStandard = (r: Rule) => (/^(BR-(DE|DEX|TMP)|PEPPOL)-/.test(r.id) ? "XRechnung" : /^(BR-FXEXT|FX-SCH)-/.test(r.id) ? "ZUGFeRD" : "EN 16931")
+export const ruleStandard = (r: Rule) => (isOnlyPeppol(r) ? "Peppol" : r.id.startsWith("PEPPOL-") ? "Peppol, XRechnung" : /^BR-(DE|DEX|TMP)-/.test(r.id) ? "XRechnung" : /^(BR-FXEXT|FX-SCH)-/.test(r.id) ? "ZUGFeRD" : "EN 16931")
 
 // The first match wins.
 const groups: Array<readonly [title: Localized, pattern: RegExp]> = [
   [{ en: "XRechnung: clean vehicles directive", de: "XRechnung: saubere Fahrzeuge (CVD)" }, /^BR-(DE-|TMP-)CVD/],
   [{ en: "XRechnung: extension", de: "XRechnung: Extension" }, /^BR-DEX-/],
   [{ en: "XRechnung", de: "XRechnung" }, /^BR-(DE|TMP)-/],
-  [{ en: "Peppol rules used by XRechnung", de: "Peppol-Regeln in XRechnung" }, /^PEPPOL-/],
+  [{ en: "Peppol: numbers of companies and authorities", de: "Peppol: Nummern von Unternehmen und Behörden" }, /^PEPPOL-COMMON-/],
+  [{ en: "Peppol: general rules", de: "Peppol: allgemeine Regeln" }, /^PEPPOL-/],
+  [{ en: "Peppol: Denmark", de: "Peppol: Dänemark" }, /^DK-/],
+  [{ en: "Peppol: Germany", de: "Peppol: Deutschland" }, /^DE-/],
+  [{ en: "Peppol: Greece", de: "Peppol: Griechenland" }, /^GR-/],
+  [{ en: "Peppol: Iceland", de: "Peppol: Island" }, /^IS-/],
+  [{ en: "Peppol: Italy", de: "Peppol: Italien" }, /^IT-/],
+  [{ en: "Peppol: Netherlands", de: "Peppol: Niederlande" }, /^NL-/],
+  [{ en: "Peppol: Norway", de: "Peppol: Norwegen" }, /^NO-/],
+  [{ en: "Peppol: Slovakia", de: "Peppol: Slowakei" }, /^SK-/],
+  [{ en: "Peppol: Sweden", de: "Peppol: Schweden" }, /^SE-/],
   [{ en: "ZUGFeRD: profile EXTENDED", de: "ZUGFeRD: Profil EXTENDED" }, /^BR-FXEXT-/],
   [{ en: "Totals and conditions", de: "Summen und Bedingungen" }, /^BR-CO-/],
   [{ en: "Decimal places", de: "Nachkommastellen" }, /^BR-DEC-/],
@@ -71,10 +82,12 @@ const groups: Array<readonly [title: Localized, pattern: RegExp]> = [
   [{ en: "UBL syntax", de: "UBL-Syntax" }, /^UBL-/],
   [{ en: "ZUGFeRD: elements and codes", de: "ZUGFeRD: Elemente und Codes" }, /^FX-SCH-/],
 ]
+/** They all have an ID like those of the general rules. */
+const requiredByPeppol: Localized = { en: "Peppol: required elements", de: "Peppol: Pflichtelemente" }
 const other: Localized = { en: "Other", de: "Sonstige" }
 
 const order = ["Required information", "Totals and conditions", "XRechnung"]
-const groupTitle = (r: Rule) => groups.find(([, p]) => p.test(r.id))?.[0] ?? other
+const groupTitle = (r: Rule) => r.once ? requiredByPeppol : (groups.find(([, p]) => p.test(r.id))?.[0] ?? other)
 const groupId = (title: Localized) => title.en.toLowerCase().replace(/[^a-z]+/g, "-")
 /** The group of a rule in the reference. `id` is its anchor there. */
 export const ruleGroup = (r: Rule, locale: Locale) => ({ id: groupId(groupTitle(r)), title: groupTitle(r)[locale] })
@@ -102,14 +115,17 @@ export interface RulePlace {
   paths: Array<{ syntax: string; path: string }>
 }
 
+/** The syntaxes whose rule sets have the rule. */
+const syntaxesOf = (r: Rule): ReadonlySet<Syntax> => new Set(r.severities.flatMap((s) => s.ruleSets).map((key) => /ubl-(?:invoice|creditnote)(?=@)/.exec(key)?.[0] as Syntax | undefined ?? "cii"))
+
 export const rulePlaces = (r: Rule, locale: Locale): RulePlace[] => {
-  const used = new Set(r.implementations.flatMap((i) => i.syntaxes))
+  const used = syntaxesOf(r)
   if (isSyntaxRule(r))
     return syntaxHelp(r).paths.map((path) => {
       const field = fieldAt(path)
-      return { ...(field ? { name: fieldName(field.id, locale) } : {}), paths: [{ syntax: used.has("cii") ? "CII" : "UBL", path: path.replace(/^\/(ubl:Invoice|rsm:CrossIndustryInvoice)\/(?=.)/, "") }] }
+      return { ...(field ? { name: fieldName(field.id, locale) } : {}), paths: [{ syntax: used.has("cii") ? "CII" : "UBL", path: path.replace(/^\/(ubl:Invoice|cn:CreditNote|rsm:CrossIndustryInvoice)\/(?=.)/, "") }] }
     })
-  return fieldIds(r.id, r.messages).map((id) => {
+  return fieldIds(r).map((id) => {
     const { ubl, cii } = invoiceFields[id]!
     const hasUbl = used.has("ubl-invoice") || used.has("ubl-creditnote")
     return { name: fieldName(id, locale), paths: [...(ubl && hasUbl ? [{ syntax: "UBL", path: ubl }] : []), ...(cii && used.has("cii") ? [{ syntax: "CII", path: cii }] : [])] }
@@ -124,7 +140,7 @@ export const placesIntro = (places: ReadonlyArray<RulePlace>, locale: Locale) =>
 /** What is different in a UBL credit note, if that concerns one of the places. */
 export const creditNoteDifferences = (r: Rule, places: ReadonlyArray<RulePlace>, locale: Locale) => {
   const has = (pattern: RegExp) => places.some((p) => p.paths.some(({ path }) => pattern.test(path)))
-  if (!r.implementations.some((i) => i.syntaxes.includes("ubl-creditnote"))) return ""
+  if (!syntaxesOf(r).has("ubl-creditnote")) return ""
   const t = rulesText[locale]
   return `${has(/cac:InvoiceLine|cbc:Invoice(TypeCode|dQuantity)/) ? t.creditNote : ""} ${has(/^cbc:DueDate$/) ? t.creditNoteDueDate : ""}`.trim()
 }
@@ -141,14 +157,14 @@ for (const r of rules) {
     const field = path && fieldAt(path)
     const steps = (path ?? r.implementations[0]!.context).replace(/\[[^\]]*\]/g, "").split("/").filter(Boolean)
     list = [`${r.id.slice(0, 3)} ${steps.slice(-2).join("/")}`, `${r.id.slice(0, 3)} ${steps.at(-1)}`, ...(field ? [field.id] : [])]
-  } else list = fieldIds(r.id, r.messages).map((id) => id.replace(/^(BT-\d+)-1$/, "$1")) // The scheme of a field belongs to the field.
+  } else list = fieldIds(r).map((id) => id.replace(/^(BT-\d+)-1$/, "$1")) // The scheme of a field belongs to the field.
   topics.set(r.id, list)
   for (const topic of list) byTopic.set(topic, [...(byTopic.get(topic) ?? []), r])
 }
 
 /**
  * Up to five rules about the same thing. What few rules are about counts more. If there are not enough, the
- * neighbours in the group follow, so that every page leads on to others.
+ * neighbours in the group follow, so that every page leads on to others. A rule that says the same comes first.
  */
 export const relatedRules = (rule: Rule): Rule[] => {
   const scores = new Map<Rule, number>()
@@ -156,6 +172,8 @@ export const relatedRules = (rule: Rule): Rule[] => {
     const same = byTopic.get(topic)!
     for (const r of same) if (r !== rule && (isSyntaxRule(rule) || !isSyntaxRule(r))) scores.set(r, (scores.get(r) ?? 0) + 1 / same.length)
   }
+  const twin = getRule(peppolHelp[rule.id]?.like ?? "")
+  if (twin) scores.set(twin, Infinity)
   const found = [...scores].filter(([, score]) => isSyntaxRule(rule) || score >= 0.1).sort(([, a], [, b]) => b - a).slice(0, 5).map(([r]) => r)
   if (found.length >= 3) return found
   const group = rules.filter((r) => groupTitle(r) === groupTitle(rule))
@@ -169,13 +187,14 @@ export const relatedRules = (rule: Rule): Rule[] => {
 const seriousness = ["error", "warning", "information"] as const
 /** The severities of a rule, the most serious first. Some rule sets contain rules that only run in one variant of XRechnung. */
 export const ruleSeverities = (r: Rule) => {
-  const variant = ["CVD", "Extension"].find((v) => r.implementations.every((i) => i.context.includes(`$is${v}`)))?.toLowerCase()
+  const variant = ["CVD", "Extension"].find((v) => r.implementations.length && r.implementations.every((i) => i.context.includes(`$is${v}`)))?.toLowerCase()
   const only = (list: ReadonlyArray<string>) => (variant && list.some((key) => key.includes(variant)) ? list.filter((key) => key.includes(variant)) : list)
   return [...r.severities].sort((a, b) => seriousness.indexOf(a.severity) - seriousness.indexOf(b.severity)).map((s) => ({ severity: s.severity, ruleSets: only(s.ruleSets) }))
 }
 
 const ruleSetNames: ReadonlyArray<readonly [prefix: string, name: Localized]> = [
   ["en16931", { en: "EN 16931", de: "EN 16931" }],
+  ["peppol", { en: "Peppol BIS Billing", de: "Peppol BIS Billing" }],
   ["xrechnung-cvd", { en: "XRechnung for clean vehicles (CVD)", de: "XRechnung für saubere Fahrzeuge (CVD)" }],
   ["xrechnung-extension", { en: "XRechnung extension", de: "XRechnung-Extension" }],
   ["xrechnung", { en: "XRechnung", de: "XRechnung" }],
@@ -229,6 +248,11 @@ export const rulesText = {
     readingUrl: "/docs/report#findings",
     official: "Official wording",
     officialOnly: { en: "", de: "The official text is only available in German." },
+    officialPeppol: "OpenPeppol does not allow others to publish its wording. You can read it on the official page:",
+    officialElsewhere: "The rule is also in Peppol BIS Billing, where the wording and the check can differ. See the official page:",
+    officialTest: "OpenPeppol does not allow others to publish its checks either. The official page shows the one of this rule. beleglint runs it if you give it the rules:",
+    officialTestUrl: "/docs/peppol",
+    officialTestLink: "Check Peppol invoices",
     related: "Related rules",
     changes: "Versions and changes",
     gone: (release: string) => `This rule no longer exists. ${release} was the last version with it, but older validators still report it.`,
@@ -269,6 +293,11 @@ export const rulesText = {
     readingUrl: "/docs/report#befunde",
     official: "Offizieller Wortlaut",
     officialOnly: { en: "Den offiziellen Text gibt es nur auf Englisch.", de: "" },
+    officialPeppol: "OpenPeppol erlaubt nicht, dass andere den Wortlaut veröffentlichen. Du findest ihn auf der offiziellen Seite:",
+    officialElsewhere: "Die Regel gibt es auch in Peppol BIS Billing. Dort können Wortlaut und Prüfung abweichen. Siehe die offizielle Seite:",
+    officialTest: "Auch die Prüfung selbst dürfen andere nicht veröffentlichen. Die offizielle Seite zeigt sie. beleglint führt sie aus, wenn du ihm die Regeln gibst:",
+    officialTestUrl: "/docs/peppol",
+    officialTestLink: "Peppol-Rechnungen prüfen",
     related: "Verwandte Regeln",
     changes: "Versionen und Änderungen",
     gone: (release: string) => `Diese Regel gibt es nicht mehr. ${release} war die letzte Version mit ihr, ältere Validatoren melden sie aber noch.`,
@@ -288,7 +317,12 @@ export const rulesText = {
 }
 
 /** Says that the official text exists only in the other language. */
-export const officialNote = (r: { messages: ReadonlyArray<string> }, locale: Locale) => (r.messages.some((m) => messageLocale(m) === locale) ? "" : rulesText[locale].officialOnly[messageLocale(r.messages[0]!)])
+export const officialNote = (r: { messages: ReadonlyArray<string> }, locale: Locale) => (!r.messages.length || r.messages.some((m) => messageLocale(m) === locale) ? "" : rulesText[locale].officialOnly[messageLocale(r.messages[0]!)])
+/** The official page of a Peppol rule, with what to say about it. */
+export const officialPeppol = (r: Rule, locale: Locale) => {
+  const url = officialPage(r.id)
+  return url ? { text: rulesText[locale][isOnlyPeppol(r) ? "officialPeppol" : "officialElsewhere"], url, label: r.id.startsWith("PEPPOL-") ? r.id : `Peppol ${r.id}` } : undefined
+}
 /** Whether the versions of a rule set check differently, so that it is worth saying which one an expression belongs to. */
 export const needsRuleSets = (r: Rule, i: Rule["implementations"][number]) => r.implementations.some((x) => x !== i && x.syntaxes.some((y) => i.syntaxes.includes(y)))
 
@@ -302,6 +336,7 @@ export const ruleMarkdown = (rule: Rule, locale: Locale) => {
   const example = exampleFor(rule)
   const places = rulePlaces(rule, locale)
   const note = officialNote(rule, locale)
+  const peppol = officialPeppol(rule, locale)
   const code = (lang: string, text: string) => `\`\`\`${lang}\n${text}\n\`\`\``
   return [
     `# ${ruleTitle(rule, locale)}`,
@@ -319,10 +354,11 @@ export const ruleMarkdown = (rule: Rule, locale: Locale) => {
     `## ${t.official}`,
     ...rule.messages.map((m) => `> ${m}`),
     ...(note ? [note] : []),
+    ...(peppol ? [`${peppol.text} [${peppol.label}](${peppol.url})`] : []),
     `## ${t.related}`,
     relatedRules(rule).map((r) => `- [${ruleTitle(r, locale)}](${localize(locale, `/rules/${r.id}`)}.md)`).join("\n"),
     `## ${t.implementation}`,
-    t.implementationIntro,
+    isOnlyPeppol(rule) ? `${t.officialTest} [${t.officialTestLink}](${localize(locale, t.officialTestUrl)}.md)` : t.implementationIntro,
     ...rule.implementations.flatMap((i) => [
       `### ${implementationTitle(i, locale)}`,
       ...(needsRuleSets(rule, i) ? [`${t.usedBy} ${ruleSetLabels(i.ruleSets, rule.implementations.map((x) => x.ruleSets), locale).join("; ")}`] : []),
@@ -373,9 +409,9 @@ export const retiredMarkdown = (id: string, locale: Locale) => {
 
 const indexIntro: Localized<(business: number, syntax: number, synced: string) => string> = {
   en: (business, syntax, synced) =>
-    `The ${business} business rules beleglint runs, from the official EN 16931, XRechnung and ZUGFeRD rule files (last sync ${synced}). Add \`.md\` to a rule's URL for its Markdown version. The ${syntax} CII-*, UBL-* and FX-SCH-* syntax rules are not listed here but have pages of their own, e.g. /rules/UBL-CR-001.md.`,
+    `The ${business} business rules beleglint runs, from EN 16931, XRechnung, ZUGFeRD and Peppol BIS Billing (as of ${synced}). Peppol rules are only run if you pass them to beleglint, see /docs/peppol.md. Add \`.md\` to a rule's URL for its Markdown version. The ${syntax} syntax rules (CII-*, UBL-*, FX-SCH-* and PEPPOL-EN16931-R141 to R276) are not listed here but have pages of their own, e.g. /rules/UBL-CR-001.md.`,
   de: (business, syntax, synced) =>
-    `Die ${business} Geschäftsregeln, die beleglint ausführt, aus den offiziellen Regeldateien zu EN 16931, XRechnung und ZUGFeRD (Stand ${synced}). Mit \`.md\` am Ende der URL gibt es jede Regel als Markdown. Die ${syntax} Syntaxregeln CII-*, UBL-* und FX-SCH-* fehlen in dieser Liste, haben aber eigene Seiten, z. B. /de/rules/UBL-CR-001.md.`,
+    `Die ${business} Geschäftsregeln, die beleglint ausführt, aus EN 16931, XRechnung, ZUGFeRD und Peppol BIS Billing (Stand ${synced}). Peppol-Regeln führt es nur aus, wenn du sie ihm übergibst, siehe /de/docs/peppol.md. Mit \`.md\` am Ende der URL gibt es jede Regel als Markdown. Die ${syntax} Syntaxregeln (CII-*, UBL-*, FX-SCH-* und PEPPOL-EN16931-R141 bis R276) fehlen in dieser Liste, haben aber eigene Seiten, z. B. /de/rules/UBL-CR-001.md.`,
 }
 
 /** @param first a section before the groups of rules */
