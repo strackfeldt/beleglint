@@ -105,8 +105,8 @@ If a test failed only by chance, choose "Re-run failed jobs" in the Actions tab.
 the new "chore: version packages" after it.
 
 If npm has a new version but its tag or GitHub release is missing, running the job again does not add them. Create the
-release by hand, for the commit that was published: `gh release create "beleglint@<version>" --target <commit>`, with the
-entry of the changelog as its text.
+release by hand, for the commit that was published: `gh release create "beleglint@<version>" --target <commit>`, or
+`"@beleglint/rules@<version>"` for the rules, with the entry of that package's changelog as its text.
 
 GitHub does not start workflows by itself for pull requests that a workflow opened, such as "chore: version packages" and
 "fix(rules): sync upstream releases". Choose "Approve workflows to run" in them before merging.
