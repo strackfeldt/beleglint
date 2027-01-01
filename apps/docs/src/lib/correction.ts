@@ -1,10 +1,10 @@
-// What to do about a mistake in an invoice under German law: a few questions, and the answer they lead to.
-// Everybody gets the same answers; who knows what they need can choose one directly.
+// What is usual under German law when an invoice has a mistake: a few questions that lead to a description of a typical case.
 //
-// Only the issuer can correct an invoice (UStAE 14.11 (2)). Nothing here decides about tax: where that would be
-// needed, the answer is to ask a tax adviser. `toConfirm` says what a tax adviser still has to confirm before launch.
+// General information, like a guide in print, and not advice on one invoice, which only tax advisers and lawyers may give
+// (§§ 2, 5 StBerG). So: the same text for everybody who chooses the same case, nothing concluded from the user's file,
+// “usually” instead of “you must”, a source for what the law says, and `unsettled` for what the sources leave open.
+// Where the case itself matters, the answer is to ask a tax adviser. Only the issuer can correct an invoice (UStAE 14.11 (2)).
 import type { Localized } from "./i18n.ts"
-import type { VatRelevance } from "./rule-vat.ts"
 
 export interface Answers {
   /** Who is asking: the issuer or someone who acts for them, or the recipient. */
@@ -13,15 +13,15 @@ export interface Answers {
   readonly state?: "not-sent" | "rejected" | "delivered"
   /** What has to change. */
   readonly change?: "data" | "price" | "too-much-vat"
-  /** Whether data that the law requires changes. Only asked if the check of the file does not say so. */
+  /** Whether data that the law requires changes. */
   readonly required?: "yes" | "no" | "unsure"
 }
 export type QuestionId = keyof Answers
 export type PathId = "request" | "send" | "resend" | "ask-first" | "correct" | "cancel" | "no-correction" | "adviser"
 export type Step = { readonly question: QuestionId } | { readonly path: PathId }
 
-/** The next question, or the answer. `found`: what the mistakes in the file mean, if it was checked. */
-export const nextStep = ({ role, state, change, required }: Answers, found?: VatRelevance): Step => {
+/** The next question, or the case that the answers describe. */
+export const nextStep = ({ role, state, change, required }: Answers): Step => {
   if (!role) return { question: "role" }
   if (role === "recipient") return { path: "request" }
   if (!state) return { question: "state" }
@@ -29,10 +29,9 @@ export const nextStep = ({ role, state, change, required }: Answers, found?: Vat
   if (!change) return { question: "change" }
   if (change === "price") return { path: "no-correction" }
   if (change === "too-much-vat") return { path: "adviser" }
-  const known = found === "required" ? "yes" : found === "other" ? "no" : required
-  if (!known) return { question: "required" }
-  // Not sure: a correction is also right if only other data changes.
-  if (known !== "no") return { path: "correct" }
+  if (!required) return { question: "required" }
+  // Not sure: also the correction. Its text says which invoices it is for.
+  if (required !== "no") return { path: "correct" }
   return { path: state === "rejected" ? "resend" : "ask-first" }
 }
 
@@ -95,99 +94,107 @@ const same = (name: string) => ({ en: name, de: name })
 const correcting: Source = { name: same("UStAE 14.11"), url: "https://www.steuerschroeder.de/steuergesetze/ustae/14.11" }
 const regulation: Source = { name: same("§ 31 (5) UStDV"), url: "https://www.gesetze-im-internet.de/ustdv_1980/__31.html" }
 const overcharged: Source = { name: same("UStAE 14c.1"), url: "https://www.steuerschroeder.de/steuergesetze/ustae/14c.1" }
+const overchargedLaw: Source = { name: same("§ 14c UStG"), url: "https://www.gesetze-im-internet.de/ustg_1980/__14c.html" }
 const letter2025: Source = { name: { en: "Ministry of Finance, 15 October 2025", de: "BMF-Schreiben vom 15.10.2025" }, url: "https://www.steuerschroeder.de/blog/wp-content/uploads/2025/10/2025-10-15-einfuehrung-obligatorische-e-rechnung.pdf" }
 const letter2026: Source = { name: { en: "Ministry of Finance, 15 October 2026", de: "BMF-Schreiben vom 15.10.2026" }, url: "https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2026-10-15-obligatorische-elektronische-rechnung.pdf?__blob=publicationFile&v=2" }
 
 export interface Path {
   readonly title: Localized
-  /** Why this is the answer. */
+  /** When this is the usual way, and why. */
   readonly why: Localized
+  /** How it usually goes: a description, not an instruction. */
   readonly steps: Localized<ReadonlyArray<string>>
   readonly sources: ReadonlyArray<Source>
-  /** For us, not for the page. */
-  readonly toConfirm?: string
+  /** What the sources leave open. The page says so. */
+  readonly unsettled?: Localized
 }
 
 const ownSoftware = {
-  en: "Make the same change in your invoicing software. Otherwise your books do not match, and the next invoice may have the same mistake.",
-  de: "Ändere dasselbe in deinem Rechnungsprogramm. Sonst passt deine Buchhaltung nicht dazu, und die nächste Rechnung hat vielleicht denselben Fehler.",
+  en: "The same change belongs in the invoicing software. Otherwise the books do not match, and the next invoice may have the same mistake.",
+  de: "Dieselbe Änderung gehört auch ins Rechnungsprogramm. Sonst passt die Buchhaltung nicht dazu, und die nächste Rechnung hat vielleicht denselben Fehler.",
 }
-const keepBoth = { en: "Keep both files, the original unchanged.", de: "Bewahre beide Dateien auf, das Original unverändert." }
+const keepBoth = { en: "Both files are kept, the original unchanged.", de: "Beide Dateien werden aufbewahrt, das Original unverändert." }
+const sameNumber = {
+  en: "No source says directly that the number may stay the same. We conclude it from the ministry’s letter and from UStAE 14c.1 (4).",
+  de: "Dass die Nummer gleich bleiben darf, steht so in keiner Quelle. Wir schließen es aus dem BMF-Schreiben und aus UStAE 14c.1 Abs. 4.",
+}
 
 export const paths: Record<PathId, Path> = {
   request: {
-    title: { en: "Ask the sender for a correction", de: "Bitte den Absender um eine Korrektur" },
-    why: { en: "Only the business that issued an invoice can correct it. If you change the file yourself, that has no effect for VAT.", de: "Nur wer eine Rechnung ausgestellt hat, kann sie berichtigen. Änderst du die Datei selbst, gilt das für die Umsatzsteuer nicht." },
+    title: { en: "Ask the sender for a correction", de: "Den Absender um eine Korrektur bitten" },
+    why: { en: "Only the business that issued an invoice can correct it. A file that the recipient changes has no effect for VAT.", de: "Nur wer eine Rechnung ausgestellt hat, kann sie berichtigen. Ändert der Empfänger die Datei, gilt das für die Umsatzsteuer nicht." },
     steps: {
-      en: ["Send the sender the list of mistakes. We prepare the email.", "Keep the invoice and the report of the check.", "If required VAT data is wrong, wait for the correction before you deduct the input VAT."],
-      de: ["Schick dem Absender die Liste der Fehler. Wir bereiten die E-Mail vor.", "Bewahre die Rechnung und den Prüfbericht auf.", "Sind Pflichtangaben zur Umsatzsteuer falsch, warte mit dem Vorsteuerabzug auf die Korrektur."],
+      en: ["The sender gets the list of mistakes. We prepare the email.", "The invoice and the report of the check are kept."],
+      de: ["Der Absender bekommt die Liste der Fehler. Wir bereiten die E-Mail vor.", "Die Rechnung und der Prüfbericht werden aufbewahrt."],
     },
     sources: [correcting, letter2025],
-    toConfirm: "Whether “wait with the input VAT” is right as general advice. Exception not shown: self-billing agreed beforehand.",
   },
   send: {
-    title: { en: "Fix it, then send it", de: "Korrigieren und dann verschicken" },
-    why: { en: "Nobody has the invoice yet, so there is nothing to correct formally.", de: "Noch hat niemand die Rechnung. Deshalb ist keine förmliche Berichtigung nötig." },
-    steps: { en: ["Correct the mistakes and check the file again.", ownSoftware.en], de: ["Behebe die Fehler und prüf die Datei noch einmal.", ownSoftware.de] },
+    title: { en: "Correct the file, then send it", de: "Datei korrigieren, dann verschicken" },
+    why: { en: "As long as nobody has the invoice, there is usually nothing to correct formally.", de: "Solange niemand die Rechnung hat, ist meist keine förmliche Berichtigung nötig." },
+    steps: { en: ["The mistakes are corrected and the file is checked again.", ownSoftware.en], de: ["Die Fehler werden behoben, und die Datei wird noch einmal geprüft.", ownSoftware.de] },
     sources: [],
-    toConfirm: "Whether an invoice that is already booked but not sent needs a cancellation in the books.",
+    unsettled: { en: "If the invoice is already booked, it may have to be cancelled in the books first. That depends on the software and on how the books are kept.", de: "Ist die Rechnung schon gebucht, muss sie vielleicht erst in der Buchhaltung storniert werden. Das hängt vom Programm und von der Buchführung ab." },
   },
   resend: {
-    title: { en: "Fix it and send it again with the same number", de: "Korrigieren und mit derselben Nummer erneut senden" },
-    why: { en: "Nothing that VAT law requires changes. It stays the same invoice, so number, date and amounts stay as they are.", de: "Es ändert sich keine Pflichtangabe zur Umsatzsteuer. Es bleibt dieselbe Rechnung, also bleiben auch Nummer, Datum und Beträge gleich." },
+    title: { en: "Send it again with the same number", de: "Mit derselben Nummer erneut senden" },
+    why: { en: "This is for a rejected invoice in which no data that VAT law requires changes. It stays the same invoice, with the same number, date and amounts.", de: "Das passt zu einer abgelehnten Rechnung, bei der sich keine Pflichtangabe zur Umsatzsteuer ändert. Es bleibt dieselbe Rechnung, mit derselben Nummer, demselben Datum und denselben Beträgen." },
     steps: {
-      en: ["Correct only the mistake and check the file again.", "Tell the customer that this file replaces the rejected one, so that nobody books or pays it twice.", ownSoftware.en, keepBoth.en],
-      de: ["Behebe nur den Fehler und prüf die Datei noch einmal.", "Sag dem Kunden, dass diese Datei die abgelehnte ersetzt. So wird nichts doppelt gebucht oder bezahlt.", ownSoftware.de, keepBoth.de],
+      en: ["Only the mistake is corrected, and the file is checked again.", "The customer learns that this file replaces the rejected one, so that nobody books or pays it twice.", ownSoftware.en, keepBoth.en],
+      de: ["Nur der Fehler wird behoben, und die Datei wird noch einmal geprüft.", "Der Kunde erfährt, dass diese Datei die abgelehnte ersetzt. So wird nichts doppelt gebucht oder bezahlt.", ownSoftware.de, keepBoth.de],
     },
     sources: [letter2025, overcharged],
-    toConfirm: "The same number when sending again: our reading of no. 35a together with UStAE 14c.1 (4). No source says it directly.",
+    unsettled: sameNumber,
   },
   "ask-first": {
-    title: { en: "Ask the customer if they need a new file", de: "Frag den Kunden, ob er eine neue Datei braucht" },
-    why: { en: "The mistake does not matter for VAT, and the customer has not rejected the invoice. A second file could be booked twice.", de: "Für die Umsatzsteuer spielt der Fehler keine Rolle, und der Kunde hat die Rechnung nicht abgelehnt. Eine zweite Datei könnte doppelt gebucht werden." },
+    title: { en: "Ask the customer if they need a new file", de: "Den Kunden fragen, ob er eine neue Datei braucht" },
+    why: { en: "If no data that VAT law requires is wrong and the customer has not rejected the invoice, a new file is often not needed. A second one could be booked twice.", de: "Ist keine Pflichtangabe zur Umsatzsteuer falsch und hat der Kunde die Rechnung nicht abgelehnt, ist eine neue Datei oft nicht nötig. Eine zweite könnte doppelt gebucht werden." },
     steps: {
-      en: ["Tell the customer what is wrong, for example the new bank details.", "If they want a new file, send it with the same number, date and amounts, and say that it replaces the first one.", ownSoftware.en],
-      de: ["Sag dem Kunden, was nicht stimmt, zum Beispiel die Bankverbindung.", "Möchte er eine neue Datei, schick sie mit derselben Nummer, demselben Datum und denselben Beträgen. Schreib dazu, dass sie die erste ersetzt.", ownSoftware.de],
+      en: ["The customer learns what is wrong, for example that the bank details have changed.", "If they want a new file, it has the same number, date and amounts and says that it replaces the first one.", ownSoftware.en],
+      de: ["Der Kunde erfährt, was nicht stimmt, zum Beispiel, dass die Bankverbindung neu ist.", "Möchte er eine neue Datei, hat sie dieselbe Nummer, dasselbe Datum und dieselben Beträge. Dazu kommt der Hinweis, dass sie die erste ersetzt.", ownSoftware.de],
     },
     sources: [letter2025],
-    toConfirm: "The same number, as for sending again.",
+    unsettled: sameNumber,
   },
   correct: {
-    title: { en: "Create a corrected invoice", de: "Eine Rechnungskorrektur erstellen" },
-    why: { en: "Data that VAT law requires may change, and the customer already has the first invoice. The correction must clearly say which invoice it belongs to.", de: "Es kann sich eine Pflichtangabe zur Umsatzsteuer ändern, und die erste Rechnung ist schon beim Kunden. Die Korrektur muss klar sagen, zu welcher Rechnung sie gehört." },
+    title: { en: "Corrected invoice", de: "Rechnungskorrektur" },
+    why: { en: "This is for an invoice that the customer already has and in which data that VAT law requires is wrong or missing. The correction must clearly say which invoice it belongs to.", de: "Das passt zu einer Rechnung, die schon beim Kunden ist und in der eine Pflichtangabe zur Umsatzsteuer falsch ist oder fehlt. Die Korrektur muss klar sagen, zu welcher Rechnung sie gehört." },
     steps: {
-      en: ["Create an invoice of type 384 that names the number and date of the original.", "State in a note that it replaces the original. Some recipients otherwise read type 384 as a credit.", "We suggest a number of its own. The law does not require it, but some software rejects a number it already knows.", "If an invoice portal refused the file before the customer got it, ask there whether they expect a correction or simply a new file.", ownSoftware.en, keepBoth.en],
-      de: ["Erstelle eine Rechnung vom Typ 384, die Nummer und Datum des Originals nennt.", "Schreib in eine Bemerkung, dass sie das Original ersetzt. Manche Empfänger verstehen Typ 384 sonst als Gutschrift.", "Wir empfehlen eine eigene Nummer. Vorgeschrieben ist sie nicht, aber manche Programme lehnen eine bekannte Nummer ab.", "Hat ein Rechnungsportal die Datei abgewiesen, bevor der Kunde sie bekam, frag dort nach, ob eine Korrektur oder einfach eine neue Datei erwartet wird.", ownSoftware.de, keepBoth.de],
+      en: ["The corrected invoice has type 384 and names the number and date of the original.", "A note says that it replaces the original. Some recipients otherwise read type 384 as a credit.", "It often has a number of its own. The law does not require that, but some software rejects a number it already knows.", ownSoftware.en, keepBoth.en],
+      de: ["Die korrigierte Rechnung hat den Typ 384 und nennt Nummer und Datum des Originals.", "Eine Bemerkung sagt, dass sie das Original ersetzt. Manche Empfänger verstehen Typ 384 sonst als Gutschrift.", "Oft hat sie eine eigene Nummer. Vorgeschrieben ist das nicht, aber manche Programme lehnen eine bekannte Nummer ab.", ownSoftware.de, keepBoth.de],
     },
     sources: [regulation, correcting, letter2026],
-    toConfirm: "Type 384 as a full replacement with a note. The ministry has not settled the type yet (letter of 2026, no. 20-21), and the federal portal describes 384 as a credit.",
+    unsettled: {
+      en: "The ministry has not settled yet which type a correction has. And if an invoice portal refused the file before the customer got it, some expect a correction and others simply a new file. The portal or the customer can tell.",
+      de: "Das Ministerium hat noch nicht festgelegt, welchen Typ eine Korrektur hat. Und hat ein Rechnungsportal die Datei abgewiesen, bevor der Kunde sie bekam, erwarten manche eine Korrektur und andere einfach eine neue Datei. Das wissen das Portal oder der Kunde.",
+    },
   },
   cancel: {
-    title: { en: "Cancel it and write a new invoice", de: "Stornieren und neu ausstellen" },
-    why: { en: "You take back the whole invoice and issue a new one. Many accounting programs work this way, and it is easy to follow in the books.", de: "Du nimmst die ganze Rechnung zurück und stellst eine neue aus. Viele Buchhaltungsprogramme machen es so, und es ist in den Büchern gut nachvollziehbar." },
+    title: { en: "Cancellation and new invoice", de: "Storno und neue Rechnung" },
+    why: { en: "The whole invoice is taken back and a new one issued. Many accounting programs work this way, and it is easy to follow in the books.", de: "Die ganze Rechnung wird zurückgenommen und eine neue ausgestellt. Viele Buchhaltungsprogramme machen es so, und es ist in den Büchern gut nachvollziehbar." },
     steps: {
-      en: ["Create the cancellation in your accounting software. It names the original and takes back all amounts.", "Write a new invoice with a new number.", "Send both together, and keep all three files."],
-      de: ["Erstelle die Stornorechnung in deinem Buchhaltungsprogramm. Sie nennt das Original und nimmt alle Beträge zurück.", "Schreib eine neue Rechnung mit neuer Nummer.", "Schick beide zusammen, und bewahre alle drei Dateien auf."],
+      en: ["The accounting software creates the cancellation. It names the original and takes back all amounts.", "The new invoice has a new number.", "The customer gets both together, and all three files are kept."],
+      de: ["Das Buchhaltungsprogramm erstellt die Stornorechnung. Sie nennt das Original und nimmt alle Beträge zurück.", "Die neue Rechnung hat eine neue Nummer.", "Der Kunde bekommt beide zusammen, und alle drei Dateien werden aufbewahrt."],
     },
     sources: [correcting, letter2026],
-    toConfirm: "Type code and signs of the cancellation, and that the input VAT deduction then goes back to the first invoice.",
+    unsettled: { en: "Programs differ in the type and the signs they use for a cancellation.", de: "Welchen Typ und welche Vorzeichen ein Storno hat, ist je nach Programm verschieden." },
   },
   "no-correction": {
-    title: { en: "You usually do not need to correct the invoice", de: "Du musst die Rechnung meist nicht berichtigen" },
-    why: { en: "The invoice was right when you wrote it. Only the price changed later, and VAT law does not ask for a correction then.", de: "Die Rechnung war richtig, als du sie geschrieben hast. Nur der Preis ist später gesunken, und dann verlangt das Umsatzsteuerrecht keine Berichtigung." },
+    title: { en: "Usually no correction", de: "Meist keine Berichtigung" },
+    why: { en: "If the invoice was right when it was written and only the price dropped later, VAT law usually does not ask for a correction.", de: "War die Rechnung beim Ausstellen richtig und ist nur der Preis später gesunken, verlangt das Umsatzsteuerrecht meist keine Berichtigung." },
     steps: {
-      en: ["Confirm the reduction to the customer in writing and keep that with the invoice.", "Book the lower amount and the lower VAT. The customer also deducts less input VAT.", "If what you delivered changed as well, for example fewer hours, go back and choose “Something in it is wrong or missing”."],
-      de: ["Bestätige dem Kunden den Nachlass schriftlich und leg das zur Rechnung.", "Buche den niedrigeren Betrag und die niedrigere Umsatzsteuer. Auch der Kunde zieht dann weniger Vorsteuer ab.", "Hat sich auch die Leistung geändert, zum Beispiel weniger Stunden, geh zurück und wähle „Etwas ist falsch oder fehlt“."],
+      en: ["The customer gets the reduction in writing, and a copy is kept with the invoice.", "Both sides book the lower amount and the lower VAT. The customer also deducts less input VAT.", "It is different if what was delivered changed as well, for example fewer hours. That is the case “Something in it is wrong or missing”."],
+      de: ["Der Kunde bekommt den Nachlass schriftlich, und eine Kopie kommt zur Rechnung.", "Beide buchen den niedrigeren Betrag und die niedrigere Umsatzsteuer. Auch der Kunde zieht dann weniger Vorsteuer ab.", "Anders ist es, wenn sich auch die Leistung geändert hat, zum Beispiel weniger Stunden. Das ist der Fall „Etwas ist falsch oder fehlt“."],
     },
     sources: [letter2025, correcting],
   },
   adviser: {
-    title: { en: "Talk to your tax adviser first", de: "Sprich zuerst mit deiner Steuerberatung" },
-    why: { en: "You owe the VAT that is on the invoice, even if it is too high. How you get it back depends on whether the customer has paid.", de: "Du schuldest die ausgewiesene Umsatzsteuer, auch wenn sie zu hoch ist. Wie du sie zurückbekommst, hängt davon ab, ob der Kunde schon bezahlt hat." },
+    title: { en: "A case for a tax adviser", de: "Ein Fall für die Steuerberatung" },
+    why: { en: "Whoever shows too much VAT on an invoice owes it all the same. How to get it back depends on the case, for example on whether the customer has paid.", de: "Wer zu viel Umsatzsteuer ausweist, schuldet sie trotzdem. Wie man sie zurückbekommt, hängt vom Einzelfall ab, zum Beispiel davon, ob der Kunde schon bezahlt hat." },
     steps: {
-      en: ["Do not send a changed invoice yet.", "Have the invoice, the payment and your VAT return ready.", "Ask whether you have to repay the customer before you can correct the VAT."],
-      de: ["Schick noch keine geänderte Rechnung.", "Leg Rechnung, Zahlung und Umsatzsteuer-Voranmeldung bereit.", "Frag, ob du dem Kunden erst etwas zurückzahlen musst, bevor du die Steuer berichtigen kannst."],
+      en: ["A tax adviser needs the invoice, the payment and the VAT return.", "An important question is whether the customer has to be repaid before the VAT can be corrected."],
+      de: ["Die Steuerberatung braucht die Rechnung, die Zahlung und die Umsatzsteuer-Voranmeldung.", "Eine wichtige Frage ist, ob der Kunde erst Geld zurückbekommen muss, bevor die Steuer berichtigt werden kann."],
     },
-    sources: [overcharged],
+    sources: [overchargedLaw, overcharged],
   },
 }

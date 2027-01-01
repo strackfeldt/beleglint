@@ -3,7 +3,7 @@
 // other mistakes, such as a missing buyer reference (BT-10), do not matter for VAT (BMF letter of 15 October 2025, no. 35a).
 //
 // Which field holds which required data: https://xeinkauf.de/xrechnung/ustg (July 2025), recommended by the ministry.
-// The labels are our reading of that table. A tax adviser has not confirmed them yet.
+// The labels are our reading of that table. Nobody has confirmed them.
 
 /**
  * `required`: data that the law requires is missing or wrong.
@@ -66,9 +66,3 @@ const labels: ReadonlyArray<readonly [VatRelevance, RegExp]> = [
  * nobody has looked at them, and the checker does not run them.
  */
 export const vatRelevance = (ruleId: string): VatRelevance | undefined => labels.find(([, pattern]) => pattern.test(ruleId))?.[0]
-
-/** What the mistakes of an invoice mean together. Mistakes without a label have to be checked. */
-export const invoiceRelevance = (ruleIds: ReadonlyArray<string>): VatRelevance | undefined => {
-  const found = ruleIds.map((id) => vatRelevance(id) ?? "check")
-  return (["required", "check", "other"] as const).find((r) => found.includes(r))
-}

@@ -40,7 +40,7 @@ const terms: ReadonlyArray<Term> = [
   },
 ]
 
-/** A word with a card that explains it: on hover, and with a click or the keyboard, which also works on phones. */
+/** A word with a card that explains it: on hover, and with a click or the keyboard, which also works on phones. Narrow screens show it at the bottom, where it always fits. */
 function Explained({ word, term, locale }: { word: string; term: Term; locale: Locale }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLSpanElement>(null)
@@ -61,7 +61,7 @@ function Explained({ word, term, locale }: { word: string; term: Term; locale: L
       <button type="button" aria-expanded={open} className="cursor-help underline decoration-dotted underline-offset-4" onClick={() => setOpen(!open)}>
         {word}
       </button>
-      <span className={`${open ? "block" : "hidden [@media(hover:hover)]:group-hover:block"} absolute start-0 top-full z-10 w-72 max-w-[70vw] rounded-lg border bg-fd-popover p-3 text-sm font-normal text-fd-popover-foreground shadow-lg`}>
+      <span className={`${open ? "block" : "hidden [@media(hover:hover)]:group-hover:block"} absolute start-0 top-full z-10 w-72 rounded-lg max-lg:fixed max-lg:inset-x-4 max-lg:top-auto max-lg:bottom-4 max-lg:w-auto border bg-fd-popover p-3 text-sm font-normal text-fd-popover-foreground shadow-lg`}>
         {term.meaning[locale]}{" "}
         {term.url && (
           <Link href={term.url.startsWith("/") ? localize(locale, term.url) : term.url} target="_blank" className={link}>

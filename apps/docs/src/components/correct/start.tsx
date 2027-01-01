@@ -1,8 +1,7 @@
 "use client"
 
 // The start of the correction tools: a guide with a few questions, and the tools themselves for those who know what
-// they need. Only in previews so far: the answers for issuers need the approval of a tax adviser (`toConfirm` in
-// lib/correction.ts), and their tools do not exist yet.
+// they need. Only in previews so far, because the tools for issuers do not exist yet.
 import { useEffect, useRef, useState } from "react"
 import { button, link } from "@/components/home/styles"
 import { directPaths, nextStep, paths, questions, type Answers, type PathId, type QuestionId } from "@/lib/correction"
@@ -14,7 +13,7 @@ import { WithTerms } from "./terms"
 const en = {
   title: "What do you want to do?",
   help: "Help me choose",
-  helpText: "Four short questions at most, then you know what to do.",
+  helpText: "Four short questions at most, then you see what is usual in such a case.",
   or: "or choose directly",
   mine: "I wrote the invoice",
   theirs: "I received the invoice",
@@ -22,16 +21,17 @@ const en = {
   back: "Back",
   restart: "Start over",
   change: "Change",
-  steps: "What to do",
+  steps: "How it usually goes",
   sources: "Sources",
-  toConfirm: "Preview only. A tax adviser has to confirm:",
+  unsettled: "Not settled:",
+  general: "This is general information about German VAT law, not advice on your invoice. You decide what fits. If you are not sure, ask a tax adviser.",
 }
 const text: Localized<typeof en> = {
   en,
   de: {
     title: "Was möchtest du tun?",
     help: "Hilf mir bei der Auswahl",
-    helpText: "Höchstens vier kurze Fragen, dann weißt du, was zu tun ist.",
+    helpText: "Höchstens vier kurze Fragen, dann siehst du, was in so einem Fall üblich ist.",
     or: "oder direkt auswählen",
     mine: "Ich habe die Rechnung geschrieben",
     theirs: "Ich habe die Rechnung bekommen",
@@ -39,9 +39,10 @@ const text: Localized<typeof en> = {
     back: "Zurück",
     restart: "Von vorn",
     change: "Ändern",
-    steps: "So gehst du vor",
+    steps: "So läuft es meist ab",
     sources: "Quellen",
-    toConfirm: "Nur in der Vorschau. Die Steuerberatung muss bestätigen:",
+    unsettled: "Nicht abschließend geklärt:",
+    general: "Das sind allgemeine Informationen zum deutschen Umsatzsteuerrecht, keine Beratung zu deiner Rechnung. Was passt, entscheidest du. Bist du nicht sicher, frag eine Steuerberatung.",
   },
 }
 const heading = "text-2xl font-semibold tracking-[-0.02em] outline-none"
@@ -154,7 +155,7 @@ export function CorrectionStart({ locale }: { locale: Locale }) {
 
 function Answer({ path, locale, title }: { path: PathId; locale: Locale; title: React.Ref<HTMLHeadingElement> }) {
   const t = text[locale]
-  const { title: name, why, steps, sources, toConfirm } = paths[path]
+  const { title: name, why, steps, sources, unsettled } = paths[path]
   return (
     <>
       <h2 ref={title} tabIndex={-1} className={`mt-6 ${heading}`}>
@@ -177,6 +178,11 @@ function Answer({ path, locale, title }: { path: PathId; locale: Locale; title: 
               </li>
             ))}
           </ol>
+          {unsettled && (
+            <p className="mt-5 max-w-2xl">
+              <strong className="font-medium">{t.unsettled}</strong> {unsettled[locale]}
+            </p>
+          )}
         </>
       )}
       {sources.length > 0 && (
@@ -189,11 +195,7 @@ function Answer({ path, locale, title }: { path: PathId; locale: Locale; title: 
           ))}
         </p>
       )}
-      {toConfirm && path !== "request" && (
-        <p className="mt-4 max-w-2xl rounded-lg border border-dashed p-3 text-sm text-fd-muted-foreground">
-          {t.toConfirm} <span lang="en">{toConfirm}</span>
-        </p>
-      )}
+      {path !== "request" && <p className="mt-4 max-w-2xl text-sm text-fd-muted-foreground">{t.general}</p>}
     </>
   )
 }

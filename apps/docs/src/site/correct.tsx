@@ -6,7 +6,7 @@ import { alternates, type Locale, type Localized } from "@/lib/i18n"
 import { baseOptions } from "@/lib/layout.shared"
 import { Footer } from "./footer"
 
-/** The guide and the paths for issuers, which a tax adviser has not approved yet, are only in previews. */
+/** The guide and the tools for issuers are only in previews: the tools do not exist yet. */
 const isPreview = process.env.NODE_ENV === "development" || process.env.VERCEL_ENV === "preview"
 
 const en = {
@@ -15,7 +15,7 @@ const en = {
   title: "Request a corrected invoice",
   intro: "You received an e-invoice with mistakes? Open it, and we write the email to the sender for you. Only the business that issued an invoice may correct it.",
   previewTitle: "Correct an e-invoice",
-  previewIntro: "Something is wrong with an invoice you wrote or received? Find out what to do.",
+  previewIntro: "Something is wrong with an invoice you wrote or received? See what is usual in such a case.",
   privacy: "Your invoice stays in this browser tab and is never uploaded.",
 }
 const text: Localized<typeof en> = {
@@ -26,7 +26,7 @@ const text: Localized<typeof en> = {
     title: "Rechnungskorrektur anfordern",
     intro: "Du hast eine E-\u2060Rechnung mit Fehlern bekommen? Öffne sie, und wir schreiben dir die E-Mail an den Absender. Denn berichtigen darf eine Rechnung nur, wer sie ausgestellt hat.",
     previewTitle: "E-\u2060Rechnung korrigieren",
-    previewIntro: "Mit einer Rechnung stimmt etwas nicht, egal ob geschrieben oder bekommen? Finde heraus, was zu tun ist.",
+    previewIntro: "Mit einer Rechnung stimmt etwas nicht, egal ob geschrieben oder bekommen? Sieh nach, was in so einem Fall üblich ist.",
     privacy: "Deine Rechnung bleibt in diesem Browser-Tab und wird nie hochgeladen.",
   },
 }
