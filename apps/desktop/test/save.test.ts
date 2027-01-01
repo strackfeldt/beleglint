@@ -75,19 +75,39 @@ describe("saveAs", () => {
     expect(dialog.showMessageBox).not.toHaveBeenCalled()
   })
 
-  it.runIf(process.platform === "linux").each(["link to the source", "link to another file"])("does not follow a %s that appears during the question", async (kind) => {
+  const during: Record<string, (source: string, other: string) => Promise<void>> = {
+    "becomes a link to the source": async (source) => (await rm(path), symlink(source, path)),
+    "becomes a link to another file": async (_, other) => (await rm(path), symlink(other, path)),
+    "is replaced by another file": async (_, other) => (await link(other, `${other}.2`), rename(`${other}.2`, path)),
+    "is written to": () => writeFile(path, "their"),
+    "is deleted": () => rm(path),
+  }
+  it.runIf(process.platform === "linux").each(Object.keys(during))("replaces nothing if the file %s during the question", async (what) => {
     const source = join(dir, "source.xml")
     const other = join(dir, "other.xml")
     await Promise.all([writeFile(path, "old"), writeFile(source, "source"), writeFile(other, "other")])
+    let before: unknown
+    const files = async () => Promise.all((await readdir(dir)).sort().map(async (name) => [name, await readFile(join(dir, name), "utf8")]))
     dialog.showMessageBox.mockImplementation(async () => {
-      await rm(path)
-      await symlink(kind === "link to the source" ? source : other, path)
+      await during[what]!(source, other)
+      before = await files()
       return { response: REPLACE }
     })
-    expect(await save("new", [source])).toMatchObject({ status: "failed" })
-    expect(await readFile(source, "utf8")).toBe("source")
-    expect(await readFile(other, "utf8")).toBe("other")
-    expect((await readdir(dir)).sort()).toEqual(["invoice.xml", "other.xml", "source.xml"])
+    expect(await save("new", [source])).toEqual({ status: "failed", message: "“invoice.xml” has changed in the meantime, so it was not replaced. Save again." })
+    expect(await files()).toEqual(before)
+  })
+
+  it.runIf(process.platform === "linux")("replaces nothing if a link leads elsewhere after the question", async () => {
+    const [one, other] = [join(dir, "one.xml"), join(dir, "other.xml")]
+    await Promise.all([writeFile(one, "one"), writeFile(other, "other")])
+    await symlink(one, path)
+    dialog.showMessageBox.mockImplementation(async () => {
+      await rm(path)
+      await symlink(other, path)
+      return { response: REPLACE }
+    })
+    expect(await save("new")).toMatchObject({ status: "failed" })
+    expect([await readFile(one, "utf8"), await readFile(other, "utf8")]).toEqual(["one", "other"])
   })
 
   it.skipIf(isWindows)("does not delete a file that another program puts there while writing fails", async () => {

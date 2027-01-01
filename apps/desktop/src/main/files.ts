@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import type { BigIntStats } from "node:fs"
-import { access, chmod, chown, constants, lstat, open, readdir, readFile, rename, rm, stat } from "node:fs/promises"
+import { access, chmod, chown, constants, lstat, open, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises"
 import { dirname, extname, isAbsolute, join } from "node:path"
 
 const isInvoice = (path: string) => [".xml", ".pdf"].includes(extname(path).toLowerCase())
@@ -80,6 +80,13 @@ export const writeNewInvoice = async (path: string, content: string | Uint8Array
 }
 export const checkNewPath = (path: string, extension: ".xml" | ".pdf") => {
   if (!isAbsolute(path) || extname(path).toLowerCase() !== extension) throw new Error(`Give an absolute path that ends in ${extension}.`)
+}
+
+/** Differs as soon as a path leads to another file, or the file has been written to. */
+export const stateOf = async (path: string): Promise<string> => {
+  const target = await realpath(path)
+  const { dev, ino, size, mtimeNs, ctimeNs } = await lstat(target, { bigint: true })
+  return [target, dev, ino, size, mtimeNs, ctimeNs].join("\n")
 }
 
 /** Also through links, and with other spellings where the file system does not tell them apart. */
