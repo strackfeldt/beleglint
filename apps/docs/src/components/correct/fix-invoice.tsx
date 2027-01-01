@@ -22,7 +22,7 @@ import { WithTerms } from "./terms"
 
 const en = {
   empty: "Open the invoice you wrote",
-  emptyText: "XRechnung, or any other e-invoice as XML. You can also drop the file here.",
+  emptyText: "XRechnung, ZUGFeRD or Factur-X, as XML or PDF. You can also drop the file here.",
   own: "Only change invoices that you issued yourself, or for the business that did.",
   loading: "Reading the fields…",
   title: "What should change?",
@@ -53,7 +53,18 @@ const en = {
   was: "Before",
   is: "Now",
   missing: "missing",
-  same: "We compared both files: everything else is the same.",
+  same: "We compared both versions: everything else in the invoice is the same.",
+  pages: {
+    kept: "The pages of your PDF look as before. Only the invoice data inside it changed.",
+    absent: (names: string) => `The pages do not show the new value of: ${names}. Your customer’s program reads it from the data.`,
+    unsure: (names: string) => `We cannot tell whether the pages still show the old value of: ${names}. Look at them. If they do, correct the invoice in your invoicing software.`,
+    drawn: "Your PDF has new pages",
+    withoutLines: "This PDF needs new pages, but the invoice data inside it has no items; only the old pages show them. Correct the invoice in your invoicing software and create the PDF again.",
+    outdated: (names: string) => `The old pages still show the old value of: ${names}. So we drew new pages from the invoice data.`,
+    locked: "The old pages could not be kept, for example because the PDF is signed or does not follow PDF/A. So we drew new pages from the invoice data.",
+    lost: "Your logo, your layout, attached files and everything that was only on the old pages are missing. If you need them, correct the invoice in your invoicing software instead.",
+    look: "Look at the saved PDF before you send it.",
+  },
   accept: "I issued this invoice, or I act for the business that did. The changes are right.",
   save: "Save the corrected invoice",
   fileEnd: "corrected",
@@ -64,7 +75,7 @@ const en = {
   software: "Make the same change in your invoicing software, so that your books match and the next invoice is right.",
   keep: "Keep both files, the original unchanged.",
   refusals: {
-    pdf: "This tool cannot change a PDF yet: the old value could still be printed on its pages. Correct the invoice in your invoicing software and create the PDF again.",
+    "ubl-pdf": "The invoice inside this PDF is in a format (UBL) that does not belong in a ZUGFeRD PDF. Create it again in your invoicing software.",
     encoding: "This file is stored in a way (UTF-16) that this tool cannot change. Correct the invoice in your invoicing software.",
     doctype: "This file has a part (DOCTYPE) that does not belong in an e-invoice. Create it again in your invoicing software.",
   },
@@ -75,7 +86,7 @@ const text: Localized<typeof en> = {
   en,
   de: {
     empty: "Öffne die Rechnung, die du geschrieben hast",
-    emptyText: "XRechnung oder eine andere E-Rechnung als XML. Du kannst die Datei auch hierher ziehen.",
+    emptyText: "XRechnung, ZUGFeRD oder Factur-X, als XML oder PDF. Du kannst die Datei auch hierher ziehen.",
     own: "Ändere nur Rechnungen, die du selbst ausgestellt hast oder für den Betrieb bearbeitest, der sie ausgestellt hat.",
     loading: "Felder werden gelesen…",
     title: "Was soll sich ändern?",
@@ -106,7 +117,18 @@ const text: Localized<typeof en> = {
     was: "Vorher",
     is: "Jetzt",
     missing: "fehlt",
-    same: "Wir haben beide Dateien verglichen: Alles andere ist gleich.",
+    same: "Wir haben beide Fassungen verglichen: Alles andere in der Rechnung ist gleich.",
+    pages: {
+      kept: "Die Seiten deines PDFs sehen aus wie vorher. Nur die Rechnungsdaten darin haben sich geändert.",
+      absent: (names) => `Auf den Seiten steht der neue Wert nicht bei: ${names}. Das Programm deines Kunden liest ihn aus den Daten.`,
+      unsure: (names) => `Wir können nicht erkennen, ob auf den Seiten noch der alte Wert steht bei: ${names}. Sieh nach. Falls ja, korrigiere die Rechnung in deinem Rechnungsprogramm.`,
+      drawn: "Dein PDF hat neue Seiten",
+      withoutLines: "Dieses PDF braucht neue Seiten, aber in den Rechnungsdaten stehen keine Positionen; die zeigen nur die alten Seiten. Korrigiere die Rechnung in deinem Rechnungsprogramm und erstelle das PDF neu.",
+      outdated: (names) => `Auf den alten Seiten steht noch der alte Wert bei: ${names}. Deshalb haben wir aus den Rechnungsdaten neue Seiten erstellt.`,
+      locked: "Die alten Seiten konnten nicht bleiben, zum Beispiel weil das PDF signiert ist oder PDF/A nicht einhält. Deshalb haben wir aus den Rechnungsdaten neue Seiten erstellt.",
+      lost: "Dein Logo, dein Layout, angehängte Dateien und alles, was nur auf den alten Seiten stand, fehlen. Brauchst du das, korrigiere die Rechnung stattdessen in deinem Rechnungsprogramm.",
+      look: "Sieh dir das gespeicherte PDF an, bevor du es verschickst.",
+    },
     accept: "Ich habe diese Rechnung ausgestellt oder handle für den Betrieb, der sie ausgestellt hat. Die Änderungen stimmen.",
     save: "Korrigierte Rechnung speichern",
     fileEnd: "korrigiert",
@@ -117,7 +139,7 @@ const text: Localized<typeof en> = {
     software: "Ändere dasselbe in deinem Rechnungsprogramm. Dann passt deine Buchhaltung, und die nächste Rechnung stimmt.",
     keep: "Bewahre beide Dateien auf, das Original unverändert.",
     refusals: {
-      pdf: "PDFs kann dieses Werkzeug noch nicht ändern: Der alte Wert könnte weiter auf den Seiten stehen. Korrigiere die Rechnung in deinem Rechnungsprogramm und erstelle das PDF neu.",
+      "ubl-pdf": "Die Rechnung in diesem PDF hat ein Format (UBL), das nicht in ein ZUGFeRD-PDF gehört. Erstelle sie in deinem Rechnungsprogramm neu.",
       encoding: "Diese Datei ist so gespeichert (UTF-16), dass dieses Werkzeug sie nicht ändern kann. Korrigiere die Rechnung in deinem Rechnungsprogramm.",
       doctype: "Diese Datei hat einen Teil (DOCTYPE), der nicht in eine E-Rechnung gehört. Erstelle sie in deinem Rechnungsprogramm neu.",
     },
@@ -169,7 +191,7 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Readable } & Us
 
   useEffect(() => {
     const own = new AbortController()
-    void work({ bytes }, own.signal).then((settled) => {
+    void work({ bytes, locale }, own.signal).then((settled) => {
       if (!settled) return
       if ("failure" in settled) setFields(t.failures[settled.failure])
       else setFields(settled.answer.ok && "fields" in settled.answer ? withoutInvisible(settled.answer.fields) : t.failed)
@@ -178,7 +200,7 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Readable } & Us
       own.abort()
       run.current?.abort()
     }
-  }, [bytes, t])
+  }, [bytes, locale, t])
   const isDone = typeof state === "object" && "fixed" in state
   useEffect(() => {
     if (isDone) result.current?.focus()
@@ -217,12 +239,13 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Readable } & Us
     run.current?.abort()
     const { signal } = (run.current = new AbortController())
     setState("working")
-    const settled = await work({ bytes, values: changed }, signal)
+    const settled = await work({ bytes, values: changed, locale }, signal)
     if (!settled || signal.aborted) return
     if ("failure" in settled) return setState({ message: t.failures[settled.failure] })
+    if (!settled.answer.ok && settled.answer.isWithoutLines) return setState({ message: t.pages.withoutLines })
     if (!settled.answer.ok || !("fixed" in settled.answer)) return setState({ message: `${t.failed}${settled.answer.ok ? "" : ` (${settled.answer.message})`}` })
     const { fixed } = settled.answer
-    const report = await check(fixed.xml, signal, rules)
+    const report = await check(fixed.file, signal, rules)
     if (report === undefined) return
     setState(typeof report === "string" ? { message: report } : { fixed, report })
   }
@@ -361,8 +384,11 @@ function Corrected({ fixed, report, checked, isUnsent, heading, locale }: Result
   const [accepted, setAccepted] = useState(false)
   const [saved, setSaved] = useState(false)
   const verdict = verdictOf(report)
+  const { pages } = fixed
   const changes = withoutInvisible(fixed.changes)
-  const name = `${safeFileName(checked.name, "application/xml").replace(/\.xml$/i, "")}-${t.fileEnd}.xml`
+  const type = pages ? "pdf" : "xml"
+  const name = `${safeFileName(checked.name, `application/${type}`).slice(0, -4)}-${t.fileEnd}.${type}`
+  const names = (ids: ReadonlyArray<FieldId>) => ids.map((id) => fieldText[id].name[locale]).join(", ")
   return (
     <>
       <h3 ref={heading} tabIndex={-1} className="mt-12 text-xl font-semibold tracking-[-0.01em] outline-none">
@@ -402,19 +428,35 @@ function Corrected({ fixed, report, checked, isUnsent, heading, locale }: Result
         ))}
       </dl>
       <p className="mt-4">{t.same}</p>
+      {pages?.kept && (
+        <p className="mt-2 max-w-2xl">
+          {t.pages.kept} {pages.absent.length > 0 && t.pages.absent(names(pages.absent))}
+        </p>
+      )}
+      {pages && pages.unsure.length > 0 && <Notice>{t.pages.unsure(names(pages.unsure))}</Notice>}
+      {pages && !pages.kept && (
+        <div className="mt-6 max-w-2xl rounded-lg border p-4">
+          <p className="font-medium">{t.pages.drawn}</p>
+          <p className="mt-1">
+            {pages.outdated.length > 0 ? t.pages.outdated(names(pages.outdated)) : t.pages.locked} {t.pages.lost}
+          </p>
+        </div>
+      )}
       {verdict === "valid" && (
         <>
           <label className="mt-6 flex max-w-2xl items-start gap-3">
             <input type="checkbox" className="mt-1.5" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
             {t.accept}
           </label>
-          <button type="button" className={`mt-4 ${saved ? button.secondary : button.primary} disabled:cursor-default disabled:opacity-50`} disabled={!accepted} onClick={() => (save(name, fixed.xml), setSaved(true))}>
+          <button type="button" className={`mt-4 ${saved ? button.secondary : button.primary} disabled:cursor-default disabled:opacity-50`} disabled={!accepted} onClick={() => (save(name, fixed.file), setSaved(true))}>
             {t.save}
           </button>
           {isUnsent ? (
-            <p className="mt-4 max-w-2xl">{t.software}</p>
+            <p className="mt-4 max-w-2xl">
+              {pages && t.pages.look} {t.software}
+            </p>
           ) : (
-            <MailDraft title={isSelfBilled(checked.read) ? t.mailSeller : t.mail} compose={(language) => resendMail(checked.read, changes, language)} notes={[t.attach, t.portal, t.software, t.keep]} primary={saved} locale={locale} />
+            <MailDraft title={isSelfBilled(checked.read) ? t.mailSeller : t.mail} compose={(language) => resendMail(checked.read, { ...fixed, changes }, language)} notes={[...(pages ? [t.pages.look] : []), t.attach, t.portal, t.software, t.keep]} primary={saved} locale={locale} />
           )}
         </>
       )}

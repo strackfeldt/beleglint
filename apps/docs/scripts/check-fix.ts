@@ -59,7 +59,7 @@ for (const [name, xml] of [["UBL", valid], ["credit note", credit], ["CII", cii]
   assert.deepEqual((await validator.validate(xml)).findings.filter((f) => f.severity === "error").map((f) => f.ruleId), [], `${name} is valid`)
   for (const id of fieldIds)
     for (const source of new Set([xml, without(xml, id)])) {
-      const { xml: fixed, changes } = await fixInvoice(utf8(source), { [id]: wanted[id] })
+      const { file: fixed, changes } = await fixInvoice(utf8(source), { [id]: wanted[id] }, "de")
       const where = `${name} ${id}`
       if (changes.length === 0) {
         assert.equal(text(fixed), source, where)
@@ -79,18 +79,18 @@ for (const [name, xml] of [["UBL", valid], ["credit note", credit], ["CII", cii]
   // All at once, in a document that has none of them, and there and back.
   const bare = fieldIds.reduce((rest, id) => without(rest, id, true), xml)
   assert.ok((await validator.validate(bare)).counts.error > 0)
-  const all = await fixInvoice(utf8(bare), wanted)
+  const all = await fixInvoice(utf8(bare), wanted, "de")
   assert.equal(all.changes.length, fieldIds.length, `${name}: all fields`)
-  assert.equal((await validator.validate(all.xml)).valid, true, `${name}: valid with all fields`)
+  assert.equal((await validator.validate(all.file)).valid, true, `${name}: valid with all fields`)
   const original = (await fieldsIn(utf8(xml))) as { values: Values }
-  const there = await fixInvoice(utf8(xml), Object.fromEntries(Object.keys(original.values).map((id) => [id, wanted[id as FieldId]])))
-  assert.equal(text((await fixInvoice(there.xml, original.values)).xml), xml, `${name}: there and back`)
+  const there = await fixInvoice(utf8(xml), Object.fromEntries(Object.keys(original.values).map((id) => [id, wanted[id as FieldId]])), "de")
+  assert.equal(text((await fixInvoice(there.file, original.values, "de")).file), xml, `${name}: there and back`)
 }
 console.log(`${tried} fields changed or added in UBL and CII: ok`)
 
 // ---- Documents that are written in another way ----
 
-const set = async (xml: string | Uint8Array, values: Values = { "BT-10": { value: "Ü-1" } }) => (await fixInvoice(typeof xml === "string" ? utf8(xml) : xml, values)).xml
+const set = async (xml: string | Uint8Array, values: Values = { "BT-10": { value: "Ü-1" } }) => (await fixInvoice(typeof xml === "string" ? utf8(xml) : xml, values, "de")).file
 // Other prefixes, and a default namespace for the fields.
 const prefixed = valid.replaceAll("cbc:", "b:").replaceAll("xmlns:cbc", "xmlns:b").replace(/\s*<b:BuyerReference>.*<\/b:BuyerReference>/, "")
 assert.match(text(await set(prefixed)), /<b:BuyerReference>Ü-1<\/b:BuyerReference>\s*<cac:InvoicePeriod>/)
@@ -207,7 +207,7 @@ for (const [path, value] of [["cbc:ID", "9"], ["cbc:IssueDate", "2026-12-02"], [
 const line = /<cac:InvoiceLine>[^]*?<\/cac:InvoiceLine>/.exec(valid)![0]
 const long = utf8(valid.replace(line, line.repeat(5000)))
 const began = performance.now()
-await fixInvoice(long, wanted)
+await fixInvoice(long, wanted, "de")
 console.log(`An invoice of ${Math.round(long.length / 1e6)} MB: ${Math.round(performance.now() - began)} ms`)
 await validator.dispose()
 console.log("Corrected invoices: ok")

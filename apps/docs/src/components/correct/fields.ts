@@ -104,6 +104,9 @@ export const lockedByProfile = (specificationId: string | undefined): ReadonlyAr
   return []
 }
 
+/** New pages would not have the lines of the invoice, because only the old pages show them. */
+export class WithoutLines extends Error {}
+
 export interface Change {
   readonly id: FieldId
   readonly before?: Value
