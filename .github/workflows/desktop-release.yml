@@ -20,7 +20,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency: desktop-release-${{ github.ref }}
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  queue: max # by default, a newer commit on main would cancel a release that is waiting, and then not publish it itself
 jobs:
   check:
     runs-on: ubuntu-latest

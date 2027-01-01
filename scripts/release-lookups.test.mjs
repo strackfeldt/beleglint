@@ -134,11 +134,15 @@ test("workflows: whatever publishes waits for all tests", () => {
     assert.match(publishing[0], /^    needs: \[.*\btests\b.*\]$/m, file)
     // With always() or the like, it would also run after a failure.
     assert.doesNotMatch(publishing[0], /^    if: .*(always|failure|cancelled)\(/m, file)
+    // A newer commit must not cancel a release that is waiting.
+    assert.match(readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8"), /queue: max/, file)
     assert.match(jobs.find((job) => job.startsWith("  tests:")), /^    uses: \.\/\.github\/workflows\/tests\.yml$/m, file)
   }
   // The names by which the test workflows tell their own runs from those of a release.
   const tests = readFileSync(new URL("../.github/workflows/tests.yml", import.meta.url), "utf8")
-  for (const [, name] of tests.matchAll(/uses: \.\/\.github\/workflows\/(.+)\.yml/g)) {
+  const names = [...tests.matchAll(/^    uses: \.\/\.github\/workflows\/(.+)\.yml$/gm)].map(([, name]) => name)
+  assert.deepEqual(names, ["core", "package", "conformance", "peppol", "performance", "verapdf"])
+  for (const name of names) {
     const text = readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8")
     assert.match(text, new RegExp(`^name: ${name}$`, "m"))
     assert.ok(text.includes(`group: ${name}-\${{ github.workflow == '${name}' && github.ref || github.run_id }}`), name)

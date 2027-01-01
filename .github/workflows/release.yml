@@ -28,6 +28,8 @@ jobs:
           version: pnpm changeset version
           title: "chore: version packages"
           commit: "chore: version packages"
+          # Publishes nothing. With a command here, the pull request says that merging it publishes, which the job below does.
+          publish: ${{ vars.NPM_PUBLISH == 'true' && 'echo The job publish does this.' || '' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
   check:
@@ -52,7 +54,7 @@ jobs:
     needs: [check, tests]
     if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-latest
-    concurrency: release-publish
+    concurrency: { group: release-publish, queue: max } # a newer release does not cancel one that is waiting
     permissions:
       contents: write
       pull-requests: write
