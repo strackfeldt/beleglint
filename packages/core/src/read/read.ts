@@ -1,5 +1,6 @@
 // The document as an object, without the errors of a particular API: bytes → document → reader.
 import type { Advice } from "../advice.ts"
+import { checkedLater, requireInput, requireOptions } from "../arguments.ts"
 import { isPdfInput, parseXml, toBytes, type ParseOptions, type ParseResult } from "../input.ts"
 import { withMissing } from "../lazy.ts"
 import { extractInvoiceFromPdf } from "../pdf/extract.ts"
@@ -36,6 +37,8 @@ const parse = async (input: Input, options: ParseOptions): Promise<{ readonly pa
 }
 
 export const read = async (input: Input, options: ParseOptions = {}): Promise<ReadOutcome> => {
+  requireOptions<ParseOptions>("readInvoice", options, { maxTags: checkedLater })
+  requireInput("readInvoice", input)
   const { parsed, pdf } = await parse(input, options)
   if (!parsed.ok) return parsed
   const { root, name, rest } = track(parsed.value.doc)

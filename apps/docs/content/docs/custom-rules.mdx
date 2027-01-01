@@ -51,3 +51,5 @@ A rule only checks an invoice that has what its `context` names. If none of your
 - `severityOverrides` changes the severity by rule ID.
 - `match` is an XPath expression that names the documents the rules are for, whatever their syntax. The rule set can then be selected automatically, but the official rules for EN 16931 and XRechnung come first if they match too. Give your rule set an ID of its own: with the ID of an official one, it replaces that one. Rules that must always run are best [selected by ID](/docs/rule-sets#choose-yourself), as above.
 - For `<include>`, add the included files to `schematron` under the name used in `href`.
+
+A field that is missing, misspelt or wrong is a [`TypeError`](/docs/errors), for example `severityOverrides` with another severity than `error`, `warning` or `information`.

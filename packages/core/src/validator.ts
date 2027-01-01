@@ -1,6 +1,7 @@
 // The Effect service around core.ts.
 import { Context, Effect, Layer } from "effect"
-import { createCore, Failure } from "./core.ts"
+import { requireOptions } from "./arguments.ts"
+import { createCore, Failure, VALIDATOR_OPTIONS } from "./core.ts"
 import { InputError, NoMatchingRuleSet, RuleFileError, RuleSetCompileError, RuleSetNotFound, type ValidationError } from "./errors.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, ValidateOptions } from "./types.ts"
 import { RuleFiles } from "./rule-files.ts"
@@ -20,7 +21,7 @@ export class Service extends Context.Service<Service, Interface>()("beleglint/Va
 
 export interface LayerOptions {
   readonly customRuleSets?: ReadonlyArray<CustomRuleSet>
-  /** How many compiled rule sets to keep (each is a few MB). */
+  /** How many compiled rule sets to keep, at least 1, default 8. Each takes up a few MB. */
   readonly cacheCapacity?: number
 }
 
@@ -48,12 +49,13 @@ const attempt = <A>(f: () => Promise<A>): Effect.Effect<A, ValidationError> =>
 
 export const make = (options: LayerOptions = {}) =>
   Effect.gen(function* () {
+    requireOptions<LayerOptions>("Validator.layer", options, VALIDATOR_OPTIONS)
     const files = yield* RuleFiles.Service
     const run = Effect.runPromiseWith(yield* Effect.context<never>())
     const core = createCore({
       rules: { manifest: () => run(files.manifest), file: (path) => run(files.file(path)) },
-      customRuleSets: options.customRuleSets,
-      cacheCapacity: options.cacheCapacity,
+      customRuleSets: options.customRuleSets ?? undefined,
+      cacheCapacity: options.cacheCapacity ?? undefined,
     })
     const now = Effect.clockWith((clock) => Effect.succeed(() => clock.currentTimeMillisUnsafe()))
 
