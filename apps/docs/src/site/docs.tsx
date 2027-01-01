@@ -9,7 +9,7 @@ import { getMDXComponents } from "@/components/mdx"
 import { SidebarItem } from "@/components/sidebar-item"
 import { alternates, localize, type Locale } from "@/lib/i18n"
 import { baseOptions } from "@/lib/layout.shared"
-import { businessRules, ruleGroups, rulesText, shortTitle } from "@/lib/rules"
+import { businessRules, ruleGroups, ruleSummary, rulesText } from "@/lib/rules"
 import { docsRoute, getPageImageUrl, gitConfig, repoUrl } from "@/lib/shared"
 import { source } from "@/lib/source"
 import { LegalLinks } from "./legal-links"
@@ -29,7 +29,7 @@ const rulesTree = (locale: Locale): Root => ({
         type: "folder",
         $id: `${locale}-${group.id}`,
         name: group.title,
-        children: group.rules.map(({ id }) => ({ type: "page", name: id, description: shortTitle(id, locale), url: localize(locale, `/rules/${id}`) })),
+        children: group.rules.map((r) => ({ type: "page", name: r.id, description: ruleSummary(r, locale), url: localize(locale, `/rules/${r.id}`) })),
       }),
     ),
   ],

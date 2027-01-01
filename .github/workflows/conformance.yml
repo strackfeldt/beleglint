@@ -10,11 +10,12 @@ on:
     branches: [main]
     paths: *paths
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
   pull-requests: write
 concurrency:
-  group: conformance-${{ github.ref }}
+  group: conformance-${{ github.workflow == 'conformance' && github.ref || github.run_id }} # nothing cancels the tests of a release (tests.yml)
   cancel-in-progress: true
 jobs:
   conformance:
@@ -63,6 +64,8 @@ jobs:
         run: node --conditions=source src/characters.ts && node --conditions=source src/expressions.ts
       - name: Test the comparison itself
         run: pnpm --filter @beleglint/conformance test
+      - name: Run the unit tests of EN 16931
+        run: pnpm --filter @beleglint/conformance unit
       - name: Compare with KoSIT
         working-directory: packages/conformance
         run: node --conditions=source src/cli.ts

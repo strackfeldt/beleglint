@@ -42,6 +42,8 @@ export interface SchematronResult {
   readonly problems: SchematronProblem[]
   /** How many more there are. */
   readonly omittedProblems: number
+  /** Whether any rule with asserts or reports was for something in the document. If not, nothing was checked. */
+  readonly applied: boolean
 }
 
 /**
@@ -125,6 +127,7 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks, severityOf
   const claimedNodes = new Map<Node, number>()
   const nodeOf = (context: Context) => (typeof context === "number" ? nodeAt(tree, context) : context)
   let patternNumber = 0
+  let applied = false
   let places: Places | undefined
 
   for (const pattern of schema.patterns) {
@@ -148,7 +151,7 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks, severityOf
     }
   }
   const findings = kept.items().sort((x, y) => x.row - y.row)
-  return { findings: findings.map(({ row: _, ...f }) => f), counts: kept.counts, problems, omittedProblems }
+  return { findings: findings.map(({ row: _, ...f }) => f), counts: kept.counts, problems, omittedProblems, applied }
 
   function select(rule: CompiledRule, result: ReadonlyArray<Context> | TooManyPartsError | undefined): ReadonlyArray<Context> {
     if (result instanceof TooManyPartsError) {
@@ -166,6 +169,7 @@ const run = (schema: CompiledSchematron, tree: Tree, hooks: RunHooks, severityOf
   }
 
   function fire(rule: CompiledRule, compiled: RuleProgram, row: Context) {
+    applied ||= compiled.count > 0
     const relevant = hooks.coverage || typeof row !== "number" ? undefined : compiled.relevant?.(tree)
     const count = relevant?.length ?? compiled.count
     for (let k = 0; k < count; k++) {

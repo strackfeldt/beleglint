@@ -5,7 +5,7 @@ import { csvName, resultsCsv } from "@beleglint/docs/src/components/batch/result
 import { accountingProfileOf, accountingText } from "@beleglint/docs/src/lib/accounting-profiles.ts"
 import { noGuarantee } from "@beleglint/docs/src/lib/no-guarantee.ts"
 import { notInForceText } from "@beleglint/docs/src/lib/rules-in-force.ts"
-import type { CheckResult, PreparedPdf, Report, RuleSet } from "../shared/types"
+import type { Checked, CheckedPdf, CheckResult, PreparedPdf, Report, RuleSet } from "../shared/types"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -25,7 +25,7 @@ interface Item {
   readonly path: string
   readonly options: Options
   /** Missing while it is being checked. */
-  readonly result?: CheckResult
+  readonly result?: Checked
 }
 type View = "result" | "invoice"
 type Verdict = "valid" | "invalid" | "incomplete" | "failed"
@@ -71,15 +71,27 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
     }
   }, [])
 
-  const start = useCallback(
+  const checkAll = useCallback(
     (paths: ReadonlyArray<string>, given: Options) => {
       const options = { ...given } // a new object, which marks this request
       setItems((all) => [...all.filter((i) => !paths.includes(i.path)), ...paths.map((path) => ({ path, options }))].sort((a, b) => a.path.localeCompare(b.path)))
-      setSelected(paths[0])
       void run(paths, options)
     },
     [run],
   )
+  const start = useCallback(
+    (paths: ReadonlyArray<string>, options: Options) => {
+      setSelected(paths[0])
+      checkAll(paths, options)
+    },
+    [checkAll],
+  )
+  /** The file has another content than when it was checked, so its verdict must go. Not if it is gone already. */
+  const checkChanged = ({ path, options }: Item) => {
+    if (requests.current.get(path) !== options) return
+    toast(t.check.changed(fileName(path)))
+    checkAll([path], options)
+  }
 
   const add = useCallback(
     async (paths: ReadonlyArray<string>) => {
@@ -164,13 +176,13 @@ export function CheckTab({ dropped }: { dropped: ReadonlyArray<string> }) {
         </ul>
       </aside>
       <section key={current.path} className="flex min-w-0 flex-1 flex-col">
-        <Detail item={current} view={view} onView={setView} ruleSets={ruleSets} onCheck={(options) => start([current.path], options)} onAdd={() => void pick()} />
+        <Detail item={current} view={view} onView={setView} ruleSets={ruleSets} onCheck={(options) => start([current.path], options)} onChanged={() => checkChanged(current)} onAdd={() => void pick()} />
       </section>
     </div>
   )
 }
 
-function Detail({ item, view, onView, ruleSets, onCheck, onAdd }: { item: Item; view: View; onView: (view: View) => void; ruleSets: ReadonlyArray<RuleSet>; onCheck: (options: Options) => void; onAdd: () => void }) {
+function Detail({ item, view, onView, ruleSets, onCheck, onChanged, onAdd }: { item: Item; view: View; onView: (view: View) => void; ruleSets: ReadonlyArray<RuleSet>; onCheck: (options: Options) => void; onChanged: () => void; onAdd: () => void }) {
   const { t, locale } = useText()
   const { path, options, result } = item
   const c = t.check
@@ -187,7 +199,8 @@ function Detail({ item, view, onView, ruleSets, onCheck, onAdd }: { item: Item; 
     if (!result || shown) return
     const started = { of: result, language: locale }
     setPdf(started)
-    const prepared = await window.api.preparePdf(path, locale).catch((e: Error): PreparedPdf => ({ status: "failed", message: e.message }))
+    const prepared = await window.api.preparePdf(path, locale, result.fingerprint).catch((e: Error): CheckedPdf => ({ status: "failed", message: e.message }))
+    if (prepared.status === "changed") return onChanged()
     setPdf((now) => (now === started ? { ...started, prepared } : now))
   }
 
@@ -235,7 +248,7 @@ function Detail({ item, view, onView, ruleSets, onCheck, onAdd }: { item: Item; 
       </div>
       {view === "invoice" && (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <InvoicePanel path={path} name={fileName(path)} check={options} onShown={setInvoiceShown} />
+          <InvoicePanel path={path} name={fileName(path)} checked={result} onShown={setInvoiceShown} onChanged={onChanged} />
         </div>
       )}
       {/* Kept while the invoice is shown, with the PDF that may be in it. */}

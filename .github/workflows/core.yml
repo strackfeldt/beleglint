@@ -8,10 +8,11 @@ on:
   push:
     branches: [main]
     paths: *paths
+  workflow_call:
 permissions:
   contents: read
 concurrency:
-  group: core-${{ github.ref }}
+  group: core-${{ github.workflow == 'core' && github.ref || github.run_id }} # nothing cancels the tests of a release (tests.yml)
   cancel-in-progress: true
 jobs:
   test:

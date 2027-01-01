@@ -1,10 +1,12 @@
 // Builds src/generated/rules.json for the rule reference from the rule files beleglint runs, with the
-// compiler beleglint uses, so the reference cannot drift from what the validator checks.
+// compiler beleglint uses, so the reference cannot drift from what the validator checks. The examples of the rule
+// pages go into src/generated/examples.json.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Severity, Syntax } from "beleglint"
 import { compileRuleSet, decodeManifest, filesOf } from "../../../packages/core/src/internals.ts"
+import { buildExample, examples } from "./rule-examples.ts"
 
 export interface Implementation {
   syntaxes: Array<Syntax>
@@ -21,6 +23,13 @@ export interface Rule {
   /** Final severity, after the overrides of the KoSIT configuration. */
   severities: Array<{ severity: Severity; ruleSets: Array<string> }>
   implementations: Array<Implementation>
+  /** The codes a ZUGFeRD rule allows. Of a long list only the length is kept. */
+  codes?: { count: number; values?: Array<string> }
+}
+/** The part of an invoice around a mistake, and the same part without it. */
+export interface RuleExample {
+  wrong: string
+  right: string
 }
 export interface RuleData {
   syncedAt: string
@@ -31,6 +40,17 @@ const root = dirname(fileURLToPath(import.meta.resolve("@beleglint/rules/manifes
 const manifest = decodeManifest(JSON.parse(readFileSync(join(root, "manifest.json"), "utf8")))
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
 const add = <T>(list: Array<T>, item: T) => void (list.includes(item) || list.push(item))
+
+/** The code list of a ZUGFeRD test: `document('….xml')/codedb/cl[@id=2]/enumeration[…]`. */
+const codesOf = (test: string, files: ReadonlyMap<string, Uint8Array>): Rule["codes"] => {
+  const [, file, id] = /document\('([^']+)'\)\/codedb\/cl\[@id=(\d+)\]/.exec(test) ?? []
+  if (!file) return undefined
+  const path = [...files.keys()].find((name) => name.endsWith(`/${file}`))
+  const list = new RegExp(`<cl id="${id}">([^]*?)</cl>`).exec(new TextDecoder().decode(files.get(path ?? "")))?.[1]
+  const values = [...(list ?? "").matchAll(/value="([^"]*)"/g)].map((m) => m[1]!)
+  if (!values.length) throw new Error(`no code list ${id} in ${file}`)
+  return { count: values.length, ...(values.length <= 13 ? { values } : {}) }
+}
 
 const rules = new Map<string, Rule>()
 for (const rs of manifest.ruleSets) {
@@ -44,6 +64,8 @@ for (const rs of manifest.ruleSets) {
           const id = a.id
           const rule = rules.get(id) ?? { id, messages: [], severities: [], implementations: [] }
           rules.set(id, rule)
+          const codes = codesOf(a.test, files)
+          if (codes) rule.codes = codes
 
           const text = oneLine(a.message.map((part) => (part.kind === "text" ? part.text : "…")).join(""))
           // The ID is repeated in most messages, as "[BR-01]-An Invoice shall …".
@@ -71,3 +93,13 @@ const out = join(import.meta.dirname, "../src/generated")
 mkdirSync(out, { recursive: true })
 writeFileSync(join(out, "rules.json"), JSON.stringify(data))
 console.log(`src/generated/rules.json: ${data.rules.length} rules`)
+
+const excerpts = Object.fromEntries(
+  Object.entries(examples).map(([id, example]): [string, RuleExample] => {
+    if (!rules.has(id)) throw new Error(`example for ${id}, which is no rule`)
+    const { wrong, right } = buildExample(example)
+    return [id, { wrong, right }]
+  }),
+)
+writeFileSync(join(out, "examples.json"), JSON.stringify(excerpts))
+console.log(`src/generated/examples.json: ${Object.keys(excerpts).length} examples`)

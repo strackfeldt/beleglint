@@ -75,6 +75,11 @@ not accepted. The gate `selection` looks at which rule set beleglint chooses whe
   may say that it cannot evaluate something, but must never give another result. Add an expression there when you
   change how something is calculated.
 
+`src/unit-tests.ts` runs the unit tests that EN 16931 publishes for its rules; CI does that on every pull request.
+`src/eu.ts` compares beleglint with the European Commission's
+[conformance testing service](https://www.itb.ec.europa.eu/invoice/upload), weekly in CI, because it needs their server.
+It sends only public samples and made-up invoices. Never send real ones, and do not call the result a certification.
+
 KoSIT has no rules for the ZUGFeRD profiles. The same command compares them with the publisher's own compiled
 rules, run with Saxon ([`zugferd.ts`](packages/conformance/src/zugferd.ts)); do not call that confirmed by KoSIT. Every rule of
 these profiles must fail in some invoice, unless [`impossible.ts`](packages/conformance/src/impossible.ts) derives from the
@@ -98,10 +103,24 @@ Pull requests are squashed, and their titles are conventional commits; [AGENTS.m
 1. A pull request with a user-visible change includes a changeset. [AGENTS.md](AGENTS.md) says when and how; it applies to people too.
 2. After the merge, `release.yml` opens or updates the pull request "chore: version packages" with the new versions and changelogs.
 3. Merging that one releases everything in it. `release.yml` publishes the packages to npm, and `desktop-release.yml`
-   builds the desktop app for Linux, Windows and macOS and publishes it on GitHub as `desktop-v<version>`.
+   builds the desktop app for Linux, Windows and macOS and publishes it on GitHub as `desktop-v<version>`. Both first run
+   [all tests](.github/workflows/tests.yml) for that commit, which takes about 15 minutes, and publish nothing if one fails.
 
-Installed desktop apps find the new release themselves. If building the app fails, run `desktop-release` again
-from the Actions tab.
+If a test failed only by chance, choose "Re-run failed jobs" in the Actions tab. Otherwise merge a fix with a changeset, and
+the new "chore: version packages" after it.
+
+If npm has a new version but its tag or GitHub release is missing, running the job again does not add them. Create the
+release by hand, for the commit that was published: `gh release create "beleglint@<version>" --target <commit>`, or
+`"@beleglint/rules@<version>"` for the rules, with the entry of that package's changelog as its text.
+
+GitHub does not start workflows by itself for pull requests that a workflow opened, such as "chore: version packages" and
+"fix(rules): sync upstream releases". Choose "Approve workflows to run" in them before merging.
+
+`upstream-watch.yml` looks for new official rules every night and opens a pull request with them and their changeset. They
+reach users like any other change: when a maintainer merges it and then the release.
+
+Installed desktop apps find the new release themselves. If building the app fails, re-run the failed
+jobs of `desktop-release` in the Actions tab. A new run publishes nothing while changesets are waiting.
 
 The macOS app is signed and notarized with the secrets listed in [`desktop-release.yml`](.github/workflows/desktop-release.yml).
 macOS accepts an update only from the Apple team that signed the installed version, so another team's certificate would
@@ -110,7 +129,17 @@ make everyone install by hand once.
 ## Languages
 
 The website is in English and German. Every guide in `apps/docs/content/docs` has a German version beside
-it (`create.mdx`, `create.de.mdx`), and every rule title in `apps/docs/src/lib/rule-titles.ts` has one in
-`rule-titles.de.ts`. Change both; `pnpm --filter @beleglint/docs test` fails if one is missing.
+it (`create.mdx`, `create.de.mdx`), and so do the texts of the rule pages, all in `apps/docs/src/lib`:
+
+| File | Content |
+| --- | --- |
+| `rule-titles.ts`, `rule-titles.de.ts` | what is wrong when a business rule fires |
+| `rule-help.ts` | what each business rule wants and how to fix the invoice, in both languages |
+| `syntax-help.ts` | the same and the titles for the syntax rules, mostly built from the official test |
+| `invoice-fields.ts` | the names of the fields and where they are in UBL and CII |
+
+Write for someone who has to repair an invoice and does not know the standard. Change both languages;
+`pnpm --filter @beleglint/docs test` fails if one is missing, for example for a new rule. The wrong and right XML on a rule
+page comes from `apps/docs/scripts/rule-examples.ts`, and the same test has the validator confirm each example.
 
 The README of the npm package is `packages/core/README.md`: npm shows only that one.

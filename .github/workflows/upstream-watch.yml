@@ -1,5 +1,6 @@
-# Nightly: new KoSIT / EN 16931 / XRechnung releases → sync → conformance → PR to the owner.
-# Auto-merges only data-only updates with 0 differences and full rule reach (all gates green).
+# Nightly: new KoSIT / EN 16931 / XRechnung releases → sync → conformance → PR to the owner, with
+# a changeset. A person merges it, and then the "chore: version packages" PR, which releases it (release.yml): new rules
+# can change results, and nothing gets to users without that decision.
 # Releases that need more than new files, such as XRechnung 4.0, become an issue instead.
 name: upstream-watch
 on:
@@ -64,29 +65,33 @@ jobs:
           node --conditions=source src/cli.ts
           echo "passed=$([ $? -eq 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
         env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: Write the changeset and the text of the PR
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          git show HEAD:packages/rules/manifest.json > "$RUNNER_TEMP/before.json"
+          node scripts/rules-changeset.mjs "$RUNNER_TEMP/before.json" packages/rules/manifest.json
+          {
+            if [ "$PASSED" = true ]; then echo "The comparison with KoSIT passed."; else echo "**The comparison with KoSIT failed.** Do not merge this as it is."; fi
+            echo
+            echo "1. GitHub does not start workflows by itself for a pull request of a workflow: choose **Approve workflows to run** below."
+            echo "2. Merge this pull request once they have passed."
+            echo '3. Merge "chore: version packages" to release the rules.'
+            echo
+            cat packages/conformance/results/conformance.md || echo "There are no results; see the log of the workflow."
+          } > "$RUNNER_TEMP/body.md"
+        env: { PASSED: "${{ steps.conformance.outputs.passed }}" }
       - name: Open PR
-        id: pr
         if: steps.check.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@v7
         with:
           branch: upstream/rules
           commit-message: "fix(rules): sync upstream releases"
           title: "fix(rules): sync upstream releases"
-          body-path: packages/conformance/results/conformance.md
+          body-path: ${{ runner.temp }}/body.md
           add-paths: |
             packages/rules/data/**
             packages/rules/manifest.json
             packages/conformance/corpus.json
+            .changeset
           assignees: ${{ github.repository_owner }}
           labels: upstream
-      - name: Enable auto-merge (data-only, all gates green)
-        if: steps.pr.outputs.pull-request-number && steps.conformance.outputs.passed == 'true'
-        run: |
-          files=$(gh pr diff "$PR" --name-only)
-          if echo "$files" | grep -qvE '^packages/(rules/(data/|manifest\.json$)|conformance/corpus\.json$)'; then
-            echo "not data-only; leaving for review"; exit 0
-          fi
-          gh pr merge "$PR" --auto --squash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ steps.pr.outputs.pull-request-number }}

@@ -1,8 +1,7 @@
 import { createI18nSearchAPI, type AdvancedIndex } from "fumadocs-core/search/server"
 import { i18n, localize } from "@/lib/i18n"
 import { source } from "@/lib/source"
-import { businessRules, ruleSummary, rulesText } from "@/lib/rules"
-import { ruleFixes } from "@/lib/rule-fixes"
+import { businessRules, helpFor, ruleSummary, rulesText } from "@/lib/rules"
 
 // zbsearch 4.0.4 crashes on the word "constructor" (it looks words up in plain objects), and with it
 // every search that starts the same way, such as "BR-CO-16".
@@ -46,7 +45,7 @@ export const { GET } = createI18nSearchAPI("advanced", {
           breadcrumbs: [rulesText[locale].breadcrumb],
           structuredData: {
             headings: [],
-            contents: [...new Set([ruleSummary(r, locale), ...r.messages, ...(ruleFixes[r.id] ? [ruleFixes[r.id]!.why[locale]] : [])])].map((content) => ({ heading: undefined, content })),
+            contents: [...new Set([ruleSummary(r, locale), helpFor(r).why[locale], helpFor(r).fix[locale], ...r.messages])].map((content) => ({ heading: undefined, content })),
           },
         })),
       ),

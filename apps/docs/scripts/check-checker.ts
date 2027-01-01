@@ -13,7 +13,6 @@ import { describeError } from "../src/components/checker/describe-error.ts"
 import { startValidator } from "../src/components/checker/start-validator.ts"
 import { text } from "../src/components/checker/text.ts"
 import { canVerify, OUTDATED, verifiedRules } from "../src/components/checker/verified-rules.ts"
-import { ruleFixes } from "../src/lib/rule-fixes.ts"
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5))
 /** Fails instead of waiting forever. */
@@ -31,8 +30,9 @@ let mixedUp = true
 const swapped: RuleSource = { ...shipped, file: (path) => shipped.file(mixedUp ? path.replace("ubl/XRechnung-UBL-", "cii/XRechnung-CII-") : path) }
 
 const valid = await readFile(join(import.meta.dirname, "../public/samples/valid.xml"), "utf8")
-const { right, wrong } = ruleFixes["BR-DE-15"]!
-const invalid = valid.replace(right, () => wrong)
+/** Without the buyer reference, BR-DE-15 is reported. */
+const invalid = valid.replace(/\s*<cbc:BuyerReference>.*<\/cbc:BuyerReference>/, "")
+assert.notEqual(invalid, valid)
 
 // The website has no Peppol rules, and says where they are used. Other documents of Peppol have none at all.
 const billing = "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0"

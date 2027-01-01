@@ -22,12 +22,8 @@ let total = 0
 const failures: string[] = []
 for (const { dir, ruleSet } of suites) {
   const schematron = compiled(ruleSet).steps.flatMap((s) => (s.kind === "schematron" ? [s.schema] : []))
-  let files: string[]
-  try {
-    files = readdirSync(join(CORPUS_DIR, dir)).filter((f) => f.endsWith(".xml"))
-  } catch {
-    continue
-  }
+  const files = readdirSync(join(CORPUS_DIR, dir)).filter((f) => f.endsWith(".xml"))
+  if (!files.length) throw new Error(`There are no tests in ${dir}`)
   for (const f of files.sort())
     for (const test of testCases(readFileSync(join(CORPUS_DIR, dir, f), "utf8"))) {
       total++

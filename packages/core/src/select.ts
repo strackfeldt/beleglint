@@ -154,6 +154,25 @@ export const pickVersion = (versions: ReadonlyArray<RuleSet>, date: string): { r
   return { ruleSet: fallback, note: `(${date} is before every shipped spec version; using ${fallback.spec})`, inForce: false }
 }
 
+/** Whether the `match` of a rule set names a document, or why that cannot be evaluated. */
+const matches = (rs: RuleSet, doc: Document): boolean | string => {
+  try {
+    return evaluate(doc, rs.match.xpath, rs.match.namespaces, (e) => (n) => e.test(n), (x) => x.evaluateXPathToBoolean, isShippedMatch(rs.match))
+  } catch (e) {
+    if (e instanceof Missing) throw e
+    return (e instanceof Error ? e.message : String(e)).split("\n")[0]!.slice(0, 500)
+  }
+}
+
+const KINDS: Readonly<Record<Syntax, string>> = { "ubl-invoice": "UBL invoice", "ubl-creditnote": "UBL credit note", cii: "CII invoice" }
+/** Why a rule set chosen by hand is not for a document. It is for those of its syntax, and for those that its `match` names. */
+export const whyNotFor = (rs: RuleSet, doc: Document, syntax: Syntax | undefined): string | undefined => {
+  const matched = rs.syntax === syntax || matches(rs, doc)
+  if (matched === true) return undefined
+  const unclear = matched === false ? "" : `. Its match ${rs.match.xpath} cannot be evaluated: ${matched}`
+  return `the rule set ${ruleSetKey(rs)} is for ${KINDS[rs.syntax]}s (${rs.syntax}), but ${syntax ? `this is a ${KINDS[syntax]} (${syntax})` : "the root element of this document is not a UBL Invoice/CreditNote or a CII CrossIndustryInvoice"}, so its rules say nothing about it${unclear}`
+}
+
 const keys = new WeakMap<RuleSet["match"], string>()
 
 /** A rule set of the user's may have the ID of an official one. It takes its place, except on dates that it is not for. */
@@ -177,15 +196,7 @@ export const selectRuleSet = (ruleSets: ReadonlyArray<RuleSet>, doc: Document, d
     let key = keys.get(rs.match)
     if (!key) keys.set(rs.match, (key = matchKey(rs.match)))
     let ok = cache.get(key)
-    if (ok === undefined) {
-      try {
-        ok = evaluate(doc, rs.match.xpath, rs.match.namespaces, (e) => (n) => e.test(n), (x) => x.evaluateXPathToBoolean, isShippedMatch(rs.match))
-      } catch (e) {
-        if (e instanceof Missing) throw e
-        ok = (e instanceof Error ? e.message : String(e)).split("\n")[0]!.slice(0, 500)
-      }
-      cache.set(key, ok)
-    }
+    if (ok === undefined) cache.set(key, (ok = matches(rs, doc)))
     if (typeof ok === "string") unclear.push({ ruleSet: ruleSetKey(rs), expr: rs.match.xpath, error: ok })
     else if (ok) matching.set(rs.id, [...(matching.get(rs.id) ?? []), rs])
   }
