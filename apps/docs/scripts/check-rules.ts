@@ -6,9 +6,11 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { RuleData } from "./generate-rules.ts"
 import { fieldIds, invoiceFields } from "../src/lib/invoice-fields.ts"
+import { releases, retired, successors } from "../src/lib/rule-changes.ts"
 import { ruleHelp } from "../src/lib/rule-help.ts"
 import { ruleTitles } from "../src/lib/rule-titles.ts"
 import { ruleTitles as germanTitles } from "../src/lib/rule-titles.de.ts"
+import { gone, unreviewed } from "./review-rules.ts"
 import { schemaErrors } from "../src/lib/schema-errors.ts"
 import { syntaxHelp } from "../src/lib/syntax-help.ts"
 
@@ -20,7 +22,27 @@ const business = rules.filter((r) => !isSyntax(r.id))
 
 const languages = ["en", "de"] as const
 const texts: Array<readonly [string, string, "en" | "de"]> = []
-assert.deepEqual(Object.keys(ruleHelp).sort(), business.map((r) => r.id).sort(), "rule-help.ts has a text for every business rule, and for no other")
+// Rules that no longer exist keep their page, with what applies instead.
+const ids = new Set(rules.map((r) => r.id))
+const retiredIds = Object.keys(retired).filter((id) => !ids.has(id))
+for (const id of retiredIds) {
+  assert.ok(successors[id], `${id} no longer exists: say in rule-changes.ts what applies instead`)
+  assert.deepEqual(successors[id].rules.filter((next) => !ids.has(next)), [], `what applies instead of ${id}`)
+}
+const shownRetired = retiredIds.filter((id) => !successors[id]!.renamed)
+for (const id of shownRetired)
+  for (const locale of languages) {
+    assert.ok({ en: ruleTitles, de: germanTitles }[locale][id], `${id} has no title (${locale})`)
+    texts.push([id, ruleHelp[id]!.why[locale], locale], [id, ruleHelp[id]!.fix[locale], locale])
+  }
+assert.deepEqual(Object.keys(ruleHelp).sort(), [...business.map((r) => r.id), ...shownRetired].sort(), "rule-help.ts has a text for every business rule, and for no other")
+// The texts are about the rules as they are now. If this fails, scripts/review-rules.ts shows what to read.
+assert.deepEqual([...unreviewed, ...gone], [], "rules that have changed since their pages were last read; see scripts/review-rules.ts")
+// The changes on the pages go up to the releases that beleglint runs.
+for (const [standard, prefix] of [["EN 16931", "en16931"], ["XRechnung", "xrechnung"]] as const) {
+  const used = rules.flatMap((r) => r.implementations.flatMap((i) => i.ruleSets)).filter((key) => key.startsWith(prefix)).map((key) => key.split("@")[1]!.replace(/\+.*/, ""))
+  for (const version of new Set(used)) assert.ok(releases.some((r) => r.standard === standard && r.version === version), `${standard} ${version} is missing: run scripts/rule-history.ts`)
+}
 for (const r of rules) {
   const help = isSyntax(r.id) ? syntaxHelp(r) : ruleHelp[r.id]!
   for (const locale of languages) {

@@ -5,6 +5,7 @@ import { alternates, localize, type Locale } from "@/lib/i18n"
 import { rulesText } from "@/lib/rules"
 import { schemaErrorCauses, schemaErrorTitle, schemaText } from "@/lib/schema-error-page"
 import { schemaErrors, type SchemaError } from "@/lib/schema-errors"
+import { Feedback } from "./rule-changes"
 import { ExampleBlocks } from "./rule-example"
 
 export const schemaErrorMetadata = (error: SchemaError, locale: Locale): Metadata => ({
@@ -82,6 +83,7 @@ export function SchemaErrorPage({ locale, error }: { locale: Locale; error: Sche
             </li>
           ))}
         </ul>
+        <Feedback id={error.id} locale={locale} />
       </DocsBody>
     </DocsPage>
   )

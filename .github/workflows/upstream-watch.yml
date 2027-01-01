@@ -65,6 +65,16 @@ jobs:
           node --conditions=source src/cli.ts
           echo "passed=$([ $? -eq 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
         env: { GITHUB_TOKEN: "${{ github.token }}" }
+      # The website says what each release changed. The tests fail until someone has read the texts of these rules again.
+      - name: Find the rules that changed
+        if: steps.check.outputs.changed == 'true'
+        continue-on-error: true
+        working-directory: apps/docs
+        run: |
+          node --conditions=source scripts/rule-history.ts
+          node --conditions=source scripts/generate-rules.ts
+          node --conditions=source scripts/review-rules.ts | grep -E '^(NEW|CHANGED|[0-9]+ rules)' > "$RUNNER_TEMP/review.txt"
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
       - name: Write the changeset and the text of the PR
         if: steps.check.outputs.changed == 'true'
         run: |
@@ -74,8 +84,13 @@ jobs:
             if [ "$PASSED" = true ]; then echo "The comparison with KoSIT passed."; else echo "**The comparison with KoSIT failed.** Do not merge this as it is."; fi
             echo
             echo "1. GitHub does not start workflows by itself for a pull request of a workflow: choose **Approve workflows to run** below."
-            echo "2. Merge this pull request once they have passed."
-            echo '3. Merge "chore: version packages" to release the rules.'
+            echo "2. Update the texts of the website for the rules below, as CONTRIBUTING.md says. Until then, its tests fail."
+            echo "3. Merge this pull request once they have passed."
+            echo '4. Merge "chore: version packages" to release the rules.'
+            echo
+            echo '```'
+            tail -n 300 "$RUNNER_TEMP/review.txt" || echo "The rules that changed are not known; see the log of the workflow."
+            echo '```'
             echo
             cat packages/conformance/results/conformance.md || echo "There are no results; see the log of the workflow."
           } > "$RUNNER_TEMP/body.md"
@@ -92,6 +107,7 @@ jobs:
             packages/rules/data/**
             packages/rules/manifest.json
             packages/conformance/corpus.json
+            apps/docs/src/lib/rule-history.json
             .changeset
           assignees: ${{ github.repository_owner }}
           labels: upstream

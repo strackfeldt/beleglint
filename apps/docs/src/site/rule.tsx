@@ -6,10 +6,13 @@ import { ServerCodeBlock } from "fumadocs-ui/components/codeblock.rsc"
 import { DocsBody, DocsPage, DocsTitle, MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page"
 import { alternates, localize, type Locale } from "@/lib/i18n"
 import {
-  businessRules, creditNoteDifferences, exampleFor, findRuleId, getRule, helpFor, implementationTitle, isSyntaxRule, messageLocale, needsRuleSets, officialNote, relatedRules, ruleGroup,
+  businessRules, creditNoteDifferences, exampleFor, findRuleId, getRule, helpFor, implementationTitle, isSyntaxRule, messageLocale, needsRuleSets, officialNote, relatedRules, retiredRules, ruleGroup,
   placesIntro, rulePlaces, ruleSetLabels, ruleSeverities, ruleStandard, rulesText, ruleTitle,
 } from "@/lib/rules"
+import { ruleVersions } from "@/lib/rule-changes"
 import { findSchemaError, schemaErrors } from "@/lib/schema-errors"
+import { RetiredRulePage, retiredMetadata } from "./retired-rule"
+import { Feedback, RuleChanges } from "./rule-changes"
 import { ExampleBlocks } from "./rule-example"
 import { SchemaErrorPage, schemaErrorMetadata } from "./schema-error"
 
@@ -21,12 +24,13 @@ export const rulePage = (locale: Locale) => ({
   Page: async ({ params }: Props) => <RulePage locale={locale} id={(await params).id} />,
 
   // Business rules are built ahead; the syntax rules render on their first visit.
-  generateStaticParams: () => [...schemaErrors, ...businessRules].map(({ id }) => ({ id })),
+  generateStaticParams: () => [...[...schemaErrors, ...businessRules].map(({ id }) => id), ...retiredRules].map((id) => ({ id })),
 
   async generateMetadata({ params }: Props): Promise<Metadata> {
     const { id } = await params
     const schemaError = findSchemaError(id)
     if (schemaError) return schemaErrorMetadata(schemaError, locale)
+    if (retiredRules.includes(id)) return retiredMetadata(id, locale)
     const rule = getRule(id)
     if (!rule) return {}
     return {
@@ -42,6 +46,7 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
   const schemaError = findSchemaError(id)
   if (schemaError && schemaError.id !== id) permanentRedirect(localize(locale, `/rules/${schemaError.id}`))
   if (schemaError) return <SchemaErrorPage locale={locale} error={schemaError} />
+  if (retiredRules.includes(id)) return <RetiredRulePage locale={locale} id={id} />
   const rule = getRule(id)
   if (!rule) {
     // The ID that beleglint gives all schema errors.
@@ -58,7 +63,7 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
   const severities = ruleSeverities(rule)
   const note = officialNote(rule, locale)
   // Every rule has the same sections in the same order.
-  const toc = (["fix", "severity", "places", "official", "related", "implementation"] as const).map((id) => ({ title: t[id], url: `#${id}`, depth: 2 }))
+  const toc = (["fix", "severity", "places", "official", "related", "implementation", "changes"] as const).map((id) => ({ title: t[id], url: `#${id}`, depth: 2 }))
 
   return (
     <DocsPage toc={toc} breadcrumb={{ enabled: false }}>
@@ -145,6 +150,10 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
             <ServerCodeBlock lang="text" code={i.test} codeblock={{ title: t[i.kind], className: "wrap-code" }} />
           </section>
         ))}
+        <h2 id="changes">{t.changes}</h2>
+        <p>{ruleVersions(rule, locale)}</p>
+        <RuleChanges id={rule.id} locale={locale} />
+        <Feedback id={rule.id} locale={locale} />
       </DocsBody>
     </DocsPage>
   )
