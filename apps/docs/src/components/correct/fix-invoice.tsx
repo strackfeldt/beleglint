@@ -1,0 +1,358 @@
+"use client"
+
+// For the issuer of an invoice that was rejected: changes data that German VAT law does not require, and saves the same
+// invoice again, with the same number. Nothing can be saved that breaks the rules, or before every change was shown.
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import type { Report } from "beleglint"
+import { FindingList, ruleUrl, useTitles, Verdict, verdictOf } from "@/components/checker/report"
+import { text as checkerText } from "@/components/checker/text"
+import { button, link } from "@/components/home/styles"
+import { runWorker } from "@/components/viewer/run-worker"
+import { safeFileName, save, withoutInvisible } from "@/components/viewer/untrusted"
+import type { Locale, Localized } from "@/lib/i18n"
+import { fieldText, schemes } from "./field-text"
+import { fieldIds, fieldsOf, tidy, type FieldId, type Values } from "./fields"
+import type { Fields, Fixed } from "./fix"
+import type { FixRequest, FixResponse } from "./fix.worker"
+import { resendMail } from "./mail"
+import { field, MailDraft } from "./mail-draft"
+import { OpenInvoice, useCheck, type Checked } from "./open-invoice"
+import { WithTerms } from "./terms"
+
+const en = {
+  empty: "Open the invoice you wrote",
+  emptyText: "XRechnung, or any other e-invoice as XML. You can also drop the file here.",
+  own: "Only change invoices that you issued yourself, or for the business that did.",
+  loading: "Reading the fields…",
+  title: "What should change?",
+  wrong: "The check found a mistake here:",
+  others: "Change something else",
+  fixed: "You can change only these fields here. Number, date, names, addresses, items, amounts and VAT stay as they are.",
+  unfixable: (n: number): string => (n === 1 ? "This mistake cannot be corrected here:" : "These mistakes cannot be corrected here:"),
+  unfixableText: "Correct it in your invoicing software.",
+  guide: "See what is usual then",
+  kind: "Kind of address",
+  noKind: "Please choose",
+  needKind: "Choose the kind of address, too.",
+  usual: "Use the usual value",
+  locked: "This invoice has several of them, or no place for one. Change it in your invoicing software.",
+  emptied: "A field cannot be emptied here. It keeps its value:",
+  check: "Correct and check",
+  working: "Correcting and checking…",
+  nothing: "Change at least one field first.",
+  result: { valid: "The corrected invoice is valid", invalid: "The corrected invoice still has mistakes", incomplete: "The corrected invoice could not be checked fully" },
+  blocked: "So you cannot save it here. Correct the remaining mistakes above or in your invoicing software.",
+  was: "Before",
+  is: "Now",
+  missing: "missing",
+  same: "We compared both files: everything else is the same.",
+  accept: "I issued this invoice, or I act for the business that did. The changes are right.",
+  save: "Save the corrected invoice",
+  fileEnd: "corrected",
+  mail: "Your email to the customer",
+  attach: "Attach the corrected invoice yourself. A website cannot do that.",
+  portal: "If you send invoices through a portal, upload the file there instead.",
+  software: "Make the same change in your invoicing software, so that your books match and the next invoice is right.",
+  keep: "Keep both files, the original unchanged.",
+  refusals: {
+    pdf: "This tool cannot change a PDF yet: the old value could still be printed on its pages. Correct the invoice in your invoicing software and create the PDF again.",
+    encoding: "This file is stored in a way (UTF-16) that this tool cannot change. Correct the invoice in your invoicing software.",
+    doctype: "This file has a part (DOCTYPE) that does not belong in an e-invoice. Create it again in your invoicing software.",
+  },
+  failures: { start: "The tool could not start. Reload the page and try again.", timeout: "This is taking too long. The file may be too large for this browser.", crash: "The tool stopped unexpectedly. The file may be too large for this browser." },
+  failed: "The invoice was not changed. Please correct it in your invoicing software.",
+}
+const text: Localized<typeof en> = {
+  en,
+  de: {
+    empty: "Öffne die Rechnung, die du geschrieben hast",
+    emptyText: "XRechnung oder eine andere E-Rechnung als XML. Du kannst die Datei auch hierher ziehen.",
+    own: "Ändere nur Rechnungen, die du selbst ausgestellt hast oder für den Betrieb bearbeitest, der sie ausgestellt hat.",
+    loading: "Felder werden gelesen…",
+    title: "Was soll sich ändern?",
+    wrong: "Hier hat die Prüfung einen Fehler gefunden:",
+    others: "Etwas anderes ändern",
+    fixed: "Ändern kannst du hier nur diese Felder. Nummer, Datum, Namen, Anschriften, Positionen, Beträge und Umsatzsteuer bleiben, wie sie sind.",
+    unfixable: (n) => (n === 1 ? "Dieser Fehler lässt sich hier nicht beheben:" : "Diese Fehler lassen sich hier nicht beheben:"),
+    unfixableText: "Korrigiere das in deinem Rechnungsprogramm.",
+    guide: "Was dann üblich ist",
+    kind: "Art der Adresse",
+    noKind: "Bitte wählen",
+    needKind: "Wähle auch die Art der Adresse.",
+    usual: "Üblichen Wert einsetzen",
+    locked: "Diese Rechnung hat mehrere davon oder keinen Platz dafür. Ändere das in deinem Rechnungsprogramm.",
+    emptied: "Leeren lässt sich ein Feld hier nicht. Es behält seinen Wert:",
+    check: "Korrigieren und prüfen",
+    working: "Wird korrigiert und geprüft…",
+    nothing: "Ändere zuerst mindestens ein Feld.",
+    result: { valid: "Die korrigierte Rechnung ist gültig", invalid: "Die korrigierte Rechnung hat noch Fehler", incomplete: "Die korrigierte Rechnung ließ sich nicht vollständig prüfen" },
+    blocked: "Deshalb kannst du sie hier nicht speichern. Behebe die übrigen Fehler oben oder in deinem Rechnungsprogramm.",
+    was: "Vorher",
+    is: "Jetzt",
+    missing: "fehlt",
+    same: "Wir haben beide Dateien verglichen: Alles andere ist gleich.",
+    accept: "Ich habe diese Rechnung ausgestellt oder handle für den Betrieb, der sie ausgestellt hat. Die Änderungen stimmen.",
+    save: "Korrigierte Rechnung speichern",
+    fileEnd: "korrigiert",
+    mail: "Deine E-Mail an den Kunden",
+    attach: "Häng die korrigierte Rechnung selbst an. Eine Website kann das nicht.",
+    portal: "Verschickst du Rechnungen über ein Portal, lade die Datei stattdessen dort hoch.",
+    software: "Ändere dasselbe in deinem Rechnungsprogramm. Dann passt deine Buchhaltung, und die nächste Rechnung stimmt.",
+    keep: "Bewahre beide Dateien auf, das Original unverändert.",
+    refusals: {
+      pdf: "PDFs kann dieses Werkzeug noch nicht ändern: Der alte Wert könnte weiter auf den Seiten stehen. Korrigiere die Rechnung in deinem Rechnungsprogramm und erstelle das PDF neu.",
+      encoding: "Diese Datei ist so gespeichert (UTF-16), dass dieses Werkzeug sie nicht ändern kann. Korrigiere die Rechnung in deinem Rechnungsprogramm.",
+      doctype: "Diese Datei hat einen Teil (DOCTYPE), der nicht in eine E-Rechnung gehört. Erstelle sie in deinem Rechnungsprogramm neu.",
+    },
+    failures: { start: "Das Werkzeug konnte nicht starten. Lade die Seite neu und versuch es noch einmal.", timeout: "Das dauert zu lange. Vielleicht ist die Datei zu groß für diesen Browser.", crash: "Das Werkzeug wurde unerwartet beendet. Vielleicht ist die Datei zu groß für diesen Browser." },
+    failed: "Die Rechnung wurde nicht geändert. Korrigiere sie bitte in deinem Rechnungsprogramm.",
+  },
+}
+
+const TIME_LIMIT_MS = 30_000
+const work = (request: FixRequest, signal: AbortSignal) => runWorker<FixResponse>(() => new Worker(new URL("./fix.worker.ts", import.meta.url), { type: "module" }), request, signal, TIME_LIMIT_MS)
+
+const Notice = ({ children }: { children: ReactNode }) => <p className="mt-8 max-w-2xl rounded-lg border p-4">{children}</p>
+
+/** `onGuide` opens the guide, for mistakes that need more than this. */
+export function FixInvoice({ file, onGuide, locale }: { file?: File | undefined; onGuide: () => void; locale: Locale }) {
+  const t = text[locale]
+  return (
+    <>
+      <p className="mb-4 max-w-2xl font-medium max-sm:mx-2">{t.own}</p>
+      <OpenInvoice file={file} title={t.empty} hint={t.emptyText} accept=".xml,.pdf,application/xml,text/xml,application/pdf" locale={locale}>
+        {(checked, key) => <Form key={key} checked={checked} onGuide={onGuide} locale={locale} />}
+      </OpenInvoice>
+    </>
+  )
+}
+
+type Result = { readonly fixed: Fixed; readonly report: Report }
+
+function Form({ checked, onGuide, locale }: { checked: Checked; onGuide: () => void; locale: Locale }) {
+  const t = text[locale]
+  const { bytes, report } = checked
+  const titles = useTitles(locale, {})
+  const check = useCheck(locale)
+  const [fields, setFields] = useState<Fields | string>()
+  /** Only what was typed. */
+  const [typed, setTyped] = useState<Values>({})
+  const [state, setState] = useState<"working" | { readonly message: string } | Result>()
+  const run = useRef<AbortController>(undefined)
+  const result = useRef<HTMLHeadingElement>(null)
+
+  useEffect(() => {
+    const own = new AbortController()
+    void work({ bytes }, own.signal).then((settled) => {
+      if (!settled) return
+      if ("failure" in settled) setFields(t.failures[settled.failure])
+      else setFields(settled.answer.ok && "fields" in settled.answer ? withoutInvisible(settled.answer.fields) : t.failed)
+    })
+    return () => {
+      own.abort()
+      run.current?.abort()
+    }
+  }, [bytes, t])
+  const isDone = typeof state === "object" && "fixed" in state
+  useEffect(() => {
+    if (isDone) result.current?.focus()
+  }, [isDone])
+
+  if (fields === undefined) return <p className="mt-8" role="status">{t.loading}</p>
+  if (typeof fields === "string") return <Notice>{fields}</Notice>
+  if ("refusal" in fields) return <Notice>{t.refusals[fields.refusal]}</Notice>
+
+  const { values, locked } = fields
+  const broken = [...new Set(report.findings.filter((f) => f.severity === "error").map((f) => f.ruleId))]
+  const rulesOf = (id: FieldId) => broken.filter((rule) => fieldsOf(rule).includes(id))
+  const unfixable = broken.filter((rule) => !fieldsOf(rule).some((id) => !locked.includes(id)))
+  const first = fieldIds.filter((id) => rulesOf(id).length > 0 && !locked.includes(id))
+  const rest = fieldIds.filter((id) => !first.includes(id))
+  const changed = Object.fromEntries(
+    Object.entries(typed).flatMap(([key, { value, scheme }]) => {
+      const id = key as FieldId
+      const now = tidy(id, value)
+      return now && (now !== values[id]?.value || scheme !== values[id]?.scheme) ? [[id, { value: now, ...(scheme ? { scheme } : {}) }]] : []
+    }),
+  ) as Values
+  const ids = Object.keys(changed) as FieldId[]
+  const lacksKind = ids.some((id) => "scheme" in (typed[id] ?? {}) && !changed[id]!.scheme)
+  const canStart = ids.length > 0 && !lacksKind && state !== "working"
+
+  const type = (id: FieldId, next: { value: string; scheme?: string }) => {
+    run.current?.abort()
+    setState(undefined) // it was about other values
+    setTyped({ ...typed, [id]: next })
+  }
+  const start = async () => {
+    run.current?.abort()
+    const { signal } = (run.current = new AbortController())
+    setState("working")
+    const settled = await work({ bytes, values: changed }, signal)
+    if (!settled || signal.aborted) return
+    if ("failure" in settled) return setState({ message: t.failures[settled.failure] })
+    if (!settled.answer.ok || !("fixed" in settled.answer)) return setState({ message: `${t.failed}${settled.answer.ok ? "" : ` (${settled.answer.message})`}` })
+    const { fixed } = settled.answer
+    const report = await check(fixed.xml, signal)
+    if (report === undefined) return
+    setState(typeof report === "string" ? { message: report } : { fixed, report })
+  }
+  const input = (id: FieldId) => {
+    const { name, hint, usual } = fieldText[id]
+    const now = typed[id] ?? values[id] ?? { value: "" }
+    const hasKind = id === "BT-34" || id === "BT-49"
+    const kind = now.scheme ?? ""
+    const isLocked = locked.includes(id)
+    const original = values[id]?.value
+    return (
+      <div key={id}>
+        {rulesOf(id).map((rule) => (
+          <p key={rule} className="mb-1 text-sm">
+            {t.wrong} {titles[rule] ?? rule} (<a href={ruleUrl(rule, locale)} target="_blank" className={link}>{rule}</a>)
+          </p>
+        ))}
+        <label className="block text-sm font-medium">
+          {name[locale]} <span className="font-normal text-fd-muted-foreground">{id}</span>
+          <input
+            className={`${field} disabled:opacity-60`}
+            value={now.value}
+            disabled={isLocked}
+            autoComplete="off"
+            spellCheck={false}
+            aria-describedby={`${id}-hint`}
+            onChange={(e) => type(id, { value: e.target.value, ...(hasKind ? { scheme: kind } : {}) })}
+          />
+        </label>
+        {hasKind && (
+          <label className="mt-2 block text-sm font-medium">
+            {t.kind}
+            <select className={`${field} max-w-64 disabled:opacity-60`} disabled={isLocked} value={kind} onChange={(e) => type(id, { value: now.value, scheme: e.target.value })}>
+              {!kind && <option value="">{t.noKind}</option>}
+              {schemes.map(([code, name]) => (
+                <option key={code} value={code}>
+                  {name[locale]} ({code})
+                </option>
+              ))}
+              {values[id]?.scheme && !schemes.some(([code]) => code === values[id]!.scheme) && <option>{values[id]!.scheme}</option>}
+            </select>
+          </label>
+        )}
+        <p id={`${id}-hint`} className="mt-1 text-sm text-fd-muted-foreground">
+          {isLocked ? t.locked : original !== undefined && original !== "" && !tidy(id, now.value) ? `${t.emptied} ${original}` : hint && <WithTerms locale={locale}>{hint[locale]}</WithTerms>}{" "}
+          {usual && now.value !== usual && !isLocked && (
+            <button type="button" className={`${link} cursor-pointer`} onClick={() => type(id, { value: usual })}>
+              {t.usual}
+            </button>
+          )}
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <section aria-labelledby="fix" className="mt-12 max-sm:mx-2">
+      <h2 id="fix" className="text-2xl font-semibold tracking-[-0.02em]">
+        {t.title}
+      </h2>
+      <p className="mt-3 max-w-2xl text-fd-muted-foreground">{t.fixed}</p>
+      {unfixable.length > 0 && (
+        <div className="mt-6 max-w-2xl rounded-lg border p-4">
+          <p className="font-medium">{t.unfixable(unfixable.length)}</p>
+          <ul className="my-2 list-disc ps-5">
+            {unfixable.slice(0, 20).map((rule) => (
+              <li key={rule}>
+                {titles[rule] ?? rule} {ruleUrl(rule, locale) && <>(<a href={ruleUrl(rule, locale)} target="_blank" className={link}>{rule}</a>)</>}
+              </li>
+            ))}
+            {unfixable.length > 20 && <li>…</li>}
+          </ul>
+          <p>
+            {t.unfixableText}{" "}
+            <button type="button" className={`${link} cursor-pointer`} onClick={onGuide}>
+              {t.guide}
+            </button>
+          </p>
+        </div>
+      )}
+      <form
+        className="mt-6 max-w-2xl"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (canStart) void start()
+        }}
+      >
+        {first.length > 0 && <div className="grid gap-6">{first.map(input)}</div>}
+        <details className="mt-6" open={first.length === 0 || undefined}>
+          <summary className="cursor-pointer font-medium">{t.others}</summary>
+          <div className="mt-4 grid gap-6">{rest.map(input)}</div>
+        </details>
+        <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button type="submit" className={`${isDone ? button.secondary : button.primary} disabled:cursor-default disabled:opacity-50`} disabled={!canStart}>
+            {t.check}
+          </button>
+          <span role="status" className="text-sm text-fd-muted-foreground">
+            {state === "working" ? t.working : ids.length === 0 ? t.nothing : lacksKind ? t.needKind : ""}
+          </span>
+        </div>
+      </form>
+      {typeof state === "object" && "message" in state && <Notice>{state.message}</Notice>}
+      {typeof state === "object" && "fixed" in state && <Corrected {...state} checked={checked} heading={result} locale={locale} />}
+    </section>
+  )
+}
+
+function Corrected({ fixed, report, checked, heading, locale }: Result & { checked: Checked; heading: React.Ref<HTMLHeadingElement>; locale: Locale }) {
+  const t = text[locale]
+  const titles = useTitles(locale, {})
+  const [accepted, setAccepted] = useState(false)
+  const verdict = verdictOf(report)
+  const changes = withoutInvisible(fixed.changes)
+  const name = `${safeFileName(checked.name, "application/xml").replace(/\.xml$/i, "")}-${t.fileEnd}.xml`
+  return (
+    <>
+      <h3 ref={heading} tabIndex={-1} className="mt-12 text-xl font-semibold tracking-[-0.01em] outline-none">
+        {t.result[verdict]}
+      </h3>
+      {verdict !== "valid" && (
+        <div className="checker mt-3">
+          <p>{t.blocked}</p>
+          <Verdict kind={verdict} title={checkerText[locale].verdicts[verdict]} text="" />
+          <FindingList report={report} locale={locale} titles={titles} />
+        </div>
+      )}
+      <dl className="mt-4 grid max-w-2xl gap-4">
+        {changes.map(({ id, before, after }) => (
+          <div key={id} className="rounded-lg border p-4">
+            <dt className="font-medium">{fieldText[id].name[locale]}</dt>
+            {([[t.was, before], [t.is, after]] as const).map(([when, value]) => (
+              <dd key={when} className="mt-1 flex gap-3">
+                <span className="w-16 shrink-0 text-fd-muted-foreground">{when}</span>
+                {value?.value ? (
+                  <bdi className="min-w-0 break-words">
+                    {value.value}
+                    {value.scheme && ` (${schemes.find(([code]) => code === value.scheme)?.[1][locale] ?? value.scheme})`}
+                  </bdi>
+                ) : (
+                  <span className="text-fd-muted-foreground">{t.missing}</span>
+                )}
+              </dd>
+            ))}
+          </div>
+        ))}
+      </dl>
+      <p className="mt-4">{t.same}</p>
+      {verdict === "valid" && (
+        <>
+          <label className="mt-6 flex max-w-2xl items-start gap-3">
+            <input type="checkbox" className="mt-1.5" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+            {t.accept}
+          </label>
+          <button type="button" className={`mt-4 ${button.primary} disabled:cursor-default disabled:opacity-50`} disabled={!accepted} onClick={() => save(name, fixed.xml)}>
+            {t.save}
+          </button>
+          <MailDraft title={t.mail} compose={(language) => resendMail(checked.read, changes, language)} notes={[t.attach, t.portal, t.software, t.keep]} locale={locale} />
+        </>
+      )}
+    </>
+  )
+}

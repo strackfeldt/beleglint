@@ -1,5 +1,5 @@
-// The email that asks the sender of an invoice for a correction, and the report to attach. Both are written in the
-// browser; nothing about the invoice goes into a link, only the IDs of the rules.
+// The email that asks the sender of an invoice for a correction, the report to attach, and the email to a customer who
+// gets an invoice again. All are written in the browser; nothing about the invoice goes into a link, only the IDs of the rules.
 import type { Finding, Report } from "beleglint"
 import type { ReadResult } from "beleglint/read"
 import { ruleUrl, textOf, titleOf } from "../checker/verdict.ts"
@@ -7,6 +7,8 @@ import { formats } from "../viewer/format.ts"
 import { withoutInvisible } from "../viewer/untrusted.ts"
 import type { Locale, Localized } from "../../lib/i18n.ts"
 import { vatRelevance } from "../../lib/rule-vat.ts"
+import { fieldText } from "./field-text.ts"
+import type { Change } from "./fields.ts"
 
 export interface Mail {
   /** Empty if the invoice has no usable address. */
@@ -79,6 +81,8 @@ const address = (value: string | undefined) => (value && value.length <= 254 && 
 const SELF_BILLED = new Set(["261", "389", "471", "473", "500", "501", "502", "527"])
 /** Whoever wrote the invoice: usually the seller, with self-billing the buyer. */
 const issuerOf = (read: ReadResult | undefined) => (read ? (SELF_BILLED.has(read.invoice.typeCode ?? "") ? read.invoice.buyer : read.invoice.seller) : undefined)
+const addressOf = (party: ReadResult["invoice"]["seller"] | ReadResult["invoice"]["buyer"]) =>
+  address(party?.contact?.email) ?? (party?.electronicAddress?.scheme === "EM" ? address(party.electronicAddress.value) : undefined) ?? ""
 
 /** "Rechnung 2027-14 vom 4. Januar 2027", as far as the file says so. */
 const nameOf = (read: ReadResult | undefined, locale: Locale) => {
@@ -95,7 +99,6 @@ const distinct = (findings: ReadonlyArray<Finding>) => findings.filter((f, i) =>
 
 export const correctionMail = (read: ReadResult | undefined, report: Report, titles: Titles, locale: Locale): Mail => {
   const t = text[locale]
-  const issuer = issuerOf(read)
   const entry = (f: Finding) => {
     const url = ruleUrl(f, locale)
     const title = titleOf(f, titles, locale)
@@ -117,12 +120,48 @@ export const correctionMail = (read: ReadResult | undefined, report: Report, tit
   })
   const more = ordered.length - listed.length
   const omitted = report.counts.error > errors.length
-  const electronic = issuer?.electronicAddress
   const name = nameOf(read, locale)
   return {
-    to: address(issuer?.contact?.email) ?? (electronic?.scheme === "EM" ? address(electronic.value) : undefined) ?? "",
+    to: addressOf(issuerOf(read)),
     subject: t.subject(name),
     body: [groups.length ? t.start(name) : t.startWithoutErrors(name), ...(groups.length ? groups : [t.nothing]), ...(more > 0 || omitted ? [t.more(more, omitted)] : []), groups.length ? t.end : t.endWithoutReport].join("\n\n"),
+  }
+}
+
+const again: Localized<{ subject: (invoice: string) => string; start: (invoice: string) => string; changed: string; before: (value: string) => string; added: string; same: string; account: string; end: string }> = {
+  en: {
+    subject: (invoice) => `Corrected file for ${invoice}`,
+    start: (invoice) => `Hello,\n\nplease find attached ${invoice} once more. This file replaces the one we sent before.`,
+    changed: "We only changed:",
+    before: (value) => `before: ${value}`,
+    added: "was missing",
+    same: "The number, the date and the amounts are the same. Please book and pay the invoice only once.",
+    account: "Our bank details in the invoice have changed. Please check that before you pay, for example by calling a number of ours that you already know.",
+    end: "Kind regards\n",
+  },
+  de: {
+    subject: (invoice) => `Korrigierte Datei: ${invoice}`,
+    start: (invoice) => `Guten Tag,\n\nim Anhang finden Sie noch einmal unsere ${invoice}. Die Datei ersetzt die vorherige.`,
+    changed: "Geändert haben wir nur:",
+    before: (value) => `vorher: ${value}`,
+    added: "hat gefehlt",
+    same: "Nummer, Datum und Beträge sind gleich geblieben. Bitte buchen und bezahlen Sie die Rechnung nur einmal.",
+    account: "Die Bankverbindung in der Rechnung hat sich geändert. Bitte prüfen Sie das, bevor Sie überweisen, zum Beispiel mit einem Anruf unter einer Nummer, die Sie schon von uns kennen.",
+    end: "Viele Grüße\n",
+  },
+}
+
+/** To the customer, with the corrected file. */
+export const resendMail = (read: ReadResult, changes: ReadonlyArray<Change>, locale: Locale): Mail => {
+  const t = again[locale]
+  const invoice = read.invoice.number ? nameOf(read, locale) : { en: "our invoice", de: "Rechnung" }[locale]
+  // The customer may have had another address in the invoice that was wrong.
+  const corrected = changes.find(({ id, after }) => id === "BT-49" && after.scheme === "EM")?.after.value
+  const entry = ({ id, before, after }: Change) => `- ${fieldText[id].name[locale]}: ${inline(after.value)} (${before?.value ? t.before(inline(before.value)) : t.added})`
+  return {
+    to: address(corrected) ?? addressOf(read.invoice.buyer),
+    subject: t.subject(invoice),
+    body: [t.start(invoice), `${t.changed}\n${changes.map(entry).join("\n")}`, ...(changes.some(({ id }) => id === "BT-84") ? [t.account] : []), t.same, t.end].join("\n\n"),
   }
 }
 

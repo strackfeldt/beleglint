@@ -1,12 +1,13 @@
 "use client"
 
 // The start of the correction tools: a guide with a few questions, and the tools themselves for those who know what
-// they need. Only in previews so far, because the tools for issuers do not exist yet.
+// they need.
 import { useEffect, useRef, useState } from "react"
 import { button, link } from "@/components/home/styles"
 import { directPaths, nextStep, paths, questions, type Answers, type PathId, type QuestionId } from "@/lib/correction"
 import { takeOver } from "@/lib/hand-over"
 import type { Locale, Localized } from "@/lib/i18n"
+import { FixInvoice } from "./fix-invoice"
 import { RequestCorrection } from "./request"
 import { WithTerms } from "./terms"
 
@@ -17,7 +18,9 @@ const en = {
   or: "or choose directly",
   mine: "I wrote the invoice",
   theirs: "I received the invoice",
-  tools: { resend: "Fix and send again", correct: "Corrected invoice (384)", cancel: "Cancel and reissue", request: "Request a correction" } satisfies Record<(typeof directPaths)[number], string>,
+  tools: { resend: "Fix and send again", request: "Request a correction" } satisfies Record<(typeof directPaths)[number], string>,
+  ready: (name: string) => `${name} is ready and opens in the tool you choose.`,
+  also: "Also common:",
   back: "Back",
   restart: "Start over",
   change: "Change",
@@ -35,7 +38,9 @@ const text: Localized<typeof en> = {
     or: "oder direkt auswählen",
     mine: "Ich habe die Rechnung geschrieben",
     theirs: "Ich habe die Rechnung bekommen",
-    tools: { resend: "Korrigieren und erneut senden", correct: "Rechnungskorrektur (384)", cancel: "Storno und neue Rechnung", request: "Korrektur anfordern" },
+    tools: { resend: "Korrigieren und erneut senden", request: "Korrektur anfordern" },
+    ready: (name) => `${name} liegt bereit und öffnet sich im Werkzeug, das du wählst.`,
+    also: "Auch üblich:",
     back: "Zurück",
     restart: "Von vorn",
     change: "Ändern",
@@ -58,9 +63,11 @@ export function CorrectionStart({ locale }: { locale: Locale }) {
     moved.current = true
     setView(next)
   }
-  // From the checker, with a file: RequestCorrection takes it.
+  /** From the checker. Only its user knows who wrote the invoice, and so which tool is right. */
+  const [file, setFile] = useState<File>()
   useEffect(() => {
-    if (takeOver("correction")) setView({ kind: "path", path: "request" })
+    const [given] = takeOver("correction") ?? []
+    if (given instanceof File) setFile(given)
   }, [])
   // The button that was pressed is gone: go on at the new heading.
   useEffect(() => {
@@ -73,6 +80,11 @@ export function CorrectionStart({ locale }: { locale: Locale }) {
         <h2 ref={title} tabIndex={-1} className={heading}>
           {t.title}
         </h2>
+        {file && (
+          <p className="mt-3 max-w-2xl break-words">
+            <bdi>{t.ready(file.name)}</bdi>
+          </p>
+        )}
         <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
           <button type="button" className={button.primary} onClick={() => go({ kind: "guide", answers: {} })}>
             {t.help}
@@ -153,12 +165,13 @@ export function CorrectionStart({ locale }: { locale: Locale }) {
           </ul>
         </>
       )}
-      {"path" in step && <Answer key={step.path} path={step.path} locale={locale} title={title} />}
+      {"path" in step && <Answer key={step.path} path={step.path} file={file} onPath={(path) => go(path ? { kind: "path", path } : { kind: "guide", answers: { role: "issuer" } })} locale={locale} title={title} />}
     </section>
   )
 }
 
-function Answer({ path, locale, title }: { path: PathId; locale: Locale; title: React.Ref<HTMLHeadingElement> }) {
+/** `onPath` goes to another answer, or to the questions for issuers. */
+function Answer({ path, file, onPath, locale, title }: { path: PathId; file: File | undefined; onPath: (path?: PathId) => void; locale: Locale; title: React.Ref<HTMLHeadingElement> }) {
   const t = text[locale]
   const { title: name, why, steps, sources, unsettled } = paths[path]
   return (
@@ -169,13 +182,19 @@ function Answer({ path, locale, title }: { path: PathId; locale: Locale; title: 
       <p className="mt-3 max-w-2xl">
         <WithTerms locale={locale}>{why[locale]}</WithTerms>
       </p>
+      {path !== "request" && <p className="mt-2 max-w-2xl text-sm text-fd-muted-foreground">{t.general}</p>}
+      {(path === "resend" || path === "send" || path === "ask-first") && (
+        <div className="mt-10 max-sm:-mx-2">
+          <FixInvoice file={file} onGuide={() => onPath()} locale={locale} />
+        </div>
+      )}
       {path === "request" ? (
         <div className="mt-6 max-sm:-mx-2">
-          <RequestCorrection locale={locale} />
+          <RequestCorrection file={file} locale={locale} />
         </div>
       ) : (
         <>
-          <h3 className="mt-6 font-medium">{t.steps}</h3>
+          <h3 className="mt-8 font-medium">{t.steps}</h3>
           <ol className="mt-2 max-w-2xl list-decimal space-y-2 ps-5">
             {steps[locale].map((s) => (
               <li key={s}>
@@ -186,6 +205,14 @@ function Answer({ path, locale, title }: { path: PathId; locale: Locale; title: 
           {unsettled && (
             <p className="mt-5 max-w-2xl">
               <strong className="font-medium">{t.unsettled}</strong> {unsettled[locale]}
+            </p>
+          )}
+          {path === "correct" && (
+            <p className="mt-5">
+              {t.also}{" "}
+              <button type="button" className={`${link} cursor-pointer`} onClick={() => onPath("cancel")}>
+                {paths.cancel.title[locale]}
+              </button>
             </p>
           )}
         </>
@@ -200,7 +227,6 @@ function Answer({ path, locale, title }: { path: PathId; locale: Locale; title: 
           ))}
         </p>
       )}
-      {path !== "request" && <p className="mt-4 max-w-2xl text-sm text-fd-muted-foreground">{t.general}</p>}
     </>
   )
 }

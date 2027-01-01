@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { validate } from "beleglint"
 import { readInvoice } from "beleglint/read"
-import { correctionMail, mailLink, reportText } from "../src/components/correct/mail.ts"
+import { correctionMail, mailLink, reportText, resendMail } from "../src/components/correct/mail.ts"
 import { ruleTitles as en } from "../src/lib/rule-titles.ts"
 import { ruleTitles as de } from "../src/lib/rule-titles.de.ts"
 
@@ -112,4 +112,19 @@ for (const locale of ["en", "de"] as const) {
   const trimmedDe = correctionMail(read, { ...report, counts: { ...report.counts, error: 45 }, findings }, de, "de")
   assert.match(trimmedDe.body, /und mindestens 25 weitere/)
 }
-console.log("Email for a correction: ok")
+// To the customer, with a corrected file.
+{
+  const read = await readInvoice(valid)
+  const reference = { id: "BT-10", before: { value: "old\nline" }, after: { value: "991-01234-44" } } as const
+  for (const locale of ["en", "de"] as const) {
+    const { to, subject, body } = resendMail(read, [reference, { id: "BT-13", after: { value: "B-7" } }], locale)
+    assert.equal(to, "eingang@stadt-beispiel.example")
+    assert.match(subject, /2026-0042/)
+    assert.match(body, /: 991-01234-44 \((vorher|before): old line\)\n.*: B-7 \((hat gefehlt|was missing)\)/)
+    assert.doesNotMatch(body, /undefined|Bankverbindung|bank details/)
+    // Mails about a new account are a common fraud, so the customer is told to check.
+    assert.match(resendMail(read, [{ id: "BT-84", after: { value: "DE75512108001245126199" } }], locale).body, /Bankverbindung|bank details/)
+  }
+  assert.equal(resendMail(read, [{ id: "BT-49", after: { value: "neu@stadt.example", scheme: "EM" } }], "de").to, "neu@stadt.example")
+}
+console.log("Emails: ok")

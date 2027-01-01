@@ -112,19 +112,32 @@ try {
     await page.close()
   }
 
-  // ---- Asking for a correction ----
-  for (const [path, words] of [["/checker", { request: "Request a correction", subject: /^Please correct invoice / }], ["/de/checker", { request: "Korrektur anfordern", subject: /^Bitte um Korrektur: Rechnung / }]]) {
-    const page = await browser.newPage()
+  // ---- Correcting an invoice ----
+  const nothingSent = (page) => {
     const requests = []
     page.on("request", (r) => r.method() !== "GET" && requests.push(r.url()))
+    return () => assert.deepEqual(requests.filter((r) => !r.includes("/_vercel/")), [], "something was sent")
+  }
+  /** From the checker to the start of the tools, which have the file then. */
+  const fromChecker = async (page, path, words, xml) => {
     await page.goto(url + path, { waitUntil: "networkidle" })
-    await page.locator("#checker input[type=file]:not([webkitdirectory])").first().setInputFiles(file("without-reference.xml", withoutReference))
-    // The checker hands the file over, so nobody has to choose it twice.
-    await page.locator("#checker .toolbar").getByRole("link", { name: words.request }).click()
+    await page.locator("#checker input[type=file]:not([webkitdirectory])").first().setInputFiles(file("rechnung.xml", xml))
+    await page.locator("#checker .toolbar").getByRole("link", { name: words.correct }).click()
+    await page.getByText(words.ready).waitFor({ timeout: 20_000 })
+  }
+  const languages = [
+    ["/checker", { correct: "Correct the invoice", ready: /rechnung\.xml is ready/, request: "Request a correction", resend: "Fix and send again", subject: /^Please correct invoice /, reference: /^Buyer reference/, check: "Correct and check", valid: "The corrected invoice is valid", accept: /I issued this invoice/, save: "Save the corrected invoice", saved: "rechnung-corrected.xml", mail: /Buyer reference: 991-01234-44 \(was missing\)/, help: "Help me choose", mine: "I wrote it", rejected: "It was rejected", wrong: "Something in it is wrong or missing", no: "No, only something else" }],
+    ["/de/checker", { correct: "Rechnung korrigieren", ready: /rechnung\.xml liegt bereit/, request: "Korrektur anfordern", resend: "Korrigieren und erneut senden", subject: /^Bitte um Korrektur: Rechnung /, reference: /^Käuferreferenz/, check: "Korrigieren und prüfen", valid: "Die korrigierte Rechnung ist gültig", accept: /Ich habe diese Rechnung ausgestellt/, save: "Korrigierte Rechnung speichern", saved: "rechnung-korrigiert.xml", mail: /Käuferreferenz: 991-01234-44 \(hat gefehlt\)/, help: "Hilf mir bei der Auswahl", mine: "Ich habe sie geschrieben", rejected: "Sie wurde abgelehnt", wrong: "Etwas ist falsch oder fehlt", no: "Nein, nur etwas anderes" }],
+  ]
+  for (const [path, words] of languages) {
+    const page = await browser.newPage()
+    const check = nothingSent(page)
+    await fromChecker(page, path, words, withoutReference)
+    await page.getByRole("button", { name: words.request }).click()
     const body = page.locator("textarea")
     await body.waitFor({ timeout: 20_000 })
     await page.waitForFunction(() => /BR-DE-15/.test(document.querySelector("textarea")?.value ?? ""))
-    assert.match(await page.locator("section input:not([type=email])").inputValue(), words.subject)
+    assert.match(await page.locator("section input:not([type=email]):not([type=file])").inputValue(), words.subject)
     const link = page.locator('a[href^="mailto:"]')
     assert.match(decodeURIComponent(await link.getAttribute("href")), /https:\/\/beleglint\.com\/(de\/)?rules\/BR-DE-15/)
     await body.fill("My own words")
@@ -140,7 +153,7 @@ try {
     assert.equal(await body.inputValue(), "My own words")
     const [report] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /report|Prüfbericht/ }).click()])
     assert.match(readFileSync(await report.path(), "utf8"), /BR-DE-15/)
-    assert.deepEqual(requests.filter((r) => !r.includes("/_vercel/")), [], "something was sent")
+    check()
     console.log(`ok ${path}: a correction can be requested`)
 
     // Rules chosen by hand go along: without them, this file could not be checked at all.
@@ -148,9 +161,54 @@ try {
     await page.locator("#checker input[type=file]:not([webkitdirectory])").first().setInputFiles(file("unknown.xml", unknown.replace(/<cbc:BuyerReference>[^<]*<\/cbc:BuyerReference>/, "")))
     await page.waitForFunction(() => document.querySelector("#checker details.how")?.open)
     await page.locator("#checker details.how select").selectOption("xrechnung-ubl-invoice")
-    await page.locator("#checker .toolbar").getByRole("link", { name: words.request }).click()
+    await page.locator("#checker .toolbar").getByRole("link", { name: words.correct }).click()
+    await page.getByRole("button", { name: words.request }).click()
     await page.waitForFunction(() => /BR-DE-15/.test(document.querySelector("textarea")?.value ?? ""), undefined, { timeout: 20_000 })
     console.log(`ok ${path}: the chosen rules are used for the request`)
+    await page.close()
+  }
+  for (const [path, words] of languages) {
+    const page = await browser.newPage()
+    const check = nothingSent(page)
+    await fromChecker(page, path, words, withoutReference)
+    // With the questions, which lead to the same tool and keep the file.
+    for (const name of [words.help, words.mine, words.rejected, words.wrong, words.no]) await page.getByRole("button", { name, exact: true }).click()
+    const field = page.getByLabel(words.reference)
+    await field.waitFor({ timeout: 20_000 })
+    const submit = page.getByRole("button", { name: words.check })
+    assert.equal(await submit.isDisabled(), true, "nothing was changed yet")
+    await field.fill(" 991-01234-44 ")
+    await submit.click()
+    await page.getByRole("heading", { name: words.valid }).waitFor({ timeout: 20_000 })
+    const save = page.getByRole("button", { name: words.save })
+    assert.equal(await save.isDisabled(), true, "saved without the confirmation")
+    await page.getByLabel(words.accept).check()
+    const [saved] = await Promise.all([page.waitForEvent("download"), save.click()])
+    assert.equal(saved.suggestedFilename(), words.saved)
+    const now = readFileSync(await saved.path(), "utf8")
+    assert.equal(now.replace(/\s*<cbc:BuyerReference>991-01234-44<\/cbc:BuyerReference>/, ""), withoutReference, "something else changed")
+    assert.match(await page.locator("textarea").inputValue(), words.mail)
+    // Another value: the result was about the old one.
+    await field.fill("1")
+    assert.equal(await save.count(), 0)
+    check()
+    console.log(`ok ${path}: an invoice can be corrected and saved`)
+    await page.close()
+  }
+  {
+    const page = await browser.newPage()
+    await page.goto(`${url}/de/correct`, { waitUntil: "networkidle" })
+    await page.getByRole("button", { name: "Korrigieren und erneut senden" }).click()
+    // A mistake in an amount is not for this tool, and the invoice cannot be saved with it.
+    await page.locator("input[type=file]").setInputFiles(file("summe.xml", withoutReference.replace(/(<cbc:PayableAmount[^>]*>)[^<]*/, "$11.00")))
+    const field = page.getByLabel(/^Käuferreferenz/)
+    await field.waitFor({ timeout: 20_000 })
+    await page.getByText(/hier nicht beheben/).waitFor()
+    await field.fill("1")
+    await page.getByRole("button", { name: "Korrigieren und prüfen" }).click()
+    await page.getByRole("heading", { name: "Die korrigierte Rechnung hat noch Fehler" }).waitFor({ timeout: 20_000 })
+    assert.equal(await page.getByRole("button", { name: "Korrigierte Rechnung speichern" }).count(), 0)
+    console.log("ok /de/correct: an invoice with other mistakes cannot be saved")
     await page.close()
   }
 } finally {
