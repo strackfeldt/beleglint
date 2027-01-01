@@ -8,7 +8,7 @@
     "start": "next start",
     "typecheck": "pnpm run generate && next typegen && tsc --noEmit",
     "test:browser": "node scripts/test-browser.mjs",
-    "test": "node --conditions=source scripts/generate-rules.ts && node --conditions=source scripts/check-rules.ts && node --conditions=source scripts/check-examples.ts && node --conditions=source scripts/check-find-rules.ts && node scripts/check-csv.ts && node scripts/check-operator.ts && node --conditions=source scripts/check-checker.ts && node --conditions=source scripts/check-viewer.ts && node --conditions=source scripts/check-payment.ts && node --conditions=source scripts/check-convert.ts && node --conditions=source scripts/check-profiles.ts"
+    "test": "node --conditions=source scripts/generate-rules.ts && node --conditions=source scripts/check-rules.ts && node --conditions=source scripts/check-examples.ts && node --conditions=source scripts/check-find-rules.ts && node --conditions=source scripts/check-correction.ts && node --conditions=source scripts/check-mail.ts && node scripts/check-csv.ts && node scripts/check-operator.ts && node --conditions=source scripts/check-checker.ts && node --conditions=source scripts/check-viewer.ts && node --conditions=source scripts/check-payment.ts && node --conditions=source scripts/check-convert.ts && node --conditions=source scripts/check-profiles.ts"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",

@@ -1,0 +1,199 @@
+"use client"
+
+// The start of the correction tools: a guide with a few questions, and the tools themselves for those who know what
+// they need. Only in previews so far: the answers for issuers need the approval of a tax adviser (`toConfirm` in
+// lib/correction.ts), and their tools do not exist yet.
+import { useEffect, useRef, useState } from "react"
+import { button, link } from "@/components/home/styles"
+import { directPaths, nextStep, paths, questions, type Answers, type PathId, type QuestionId } from "@/lib/correction"
+import { takeOver } from "@/lib/hand-over"
+import type { Locale, Localized } from "@/lib/i18n"
+import { RequestCorrection } from "./request"
+import { WithTerms } from "./terms"
+
+const en = {
+  title: "What do you want to do?",
+  help: "Help me choose",
+  helpText: "Four short questions at most, then you know what to do.",
+  or: "or choose directly",
+  mine: "I wrote the invoice",
+  theirs: "I received the invoice",
+  tools: { resend: "Fix and send again", correct: "Corrected invoice (384)", cancel: "Cancel and reissue", request: "Request a correction" } satisfies Record<(typeof directPaths)[number], string>,
+  back: "Back",
+  restart: "Start over",
+  change: "Change",
+  steps: "What to do",
+  sources: "Sources",
+  toConfirm: "Preview only. A tax adviser has to confirm:",
+}
+const text: Localized<typeof en> = {
+  en,
+  de: {
+    title: "Was möchtest du tun?",
+    help: "Hilf mir bei der Auswahl",
+    helpText: "Höchstens vier kurze Fragen, dann weißt du, was zu tun ist.",
+    or: "oder direkt auswählen",
+    mine: "Ich habe die Rechnung geschrieben",
+    theirs: "Ich habe die Rechnung bekommen",
+    tools: { resend: "Korrigieren und erneut senden", correct: "Rechnungskorrektur (384)", cancel: "Storno und neue Rechnung", request: "Korrektur anfordern" },
+    back: "Zurück",
+    restart: "Von vorn",
+    change: "Ändern",
+    steps: "So gehst du vor",
+    sources: "Quellen",
+    toConfirm: "Nur in der Vorschau. Die Steuerberatung muss bestätigen:",
+  },
+}
+const heading = "text-2xl font-semibold tracking-[-0.02em] outline-none"
+
+type View = { readonly kind: "start" } | { readonly kind: "guide"; readonly answers: Answers } | { readonly kind: "path"; readonly path: PathId }
+
+export function CorrectionStart({ locale }: { locale: Locale }) {
+  const t = text[locale]
+  const [view, setView] = useState<View>({ kind: "start" })
+  const title = useRef<HTMLHeadingElement>(null)
+  const moved = useRef(false)
+  const go = (next: View) => {
+    moved.current = true
+    setView(next)
+  }
+  // From the checker, with a file: RequestCorrection takes it.
+  useEffect(() => {
+    if (takeOver("correction")) setView({ kind: "path", path: "request" })
+  }, [])
+  // The button that was pressed is gone: go on at the new heading.
+  useEffect(() => {
+    if (moved.current) title.current?.focus({ preventScroll: true })
+  }, [view])
+
+  if (view.kind === "start")
+    return (
+      <section>
+        <h2 ref={title} tabIndex={-1} className={heading}>
+          {t.title}
+        </h2>
+        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button type="button" className={button.primary} onClick={() => go({ kind: "guide", answers: {} })}>
+            {t.help}
+          </button>
+          <span className="text-fd-muted-foreground">{t.helpText}</span>
+        </div>
+        <p className="my-8 flex items-center gap-4 text-sm text-fd-muted-foreground before:flex-1 before:border-t after:flex-1 after:border-t">{t.or}</p>
+        {([[t.mine, directPaths.filter((id) => id !== "request")], [t.theirs, ["request"]]] as const).map(([who, tools]) => (
+          <div key={who} role="group" aria-label={who} className="mt-6">
+            <p className="font-medium">{who}</p>
+            <div className="mt-3 flex flex-wrap gap-3">
+              {tools.map((id) => (
+                <button key={id} type="button" className={button.secondary} onClick={() => go({ kind: "path", path: id })}>
+                  {t.tools[id]}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </section>
+    )
+
+  const answers = view.kind === "guide" ? view.answers : {}
+  const given = Object.entries(answers) as ReadonlyArray<[QuestionId, string]>
+  const before = (n: number): View => ({ kind: "guide", answers: Object.fromEntries(given.slice(0, n)) })
+  const step = view.kind === "guide" ? nextStep(answers) : { path: view.path }
+  const question = "question" in step ? questions[step.question] : undefined
+  return (
+    <section>
+      <p className="flex gap-5 text-sm">
+        <button type="button" className={`${link} cursor-pointer`} onClick={() => go(given.length ? before(given.length - 1) : { kind: "start" })}>
+          {t.back}
+        </button>
+        {given.length > 0 && (
+          <button type="button" className={`${link} cursor-pointer`} onClick={() => go({ kind: "start" })}>
+            {t.restart}
+          </button>
+        )}
+      </p>
+      {given.length > 0 && (
+        <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-fd-muted-foreground">
+          {given.map(([id, value], n) => {
+            const label = questions[id].options.find((o) => o.value === value)!.label[locale]
+            return (
+              <li key={id}>
+                {label}{" "}
+                <button type="button" aria-label={`${t.change}: ${label}`} className={`${link} cursor-pointer`} onClick={() => go(before(n))}>
+                  {t.change}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {"question" in step && question && (
+        <>
+          <h2 ref={title} tabIndex={-1} className={`mt-6 ${heading}`}>
+            {question.title[locale]}
+          </h2>
+          <ul className="mt-5 grid gap-4">
+            {question.options.map((o) => (
+              <li key={o.value} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <button type="button" className={`${button.secondary} max-sm:h-auto max-sm:min-h-10 max-sm:py-2 max-sm:text-start max-sm:whitespace-normal`} onClick={() => go({ kind: "guide", answers: { ...answers, [step.question]: o.value } })}>
+                  {o.label[locale]}
+                </button>
+                {o.hint && (
+                  <span className="max-w-xl text-sm text-fd-muted-foreground">
+                    <WithTerms locale={locale}>{o.hint[locale]}</WithTerms>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {"path" in step && <Answer key={step.path} path={step.path} locale={locale} title={title} />}
+    </section>
+  )
+}
+
+function Answer({ path, locale, title }: { path: PathId; locale: Locale; title: React.Ref<HTMLHeadingElement> }) {
+  const t = text[locale]
+  const { title: name, why, steps, sources, toConfirm } = paths[path]
+  return (
+    <>
+      <h2 ref={title} tabIndex={-1} className={`mt-6 ${heading}`}>
+        {name[locale]}
+      </h2>
+      <p className="mt-3 max-w-2xl">
+        <WithTerms locale={locale}>{why[locale]}</WithTerms>
+      </p>
+      {path === "request" ? (
+        <div className="mt-6 max-sm:-mx-2">
+          <RequestCorrection locale={locale} />
+        </div>
+      ) : (
+        <>
+          <h3 className="mt-6 font-medium">{t.steps}</h3>
+          <ol className="mt-2 max-w-2xl list-decimal space-y-2 ps-5">
+            {steps[locale].map((s) => (
+              <li key={s}>
+                <WithTerms locale={locale}>{s}</WithTerms>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+      {sources.length > 0 && (
+        <p className="mt-6 flex flex-wrap gap-x-4 text-sm text-fd-muted-foreground">
+          {t.sources}:
+          {sources.map((s) => (
+            <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className={link}>
+              {s.name[locale]}
+            </a>
+          ))}
+        </p>
+      )}
+      {toConfirm && path !== "request" && (
+        <p className="mt-4 max-w-2xl rounded-lg border border-dashed p-3 text-sm text-fd-muted-foreground">
+          {t.toConfirm} <span lang="en">{toConfirm}</span>
+        </p>
+      )}
+    </>
+  )
+}

@@ -1,0 +1,144 @@
+// The email that asks the sender of an invoice for a correction, and the report to attach. Both are written in the
+// browser; nothing about the invoice goes into a link, only the IDs of the rules.
+import type { Finding, Report } from "beleglint"
+import type { ReadResult } from "beleglint/read"
+import { ruleUrl, textOf, titleOf } from "../checker/verdict.ts"
+import { formats } from "../viewer/format.ts"
+import { withoutInvisible } from "../viewer/untrusted.ts"
+import type { Locale, Localized } from "../../lib/i18n.ts"
+import { vatRelevance } from "../../lib/rule-vat.ts"
+
+export interface Mail {
+  /** Empty if the invoice has no usable address. */
+  readonly to: string
+  readonly subject: string
+  readonly body: string
+}
+/** Other people open these links, so they lead to the real site, also from a preview. */
+const SITE = "https://beleglint.com"
+
+type Titles = Readonly<Record<string, string>>
+
+/** More would not be read. The report has all of them. */
+const MAX_LISTED = 15
+/** Windows and some email programs cut longer links. */
+const MAX_LINK = 1900
+
+const en = {
+  subject: (invoice: string) => `Please correct ${invoice}`,
+  invoice: (number: string) => `invoice ${number}`,
+  unknown: "your invoice",
+  dated: (date: string) => ` of ${date}`,
+  start: (invoice: string) => `Hello,\n\nwe checked ${invoice} and found mistakes.`,
+  nothing: "[Describe here what is wrong]",
+  format: "The file does not follow the technical format:",
+  required: "These mistakes concern data that an invoice needs for VAT:",
+  rest: "Other mistakes:",
+  only: "These are the mistakes:",
+  more: (n: number) => `and ${n} more, see the report`,
+  end: "Only the issuer can correct an invoice. Please send us a corrected e-invoice. The report of the check is attached.\n\nKind regards\n",
+  report: { title: "Report of the invoice check", file: "File", invoice: "Invoice", seller: "Seller", checked: "Checked on", rules: "Rules", result: "Result", valid: "no errors", invalid: "invalid", incomplete: "invalid or not fully checked", place: "Place", line: "Line", hidden: (n: number) => `${n} more findings are not listed.`, severities: { error: "Error", warning: "Warning", information: "Note" } },
+}
+// Businesses write to each other with “Sie”.
+const text: Localized<typeof en> = {
+  en,
+  de: {
+    subject: (invoice) => `Bitte um Korrektur: ${invoice}`,
+    invoice: (number) => `Rechnung ${number}`,
+    unknown: "Ihre Rechnung",
+    dated: (date) => ` vom ${date}`,
+    start: (invoice) => `Guten Tag,\n\nwir haben folgende Rechnung geprüft und Fehler gefunden: ${invoice}.`,
+    nothing: "[Beschreibe hier, was nicht stimmt]",
+    format: "Die Datei hält das technische Format nicht ein:",
+    required: "Diese Fehler betreffen Angaben, die eine Rechnung für die Umsatzsteuer braucht:",
+    rest: "Weitere Fehler:",
+    only: "Das sind die Fehler:",
+    more: (n) => `und ${n} weitere, siehe Prüfbericht`,
+    end: "Nur der Aussteller kann eine Rechnung berichtigen. Bitte schicken Sie uns eine korrigierte E-Rechnung. Der Prüfbericht ist angehängt.\n\nViele Grüße\n",
+    report: { title: "Prüfbericht zur Rechnung", file: "Datei", invoice: "Rechnung", seller: "Verkäufer", checked: "Geprüft am", rules: "Regeln", result: "Ergebnis", valid: "keine Fehler", invalid: "ungültig", incomplete: "ungültig oder nicht vollständig geprüft", place: "Stelle", line: "Zeile", hidden: (n) => `${n} weitere Meldungen sind nicht aufgeführt.`, severities: { error: "Fehler", warning: "Warnung", information: "Hinweis" } },
+  },
+}
+
+/** Text from a stranger's file as part of a line. */
+const inline = (value: string | undefined, max = 100) => {
+  const line = withoutInvisible(value ?? "").replace(/\s+/g, " ").trim()
+  return line.length > max ? `${line.slice(0, max)}…` : line
+}
+/** A plain address, so that the link cannot get other recipients or fields. */
+const address = (value: string | undefined) => (value && value.length <= 254 && /^[\w.+-]+@[a-z\d-]+(\.[a-z\d-]+)+$/i.test(value.trim()) ? value.trim() : undefined)
+
+/** "Rechnung 2027-14 vom 4. Januar 2027", as far as the file says so. */
+const nameOf = ({ invoice }: ReadResult, locale: Locale) => {
+  const t = text[locale]
+  const number = inline(invoice.number)
+  const date = inline(invoice.issueDate)
+  return `${number ? t.invoice(number) : t.unknown}${date ? t.dated(formats(locale).date(date)) : ""}`
+}
+
+/** The file breaks the format, not a rule about the content. */
+const isFormat = (f: Finding) => f.ruleId === "XSD" || !ruleUrl(f, "en")
+/** The errors, each rule once. Errors in the format share an ID, so each place counts. */
+const mistakes = (report: Report) => [...new Map(report.findings.filter((f) => f.severity === "error").map((f) => [isFormat(f) ? `${f.ruleId} ${f.line} ${f.message}` : f.ruleId, f])).values()]
+
+export const correctionMail = (read: ReadResult, report: Report, titles: Titles, locale: Locale): Mail => {
+  const t = text[locale]
+  const { seller } = read.invoice
+  const entry = (f: Finding) => {
+    const url = ruleUrl(f, locale)
+    const title = titleOf(f, titles, locale)
+    const line = f.line ? ` (${t.report.line} ${f.line})` : ""
+    const what = isFormat(f) ? `${title ? `${title}: ` : ""}${inline(textOf(f), 300)}${line}` : `${title ?? inline(textOf(f), 300)} (${f.ruleId})`
+    return `- ${what}${url ? `\n  ${new URL(url, SITE).href}` : ""}`
+  }
+  const kind = (f: Finding) => (isFormat(f) ? "format" : vatRelevance(f.ruleId) === "required" ? "required" : "rest")
+  const all = mistakes(report)
+  const ordered = (["format", "required", "rest"] as const).flatMap((k) => all.filter((f) => kind(f) === k))
+  const listed = ordered.slice(0, MAX_LISTED)
+  const groups = (["format", "required", "rest"] as const).flatMap((k) => {
+    const list = listed.filter((f) => kind(f) === k)
+    return list.length ? [`${k === "rest" && list.length === listed.length ? t.only : t[k]}\n${list.map(entry).join("\n")}`] : []
+  })
+  const more = ordered.length - listed.length
+  const electronic = seller?.electronicAddress
+  return {
+    to: address(seller?.contact?.email) ?? (electronic?.scheme === "EM" ? address(electronic.value) : undefined) ?? "",
+    subject: t.subject(nameOf(read, locale)),
+    body: [t.start(nameOf(read, locale)), ...(groups.length ? groups : [t.nothing]), ...(more > 0 ? [t.more(more)] : []), t.end].join("\n\n"),
+  }
+}
+
+/** Opens the email program. Without the text if the link would be too long. */
+export const mailLink = ({ to, subject, body }: Mail): { readonly href: string; readonly hasBody: boolean } => {
+  const short = `mailto:${to ? encodeURIComponent(to).replace("%40", "@") : ""}?subject=${encodeURIComponent(subject)}`
+  const long = `${short}&body=${encodeURIComponent(body.replace(/\r?\n/g, "\r\n"))}`
+  return long.length <= MAX_LINK ? { href: long, hasBody: true } : { href: short, hasBody: false }
+}
+
+/** Everything the check found, as plain text that any program opens. */
+export const reportText = (file: string, read: ReadResult, report: Report, titles: Titles, locale: Locale, today: string) => {
+  const t = text[locale].report
+  const hidden = report.counts.error + report.counts.warning + report.counts.information - report.findings.length
+  return [
+    t.title,
+    [
+      `${t.file}: ${inline(file)}`,
+      `${t.invoice}: ${inline(read.invoice.number) || "–"}`,
+      `${t.seller}: ${inline(read.invoice.seller?.name) || "–"}`,
+      `${t.checked}: ${formats(locale).date(today)} (beleglint, ${new URL(SITE).host})`,
+      ...(report.ruleSet ? [`${t.rules}: ${report.ruleSet.title}, ${report.ruleSet.id}@${report.ruleSet.version}`] : []),
+      `${t.result}: ${!report.complete ? t.incomplete : report.valid ? t.valid : t.invalid}`,
+    ].join("\n"),
+    ...report.findings.map((f) => {
+      const url = ruleUrl(f, locale)
+      const title = titleOf(f, titles, locale)
+      return [
+        `${t.severities[f.severity]} ${f.ruleId}${title ? `: ${title}` : ""}`,
+        inline(textOf(f), 1000),
+        ...(f.location ? [`${t.place}: ${inline(f.location, 500)}`] : []),
+        ...(f.line ? [`${t.line}: ${f.line}`] : []),
+        ...(url ? [new URL(url, SITE).href] : []),
+      ].join("\n")
+    }),
+    ...(hidden > 0 ? [t.hidden(hidden)] : []),
+  ].join("\n\n") + "\n"
+}

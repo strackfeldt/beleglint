@@ -162,6 +162,11 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
                       {t.read}
                     </HandOverLink>
                   )}
+                  {bytes && result && "report" in result && result.report.counts.error > 0 && (
+                    <HandOverLink to="correction" file={() => new File([bytes], invoice.name)} locale={locale} className="button outline">
+                      {t.request}
+                    </HandOverLink>
+                  )}
                 </>
               ) : (
                 <div className="switch" role="group" aria-label={t.sample}>

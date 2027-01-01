@@ -111,6 +111,30 @@ try {
     console.log(`ok ${path}: a report leads to its rules`)
     await page.close()
   }
+
+  // ---- Asking for a correction ----
+  for (const [path, words] of [["/checker", { request: "Request a correction", subject: /^Please correct invoice / }], ["/de/checker", { request: "Korrektur anfordern", subject: /^Bitte um Korrektur: Rechnung / }]]) {
+    const page = await browser.newPage()
+    const requests = []
+    page.on("request", (r) => r.method() !== "GET" && requests.push(r.url()))
+    await page.goto(url + path, { waitUntil: "networkidle" })
+    await page.locator("#checker input[type=file]:not([webkitdirectory])").first().setInputFiles(file("without-reference.xml", withoutReference))
+    // The checker hands the file over, so nobody has to choose it twice.
+    await page.locator("#checker .toolbar").getByRole("link", { name: words.request }).click()
+    const body = page.locator("textarea")
+    await body.waitFor({ timeout: 20_000 })
+    await page.waitForFunction(() => /BR-DE-15/.test(document.querySelector("textarea")?.value ?? ""))
+    assert.match(await page.locator("section input:not([type=email])").inputValue(), words.subject)
+    const link = page.locator('a[href^="mailto:"]')
+    assert.match(decodeURIComponent(await link.getAttribute("href")), /https:\/\/beleglint\.com\/(de\/)?rules\/BR-DE-15/)
+    await body.fill("My own words")
+    assert.match(await link.getAttribute("href"), /body=My%20own%20words$/)
+    const [report] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /report|Prüfbericht/ }).click()])
+    assert.match(readFileSync(await report.path(), "utf8"), /BR-DE-15/)
+    assert.deepEqual(requests.filter((r) => !r.includes("/_vercel/")), [], "something was sent")
+    console.log(`ok ${path}: a correction can be requested`)
+    await page.close()
+  }
 } finally {
   await browser?.close()
   server.kill()
