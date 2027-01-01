@@ -254,15 +254,17 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     })
     const { counts, omittedFindings } = run
     const failedSchema = run.steps.some((s) => s.kind === "xsd" && s.status === "failed")
-    // Those of UBL and CII accept many of their elements as a document. With only a schema of the user's own, that is meant.
-    if (mismatch && !failedSchema && chosen.ruleSet.steps.some((s) => s.kind === "schematron")) throw mismatch
     const allProblems = [...unclear.map((u) => ({ step: "selection", ruleId: undefined, expr: u.expr, error: `it is not known whether ${u.ruleSet} is for this document: ${u.error}` })), ...run.problems]
     const problems = allProblems.slice(0, MAX_PROBLEMS)
     const omittedProblems = run.omittedProblems + allProblems.length - problems.length
     const complete = problems.length === 0 && run.steps.every((s) => s.status !== "skipped")
+    const valid = counts.error === 0 && complete
+    // The schemas of UBL and CII accept many of their elements as a document, and their errors may count only as warnings.
+    // With only a schema of the user's own, that is meant.
+    if (mismatch && (valid || !failedSchema) && chosen.ruleSet.steps.some((s) => s.kind === "schematron")) throw mismatch
     const { validFrom, validUntil } = chosen.ruleSet
     return {
-      valid: counts.error === 0 && complete,
+      valid,
       complete,
       ruleSet: {
         id: chosen.ruleSet.id,

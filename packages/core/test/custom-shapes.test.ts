@@ -126,6 +126,19 @@ describe("a document that custom rules are not for", () => {
     }
   })
 
+  it.each(["<foo/>", cii])("is never valid because the errors of the schema are only warnings", async (document) => {
+    const official = (await createValidator().ruleSets()).find((r) => r.id === "en16931-ubl-invoice")!
+    const { ruleSet, files } = own({ "a.sch": sch(pattern(rule(assert("OWN", "true()")))) })
+    const schema = official.steps.find((s) => s.kind === "xsd")!
+    const run = (steps: typeof official.steps, schematronAfterXsdErrors: boolean, XSD: "error" | "warning" = "warning") =>
+      createValidator({ customRuleSets: [{ ruleSet: { ...ruleSet, steps, severityOverrides: { XSD } }, files }] }).validate(document, { ruleSet: "own", schematronAfterXsdErrors })
+    for (const after of [false, true]) await expect(run([...ruleSet.steps, schema], after)).rejects.toThrow(NoMatchingRuleSet)
+    await expect(run([schema, ...ruleSet.steps], true)).rejects.toThrow(NoMatchingRuleSet)
+    // Not valid anyway, and the schema says more.
+    expect(await run([schema, ...ruleSet.steps], false)).toMatchObject({ valid: false, complete: false })
+    expect(await run([schema, ...ruleSet.steps], true, "error")).toMatchObject({ valid: false, complete: true })
+  })
+
   it("is for an XML Schema to reject, if there is one", async () => {
     const report = await createValidator({ customRuleSets: [xsd()] }).validate("<foo/>", { ruleSet: "own" })
     expect(report).toMatchObject({ valid: false, counts: { error: 1 } })
