@@ -234,11 +234,8 @@ export const invoiceFields: Record<string, InvoiceField> = {
   "line-indicator": field("Allowance or charge on an invoice line", "Nachlass oder Zuschlag auf Positionsebene", `${LINE}/cac:AllowanceCharge/cbc:ChargeIndicator`, `${C_LINE_SETTLEMENT}/ram:SpecifiedTradeAllowanceCharge/ram:ChargeIndicator/udt:Indicator`),
   "price-indicator": field("Discount on the gross price", "Rabatt auf den Bruttopreis", undefined, `${C_LINE_AGREEMENT}/ram:GrossPriceProductTradePrice/ram:AppliedTradeAllowanceCharge/ram:ChargeIndicator/udt:Indicator`),
 
-  "vat-currency": field("Currency of the total VAT", "Währung des Gesamtbetrags der Umsatzsteuer", "cac:TaxTotal/cbc:TaxAmount/@currencyID", `${C_SUMS}/ram:TaxTotalAmount/@currencyID`),
-  "total-currency": field("Currency of the other totals, for example the amount due", "Währung der anderen Summen, zum Beispiel des fälligen Betrags", "cac:LegalMonetaryTotal/cbc:PayableAmount/@currencyID"),
-  "line-currency": field("Currency of the net amount of an invoice line", "Währung des Nettobetrags einer Rechnungsposition", `${LINE}/cbc:LineExtensionAmount/@currencyID`),
-  "price-currency": field("Currency of an item price", "Währung eines Artikelpreises", `${LINE}/cac:Price/cbc:PriceAmount/@currencyID`),
-  "allowance-currency": field("Currency of an allowance or charge", "Währung eines Nachlasses oder Zuschlags", "cac:AllowanceCharge/cbc:Amount/@currencyID"),
+  "currency": field("Currency of every amount", "Währung jedes Betrags", "//@currencyID"),
+  "vat-currency": field("Currency of the total VAT", "Währung des Gesamtbetrags der Umsatzsteuer", undefined, `${C_SUMS}/ram:TaxTotalAmount/@currencyID`),
 
   "BT-X-304": field("Number of the parent line", "Kennung der übergeordneten Position", undefined, `${C_LINE_DOC}/ram:ParentLineID`),
   "BT-X-617": field("Type of the gross price", "Art des Bruttopreises", undefined, `${C_LINE_AGREEMENT}/ram:GrossPriceProductTradePrice/ram:TypeCode`),
@@ -249,7 +246,7 @@ export const invoiceFields: Record<string, InvoiceField> = {
 const fieldsOfRule: Record<string, ReadonlyArray<string>> = {
   "BR-51": ["BT-87"],
   "BR-CL-01": ["BT-3"],
-  "BR-CL-03": ["vat-currency", "total-currency", "line-currency", "price-currency", "allowance-currency"],
+  "BR-CL-03": ["currency", "vat-currency"],
   "BR-CL-04": ["BT-5"],
   "BR-CL-05": ["BT-6"],
   "BR-CL-06": ["BT-8"],

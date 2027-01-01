@@ -54,7 +54,7 @@ for (const [id, example] of Object.entries(examples)) {
   // The page lists the place where the validator finds the mistake, an element in it, or one around it.
   const places = fieldIds(id, messages.get(id)!).flatMap((f) => invoiceFields[f]![mistake.includes("<rsm:CrossIndustryInvoice") ? "cii" : "ubl"] ?? []).map(steps)
   const locations = findings.flatMap((f) => (f.ruleId === id && f.location ? [steps(f.location)] : []))
-  const listed = locations.some((l) => !l || places.some((p) => `${p}/`.startsWith(`${l}/`) || `${l}/`.startsWith(`${p}/`)))
+  const listed = locations.some((l) => !l || places.some((p) => p.startsWith("//@") || `${p}/`.startsWith(`${l}/`) || `${l}/`.startsWith(`${p}/`)))
   assert.ok(!places.length || !locations.length || listed, `${id} is found at ${locations.join(", ")}, but its page lists ${places.join(", ")}`)
 }
 console.log(`${Object.keys(examples).length} rule examples: ok`)

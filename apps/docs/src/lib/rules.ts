@@ -115,9 +115,13 @@ export const placesIntro = (places: ReadonlyArray<RulePlace>, locale: Locale) =>
   const syntaxes = new Set(places.flatMap((p) => p.paths.map((x) => x.syntax)))
   return `${syntaxes.size > 1 ? t.formats : ""} ${places.some((p) => p.name?.includes("(B")) ? t.terms : ""}`.trim()
 }
-/** Whether a path has another name in a credit note: the lines are called CreditNoteLine there. */
-export const differsInCreditNote = (r: Rule, places: ReadonlyArray<RulePlace>) =>
-  r.implementations.some((i) => i.syntaxes.includes("ubl-creditnote")) && places.some((p) => p.paths.some(({ path }) => /cac:InvoiceLine|cbc:Invoice(TypeCode|dQuantity)/.test(path)))
+/** What is different in a UBL credit note, if that concerns one of the places. */
+export const creditNoteDifferences = (r: Rule, places: ReadonlyArray<RulePlace>, locale: Locale) => {
+  const has = (pattern: RegExp) => places.some((p) => p.paths.some(({ path }) => pattern.test(path)))
+  if (!r.implementations.some((i) => i.syntaxes.includes("ubl-creditnote"))) return ""
+  const t = rulesText[locale]
+  return `${has(/cac:InvoiceLine|cbc:Invoice(TypeCode|dQuantity)/) ? t.creditNote : ""} ${has(/^cbc:DueDate$/) ? t.creditNoteDueDate : ""}`.trim()
+}
 
 // ---- Related rules ----
 
@@ -206,6 +210,7 @@ export const rulesText = {
     terms: "Codes such as BT-1 are the numbers of the fields in the standard EN 16931.",
     wholeInvoice: "The rule is about several parts of the invoice, not about a single field.",
     creditNote: "In a UBL credit note, the lines are called CreditNoteLine, the quantity CreditedQuantity and the type code CreditNoteTypeCode.",
+    creditNoteDueDate: "The due date of a UBL credit note is in cac:PaymentMeans/cbc:PaymentDueDate.",
     severity: "How serious it is",
     severities: { error: "Error", warning: "Warning", information: "Note" },
     consequences: {
@@ -239,6 +244,7 @@ export const rulesText = {
     terms: "Kürzel wie BT-1 sind die Nummern der Felder in der Norm EN 16931.",
     wholeInvoice: "Die Regel betrifft mehrere Stellen der Rechnung, nicht ein einzelnes Feld.",
     creditNote: "In einer UBL-Gutschrift heißen die Positionen CreditNoteLine, die Menge CreditedQuantity und der Code für den Rechnungstyp CreditNoteTypeCode.",
+    creditNoteDueDate: "Das Fälligkeitsdatum einer UBL-Gutschrift steht in cac:PaymentMeans/cbc:PaymentDueDate.",
     severity: "Wie schwerwiegend es ist",
     severities: { error: "Fehler", warning: "Warnung", information: "Hinweis" },
     consequences: {
@@ -291,7 +297,7 @@ export const ruleMarkdown = (rule: Rule, locale: Locale) => {
     `## ${t.places}`,
     ...(placesIntro(places, locale) ? [placesIntro(places, locale)] : []),
     places.length ? places.map((p) => [...(p.name ? [`- ${p.name}`] : []), ...p.paths.map(({ syntax, path }) => `${p.name ? "  " : ""}- ${syntax}: \`${path}\``)].join("\n")).join("\n") : t.wholeInvoice,
-    ...(differsInCreditNote(rule, places) ? [t.creditNote] : []),
+    ...(creditNoteDifferences(rule, places, locale) ? [creditNoteDifferences(rule, places, locale)] : []),
     `## ${t.official}`,
     ...rule.messages.map((m) => `> ${m}`),
     ...(note ? [note] : []),

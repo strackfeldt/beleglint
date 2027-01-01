@@ -6,7 +6,7 @@ import { ServerCodeBlock } from "fumadocs-ui/components/codeblock.rsc"
 import { DocsBody, DocsPage, DocsTitle, MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page"
 import { alternates, localize, type Locale } from "@/lib/i18n"
 import {
-  businessRules, differsInCreditNote, exampleFor, findRuleId, getRule, helpFor, implementationTitle, isSyntaxRule, messageLocale, needsRuleSets, officialNote, relatedRules, ruleGroup,
+  businessRules, creditNoteDifferences, exampleFor, findRuleId, getRule, helpFor, implementationTitle, isSyntaxRule, messageLocale, needsRuleSets, officialNote, relatedRules, ruleGroup,
   placesIntro, rulePlaces, ruleSetLabels, ruleSeverities, ruleStandard, rulesText, ruleTitle,
 } from "@/lib/rules"
 
@@ -121,7 +121,7 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
             </dl>
           </div>
         ))}
-        {differsInCreditNote(rule, places) && <p>{t.creditNote}</p>}
+        {creditNoteDifferences(rule, places, locale) && <p>{creditNoteDifferences(rule, places, locale)}</p>}
         <h2 id="official">{t.official}</h2>
         {rule.messages.map((m) => (
           <blockquote key={m} lang={messageLocale(m)}>

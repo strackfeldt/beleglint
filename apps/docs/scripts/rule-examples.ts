@@ -566,7 +566,7 @@ export const examples: Record<string, Example> = {
   "BR-FXEXT-02": inCii(remove(`${item}/${document}/ram:IncludedNote/ram:Content`)),
   "BR-FXEXT-03": inCii(attribute(`${agreement}/ram:BuyerTradeParty/ram:SpecifiedTaxRegistration/ram:ID`, "schemeID", "FC")),
   "BR-FXEXT-06": inCii(remove(`${item}[4]/${document}/ram:LineStatusReasonCode`)),
-  "BR-FXEXT-08": comparing(inCii(text(`${item}[2]/${itemTotal}`, "90.00")), `${item}[2]/${document}/ram:LineID`, `${item}[3]/${document}/ram:ParentLineID`, `${item}[3]/${itemTotal}`),
+  "BR-FXEXT-08": comparing(inCii(text(`${item}[2]/${itemTotal}`, "90.00")), `${item}[2]/${document}/ram:LineID`, `${item}[2]/${document}/ram:LineStatusReasonCode`, `${item}[3]/${document}/ram:LineStatusReasonCode`, `${item}[3]/${document}/ram:ParentLineID`, `${item}[3]/${itemTotal}`),
   "BR-FXEXT-11": inCii(text(`${item}[4]/${document}/ram:ParentLineID`, "3")),
   "BR-FXEXT-12": inCii(remove(`${item}[3]/${itemTotal}`)),
   "BR-FXEXT-13": inCii(insertAfter(`${item}/${prices}/ram:GrossPriceProductTradePrice`, "<ram:GrossPriceProductTradePrice>\n  <ram:ChargeAmount>160.00</ram:ChargeAmount>\n</ram:GrossPriceProductTradePrice>")),
@@ -588,7 +588,7 @@ export const examples: Record<string, Example> = {
   "BR-FXEXT-CO-13": inCii(text(`${sums}/ram:TaxBasisTotalAmount`, "1100.00")),
   "BR-FXEXT-CO-15": inCii(text(`${sums}/ram:GrandTotalAmount`, "1250.00")),
   "BR-FXEXT-CO-16": inCii(text(`${sums}/ram:DuePayableAmount`, "1261.30")),
-  "BR-FXEXT-CO-32": comparing(inCii(text(`${item}/${itemTotal}`, "1080.00")), `${item}/${prices}/ram:NetPriceProductTradePrice`, `${item}/ram:SpecifiedLineTradeDelivery/ram:BilledQuantity`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[1]/ram:ChargeIndicator`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[1]/ram:ActualAmount`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[2]/ram:ChargeIndicator`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[2]/ram:ActualAmount`),
+  "BR-FXEXT-CO-32": comparing(inCii(text(`${item}/${itemTotal}`, "1080.00")), `${item}/${document}/ram:LineStatusReasonCode`, `${item}/${prices}/ram:NetPriceProductTradePrice`, `${item}/ram:SpecifiedLineTradeDelivery/ram:BilledQuantity`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[1]/ram:ChargeIndicator`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[1]/ram:ActualAmount`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[2]/ram:ChargeIndicator`, `${item}/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge[2]/ram:ActualAmount`),
   "BR-CO-25": inCii(remove(`${settlement}/ram:SpecifiedTradePaymentTerms`)),
   // In UBL the two fields are far apart; here one excerpt shows both.
   "BR-CO-03": inInvoice(apply(xrechnung(XRECHNUNG), [insertAfter(`${settlement}/ram:ApplicableTradeTax/ram:CategoryCode`, '<ram:TaxPointDate>\n  <udt:DateString format="102">20261201</udt:DateString>\n</ram:TaxPointDate>')]), insertAfter(`${settlement}/ram:ApplicableTradeTax/ram:TaxPointDate`, "<ram:DueDateTypeCode>29</ram:DueDateTypeCode>")),

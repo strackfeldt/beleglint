@@ -50,21 +50,26 @@ const root = dirname(fileURLToPath(import.meta.resolve("@beleglint/rules/manifes
 /** The codes that a test allows: a list in the test itself, or one in a file of ZUGFeRD. */
 const allowed = (test: string) => {
   const [, file, id] = /document\('([^']+)'\)\/codedb\/cl\[@id=(\d+)\]/.exec(test) ?? []
-  if (!file) return [...test.matchAll(/contains\('( [^']+ )'/g)].flatMap((m) => m[1]!.trim().split(" "))
+  if (!file) return [...test.matchAll(/contains\(\s*'( [^']+ )'/g)].flatMap((m) => m[1]!.trim().split(" "))
   const [path] = globSync(`data/zugferd/*/*/${file}`, { cwd: root }).sort().slice(-1)
   const list = new RegExp(`<cl id="${id}">([^]*?)</cl>`).exec(readFileSync(join(root, path!), "utf8"))![1]!
   return [...list.matchAll(/value="([^"]*)"/g)].map((m) => m[1]!)
 }
+/** The codes that a text names, without numbers of standards and fields and without other abbreviations. */
+const abbreviations = new Set("BIC BT CII CPV CSV EAS EN EU GLN GTIN IBAN ICD ID ISO PDF PNG JPEG SEPA UBL UN UNTDID VAT VATEX XML WL".split(" "))
+const named = (text: string) =>
+  (text.replace(/\b(UNTDID|ISO(\/IEC)?|EN|UN\/ECE[ -](Recommendations|Empfehlungen)|Empfehlungen) [\d-]+( (and|und) \d+)?|\bB[TG]-[\w-]+|D-U-N-S|ZUGFeRD [A-Z]+/g, "").match(/(?<![\w.:-])(\d{2,4}|[A-Z][A-Z\d]{1,3}|VATEX-[A-Z\d-]+)(?![\w-])/g) ?? []).filter((c) => !abbreviations.has(c))
 let suggested = 0
 for (const r of rules.filter((r) => r.codes || /^BR-CL-/.test(r.id))) {
   const lists = r.implementations.map((i) => allowed(i.test)).filter((l) => l.length)
+  if (!lists.length) continue
   const help = isSyntax(r.id) ? syntaxHelp(r) : ruleHelp[r.id]!
-  for (const text of [help.why.en, help.fix.en])
-    for (const m of text.matchAll(/for example ([\w-]+)(?: for an? [\w ]+?)?(?: or ([\w-]+))?/g))
-      for (const code of [m[1], m[2]].filter((c) => c && /^(\d{2,4}|[A-Z][A-Z\d-]*|[a-z]{3})$/.test(c))) {
-        for (const list of lists) assert.ok(list.includes(code!), `${r.id} suggests ${code}, which is not in its list`)
-        if (lists.length) suggested++
-      }
+  const codes = { en: named(`${help.why.en} ${help.fix.en}`), de: named(`${help.why.de} ${help.fix.de}`) }
+  assert.deepEqual([...new Set(codes.de)].sort(), [...new Set(codes.en)].sort(), `${r.id} suggests other codes in German`)
+  // BR-CL-06 has other codes in CII than in UBL, and its text names both. BR-CL-14 says that EL is wrong for Greece.
+  for (const code of codes.en.filter((c) => r.id !== "BR-CL-14" || c !== "EL")) assert.ok(r.id === "BR-CL-06" ? lists.some((l) => l.includes(code)) : lists.every((l) => l.includes(code)), `${r.id} suggests ${code}, which is not in its list`)
+  if (/other than VAT/.test(help.why.en + help.fix.en)) assert.ok(lists.every((l) => !l.includes("VAT")), `${r.id} allows VAT`)
+  suggested += codes.en.length
 }
 assert.ok(suggested > 200, `only ${suggested} suggested codes found`)
 console.log(`${suggested} suggested codes: ok`)
@@ -110,7 +115,7 @@ assert.ok(inUbl("Invoice", "cac:InvoiceLine/cac:Item/cbc:Name") && !inUbl("Invoi
 const lost: string[] = []
 for (const [id, { ubl, cii }] of Object.entries(invoiceFields)) {
   for (const [path, found, start] of [[ubl, inUbl, "Invoice"], [cii, inCii, "CrossIndustryInvoice"]] as const) {
-    if (!path) continue
+    if (!path || path.startsWith("//@")) continue
     if (!found(start, path)) lost.push(`${id}: ${path}`)
     // `[cbc:ChargeIndicator="false"]` names an element, too.
     for (const m of path.matchAll(/\[([^\]="!]+)!?="[^"]*"\]/g)) if (!m[1]!.startsWith("@") && !found(start, `${path.slice(0, m.index)}/${m[1]}`)) lost.push(`${id}: ${path.slice(0, m.index)}/${m[1]}`)
@@ -122,6 +127,6 @@ const used = new Set(business.flatMap((r) => fieldIds(r.id, r.messages)).flatMap
 assert.deepEqual(Object.keys(invoiceFields).filter((id) => !used.has(id)), [], "fields that no rule is about")
 // These rules are about a wrong value of the indicator, so a place must not depend on a right one.
 for (const r of business.filter((r) => /-R043/.test(r.id))) for (const id of fieldIds(r.id, r.messages)) assert.doesNotMatch(JSON.stringify(invoiceFields[id]), /=/, `${r.id}: ${id}`)
-const named = business.filter((r) => !fieldIds(r.id, r.messages).length).map((r) => r.id)
-assert.deepEqual(named, ["PEPPOL-EN16931-R008"], "business rules without a field")
+const without = business.filter((r) => !fieldIds(r.id, r.messages).length).map((r) => r.id)
+assert.deepEqual(without, ["PEPPOL-EN16931-R008"], "business rules without a field")
 console.log(`${Object.keys(invoiceFields).length} fields: ok`)
