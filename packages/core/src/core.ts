@@ -11,7 +11,7 @@ import { MAX_PROBLEMS, shorten } from "./limited.ts"
 import { SchematronCompileError } from "./schematron/errors.ts"
 import { missingOfficial, ownSteps, withOfficialSteps } from "./official-steps.ts"
 import { isShippedStep } from "./shipped.ts"
-import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet, whyNone, type UnclearMatch } from "./select.ts"
+import { inspect, pickVersion, preferOwn, ruleSetKey, selectRuleSet, whyNone, whyNotFor, type UnclearMatch } from "./select.ts"
 import type { CustomRuleSet, Input, Manifest, Report, RuleSet, ValidateOptions } from "./types.ts"
 import { type Advice, type Explained, within } from "./advice.ts"
 import { noteFor } from "./unsupported.ts"
@@ -202,9 +202,20 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
     const all = await candidates()
 
     let unclear: ReadonlyArray<UnclearMatch> = []
+    /** Thrown for a document that the rule set chosen by hand is not for. */
+    let mismatch: Failure | undefined
     let chosen: { ruleSet: RuleSet; reason: string; inForce: boolean; selection: "auto" | "manual" }
     if (opts.ruleSet) {
       chosen = { ...resolveRequested(opts.ruleSet, all, date, dateSource), selection: "manual" }
+      const { ruleSet } = chosen
+      const why = await withMissing(() => whyNotFor(ruleSet, doc, info.syntax))
+      if (why)
+        mismatch = new Failure("NoMatchingRuleSet", why, {
+          ...(info.specificationId ? { specificationId: info.specificationId } : {}),
+          ...(info.profile ? { profile: info.profile } : {}),
+        })
+      // An XML Schema says itself what is wrong with another document. Rules without one would find nothing.
+      if (mismatch && !ruleSet.steps.some((s) => s.kind === "xsd")) throw mismatch
     } else {
       const sel = await withMissing(() => selectRuleSet(all, doc, date, dateSource, isOwn))
       unclear = sel.unclear ?? []
@@ -229,6 +240,9 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
       throw new Failure("InputError", `the XML cannot be checked: ${e.message}`)
     })
     const { counts, omittedFindings } = run
+    const failedSchema = run.steps.some((s) => s.kind === "xsd" && s.status === "failed")
+    // Those of UBL and CII accept many of their elements as a document. With only a schema of the user's own, that is meant.
+    if (mismatch && !failedSchema && chosen.ruleSet.steps.some((s) => s.kind === "schematron")) throw mismatch
     const allProblems = [...unclear.map((u) => ({ step: "selection", ruleId: undefined, expr: u.expr, error: `it is not known whether ${u.ruleSet} is for this document: ${u.error}` })), ...run.problems]
     const problems = allProblems.slice(0, MAX_PROBLEMS)
     const omittedProblems = run.omittedProblems + allProblems.length - problems.length
@@ -244,6 +258,7 @@ export const createCore = ({ rules, customRuleSets: custom = [], cacheCapacity =
         selection: chosen.selection,
         reason: chosen.reason,
         ...(chosen.inForce ? {} : { notInForce: { date, validFrom, ...(validUntil === undefined ? {} : { validUntil }) } }),
+        ...(run.noRuleApplied ? { noRuleApplied: true } : {}),
       },
       document,
       findings: run.findings,

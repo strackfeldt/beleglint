@@ -1,7 +1,7 @@
 // Which custom rule sets are an error because they, or some of their rules, would check nothing, and which are fine.
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { createValidator, customRuleSet, RuleSetCompileError } from "../src/index.ts"
+import { createValidator, customRuleSet, NoMatchingRuleSet, rulesFromMemory, RuleSetCompileError } from "../src/index.ts"
 import type { CustomRuleSet } from "../src/types.ts"
 
 const ubl = readFileSync(new URL("./fixtures/en16931.ubl.xml", import.meta.url), "utf8")
@@ -65,5 +65,97 @@ describe("custom rule sets", () => {
     ["an assert outside a rule", { "a.sch": sch(pattern(rule() + assert("Q"))) }],
   ])("are an error with %s", async (_, files) => {
     await expect(run(own(files))).rejects.toThrow(RuleSetCompileError)
+  })
+})
+
+describe("a document that custom rules are not for", () => {
+  const cii = readFileSync(new URL("./fixtures/xrechnung.cii.xml", import.meta.url), "utf8")
+  const root = "/*[local-name() = 'Order']"
+  const validate = (document: string, def: Partial<Parameters<typeof customRuleSet>[0]> = {}, ruleSet: string | undefined = "own") =>
+    createValidator({ customRuleSets: [customRuleSet({ id: "own", syntax: "ubl-invoice", schematron: { "a.sch": sch(pattern(rule(assert("OWN", "true()")))) }, ...def })] }).validate(document, ruleSet ? { ruleSet } : {})
+
+  it.each<readonly [string, string, string]>([
+    ["is no invoice", "<foo/>", "own@custom is for UBL invoices (ubl-invoice), but the root element of this document is not a UBL Invoice/CreditNote or a CII CrossIndustryInvoice"],
+    ["has another syntax", cii, "own@custom is for UBL invoices (ubl-invoice), but this is a CII invoice (cii)"],
+    ["has the right name in no namespace", "<Invoice/>", "the root element of this document is not"],
+  ])("is an error if it %s", async (_, document, message) => {
+    const error = await validate(document).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(NoMatchingRuleSet)
+    expect((error as Error).message).toContain(message)
+  })
+
+  it("is an error that names the specification of the document", async () => {
+    await expect(validate(cii)).rejects.toMatchObject({ specificationId: expect.stringContaining("xrechnung") })
+  })
+
+  it("is checked if the match of the rule set names it, chosen by hand or not", async () => {
+    const match = { xpath: root }
+    for (const ruleSet of ["own", ""]) expect(await validate("<Order/>", { match }, ruleSet)).toMatchObject({ valid: true, ruleSet: { id: "own" } })
+    await expect(validate("<foo/>", { match })).rejects.toThrow(NoMatchingRuleSet)
+    const unclear = validate("<Order/>", { match: { xpath: "/ord:Order" } }) // the prefix is not declared
+    await expect(unclear).rejects.toThrow(NoMatchingRuleSet)
+    await expect(unclear).rejects.toThrow("Its match /ord:Order cannot be evaluated: ")
+  })
+
+  it("is an error if the rules come with the manifest", async () => {
+    const { ruleSet, files } = own({ "a.sch": sch(pattern()) })
+    const manifest = { syncedAt: "", sources: [], ruleSets: [ruleSet], files: [] }
+    await expect(createValidator({ rules: rulesFromMemory(manifest, files as Record<string, string>) }).validate("<foo/>", { ruleSet: "own" })).rejects.toThrow(NoMatchingRuleSet)
+  })
+
+  it("is an error if an official schema has its element, but no invoice", async () => {
+    const id = '<cbc:ID xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">123</cbc:ID>'
+    const official = (await createValidator().ruleSets()).find((r) => r.id === "en16931-ubl-invoice")!
+    const copy = createValidator({ customRuleSets: [{ ruleSet: { ...official, id: "own" }, files: {} }] })
+    for (const ruleSet of ["own", "en16931-ubl-invoice"]) {
+      await expect(copy.validate(id, { ruleSet })).rejects.toThrow(NoMatchingRuleSet)
+      // The errors of the schema say more.
+      expect(await copy.validate(cii, { ruleSet })).toMatchObject({ valid: false, complete: false })
+    }
+  })
+
+  it("is an error or not whatever severity the rules have", async () => {
+    const id = '<cbc:ID xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">123</cbc:ID>'
+    const official = (await createValidator().ruleSets()).find((r) => r.id === "en16931-ubl-invoice")!
+    const { ruleSet, files } = own({ "a.sch": sch(pattern()) })
+    const steps = [official.steps.find((s) => s.kind === "xsd")!, ...ruleSet.steps]
+    for (const severity of ["error", "warning"] as const) {
+      const v = createValidator({ customRuleSets: [{ ruleSet: { ...ruleSet, steps, severityOverrides: { OWN: severity, XSD: severity } }, files }] })
+      await expect(v.validate(id, { ruleSet: "own" })).rejects.toThrow(NoMatchingRuleSet)
+      expect(await v.validate("<foo/>", { ruleSet: "own" })).toMatchObject({ valid: false, findings: [{ ruleId: "XSD", severity }] })
+    }
+  })
+
+  it("is for an XML Schema to reject, if there is one", async () => {
+    const report = await createValidator({ customRuleSets: [xsd()] }).validate("<foo/>", { ruleSet: "own" })
+    expect(report).toMatchObject({ valid: false, counts: { error: 1 } })
+    expect(report.ruleSet).not.toHaveProperty("noRuleApplied")
+  })
+})
+
+describe("noRuleApplied", () => {
+  const report = (files: Record<string, string>) => createValidator({ customRuleSets: [own(files)] }).validate(ubl, { ruleSet: "own" })
+  const on = (context: string, test = "true()") => pattern(`<rule context="${context}">${assert("OWN", test)}</rule>`)
+
+  it.each<readonly [string, Record<string, string>]>([
+    ["what they are for is missing", { "a.sch": sch(NS + on("cbc:Missing")) }],
+    ["the namespace is wrong", { "a.sch": sch(`<ns prefix="cbc" uri="urn:wrong"/>${on("cbc:ID")}`) }],
+    ["only a rule without asserts fits", { "a.sch": sch(pattern(rule("")) + on("missing")) }],
+    ["the same goes for every file", { "a.sch": sch(on("missing")), "b.sch": sch(on("missing")) }],
+  ])("says that no rule was for the document if %s", async (_, files) => {
+    expect(await report(files)).toMatchObject({ valid: true, complete: true, ruleSet: { noRuleApplied: true } })
+  })
+
+  it.each<readonly [string, Record<string, string>]>([
+    ["a rule holds", { "a.sch": sch(on("/*")) }],
+    ["a rule fails", { "a.sch": sch(on("/*", "false()")) }],
+    ["one of several files has a rule for it", { "a.sch": sch(on("missing")), "b.sch": sch(on("/*")) }],
+    ["it is not known what a rule is for", { "a.sch": sch(on("/*[('a', 'b')]")) }],
+  ])("is missing if %s", async (_, files) => {
+    expect((await report(files)).ruleSet).not.toHaveProperty("noRuleApplied")
+  })
+
+  it("is missing for the official rules, also if they did not run", async () => {
+    for (const document of [ubl, ubl.replace(/<cbc:ID>[^<]*<\/cbc:ID>/, "")]) expect((await createValidator().validate(document)).ruleSet).not.toHaveProperty("noRuleApplied")
   })
 })

@@ -142,6 +142,8 @@ export interface RunResult {
   readonly steps: StepReport[]
   readonly problems: EngineProblem[]
   readonly omittedProblems: number
+  /** Every Schematron step ran, and none had a rule for anything in the document. False without such steps. */
+  readonly noRuleApplied: boolean
 }
 
 export interface RunOptions {
@@ -183,6 +185,7 @@ export const runRuleSet = (compiled: CompiledRuleSet, bytes: Uint8Array, doc: Do
   const problems: EngineProblem[] = []
   let omittedProblems = 0
   let xsdFailed = false
+  let applied = !compiled.steps.some((s) => s.kind === "schematron")
 
   for (const c of compiled.steps) {
     const t0 = performance.now()
@@ -201,9 +204,11 @@ export const runRuleSet = (compiled: CompiledRuleSet, bytes: Uint8Array, doc: Do
     }
     if (xsdFailed && !options.schematronAfterXsdErrors) {
       steps.push({ name: c.step.name, kind: "schematron", file: c.step.file, status: "skipped", reason: "XML Schema validation failed", durationMs: 0 })
+      applied = true // not known, and the step says why
       continue
     }
     const r = runSchematron(c.schema, doc, options.hooks, (id, flag) => severityOf(ruleSet, id, flag))
+    applied ||= r.applied || r.problems.length > 0 // what a rule is for may be the problem
     for (const f of r.findings) {
       const severity = severityOf(ruleSet, f.id, f.flag)
       kept.add(severity, () => ({ ruleId: f.id, severity, declared: f.flag, message: f.message, location: f.location, step: c.step.name }))
@@ -216,5 +221,5 @@ export const runRuleSet = (compiled: CompiledRuleSet, bytes: Uint8Array, doc: Do
     steps.push({ name: c.step.name, kind: "schematron", file: c.step.file, status: r.counts.error ? "failed" : "passed", durationMs: performance.now() - t0 })
   }
   const findings = kept.items()
-  return { findings, counts, omittedFindings: counts.error + counts.warning + counts.information - findings.length, steps, problems, omittedProblems }
+  return { findings, counts, omittedFindings: counts.error + counts.warning + counts.information - findings.length, steps, problems, omittedProblems, noRuleApplied: !applied }
 }

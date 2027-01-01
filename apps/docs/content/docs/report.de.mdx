@@ -45,7 +45,7 @@ Ungewöhnlich lange Werte, Namen und Pfade sind in `message` und `location` gek�
 | Feld | Inhalt |
 | --- | --- |
 | `counts` | Anzahl aller Befunde je Schweregrad |
-| `ruleSet` | ID, Version und Titel der verwendeten Regeln und in `reason`, warum sie [gewählt](/de/docs/rule-sets) wurden. `notInForce`, wenn es [für das Datum keine gab](/de/docs/rule-sets#keine-regeln-für-das-datum) |
+| `ruleSet` | ID, Version und Titel der verwendeten Regeln und in `reason`, warum sie [gewählt](/de/docs/rule-sets) wurden. `notInForce`, wenn es [für das Datum keine gab](/de/docs/rule-sets#keine-regeln-für-das-datum), `noRuleApplied`, wenn [keine für diese Rechnung war](/de/docs/custom-rules#für-welche-rechnungen-die-regeln-gelten) |
 | `document` | Syntax, Spezifikationskennung, Rechnungsdatum, ZUGFeRD-Profil, Name des XML in einem PDF |
 | `steps` | Jeder Schritt mit `passed`, `failed` oder `skipped` und dem Grund |
 | `problems` | Regeln, die sich nicht auswerten ließen. Bitte [melde sie](https://github.com/strackfeldt/beleglint/issues). Nach 10.000 steht in `omittedProblems`, wie viele es noch sind. |
