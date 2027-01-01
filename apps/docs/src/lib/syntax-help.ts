@@ -529,6 +529,7 @@ const specialPaths: Record<string, ReadonlyArray<string>> = {
 /** What a required attribute looks like. The first match wins. */
 const attributeValues: ReadonlyArray<readonly [pattern: RegExp, en: string, de: string]> = [
   [/DateTimeString\/@format$/, 'format="102" for a date such as 20261231', 'format="102" bei einem Datum wie 20261231'],
+  [/(?<!\/(Item)?Seller|\/Manufacturer)TradeParty\/SpecifiedTaxRegistration\/ID\/@schemeID$/, 'schemeID="VA". Only a VAT ID is allowed here', 'schemeID="VA". Hier ist nur eine USt-IdNr. erlaubt'],
   [/TaxRegistration[^/]*\/ID\/@schemeID$/, 'schemeID="VA" for a VAT ID or schemeID="FC" for a tax number', 'schemeID="VA" bei einer USt-IdNr. oder schemeID="FC" bei einer Steuernummer'],
   [/URIID\/@schemeID$/, 'schemeID="EM" for an email address', 'schemeID="EM" bei einer E-Mail-Adresse'],
   [/Product\/GlobalID\/@schemeID$/, 'schemeID="0160" for a GTIN', 'schemeID="0160" bei einer GTIN'],
@@ -642,16 +643,18 @@ export const syntaxHelp = (r: Rule): SyntaxHelp => {
     {
       const path = paths[0]!.replace(/\[[^\]]*\]/g, "").replace(/\b\w+:/g, "")
       const value = isAttribute ? attributeValues.find(([pattern]) => pattern.test(path)) : undefined
-      // The element that could be left out: what has the attribute, or the parent of the element.
-      const optional = !(isAttribute ? steps.slice(-3) : steps.slice(-2)).slice(0, isAttribute ? 2 : 1).some((step) => mandatory.test(step.replace(/\[.*\]/, "")))
-      const owner = isAttribute ? { en: "this element", de: "dieses Element" } : { en: inParent.en.replace(" in ", ""), de: inParent.de.replace(" in ", "") }
+      // The element that could be left out: what has the attribute, or the parent of the element. Some values cannot be left out alone, only with the element around them.
+      const wrapper = isAttribute && /\/(SpecifiedTaxRegistration\/ID|URIID|DateTimeString|DateString)\/@\w+$/.test(path) ? path.split("/").at(-3)! : undefined
+      const needed = /\/(SellerTaxRepresentativeTradeParty\/SpecifiedTaxRegistration\/ID|OccurrenceDateTime\/DateTimeString|CompleteDateTime\/DateTimeString)\/@\w+$/.test(path)
+      const optional = !needed && !(isAttribute ? steps.slice(-3) : steps.slice(-2)).slice(0, isAttribute ? 2 : 1).some((step) => mandatory.test(step.replace(/\[.*\]/, "")))
+      const owner = wrapper ? { en: wrapper, de: wrapper } : isAttribute ? { en: "this element", de: "dieses Element" } : { en: inParent.en.replace(" in ", ""), de: inParent.de.replace(" in ", "") }
       return make(
         `${name.en} missing${inParent.en}`,
         `${what.en} is required${inParent.en}.${isAttribute && name.en !== "filename" ? " It says how to read the value." : ""}`,
-        `Add the ${thing.en} ${name.en}${value ? `, for example ${value[1]}` : ""}.${optional && owner.en ? ` If you do not need ${owner.en} at all, remove it completely.` : ""}`,
+        `Add the ${thing.en} ${name.en}${value ? `${/Only/.test(value[1]) ? ":" : ", for example"} ${value[1]}` : ""}.${optional && owner.en ? ` If you do not need ${owner.en} at all, remove it completely.` : ""}`,
         `${name.de} fehlt${inParent.de}`,
         `${what.de} ist${inParent.de} Pflicht.${isAttribute && name.en !== "filename" ? " Es sagt, wie der Wert zu lesen ist." : ""}`,
-        `Ergänze das ${thing.de} ${name.de}${value ? `, zum Beispiel ${value[2]}` : ""}.${optional && owner.de ? ` Brauchst du ${owner.de} gar nicht, entferne es ganz.` : ""}`,
+        `Ergänze das ${thing.de} ${name.de}${value ? `${/Only/.test(value[1]) ? ":" : ", zum Beispiel"} ${value[2]}` : ""}.${optional && owner.de ? ` Brauchst du ${owner.de} gar nicht, entferne es ganz.` : ""}`,
       )
     }
     case "code": {

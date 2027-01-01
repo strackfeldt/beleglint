@@ -237,10 +237,9 @@ export const invoiceFields: Record<string, InvoiceField> = {
   "reference-type": field("Type of a document reference on an invoice line", "Art eines Dokumentverweises bei einer Rechnungsposition", `${LINE}/cac:DocumentReference/cbc:DocumentTypeCode`, `${C_LINE_SETTLEMENT}/ram:AdditionalReferencedDocument/ram:TypeCode`),
   "gross-quantity": field("Base quantity of the gross price", "Basismenge zum Bruttopreis", undefined, `${C_LINE_AGREEMENT}/ram:GrossPriceProductTradePrice/ram:BasisQuantity`),
   "net-quantity": field("Base quantity of the net price", "Basismenge zum Nettopreis", undefined, `${C_LINE_AGREEMENT}/ram:NetPriceProductTradePrice/ram:BasisQuantity`),
-  "buyer-tax-id": field("Tax ID of the buyer", "Steuerliche Kennung des Käufers", undefined, `${C_BUYER}/ram:SpecifiedTaxRegistration/ram:ID/@schemeID`),
-  "representative-tax-id": field("Tax ID of the tax representative", "Steuerliche Kennung des Steuervertreters", undefined, `${C_TAX_REP}/ram:SpecifiedTaxRegistration/ram:ID/@schemeID`),
+  "tax-id": field("Tax IDs of all parties other than sellers and manufacturers", "Steuerliche Kennungen aller Beteiligten außer Verkäufer und Hersteller", undefined, "//ram:SpecifiedTaxRegistration/ram:ID/@schemeID"),
 
-  "currency": field("Currency of every amount", "Währung jedes Betrags", "//@currencyID"),
+  "currency": field("Currency of the amounts", "Währung der Beträge", "//@currencyID"),
   "vat-currency": field("Currency of the total VAT", "Währung des Gesamtbetrags der Umsatzsteuer", undefined, `${C_SUMS}/ram:TaxTotalAmount/@currencyID`),
 
   "BT-X-304": field("Number of the parent line", "Kennung der übergeordneten Position", undefined, `${C_LINE_DOC}/ram:ParentLineID`),
@@ -281,7 +280,7 @@ const fieldsOfRule: Record<string, ReadonlyArray<string>> = {
   "BR-DEX-07": ["BT-34", "BT-49"],
   "BR-DEX-08": ["BT-71"],
   "BR-DEX-15": ["BT-X-304"],
-  "BR-FXEXT-03": ["buyer-tax-id", "representative-tax-id"],
+  "BR-FXEXT-03": ["tax-id"],
   "BR-FXEXT-27": ["BT-X-11"],
   "BR-FXEXT-CII-DT-097a": ["BT-72"],
   "BR-TMP-3": ["gross-quantity", "net-quantity"],

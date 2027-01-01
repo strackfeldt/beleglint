@@ -61,10 +61,11 @@ const parse = (lines: ReadonlyArray<string>) => {
 const select = (root: Node, path: string) => {
   const values = (node: Node, inner: string) =>
     inner.startsWith("@") ? [...node.attributes.matchAll(new RegExp(` ${inner.slice(1)}="([^"]*)"`, "g"))].map((m) => m[1]) : inner.split("/").reduce((nodes, name) => nodes.flatMap((n) => n.children.filter((c) => c.name === name)), [node]).map((n) => n.text)
+  const everything = (node: Node): Node[] => [node, ...node.children.flatMap(everything)]
   return (path.match(/(?:[^/[]|\[[^\]]*\])+/g) ?? []).filter((step) => !step.startsWith("@")).reduce((nodes, step) => {
     const conditions = [...step.matchAll(/\[([^\]="!]+)(!?)="([^"]*)"\]/g)]
     return nodes.flatMap((n) => n.children.filter((c) => c.name === step.replace(/\[.*$/, "") && conditions.every(([, inner, not, value]) => values(c, inner!).includes(value!) === !not)))
-  }, [root])
+  }, path.startsWith("//") ? everything(root) : [root])
 }
 const within = (node: Node | undefined, other: Node): boolean => node !== undefined && (node === other || within(node.parent, other))
 const at = (node: Node, from: number, to: number): Node[] => [...(node.line >= from && node.line < to ? [node] : []), ...node.children.flatMap((c) => at(c, from, to))]
@@ -97,7 +98,7 @@ for (const [id, example] of Object.entries(examples)) {
   // The page lists the place where the validator finds the mistake, an element in it, or one around it.
   const places = paths.map(steps)
   const locations = findings.flatMap((f) => (f.ruleId === id && f.location ? [steps(f.location)] : []))
-  const listed = locations.some((l) => !l || places.some((p) => p.startsWith("//@") || `${p}/`.startsWith(`${l}/`) || `${l}/`.startsWith(`${p}/`)))
+  const listed = locations.some((l) => !l || places.some((p) => p.startsWith("//") || `${p}/`.startsWith(`${l}/`) || `${l}/`.startsWith(`${p}/`)))
   assert.ok(!places.length || !locations.length || listed, `${id} is found at ${locations.join(", ")}, but its page lists ${places.join(", ")}`)
 }
 console.log(`${Object.keys(examples).length} rule examples: ok`)

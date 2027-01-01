@@ -59,6 +59,12 @@ const allowed = (test: string) => {
 const abbreviations = new Set("BIC BT CII CPV CSV EAS EN EU GLN GTIN IBAN ICD ID ISO PDF PNG JPEG SEPA UBL UN UNTDID VAT VATEX XML WL".split(" "))
 const named = (text: string) =>
   (text.replace(/\b(UNTDID|ISO(\/IEC)?|EN|UN\/ECE[ -](Recommendations|Empfehlungen)|Empfehlungen) [\d-]+( (and|und) \d+)?|\bB[TG]-[\w-]+|D-U-N-S|ZUGFeRD [A-Z]+/g, "").match(/(?<![\w.:-])(\d{2,4}|[A-Z][A-Z\d]{1,3}|VATEX-[A-Z\d-]+)(?![\w-])/g) ?? []).filter((c) => !abbreviations.has(c))
+// Only sellers and manufacturers may have a tax number (FC), says BR-FXEXT-03.
+for (const r of rules.filter((r) => isSyntax(r.id) && r.implementations.some((i) => /SpecifiedTaxRegistration\/ram:ID$/.test(i.context) && i.test.trim() === "@schemeID"))) {
+  const { en, de } = syntaxHelp(r).fix
+  const both = /\/ram:((Item)?Seller|Manufacturer)TradeParty\//.test(r.implementations[0]!.context.replace(/ram:SpecifiedTaxRegistration.*/, ""))
+  for (const text of [en, de]) assert.equal(text.includes('"FC"'), both, `${r.id}: ${text}`)
+}
 let suggested = 0
 for (const r of rules.filter((r) => r.codes || /^BR-CL-/.test(r.id))) {
   const lists = r.implementations.map((i) => allowed(i.test)).filter((l) => l.length)
@@ -115,7 +121,7 @@ assert.ok(inUbl("Invoice", "cac:InvoiceLine/cac:Item/cbc:Name") && !inUbl("Invoi
 const lost: string[] = []
 for (const [id, { ubl, cii }] of Object.entries(invoiceFields)) {
   for (const [path, found, start] of [[ubl, inUbl, "Invoice"], [cii, inCii, "CrossIndustryInvoice"]] as const) {
-    if (!path || path.startsWith("//@")) continue
+    if (!path || path.startsWith("//")) continue
     if (!found(start, path)) lost.push(`${id}: ${path}`)
     // `[cbc:ChargeIndicator="false"]` names an element, too.
     for (const m of path.matchAll(/\[([^\]="!]+)!?="[^"]*"\]/g)) if (!m[1]!.startsWith("@") && !found(start, `${path.slice(0, m.index)}/${m[1]}`)) lost.push(`${id}: ${path.slice(0, m.index)}/${m[1]}`)
