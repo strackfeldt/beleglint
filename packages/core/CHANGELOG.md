@@ -1,5 +1,27 @@
 # beleglint
 
+## 0.10.0
+
+### Minor Changes
+
+- 344af06: **`beleglint/effect` no longer exports parts of the engine.** Checking, creating and reading invoices stay as they are, and so do `RuleFiles`, `calculateTotals`, `formatPath` and the errors. The types of the main entry, such as `Report` and `RuleSet`, are now exported here, too.
+  
+  `extractInvoiceFromPdf` and `listAttachments`, which get the files out of a PDF, are now in `beleglint/read`, with the type `Attachment`. They work as before and do not need `effect`: only change the import.
+  
+  Gone are `compileSchematron`, `runSchematron`, `compileRuleSet`, `runRuleSet`, `filesOf`, `inspect`, `selectRuleSet`, `pickVersion`, `ruleSetKey`, `parseInput`, `parseInputAsync`, `decodeXml`, `isPdf`, `PROFILES`, `SchematronCompileError` and `Model`, with their types. They could change with every version. For your own Schematron rules, use `customRuleSet`; for the type `Model.Report`, use `Report`. [The guide](https://beleglint.com/docs/effect#what-is-not-exported) says what replaces each of them.
+- 5ad951e: **Mistakes in your code no longer look like bad invoices, and are no longer ignored.** They are a `TypeError` that says what to change, in every function that takes an invoice, a PDF or options. In the Effect API, they are defects.
+  
+  - **Input:** `validate(undefined)`, or with a `Blob`, a Promise you forgot to await or anything else than text or bytes, was an `InputError` that blamed the invoice. The same goes for `readInvoice`, and in `beleglint/pdf` for the `PdfInputError`.
+  - **Options:** `validate(xml, { rulset: "…" })` and `{ ruleSet: "" }` chose the rules automatically without a word, and `createInvoice(invoice, { syntax: "ubl", profil: "peppol" })` wrote an XRechnung. Unknown and wrong options are now refused, also by `createValidator`, `readInvoice`, `calculateTotals`, `rulesFromUrl`, `beleglint/pdf` and `beleglint/peppol`. Options that an object inherits are checked, too.
+  - **Rule files:** `rulesFromMemory` needs each file as text or a `Uint8Array`, `rulesFromUrl` an address as a string or `URL`, and `RuleFiles.fromSource` both functions.
+  - **`customRuleSet`:** unknown, missing and wrong fields are refused, such as a severity that does not exist.
+  
+  What you may have to change: leave out options that beleglint does not have, and write `invoices.map((x) => validate(x))` instead of `invoices.map(validate)`, which passed the index as options. `cacheCapacity` must be at least 1; 0 meant the default. Pass an array of numbers or a `SharedArrayBuffer` as `new Uint8Array(…)`. `undefined` still means that an option is not given.
+
+### Patch Changes
+
+- 83c5baf: **Custom rules no longer pass a wrong document if schema errors are only warnings.** With `severityOverrides: { XSD: "warning" }` and Schematron rules that run despite schema errors, a document that the rule set is not for, such as `<foo/>` or a CII invoice with rules for UBL, was still `valid`. It now rejects with `NoMatchingRuleSet`, as without a schema.
+
 ## 0.9.0
 
 ### Minor Changes
