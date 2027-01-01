@@ -103,8 +103,9 @@ try {
     await page.getByRole("tab", { name: /CII/ }).click()
     const blocks = page.getByRole("tabpanel").filter({ hasText: "ram:GrandTotalAmount" }).locator("figure")
     await blocks.nth(1).waitFor()
-    const [wrong, right] = [await blocks.nth(0).boundingBox(), await blocks.nth(1).boundingBox()]
-    assert.ok(right.y - (wrong.y + wrong.height) >= 8, "the two examples touch")
+    // Both at the same moment, because the page can still be scrolling.
+    const gap = await blocks.evaluateAll(([wrong, right]) => right.getBoundingClientRect().top - wrong.getBoundingClientRect().bottom)
+    assert.ok(gap >= 8, `the two examples touch: ${gap}`)
     await page.goto(`${url}${path}/BR-CO-16`, { waitUntil: "networkidle" })
     await page.getByText("ram:DuePayableAmount").first().waitFor()
     console.log(`ok ${path}: a report leads to its rules`)
