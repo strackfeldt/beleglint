@@ -1,5 +1,6 @@
 // createInvoicePdf: a plain, readable A4 PDF from the invoice, with the invoice embedded.
 import { explained } from "../advice.ts"
+import { checkedLater, having, type Kinds, requireInput, requireOptions, time } from "../arguments.ts"
 import type { Input } from "../types.ts"
 import { FIRST, dict, pdfName, PdfDocument, PdfRef, text } from "./document.ts"
 import { finish, readInvoice } from "./embed.ts"
@@ -11,6 +12,9 @@ import type { CreatePdfOptions, DraftPdf, DraftPdfOptions, InvoicePdf } from "./
 import { checkText, type InvoiceView, type LineView, OWN_PDF, type Pairs, type Section, viewOf } from "./view.ts"
 import { MAX_PAGES, type Style, Words } from "./words.ts"
 
+/** Of a draft, too: whoever shows one before the invoice may use the same options. */
+const OPTIONS: Kinds<CreatePdfOptions> = { language: checkedLater, fonts: having("an object with the fonts regular and bold", {}), design: checkedLater, maxTags: checkedLater, date: time }
+
 export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): Promise<InvoicePdf> => {
   const date = options?.date ?? new Date()
   const { doc, invoice, view } = await drawInvoice(xml, options, "createInvoicePdf")
@@ -21,7 +25,9 @@ export const createInvoicePdf = async (xml: Input, options: CreatePdfOptions): P
 export const createDraftPdf = async (xml: Input, options: DraftPdfOptions): Promise<DraftPdf> => ({ pdf: (await drawInvoice(xml, options, "createDraftPdf", true)).doc.write() })
 
 const drawInvoice = async (xml: Input, options: DraftPdfOptions, caller: string, isDraft = false) => {
+  requireOptions<CreatePdfOptions>(caller, options, OPTIONS)
   if (options?.language !== "de" && options?.language !== "en") throw new TypeError(`${caller} needs the option language: "de" or "en".`)
+  requireInput(caller, xml)
   // Copied before anything is awaited, as the caller may reuse the buffer. One that is too large is refused later.
   const { design: given } = options
   const design = given?.logo instanceof Uint8Array && given.logo.length <= MAX_LOGO ? { ...given, logo: Uint8Array.from(given.logo) } : given

@@ -131,7 +131,7 @@ Eine leere Liste heißt, dass beide Dokumente dieselbe Rechnung enthalten: jedes
 
 ## Fehler
 
-`readInvoice` schlägt nur mit einem `InputError` fehl: wenn die Eingabe kein wohlgeformtes XML ist, keine Rechnung in UBL oder CII, oder ein PDF ohne Rechnung, oder wenn sie [zu groß](/de/docs/errors#große-rechnungen) ist. Für größere Rechnungen erhöhst du die Grenze mit `readInvoice(bytes, { maxTags: 5_000_000 })`. Auch `beleglint/read` exportiert die Klasse.
+Liegt es an der Datei, schlägt `readInvoice` mit einem `InputError` fehl: wenn die Eingabe kein wohlgeformtes XML ist, keine Rechnung in UBL oder CII, oder ein PDF ohne Rechnung, oder wenn sie [zu groß](/de/docs/errors#große-rechnungen) ist. Für größere Rechnungen erhöhst du die Grenze mit `readInvoice(bytes, { maxTags: 5_000_000 })`. Ein [`TypeError`](/de/docs/errors) bedeutet einen Fehler im Aufruf. Auch `beleglint/read` exportiert `InputError`.
 
 ## Browser und Workers
 

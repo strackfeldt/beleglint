@@ -7,13 +7,13 @@
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
-import { Model, compileRuleSet, filesOf, parseInput, runRuleSet, ruleSetKey, selectRuleSet, type CompiledRuleSet, type RunHooks } from "beleglint/effect"
+import { compileRuleSet, decodeManifest, filesOf, parseInput, runRuleSet, ruleSetKey, selectRuleSet, type CompiledRuleSet, type RunHooks } from "../../core/src/internals.ts"
 import type { Manifest, RuleSet } from "beleglint"
 import type { KositResult } from "./kosit.ts"
 
 const require = createRequire(import.meta.url)
 export const RULES_DIR = dirname(require.resolve("@beleglint/rules/manifest.json"))
-export const loadManifest = (): Manifest => Model.decodeManifest(JSON.parse(readFileSync(join(RULES_DIR, "manifest.json"), "utf8")))
+export const loadManifest = (): Manifest => decodeManifest(JSON.parse(readFileSync(join(RULES_DIR, "manifest.json"), "utf8")))
 
 /** KoSIT configuration versions in the manifest, newest first. */
 export const kositConfigs = (manifest: Manifest): string[] =>

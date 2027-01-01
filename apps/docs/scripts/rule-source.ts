@@ -1,5 +1,5 @@
 // Reads what a Schematron file says about each rule, as its publisher wrote it, to compare rules with each other.
-import type { CompiledSchematron } from "beleglint/effect"
+import type { CompiledSchematron } from "../../../packages/core/src/internals.ts"
 
 export const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
 
@@ -55,5 +55,9 @@ export const checksOf = ({ patterns }: Pick<CompiledSchematron, "patterns">): Ch
     ),
   )
 
-/** The codes that a test lists itself, such as `contains(' 380 381 ', …)`. */
-export const codesIn = (test: string) => [...test.matchAll(/contains\(\s*'( [^']+ )'/g)].flatMap((m) => m[1]!.trim().split(/\s+/))
+/** A list of codes in a test: `contains(' 380 381 ', …)`. The space at the end is missing in some releases. */
+const codeLists = /contains\(\s*'( [^']+)'/g
+/** The codes that a test lists itself. The tests look for a code between two spaces, so without the last space the last code is not allowed. */
+export const codesIn = (test: string) => [...test.matchAll(codeLists)].flatMap((m) => m[1]!.split(/\s+/).slice(1, -1))
+/** The test without these codes, to compare the rest. */
+export const withoutCodes = (test: string) => test.replace(codeLists, "contains('codes'")

@@ -62,8 +62,8 @@ const texts: Record<string, Omit<SchemaError, keyof SchemaErrorKind>> = {
       de: "Datum, Zahlen und Ja/Nein-Werte haben in der Datei ein festes Format, egal wie sie auf dem Papier aussehen. Dieser Wert hält sich nicht daran.",
     },
     fix: {
-      en: "Write amounts with a point and without thousands separators (1000.00), dates in UBL as 2026-12-01, and yes/no values as true or false. If there is no value, leave out the whole element instead of leaving it empty. An element with a value cannot contain other elements.",
-      de: "Schreib Beträge mit Punkt und ohne Tausendertrennzeichen (1000.00), ein Datum in UBL als 2026-12-01 und Ja/Nein-Werte als true oder false. Gibt es keinen Wert, lass das ganze Element weg, statt es leer zu lassen. Ein Element mit einem Wert darf keine anderen Elemente enthalten.",
+      en: "Write amounts with a point and without thousands separators (1000.00), dates in UBL as 2026-12-01, and yes/no values as true or false. An element must not be empty: enter a value, or leave out the whole element if it is optional. An element with a value cannot contain other elements.",
+      de: "Schreib Beträge mit Punkt und ohne Tausendertrennzeichen (1000.00), ein Datum in UBL als 2026-12-01 und Ja/Nein-Werte als true oder false. Ein Element darf nicht leer sein: Gib einen Wert an oder lass das ganze Element weg, wenn es freiwillig ist. Ein Element mit einem Wert darf keine anderen Elemente enthalten.",
     },
     causes: [
       { en: "A number in German format", de: "Eine Zahl in deutscher Schreibweise" },
@@ -148,8 +148,8 @@ const texts: Record<string, Omit<SchemaError, keyof SchemaErrorKind>> = {
       de: "Das erste Element sagt, was für ein Dokument die Datei ist. Dieses kennt der Validator nicht und kann deshalb auch den Rest nicht prüfen.",
     },
     fix: {
-      en: "Check that the file is an invoice and not, for example, an order. If it is, compare the first element and its address after xmlns with the example. They must match exactly, including upper and lower case.",
-      de: "Prüf, ob die Datei eine Rechnung ist und nicht zum Beispiel eine Bestellung. Ist sie eine, vergleich das erste Element und seine Adresse hinter xmlns mit dem Beispiel. Beide müssen genau stimmen, auch in der Groß- und Kleinschreibung.",
+      en: "Check that the file is an invoice and not, for example, an order. If you chose the rules yourself, check that they are for its format: UBL invoices, UBL credit notes and CII each start with another element. If that is right, compare the first element and its address after xmlns with the example, which shows a UBL invoice. They must match exactly, including upper and lower case.",
+      de: "Prüf, ob die Datei eine Rechnung ist und nicht zum Beispiel eine Bestellung. Hast du die Regeln selbst ausgewählt, prüf, ob sie zum Format passen: UBL-Rechnungen, UBL-Gutschriften und CII beginnen jeweils mit einem anderen Element. Passt das, vergleich das erste Element und seine Adresse hinter xmlns mit dem Beispiel, das eine UBL-Rechnung zeigt. Beide müssen genau stimmen, auch in der Groß- und Kleinschreibung.",
     },
     causes: [{ en: "The address of the format is wrong", de: "Die Adresse des Formats ist falsch" }],
     messages: {

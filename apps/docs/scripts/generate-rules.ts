@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Severity, Syntax } from "beleglint"
-import { Model, compileRuleSet, filesOf } from "beleglint/effect"
+import { compileRuleSet, decodeManifest, filesOf } from "../../../packages/core/src/internals.ts"
 import { buildExample, examples, schemaExamples } from "./rule-examples.ts"
 import { checksOf, definitionsIn, dependenciesOf } from "./rule-source.ts"
 
@@ -39,7 +39,7 @@ export interface RuleData {
 }
 
 const root = dirname(fileURLToPath(import.meta.resolve("@beleglint/rules/manifest.json")))
-const manifest = Model.decodeManifest(JSON.parse(readFileSync(join(root, "manifest.json"), "utf8")))
+const manifest = decodeManifest(JSON.parse(readFileSync(join(root, "manifest.json"), "utf8")))
 const add = <T>(list: Array<T>, item: T) => void (list.includes(item) || list.push(item))
 
 /** The code list of a ZUGFeRD test: `document('….xml')/codedb/cl[@id=2]/enumeration[…]`. */
@@ -102,7 +102,7 @@ console.log(`src/generated/rules.json: ${data.rules.length} rules`)
 // A fingerprint of everything that a page explains. It does not depend on the versions, so a new release that leaves a
 // rule as it was changes nothing. check-rules.ts compares it with the one from the last time someone read the texts.
 const fingerprints = data.rules.map(({ id, messages, severities, implementations }) => {
-  const facts = [messages, severities.map((s) => s.severity), implementations.flatMap((i) => i.syntaxes.map((s) => [s, i.kind, i.context, i.test].join(" "))), [...details.get(id)!]]
+  const facts = [messages, severities.flatMap((s) => s.ruleSets.map((key) => `${s.severity} ${key.replace(/@.*/, "")}`)), implementations.flatMap((i) => i.syntaxes.map((s) => [s, i.kind, i.context, i.test].join(" "))), [...details.get(id)!]]
   return [id, createHash("sha256").update(JSON.stringify(facts.map((list) => [...new Set(list)].sort()))).digest("hex").slice(0, 10)]
 })
 writeFileSync(join(out, "fingerprints.json"), JSON.stringify(Object.fromEntries(fingerprints)))
@@ -112,10 +112,7 @@ const excerptOf = (example: Parameters<typeof buildExample>[0]): RuleExample => 
   return { wrong, right }
 }
 const excerpts = Object.fromEntries(
-  Object.entries(examples).map(([id, example]): [string, RuleExample] => {
-    if (!rules.has(id)) throw new Error(`example for ${id}, which is no rule`)
-    return [id, excerptOf(example)]
-  }),
+  Object.entries(examples).map(([id, example]): [string, RuleExample] => [id, excerptOf(example)]),
 )
 writeFileSync(join(out, "examples.json"), JSON.stringify(excerpts))
 console.log(`src/generated/examples.json: ${Object.keys(excerpts).length} examples`)

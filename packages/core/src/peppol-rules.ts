@@ -4,6 +4,7 @@
 //
 // The rules come in two files. One is CEN's for EN 16931 and has the same rules as the file in @beleglint/rules
 // (since 3.1.0 with other texts for UBL-SR-25 and UBL-SR-59); the other, PEPPOL-EN16931-UBL.sch, is the one needed here.
+import { flag, fun, having, isBytes, requireOptions, wrongArgument } from "./arguments.ts"
 import { publicError } from "./public-errors.ts"
 import { IS_PEPPOL_BILLING, PEPPOL_RULE_SETS, PEPPOL_STEP } from "./unsupported.ts"
 import { officialSteps } from "./official-steps.ts"
@@ -65,7 +66,6 @@ const stated = (version: string) => version.replace(/-(?:modified|unverified)$/,
 
 /** Which version a file is. Only an unchanged file is called by the version it states; any other gets a suffix that no release has. */
 const identify = async (file: string | Uint8Array): Promise<Rules> => {
-  if (typeof file !== "string" && !(file instanceof Uint8Array)) return fail("the Peppol rules must be given as text or bytes")
   // A text has at least as many bytes as units, so a huge one is not encoded.
   if (file.length > MAX_BYTES || (typeof file === "string" && new TextEncoder().encode(file).length > MAX_BYTES)) return fail(`this cannot be the Peppol rules: ${TOO_LARGE}`)
   // Git and editors may have changed the line ends, or added a byte order mark.
@@ -116,7 +116,8 @@ const ruleSetFor = (rules: Rules, syntax: Syntax & `ubl-${string}`, root: "Invoi
  * decides which one is used. Rejects with a `RuleFileError` if it is a different file.
  */
 export const peppolRules = async (files: string | Uint8Array | ReadonlyArray<string | Uint8Array>): Promise<CustomRuleSet[]> => {
-  const list = typeof files === "string" || files instanceof Uint8Array ? [files] : files
+  const list = (Array.isArray(files) ? files : [files]) as ReadonlyArray<string | Uint8Array>
+  for (const file of Array.from(list)) if (typeof file !== "string" && !isBytes(file)) wrongArgument("peppolRules", file, `the content of ${FILE} as text or bytes, or an array of several`)
   if (list.length === 0) fail(`no file given; pass the content of OpenPeppol's ${FILE}`)
   const versions = new Map<string, Rules>()
   for (const rules of await Promise.all(list.map(identify))) {
@@ -231,5 +232,7 @@ export const loadPeppolFiles = async (versions: ReadonlyArray<PeppolVersion>, op
  * like `peppolRules`. Only versions tested with this version of beleglint are loaded, and their
  * checksums are compared. Rejects with a `RuleFileError` if that fails.
  */
-export const loadPeppolRules = async (options: LoadPeppolRulesOptions = {}): Promise<CustomRuleSet[]> =>
-  peppolRules(await loadPeppolFiles(PEPPOL_VERSIONS, options))
+export const loadPeppolRules = async (options: LoadPeppolRulesOptions = {}): Promise<CustomRuleSet[]> => {
+  requireOptions("loadPeppolRules", options, { fetch: fun, signal: having("an AbortSignal", { aborted: flag, addEventListener: fun, removeEventListener: fun }) })
+  return peppolRules(await loadPeppolFiles(PEPPOL_VERSIONS, options))
+}

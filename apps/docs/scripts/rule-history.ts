@@ -1,13 +1,15 @@
 // Writes src/lib/rule-history.json: what each official release changed in which rule, and the rules that the
-// newest ones do not have any more. It compares the Schematron files of all releases since those for XRechnung 3.0 (2023).
+// newest ones do not have any more. It compares all releases since those for XRechnung 3.0 (2023), from the same ZIP files as
+// packages/rules/scripts/sync.ts: the files in the repositories can differ from them.
 //
 //   node --conditions=source scripts/rule-history.ts
 //
 // upstream-watch.yml runs this after it has found new releases; check-rules.ts fails if a release is missing.
 import { writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { compileSchematron } from "beleglint/effect"
-import { type Check, checksOf, codesIn, definitionsIn, dependenciesOf } from "./rule-source.ts"
+import { unzipSync } from "fflate"
+import { compileSchematron } from "../../../packages/core/src/internals.ts"
+import { type Check, checksOf, codesIn, definitionsIn, dependenciesOf, withoutCodes } from "./rule-source.ts"
 
 /** What a release changed. Only what differs is there. */
 export interface RuleChange {
@@ -34,14 +36,16 @@ const sources = [
     repo: "ConnectingEurope/eInvoicing-EN16931",
     version: /^validation-(1\.3\.\d+(?:\.\d+)?)$/,
     first: "1.3.10",
-    files: { UBL: "ubl/schematron/preprocessed/EN16931-UBL-validation-preprocessed.sch", CII: "cii/schematron/preprocessed/EN16931-CII-validation-preprocessed.sch" },
+    zip: { UBL: "en16931-ubl-", CII: "en16931-cii-" },
+    files: { UBL: "schematron/preprocessed/EN16931-UBL-validation-preprocessed.sch", CII: "schematron/preprocessed/EN16931-CII-validation-preprocessed.sch" },
   },
   {
     standard: "XRechnung",
     repo: "itplr-kosit/xrechnung-schematron",
     version: /^(?:v|release-)(\d+\.\d+\.\d+)$/,
     first: "2.0.0",
-    files: { UBL: "src/validation/schematron/ubl/XRechnung-UBL-validation.sch", CII: "src/validation/schematron/cii/XRechnung-CII-validation.sch" },
+    zip: { UBL: "schematron-", CII: "schematron-" },
+    files: { UBL: "schematron/ubl/XRechnung-UBL-validation.sch", CII: "schematron/cii/XRechnung-CII-validation.sch" },
   },
 ] as const
 
@@ -49,28 +53,36 @@ const get = async (url: string) => {
   const token = url.startsWith("https://api.github.com/") && process.env["GITHUB_TOKEN"]
   const response = await fetch(url, token ? { headers: { authorization: `Bearer ${token}` } } : {})
   if (!response.ok) throw new Error(`${url}: ${response.status}`)
-  return response.text()
+  return response
 }
 const byVersion = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true })
 
 /** A rule in one syntax. Some have several checks. */
 interface Version { flag: Check["flag"]; message: string; test: string; codes: ReadonlyArray<string> }
 
-const readRules = async (repo: string, tag: string, path: string) => {
-  const files = new Map<string, string>()
-  const load = async (file: string): Promise<void> => {
-    const text = await get(`https://raw.githubusercontent.com/${repo}/${tag}/${file}`)
-    files.set(file, text)
-    await Promise.all([...text.matchAll(/<(?:\w+:)?include\s+href="([^"]+)"/g)].map(([, href]) => load(join(dirname(file), href!))))
+interface Release { tag_name: string; published_at: string; draft: boolean; prerelease: boolean; assets: Array<{ name: string; browser_download_url: string }> }
+
+/** The rules in a file of the ZIP file whose name ends like this. */
+const readRules = async (release: Release, zip: string, path: string) => {
+  const asset = release.assets.find((a) => a.name.endsWith(zip))
+  if (!asset) throw new Error(`${release.tag_name} has no ${zip}`)
+  const unzipped = unzipSync(new Uint8Array(await (await get(asset.browser_download_url)).arrayBuffer()), { filter: (f) => f.name.endsWith(".sch") })
+  // In older ones everything is in a folder with the name of the ZIP file.
+  const files = new Map(Object.entries(unzipped).map(([name, bytes]) => [name.replace(/^.*?(?=schematron\/)/, ""), new TextDecoder().decode(bytes)]))
+  const used: string[] = []
+  const text = (file: string) => {
+    const content = files.get(file)
+    if (content === undefined) throw new Error(`${asset.name} has no ${file}`)
+    used.push(content)
+    return content
   }
-  await load(path)
-  const schema = compileSchematron(files.get(path)!, { path, resolveInclude: (href, from) => ({ path: join(dirname(from), href), content: files.get(join(dirname(from), href))! }) })
-  const definitions = definitionsIn([...files.values()])
+  const schema = compileSchematron(text(path), { path, resolveInclude: (href, from) => ({ path: join(dirname(from), href), content: text(join(dirname(from), href)) }) })
+  const definitions = definitionsIn(used)
   const rules = new Map<string, Version>()
   for (const c of checksOf(schema)) {
     const old = rules.get(c.id)
     // Spaces mean nothing here, and the codes are compared on their own.
-    const plain = [c.kind, c.context, c.test, ...dependenciesOf(`${c.context} ${c.test}`, definitions)].join("\n").replace(/contains\(\s*'( [^']+ )'/g, "contains('codes'").replace(/\s+/g, "")
+    const plain = withoutCodes([c.kind, c.context, c.test, ...dependenciesOf(`${c.context} ${c.test}`, definitions)].join("\n")).replace(/\s+/g, "")
     rules.set(c.id, { flag: old?.flag ?? c.flag, message: old?.message ?? c.message, test: `${old?.test ?? ""}${plain}`, codes: [...(old?.codes ?? []), ...codesIn(c.test)] })
   }
   return rules
@@ -94,14 +106,14 @@ const changes: Record<string, RuleChange[]> = {}
 const retired: Record<string, RuleHistory["retired"][string]> = {}
 const current = new Set<string>()
 
-for (const { standard, repo, version, first, files } of sources) {
-  const list = (JSON.parse(await get(`https://api.github.com/repos/${repo}/releases?per_page=100`)) as Array<{ tag_name: string; published_at: string; draft: boolean; prerelease: boolean }>)
+for (const { standard, repo, version, first, zip, files } of sources) {
+  const list = ((await (await get(`https://api.github.com/repos/${repo}/releases?per_page=100`)).json()) as Release[])
     .flatMap((r) => {
       const v = version.exec(r.tag_name)?.[1]
-      return v && !r.draft && !r.prerelease && byVersion(v, first) >= 0 ? [{ tag: r.tag_name, version: v, date: r.published_at.slice(0, 10) }] : []
+      return v && !r.draft && !r.prerelease && byVersion(v, first) >= 0 ? [{ release: r, version: v, date: r.published_at.slice(0, 10) }] : []
     })
     .sort((a, b) => byVersion(a.version, b.version))
-  const all = await Promise.all(list.map(async (r) => ({ ...r, rules: { UBL: await readRules(repo, r.tag, files.UBL), CII: await readRules(repo, r.tag, files.CII) } })))
+  const all = await Promise.all(list.map(async (r) => ({ ...r, rules: { UBL: await readRules(r.release, `${zip.UBL}${r.version}.zip`, files.UBL), CII: await readRules(r.release, `${zip.CII}${r.version}.zip`, files.CII) } })))
   all.forEach((r, i) => {
     const release = releases.push({ standard, version: r.version, date: r.date }) - 1
     const before = all[i - 1]?.rules

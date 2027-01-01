@@ -1,5 +1,6 @@
 // Reads the manifest without Effect. Anything unexpected is left to the schemas in model.ts, which
 // decide whether it is an error and say what is wrong; both keep only the declared fields.
+import { isRecord } from "./arguments.ts"
 import type { Manifest, RuleSet, Step } from "./types.ts"
 
 const MISMATCH = Symbol()
@@ -12,15 +13,15 @@ const text: Reader<string> = (v) => (typeof v === "string" ? v : mismatch())
 const number: Reader<number> = (v) => (typeof v === "number" ? v : mismatch())
 const boolean: Reader<boolean> = (v) => (typeof v === "boolean" ? v : mismatch())
 const oneOf = <const A extends string>(...values: ReadonlyArray<A>): Reader<A> => (v) => (values.includes(v as A) ? (v as A) : mismatch())
-const list = <A>(item: Reader<A>): Reader<A[]> => (v) => (Array.isArray(v) ? v.map(item) : mismatch())
+const list = <A>(item: Reader<A>): Reader<A[]> => (v) => (Array.isArray(v) ? Array.from(v as unknown[], (x) => item(x)) : mismatch()) // unlike map, not skipping holes
 const object = (v: unknown): object => (typeof v === "object" && v !== null && !Array.isArray(v) ? v : mismatch())
-const record = <A>(value: Reader<A>): Reader<Record<string, A>> => (v) => Object.fromEntries(Object.entries(object(v)).map(([k, x]) => [k, value(x)]))
+const record = <A>(value: Reader<A>): Reader<Record<string, A>> => (v) => Object.fromEntries(Object.entries(isRecord(v) ? v : mismatch()).map(([k, x]) => [k, value(x)]))
 const struct = <A extends object>(fields: { readonly [K in keyof Required<A>]: Reader<A[K]> }, optional: ReadonlyArray<keyof A> = []): Reader<A> => {
   const entries = Object.entries(fields) as Array<[string, Reader<unknown>]>
   return (v) => {
     const o = object(v) as Record<string, unknown>
     const out: Record<string, unknown> = {}
-    for (const [k, read] of entries) if (k in o || !optional.includes(k as keyof A)) out[k] = read(o[k])
+    for (const [k, read] of entries) if (o[k] !== undefined || !optional.includes(k as keyof A)) out[k] = read(o[k])
     return out as A
   }
 }
@@ -84,6 +85,17 @@ const manifest = struct<Manifest>({
   ruleSets: list(ruleSet),
   files: list(struct({ path: text, sha256: text, bytes: number })),
 })
+
+/** Whether a rule set has all its parts, as those of the manifest. */
+export const isRuleSet = (raw: unknown): boolean => {
+  try {
+    ruleSet(raw)
+    return true
+  } catch (e) {
+    if (e === MISMATCH) return false
+    throw e
+  }
+}
 
 /** The manifest, or undefined if it is not exactly as expected. */
 export const readManifest = (raw: unknown): Manifest | undefined => {
