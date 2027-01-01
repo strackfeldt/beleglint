@@ -1,5 +1,14 @@
 # @beleglint/desktop
 
+## 0.7.3
+
+### Patch Changes
+
+- Updated dependencies [83c5baf]
+- Updated dependencies [344af06]
+- Updated dependencies [5ad951e]
+  - beleglint@0.10.0
+
 ## 0.7.2
 
 ### Patch Changes
