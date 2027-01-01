@@ -2,7 +2,7 @@ import type { Rule, RuleData, RuleExample } from "../../scripts/generate-rules"
 import data from "@/generated/rules.json"
 import examples from "@/generated/examples.json"
 import { localize, type Locale, type Localized } from "./i18n"
-import { fieldAt, fieldIds, invoiceFields } from "./invoice-fields"
+import { fieldAt, fieldIds, fieldName, invoiceFields } from "./invoice-fields"
 import { ruleHelp, type RuleHelp } from "./rule-help"
 import { ruleTitles as en } from "./rule-titles"
 import { ruleTitles as de } from "./rule-titles.de"
@@ -101,19 +101,19 @@ export const rulePlaces = (r: Rule, locale: Locale): RulePlace[] => {
   if (isSyntaxRule(r))
     return syntaxHelp(r).paths.map((path) => {
       const field = fieldAt(path)
-      return { ...(field ? { name: `${field.name[locale]} (${field.id})` } : {}), paths: [{ syntax: used.has("cii") ? "CII" : "UBL", path: path.replace(/^\/(ubl:Invoice|rsm:CrossIndustryInvoice)\/(?=.)/, "") }] }
+      return { ...(field ? { name: fieldName(field.id, locale) } : {}), paths: [{ syntax: used.has("cii") ? "CII" : "UBL", path: path.replace(/^\/(ubl:Invoice|rsm:CrossIndustryInvoice)\/(?=.)/, "") }] }
     })
   return fieldIds(r.id, r.messages).map((id) => {
-    const { name, ubl, cii } = invoiceFields[id]!
+    const { ubl, cii } = invoiceFields[id]!
     const hasUbl = used.has("ubl-invoice") || used.has("ubl-creditnote")
-    return { name: `${name[locale]} (${id})`, paths: [...(ubl && hasUbl ? [{ syntax: "UBL", path: ubl }] : []), ...(cii && used.has("cii") ? [{ syntax: "CII", path: cii }] : [])] }
+    return { name: fieldName(id, locale), paths: [...(ubl && hasUbl ? [{ syntax: "UBL", path: ubl }] : []), ...(cii && used.has("cii") ? [{ syntax: "CII", path: cii }] : [])] }
   })
 }
 /** Explains the formats and the numbers of the fields, if the places have them. */
 export const placesIntro = (places: ReadonlyArray<RulePlace>, locale: Locale) => {
   const t = rulesText[locale]
   const syntaxes = new Set(places.flatMap((p) => p.paths.map((x) => x.syntax)))
-  return `${syntaxes.size > 1 ? t.formats : ""} ${places.some((p) => p.name) ? t.terms : ""}`.trim()
+  return `${syntaxes.size > 1 ? t.formats : ""} ${places.some((p) => p.name?.includes("(B")) ? t.terms : ""}`.trim()
 }
 /** Whether a path has another name in a credit note: the lines are called CreditNoteLine there. */
 export const differsInCreditNote = (r: Rule, places: ReadonlyArray<RulePlace>) =>
@@ -131,7 +131,7 @@ for (const r of rules) {
     const field = path && fieldAt(path)
     const steps = (path ?? r.implementations[0]!.context).replace(/\[[^\]]*\]/g, "").split("/").filter(Boolean)
     list = [`${r.id.slice(0, 3)} ${steps.slice(-2).join("/")}`, `${r.id.slice(0, 3)} ${steps.at(-1)}`, ...(field ? [field.id] : [])]
-  } else list = [...fieldIds(r.id, r.messages)]
+  } else list = fieldIds(r.id, r.messages).map((id) => id.replace(/^(BT-\d+)-1$/, "$1")) // The scheme of a field belongs to the field.
   topics.set(r.id, list)
   for (const topic of list) byTopic.set(topic, [...(byTopic.get(topic) ?? []), r])
 }

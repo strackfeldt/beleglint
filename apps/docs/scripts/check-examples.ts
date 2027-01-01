@@ -8,6 +8,8 @@ import { join } from "node:path"
 import { createValidator } from "beleglint"
 import { ruleTitles } from "../src/lib/rule-titles.ts"
 import { ruleTitles as germanTitles } from "../src/lib/rule-titles.de.ts"
+import { fieldIds, invoiceFields } from "../src/lib/invoice-fields.ts"
+import type { RuleData } from "./generate-rules.ts"
 import { buildExample, examples } from "./rule-examples.ts"
 
 const sample = (name: string) => readFileSync(join(import.meta.dirname, "../public/samples", name), "utf8")
@@ -34,13 +36,26 @@ const validate = (xml: string, ruleSet: string | undefined) => {
   results.set(key, result)
   return result
 }
+const { rules } = JSON.parse(readFileSync(join(import.meta.dirname, "../src/generated/rules.json"), "utf8")) as RuleData
+const messages = new Map(rules.map((r) => [r.id, r.messages]))
+const steps = (path: string) => path.replace(/\[[^\]]*\]/g, "").replace(/^\/(ubl:Invoice|rsm:CrossIndustryInvoice)\/?/, "")
 for (const [id, example] of Object.entries(examples)) {
   const { invoice, mistake, right, wrong } = buildExample(example)
   assert.ok(right && wrong && right !== wrong, `the example of ${id} shows nothing`)
   const before = (await validate(invoice, example.ruleSet)).findings
   assert.deepEqual(before.filter((f) => f.severity !== "information" || f.ruleId === id).map((f) => f.ruleId), [], `the invoice of ${id} has findings without the mistake`)
-  const found = (await validate(mistake, example.ruleSet)).findings.map((f) => f.ruleId)
+  // A reader must see everything that causes the finding.
+  const unchanged = new Set(invoice.split("\n"))
+  const hidden = mistake.split("\n").filter((l) => !unchanged.has(l) && !wrong.includes(l.trim()))
+  assert.deepEqual(hidden, [], `the example of ${id} does not show the whole mistake`)
+  const findings = (await validate(mistake, example.ruleSet)).findings
+  const found = findings.map((f) => f.ruleId)
   assert.ok(found.includes(id), `${id} is not reported, but: ${found.join(", ")}`)
+  // The page lists the place where the validator finds the mistake, an element in it, or one around it.
+  const places = fieldIds(id, messages.get(id)!).flatMap((f) => invoiceFields[f]![mistake.includes("<rsm:CrossIndustryInvoice") ? "cii" : "ubl"] ?? []).map(steps)
+  const locations = findings.flatMap((f) => (f.ruleId === id && f.location ? [steps(f.location)] : []))
+  const listed = locations.some((l) => !l || places.some((p) => `${p}/`.startsWith(`${l}/`) || `${l}/`.startsWith(`${p}/`)))
+  assert.ok(!places.length || !locations.length || listed, `${id} is found at ${locations.join(", ")}, but its page lists ${places.join(", ")}`)
 }
 console.log(`${Object.keys(examples).length} rule examples: ok`)
 

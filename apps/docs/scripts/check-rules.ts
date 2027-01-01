@@ -40,6 +40,10 @@ for (const [id, text, locale] of texts) {
 }
 console.log(`${rules.length} rules: titles and explanations ok`)
 
+// Only tests that count characters report zeros at the end of an amount.
+for (const r of business.filter((r) => /^BR-DEC-/.test(r.id)))
+  assert.equal(/12\.300/.test(ruleHelp[r.id]!.fix.en), r.implementations.every((i) => i.test.includes("string-length")), `${r.id}: zeros at the end`)
+
 // ---- Fields ----
 
 const root = dirname(fileURLToPath(import.meta.resolve("@beleglint/rules/manifest.json")))
@@ -89,7 +93,8 @@ for (const [id, { ubl, cii }] of Object.entries(invoiceFields)) {
   }
 }
 assert.deepEqual(lost, [], "paths that are not in the XML Schema")
-const used = new Set(business.flatMap((r) => fieldIds(r.id, r.messages)))
+// A rule about the scheme of a field is about the field, too.
+const used = new Set(business.flatMap((r) => fieldIds(r.id, r.messages)).flatMap((id) => [id, id.replace(/^(BT-\d+)-1$/, "$1")]))
 assert.deepEqual(Object.keys(invoiceFields).filter((id) => !used.has(id)), [], "fields that no rule is about")
 const named = business.filter((r) => !fieldIds(r.id, r.messages).length).map((r) => r.id)
 assert.deepEqual(named, ["PEPPOL-EN16931-R008"], "business rules without a field")

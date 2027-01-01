@@ -402,7 +402,6 @@ export const examples: Record<string, Example> = {
   "BR-16": ex(remove(line), remove(line)),
   "BR-B-01": inInvoice(italian, text(`${buyer}/${country}/cbc:IdentificationCode`, "DE")),
   "BR-B-02": inInvoice(italian, text(`${line}/cac:Item/cac:ClassifiedTaxCategory/cbc:ID`, "S")),
-  "BR-CO-03": ex(insertAfter("cbc:Note", "<cbc:TaxPointDate>2026-12-01</cbc:TaxPointDate>"), insertAfter("cac:InvoicePeriod/cbc:EndDate", "<cbc:DescriptionCode>35</cbc:DescriptionCode>")),
   "BR-CO-04": ex(remove(`${line}/cac:Item/cac:ClassifiedTaxCategory`)),
   "BR-CO-09": ex(text(`${seller}/cac:PartyTaxScheme/cbc:CompanyID`, "123456789")),
   "BR-CO-10": ex(text(`${totals}/cbc:LineExtensionAmount`, "1100.01")),
@@ -560,6 +559,8 @@ export const examples: Record<string, Example> = {
   "BR-FXEXT-CO-16": inCii(text(`${sums}/ram:DuePayableAmount`, "1261.30")),
   "BR-FXEXT-CO-32": inCii(text(`${item}/${itemTotal}`, "1080.00")),
   "BR-CO-25": inCii(remove(`${settlement}/ram:SpecifiedTradePaymentTerms`)),
+  // In UBL the two fields are far apart; here one excerpt shows both.
+  "BR-CO-03": inInvoice(apply(xrechnung(XRECHNUNG), [insertAfter(`${settlement}/ram:ApplicableTradeTax/ram:CategoryCode`, '<ram:TaxPointDate>\n  <udt:DateString format="102">20261201</udt:DateString>\n</ram:TaxPointDate>')]), insertAfter(`${settlement}/ram:ApplicableTradeTax/ram:TaxPointDate`, "<ram:DueDateTypeCode>29</ram:DueDateTypeCode>")),
   "BR-DEX-15": inInvoice(xrechnung(EXTENSION), insertAfter(`${item}/${document}/ram:LineID`, "<ram:ParentLineID>2</ram:ParentLineID>")),
   "BR-TMP-3": inInvoice(xrechnung(XRECHNUNG), text(`${item}/${prices}/ram:GrossPriceProductTradePrice/ram:BasisQuantity`, "10")),
   "BR-TMP-4": inInvoice(xrechnung(XRECHNUNG), insertAfter(`${supporting}/ram:Name`, "<ram:Name>Anlage 1</ram:Name>")),

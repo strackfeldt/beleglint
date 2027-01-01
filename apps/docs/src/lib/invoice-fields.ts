@@ -45,6 +45,7 @@ const C_LINE_CHARGE = `${C_LINE_SETTLEMENT}/ram:SpecifiedTradeAllowanceCharge[ra
 const C_FEE = `${SETTLEMENT}/ram:SpecifiedLogisticsServiceCharge`
 const SUBLINE = `${LINE}/cac:SubInvoiceLine`
 
+/** By the number in EN 16931, or by a name of our own for elements that have no number there. */
 export const invoiceFields: Record<string, InvoiceField> = {
   "BT-1": field("Invoice number", "Rechnungsnummer", "cbc:ID", `${DOC}/ram:ID`),
   "BT-2": field("Invoice date", "Rechnungsdatum", "cbc:IssueDate", `${DOC}/ram:IssueDateTime/udt:DateTimeString`),
@@ -222,6 +223,16 @@ export const invoiceFields: Record<string, InvoiceField> = {
   "BT-X-272": field("Logistics service fee amount", "Betrag der Logistikkosten", undefined, `${C_FEE}/ram:AppliedAmount`),
   "BT-X-273": field("VAT category of the logistics service fee", "Steuerkategorie der Logistikkosten", undefined, `${C_FEE}/ram:AppliedTradeTax/ram:CategoryCode`),
   "BT-X-274": field("VAT rate of the logistics service fee", "Steuersatz der Logistikkosten", undefined, `${C_FEE}/ram:AppliedTradeTax/ram:RateApplicablePercent`),
+  "BT-18-1": field("Scheme of the invoiced object identifier", "Schema der Kennung des abgerechneten Objekts", 'cac:AdditionalDocumentReference[cbc:DocumentTypeCode="130"]/cbc:ID/@schemeID', `${AGREEMENT}/ram:AdditionalReferencedDocument[ram:TypeCode="130"]/ram:ReferenceTypeCode`),
+  "BT-29-1": field("Scheme of the seller identifier", "Schema der Kennung des Verkäufers", `${SELLER}/cac:PartyIdentification/cbc:ID/@schemeID`, `${C_SELLER}/ram:GlobalID/@schemeID`),
+  "BT-46-1": field("Scheme of the buyer identifier", "Schema der Kennung des Käufers", `${BUYER}/cac:PartyIdentification/cbc:ID/@schemeID`, `${C_BUYER}/ram:GlobalID/@schemeID`),
+  "BT-60-1": field("Scheme of the payee identifier", "Schema der Kennung des Zahlungsempfängers", "cac:PayeeParty/cac:PartyIdentification/cbc:ID/@schemeID", `${SETTLEMENT}/ram:PayeeTradeParty/ram:GlobalID/@schemeID`),
+  "BT-128-1": field("Scheme of the line object identifier", "Schema der Objektkennung der Rechnungsposition", `${LINE}/cac:DocumentReference/cbc:ID/@schemeID`, `${C_LINE_SETTLEMENT}/ram:AdditionalReferencedDocument[ram:TypeCode="130"]/ram:ReferenceTypeCode`),
+
+  "indicator": field("Allowance or charge on the whole invoice", "Nachlass oder Zuschlag auf Rechnungsebene", "cac:AllowanceCharge/cbc:ChargeIndicator", `${SETTLEMENT}/ram:SpecifiedTradeAllowanceCharge/ram:ChargeIndicator/udt:Indicator`),
+  "line-indicator": field("Allowance or charge on an invoice line", "Nachlass oder Zuschlag auf Positionsebene", `${LINE}/cac:AllowanceCharge/cbc:ChargeIndicator`, `${C_LINE_SETTLEMENT}/ram:SpecifiedTradeAllowanceCharge/ram:ChargeIndicator/udt:Indicator`),
+  "price-indicator": field("Discount on the gross price", "Rabatt auf den Bruttopreis", undefined, `${C_LINE_AGREEMENT}/ram:GrossPriceProductTradePrice/ram:AppliedTradeAllowanceCharge/ram:ChargeIndicator/udt:Indicator`),
+
   "BT-X-304": field("Number of the parent line", "Kennung der übergeordneten Position", undefined, `${C_LINE_DOC}/ram:ParentLineID`),
   "BT-X-617": field("Type of the gross price", "Art des Bruttopreises", undefined, `${C_LINE_AGREEMENT}/ram:GrossPriceProductTradePrice/ram:TypeCode`),
   "BT-X-618": field("Type of the net price", "Art des Nettopreises", undefined, `${C_LINE_AGREEMENT}/ram:NetPriceProductTradePrice/ram:TypeCode`),
@@ -235,9 +246,9 @@ const fieldsOfRule: Record<string, ReadonlyArray<string>> = {
   "BR-CL-04": ["BT-5"],
   "BR-CL-05": ["BT-6"],
   "BR-CL-06": ["BT-8"],
-  "BR-CL-07": ["BT-18", "BT-128"],
+  "BR-CL-07": ["BT-18-1", "BT-128-1"],
   "BR-CL-08": ["BT-21"],
-  "BR-CL-10": ["BT-29", "BT-46", "BT-60"],
+  "BR-CL-10": ["BT-29-1", "BT-46-1", "BT-60-1"],
   "BR-CL-11": ["BT-30", "BT-47", "BT-61"],
   "BR-CL-13": ["BT-158"],
   "BR-CL-14": ["BT-40", "BT-55", "BT-69", "BT-80"],
@@ -254,7 +265,7 @@ const fieldsOfRule: Record<string, ReadonlyArray<string>> = {
   "BR-CL-25": ["BT-34", "BT-49"],
   "BR-CL-26": ["BT-71"],
   "BR-DE-22": ["BT-125"],
-  "BR-DEX-04": ["BT-29", "BT-46", "BT-60"],
+  "BR-DEX-04": ["BT-29-1", "BT-46-1", "BT-60-1"],
   "BR-DEX-05": ["BT-30", "BT-47", "BT-61"],
   "BR-DEX-06": ["BT-157"],
   "BR-DEX-07": ["BT-34", "BT-49"],
@@ -273,9 +284,9 @@ const fieldsOfRule: Record<string, ReadonlyArray<string>> = {
   "PEPPOL-EN16931-R040": ["BT-92", "BT-93", "BT-94", "BT-99", "BT-100", "BT-101", "BT-136", "BT-137", "BT-138", "BT-141", "BT-142", "BT-143"],
   "PEPPOL-EN16931-R041": ["BT-93", "BT-94", "BT-100", "BT-101", "BT-137", "BT-138", "BT-142", "BT-143"],
   "PEPPOL-EN16931-R042": ["BT-93", "BT-94", "BT-100", "BT-101", "BT-137", "BT-138", "BT-142", "BT-143"],
-  "PEPPOL-EN16931-R043": ["BG-20", "BG-21", "BG-27", "BG-28"],
-  "PEPPOL-EN16931-R043-1": ["BG-20", "BG-21", "BG-27", "BG-28"],
-  "PEPPOL-EN16931-R043-2": ["BG-20", "BG-21", "BG-27", "BG-28"],
+  "PEPPOL-EN16931-R043": ["indicator", "line-indicator"],
+  "PEPPOL-EN16931-R043-1": ["indicator", "line-indicator"],
+  "PEPPOL-EN16931-R043-2": ["price-indicator"],
   "PEPPOL-EN16931-R044": ["BT-147"],
   "PEPPOL-EN16931-R046": ["BT-146", "BT-147", "BT-148"],
   "PEPPOL-EN16931-R053": ["BT-5", "BT-110"],
@@ -299,6 +310,9 @@ const normalized = (path: string) => path.replace(/^\/(ubl:Invoice|rsm:CrossIndu
 const byPath = new Map<string, string | null>()
 for (const [id, { ubl, cii }] of Object.entries(invoiceFields))
   for (const path of [ubl, cii]) if (path) byPath.set(normalized(path), byPath.has(normalized(path)) ? null : id)
+
+/** "Invoice number (BT-1)", or the name alone if the element has no number. */
+export const fieldName = (id: string, locale: keyof Localized) => `${invoiceFields[id]!.name[locale]}${/^B[TG]-/.test(id) ? ` (${id})` : ""}`
 
 /** The field at a path from the root, unless several share it. */
 export const fieldAt = (path: string) => {
