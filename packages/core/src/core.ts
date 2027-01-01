@@ -1,7 +1,7 @@
 // Load rule files, compile (cached), select, run, report. Plain Promises: index.ts and validator.ts
 // (Effect) are thin layers on top, each with its own error classes.
 import { compileRuleSet, filesOf, isSameStep, runRuleSet, SchemaError, type CompiledRuleSet, type CompiledStep } from "./engine.ts"
-import { checkedLater, flag, having, isBytes, type Kinds, listOf, name, recordOf, requireInput, requireName, requireOptions } from "./arguments.ts"
+import { checkedLater, flag, having, type Kinds, listOf, name, recordOf, requireInput, requireName, requireOptions, textOrBytes } from "./arguments.ts"
 import { checksum } from "./checksum.ts"
 import { requireDate } from "./dates.ts"
 import { schemaLocations } from "./fast/xsd.ts"
@@ -46,7 +46,7 @@ export interface CoreOptions {
 
 const VALIDATE_OPTIONS: Kinds<ValidateOptions> = { ruleSet: name, date: checkedLater, schematronAfterXsdErrors: flag, maxTags: checkedLater }
 
-const files = recordOf("", { expected: "", test: (v) => typeof v === "string" || isBytes(v) })
+const files = recordOf("", textOrBytes)
 /** The options that the validators of both entries have. */
 export const VALIDATOR_OPTIONS: Kinds<Pick<CoreOptions, "customRuleSets" | "cacheCapacity">> = {
   customRuleSets: listOf("an array of rule sets, such as customRuleSet returns", having("", { ruleSet: { expected: "", test: isRuleSet }, files })),

@@ -4,8 +4,9 @@ import { runInNewContext } from "node:vm"
 import { Cause, Effect, Exit, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Beleglint from "../src/effect.ts"
-import { calculateTotals, createInvoice } from "../src/create.ts"
-import { createValidator, customRuleSet, InputError, rulesFromUrl, validate } from "../src/index.ts"
+import { calculateTotals, createInvoice, InvoiceInputError } from "../src/create.ts"
+import { createValidator, customRuleSet, InputError, rulesFromMemory, rulesFromUrl, validate } from "../src/index.ts"
+import { extractInvoiceFromPdf, listAttachments } from "../src/pdf/extract.ts"
 import { createDraftPdf, createInvoicePdf, embedInvoice, PdfInputError } from "../src/pdf.ts"
 import { loadPeppolRules, peppolRules, readPeppolRules } from "../src/peppol.ts"
 import { readInvoice } from "../src/read.ts"
@@ -124,12 +125,25 @@ describe("options", () => {
     expect(await messageOf(() => loose(embedInvoice)(pdf, cii, { outputProfile: "" }))).toBe('The option outputProfile must be a Uint8Array, not "".')
   })
 
+  it("may be inherited, and are as strict then", async () => {
+    const own = (chosen: string) =>
+      new (class {
+        get ruleSet() {
+          return chosen
+        }
+      })()
+    expect(await messageOf(() => loose(validate)(ubl, own("")))).toBe('The option ruleSet must be a string that is not empty, not "".')
+    expect((await loose(validate)(ubl, own("en16931-ubl-invoice")) as { ruleSet: { selection: string } }).ruleSet.selection).toBe("manual")
+    expect(await messageOf(() => loose(validate)(ubl, Object.create({ rulset: "xx" })))).toMatch(/^validate has no option rulset\./)
+  })
+
   it("must have whole rule sets", async () => {
     const own = customRuleSet({ id: "own", syntax: "ubl-invoice", schematron: { "own.sch": "<schema/>" } })
     expect(loose(createValidator)({ customRuleSets: [{ ...own, ruleSet: { ...own.ruleSet, validUntil: undefined } }] })).toBeTruthy()
     const { steps: _, ...withoutSteps } = own.ruleSet
     for (const wrong of [{ ruleSet: {}, files: {} }, { ...own, ruleSet: withoutSteps }, { ruleSet: own.ruleSet }, { ...own, files: { "own.sch": 5 } }])
       expect(await messageOf(() => loose(createValidator)({ customRuleSets: [own, wrong] }))).toBe("The option customRuleSets must be an array of rule sets, such as customRuleSet returns, but it has an object.")
+    expect(await messageOf(() => loose(createValidator)({ customRuleSets: Array(1) }))).toMatch(/but it has undefined\.$/)
   })
 
   it("may be null where there is no value", async () => {
@@ -153,6 +167,24 @@ describe("other arguments", () => {
   it("a PDF must be bytes", async () => {
     for (const pdf of [undefined, "invoice.pdf", new Blob()]) expect(await messageOf(() => loose(embedInvoice)(pdf, cii))).toMatch(/^embedInvoice needs the PDF as a Uint8Array or ArrayBuffer, not /)
     expect(await errorOf(() => embedInvoice(new Uint8Array(4), cii))).toBeInstanceOf(PdfInputError)
+  })
+
+  it("a PDF to look into must be bytes", async () => {
+    for (const f of [extractInvoiceFromPdf, listAttachments])
+      for (const wrong of [undefined, "invoice.pdf", Promise.resolve(pdf)]) expect(await messageOf(() => loose(f)(wrong))).toMatch(/needs the PDF as a Uint8Array, not /)
+  })
+
+  it("an invoice to create must be awaited, while wrong data is an InvoiceInputError", async () => {
+    for (const f of [() => loose(createInvoice)(Promise.resolve(invoice), { syntax: "cii" }), () => loose(calculateTotals)(Promise.resolve(invoice))]) expect(await messageOf(f)).toMatch(/needs the invoice as an object, not a Promise\. Await it first\.$/)
+    for (const data of [undefined, null, [], {}]) expect(await errorOf(() => loose(calculateTotals)(data))).toBeInstanceOf(InvoiceInputError)
+  })
+
+  it("rule files must be there", async () => {
+    for (const url of [undefined, ["https://example.org"], 5]) expect(await messageOf(() => loose(rulesFromUrl)(url))).toMatch(/^rulesFromUrl needs the address as a string or URL, not /)
+    expect(rulesFromUrl(new URL("https://example.org"))).toBeTruthy()
+    for (const files of [undefined, new Map(), { x: 4 }, { x: Promise.resolve("") }]) expect(await messageOf(() => loose(rulesFromMemory)({}, files))).toMatch(/^rulesFromMemory needs an object with the content of each rule file as text or a Uint8Array, not /)
+    expect(await messageOf(() => loose(rulesFromMemory)(Promise.resolve({}), {}))).toMatch(/^rulesFromMemory needs the manifest as an object, not a Promise\. Await it first\.$/)
+    for (const source of [undefined, Promise.resolve({}), { manifest: () => Promise.resolve({}) }]) expect(await messageOf(() => loose(Beleglint.RuleFiles.fromSource)(source))).toMatch(/^RuleFiles\.fromSource needs an object with the functions manifest and file, not /)
   })
 
   it("a rule set needs a name", async () => {

@@ -54,13 +54,15 @@ export const text = kind("a string", (v) => typeof v === "string")
 export const name = kind("a string that is not empty", (v) => typeof v === "string" && v !== "")
 export const flag = kind("true or false", (v) => typeof v === "boolean")
 export const bytes = kind("a Uint8Array", isBytes)
+export const textOrBytes = kind("text or a Uint8Array", (v) => typeof v === "string" || isBytes(v))
 export const time = kind("a valid Date", (v) => isA(v, "Date") && !Number.isNaN((v as Date).getTime()))
 export const fun = kind("a function", (v) => typeof v === "function")
 /** Whoever uses it checks it, with a message of its own. */
 export const checkedLater = kind("", () => true)
 export const oneOf = (...values: ReadonlyArray<string>) => kind(values.map((v) => `"${v}"`).join(" or "), (v) => values.includes(v as string))
 const itemsOf = (what: string, { test }: Kind, isList: boolean): Kind => {
-  const wrongIn = (v: unknown) => (isList ? Array.isArray(v) : isPlain(v)) ? Object.values(v as object).filter((item) => !test(item)) : []
+  // Array.from, as holes in a list are wrong, too.
+  const wrongIn = (v: unknown) => (isList ? (Array.isArray(v) ? Array.from(v as unknown[]) : []) : isPlain(v) ? Object.values(v) : []).filter((item) => !test(item))
   return { expected: what, test: (v) => (isList ? Array.isArray(v) : isPlain(v)) && !wrongIn(v).length, wrongIn }
 }
 export const recordOf = (what: string, item: Kind) => itemsOf(what, item, false)
@@ -72,7 +74,10 @@ export const having = (what: string, fields: Readonly<Record<string, Kind>>) => 
 export type Kinds<T> = Readonly<Record<keyof T & string, Kind>>
 
 const requireKnown = (caller: string, value: Readonly<Record<string, unknown>>, kinds: Readonly<Record<string, Kind>>, called: string, prefix: string) => {
-  for (const key of Object.keys(value)) {
+  // What is inherited counts as well, since it is read: options may come from a class or Object.create.
+  const keys = new Set(Object.keys(kinds))
+  for (const key in value) if (!(key in Object.prototype) || Object.hasOwn(value, key)) keys.add(key)
+  for (const key of keys) {
     if (value[key] === undefined) continue
     if (!Object.hasOwn(kinds, key)) throw new TypeError(`${caller} has no ${called} ${prefix}${shorten(key)}. There ${Object.keys(kinds).length === 1 ? "is" : "are"} ${Object.keys(kinds).join(", ")}.`)
     const { expected, test, wrongIn } = kinds[key]!
@@ -96,6 +101,11 @@ export const requireFields = <T>(caller: string, value: unknown, kinds: Kinds<T>
   if (!isPlain(value)) throw new TypeError(`${prefix ? `The field ${prefix.slice(0, -1)}` : `The argument of ${caller}`} must be an object, not ${shown(value)}.`)
   requireKnown(caller, value, kinds, "field", prefix)
   for (const key of required) if (value[key] === undefined || value[key] === null) throw new TypeError(`${caller} needs the field ${prefix}${key}: ${kinds[key].expected}.`)
+}
+
+/** What an invoice to create has in it is checked field by field. But a Promise can only be a mistake in the code. */
+export const requireAwaited = (caller: string, value: unknown): void => {
+  if (typeof (value as { then?: unknown } | null | undefined)?.then === "function") wrongArgument(caller, value, "the invoice as an object")
 }
 
 /** An argument on its own. @param what `the ID of a rule set` */

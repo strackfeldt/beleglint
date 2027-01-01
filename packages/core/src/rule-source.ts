@@ -1,6 +1,6 @@
 // Where rule data comes from, as plain Promise code without Effect: both entries (and both copies of
 // Effect they may run on) share these. rule-files.ts adapts a source to the Effect service.
-import { fun, requireOptions } from "./arguments.ts"
+import { checkedLater, fun, recordOf, requireOptions, textOrBytes, wrongArgument } from "./arguments.ts"
 import type { Manifest } from "./types.ts"
 
 /**
@@ -44,6 +44,7 @@ export const fromReader = (read: (path: string, signal?: AbortSignal) => Promise
 /** Rule files served over HTTP(S): `${baseUrl}/manifest.json` and `${baseUrl}/data/<path>`. */
 export const fromUrl = (baseUrl: string | URL, options: FromUrlOptions = {}): RuleSource => {
   requireOptions("rulesFromUrl", options, { fetch: fun })
+  if (typeof baseUrl !== "string" && Object.prototype.toString.call(baseUrl) !== "[object URL]") wrongArgument("rulesFromUrl", baseUrl, "the address as a string or URL")
   const base = new URL(String(baseUrl).replace(/\/?$/, "/"))
   return fromReader(async (path, signal) => {
     const url = new URL(path, base)
@@ -54,12 +55,22 @@ export const fromUrl = (baseUrl: string | URL, options: FromUrlOptions = {}): Ru
   })
 }
 
+const FILES = "an object with the content of each rule file as text or a Uint8Array"
+const anyRecord = recordOf("", checkedLater)
+const contents = recordOf("", textOrBytes)
+
 /** Rule files kept in memory: `files` maps data paths to content. */
-export const fromMemory = (manifest: Manifest, files: Readonly<Record<string, string | Uint8Array>>): RuleSource => ({
-  manifest: async () => manifest,
-  file: async (path) => {
-    const f = files[path]
-    if (f === undefined) throw new Error(`no such rule file: ${path}`)
-    return typeof f === "string" ? new TextEncoder().encode(f) : f
-  },
-})
+export const fromMemory = (manifest: Manifest, files: Readonly<Record<string, string | Uint8Array>>): RuleSource => {
+  if (!anyRecord.test(manifest)) wrongArgument("rulesFromMemory", manifest, "the manifest as an object")
+  if (!anyRecord.test(files)) wrongArgument("rulesFromMemory", files, FILES)
+  const wrong = contents.wrongIn!(files)
+  if (wrong.length) wrongArgument("rulesFromMemory", wrong[0], FILES)
+  return {
+    manifest: async () => manifest,
+    file: async (path) => {
+      const f = files[path]
+      if (f === undefined) throw new Error(`no such rule file: ${path}`)
+      return typeof f === "string" ? new TextEncoder().encode(f) : f
+    },
+  }
+}
