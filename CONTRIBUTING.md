@@ -119,6 +119,16 @@ GitHub does not start workflows by itself for pull requests that a workflow open
 `upstream-watch.yml` looks for new official rules every night and opens a pull request with them and their changeset. They
 reach users like any other change: when a maintainer merges it and then the release.
 
+The website explains each rule in its own words, so a changed rule can make a page wrong. The tests of the website therefore
+fail until someone has read the texts of all new and changed rules. In `apps/docs`:
+
+1. `pnpm run generate && node --conditions=source scripts/review-rules.ts` shows these rules, next to our texts.
+2. Correct the texts in `src/lib` where necessary.
+3. `node --conditions=source scripts/review-rules.ts --done <ID> …` notes that the texts fit again.
+
+`scripts/rule-history.ts` writes what each release changed; the pages show it. For a rule that no longer exists, say in
+`src/lib/rule-changes.ts` what applies instead. Its page stays, because older validators go on reporting it.
+
 Installed desktop apps find the new release themselves. If building the app fails, re-run the failed
 jobs of `desktop-release` in the Actions tab. A new run publishes nothing while changesets are waiting.
 

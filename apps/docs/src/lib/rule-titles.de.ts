@@ -313,4 +313,11 @@ export const ruleTitles: Record<string, string> = {
   // The messages of CEN are misleading here.
   "UBL-SR-25": "Lieferempfänger ohne Namen oder mit mehreren",
   "UBL-SR-59": "Konto des Zahlungsempfängers ohne ID oder mit mehreren",
+  // Rules that no longer exist.
+  "BR-66": "mehrere Zahlungskarten (UBL) oder keine Angabe, ob Nachlass oder Zuschlag (CII)",
+  "BR-67": "mehr als ein Lastschriftmandat",
+  "BR-CO-27": "Bankkonto fehlt oder ist doppelt angegeben",
+  "BR-DE-18-a": "Zahlungsbedingungen mehrfach angegeben",
+  "BR-TMP-1": "Umsatzsteuerangaben der Position fehlen oder sind mehrfach vorhanden",
+  "UBL-CR-631": "Umrechnungsfaktor beim Preis",
 }

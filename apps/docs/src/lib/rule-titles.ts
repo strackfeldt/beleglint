@@ -306,4 +306,11 @@ export const ruleTitles: Record<string, string> = {
   // The messages of CEN are misleading here.
   "UBL-SR-25": "delivery party without a name or with several",
   "UBL-SR-59": "payee account without an ID or with several",
+  // Rules that no longer exist.
+  "BR-66": "several payment cards (UBL), or allowance or charge not marked as such (CII)",
+  "BR-67": "more than one direct debit mandate",
+  "BR-CO-27": "bank account missing or given twice",
+  "BR-DE-18-a": "payment terms repeated",
+  "BR-TMP-1": "VAT details of invoice line missing or repeated",
+  "UBL-CR-631": "conversion factor in the price",
 }

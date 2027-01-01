@@ -3,6 +3,7 @@ import data from "@/generated/rules.json"
 import examples from "@/generated/examples.json"
 import { localize, type Locale, type Localized } from "./i18n"
 import { fieldAt, fieldIds, fieldName, invoiceFields } from "./invoice-fields"
+import { releaseName, retired, ruleChanges, ruleVersions, successors } from "./rule-changes"
 import { ruleHelp, type RuleHelp } from "./rule-help"
 import { ruleTitles as en } from "./rule-titles"
 import { ruleTitles as de } from "./rule-titles.de"
@@ -13,8 +14,13 @@ export const { rules, syncedAt } = data as RuleData
 
 const byId = new Map(rules.map((r) => [r.id, r]))
 export const getRule = (id: string) => byId.get(id)
-/** The ID in its official spelling, for links typed in another case. */
-export const findRuleId = (id: string) => rules.find((r) => r.id.toLowerCase() === id.toLowerCase())?.id
+/** Rules that no version in use has any more. Their pages say what applies instead. */
+export const retiredRules = Object.keys(retired).filter((id) => !byId.has(id) && !successors[id]?.renamed)
+/** The ID in its official spelling, for links typed in another case, or the new one of a rule that only got another ID. */
+export const findRuleId = (id: string) => {
+  const known = [...byId.keys(), ...Object.keys(retired)].find((known) => known.toLowerCase() === id.toLowerCase())
+  return known && !byId.has(known) && successors[known]?.renamed ? successors[known].rules[0] : known
+}
 
 /** Rules on which elements, attributes and codes a syntax or a ZUGFeRD profile allows: thousands, rarely looked up. */
 export const isSyntaxRule = (r: Rule) => /^(CII|UBL|FX-SCH)-/.test(r.id)
@@ -224,6 +230,12 @@ export const rulesText = {
     official: "Official wording",
     officialOnly: { en: "", de: "The official text is only available in German." },
     related: "Related rules",
+    changes: "Versions and changes",
+    gone: (release: string) => `This rule no longer exists. ${release} was the last version with it, but older validators still report it.`,
+    insteadOf: "What applies now:",
+    nothingInstead: "No other rule has replaced it.",
+    feedback: "Is something on this page wrong or unclear?",
+    feedbackLink: "Tell us on GitHub",
     implementation: "The exact check",
     implementationIntro: "For developers: the XPath expressions from the official rule files, as beleglint runs them.",
     syntaxes: { "ubl-invoice": "UBL invoice", "ubl-creditnote": "UBL credit note", cii: "CII" },
@@ -258,6 +270,12 @@ export const rulesText = {
     official: "Offizieller Wortlaut",
     officialOnly: { en: "Den offiziellen Text gibt es nur auf Englisch.", de: "" },
     related: "Verwandte Regeln",
+    changes: "Versionen und Änderungen",
+    gone: (release: string) => `Diese Regel gibt es nicht mehr. ${release} war die letzte Version mit ihr, ältere Validatoren melden sie aber noch.`,
+    insteadOf: "Das gilt jetzt:",
+    nothingInstead: "Keine andere Regel hat sie ersetzt.",
+    feedback: "Ist auf dieser Seite etwas falsch oder unklar?",
+    feedbackLink: "Schreib uns auf GitHub",
     implementation: "Die genaue Prüfung",
     implementationIntro: "Für Entwickler: die XPath-Ausdrücke aus den offiziellen Regeldateien, so wie beleglint sie ausführt.",
     syntaxes: { "ubl-invoice": "UBL-Rechnung", "ubl-creditnote": "UBL-Gutschrift", cii: "CII" },
@@ -270,7 +288,7 @@ export const rulesText = {
 }
 
 /** Says that the official text exists only in the other language. */
-export const officialNote = (r: Rule, locale: Locale) => (r.messages.some((m) => messageLocale(m) === locale) ? "" : rulesText[locale].officialOnly[messageLocale(r.messages[0]!)])
+export const officialNote = (r: { messages: ReadonlyArray<string> }, locale: Locale) => (r.messages.some((m) => messageLocale(m) === locale) ? "" : rulesText[locale].officialOnly[messageLocale(r.messages[0]!)])
 /** Whether the versions of a rule set check differently, so that it is worth saying which one an expression belongs to. */
 export const needsRuleSets = (r: Rule, i: Rule["implementations"][number]) => r.implementations.some((x) => x !== i && x.syntaxes.some((y) => i.syntaxes.includes(y)))
 
@@ -313,6 +331,43 @@ export const ruleMarkdown = (rule: Rule, locale: Locale) => {
       `${t[i.kind]}:`,
       code("xpath", i.test),
     ]),
+    `## ${t.changes}`,
+    ruleVersions(rule, locale),
+    ...changesMarkdown(rule.id, locale),
+  ].join("\n\n") + "\n"
+}
+const changesMarkdown = (id: string, locale: Locale) => {
+  const list = ruleChanges(id, locale)
+  return list.length ? [list.map((c) => `- **${c.release}:** ${c.text}`).join("\n")] : []
+}
+
+/** What a page says about a rule that no longer exists. */
+export const retiredRule = (id: string, locale: Locale) => {
+  const { messages, last } = retired[id]!
+  return {
+    title: `${id}: ${ruleTitles[locale][id]!}`,
+    gone: rulesText[locale].gone(releaseName(last)),
+    instead: successors[id]!.rules.flatMap((next) => getRule(next) ?? []),
+    ...ruleHelp[id]!,
+    messages,
+    note: officialNote({ messages }, locale),
+  }
+}
+export const retiredMarkdown = (id: string, locale: Locale) => {
+  const t = rulesText[locale]
+  const { title, gone, instead, why, fix, messages, note } = retiredRule(id, locale)
+  return [
+    `# ${title}`,
+    gone,
+    instead.length ? `${t.insteadOf}\n\n${instead.map((r) => `- [${ruleTitle(r, locale)}](${localize(locale, `/rules/${r.id}`)}.md)`).join("\n")}` : t.nothingInstead,
+    why[locale],
+    `## ${t.fix}`,
+    fix[locale],
+    `## ${t.official}`,
+    ...messages.map((m) => `> ${m}`),
+    ...(note ? [note] : []),
+    `## ${t.changes}`,
+    ...changesMarkdown(id, locale),
   ].join("\n\n") + "\n"
 }
 

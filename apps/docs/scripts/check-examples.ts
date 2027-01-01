@@ -75,6 +75,7 @@ const at = (node: Node, from: number, to: number): Node[] => [...(node.line >= f
 const elsewhere = /^(BR-B-01|BR-CO-18|PEPPOL-EN16931-R008|BR-FXEXT-(E|AE|IC|G|O)-08rev)$/
 
 for (const [id, example] of Object.entries(examples)) {
+  assert.ok(messages.has(id), `example for ${id}, which is no rule`)
   const { invoice, mistake, right, wrong } = buildExample(example)
   assert.ok(right && wrong && right !== wrong, `the example of ${id} shows nothing`)
   const before = (await validate(invoice, example.ruleSet)).findings
