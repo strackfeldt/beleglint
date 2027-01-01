@@ -4,6 +4,7 @@ import { createRequire } from "node:module"
 import { Cause, Effect, Exit, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Beleglint from "../src/effect.ts"
+import * as Read from "../src/read.ts"
 import { createValidator, customRuleSet, rulesFromMemory, validate } from "../src/index.ts"
 import { extractInvoiceFromPdf } from "../src/pdf/extract.ts"
 import { evaluateXPath } from "../src/xpath.ts"
@@ -19,7 +20,7 @@ const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, imp
 const xr = fixture("xrechnung.cii.xml")
 const en = fixture("en16931.ubl.xml")
 
-describe("beleglint/effect", () => {
+describe("beleglint/effect and beleglint/read", () => {
   // Whatever is here cannot change without breaking someone's code. Parts of the engine belong in internals.ts.
   it("exports only what is meant to stay", () => {
     expect(Object.keys(Beleglint).sort()).toEqual([
@@ -34,11 +35,10 @@ describe("beleglint/effect", () => {
       "Validator",
       "calculateTotals",
       "createInvoice",
-      "extractInvoiceFromPdf",
       "formatPath",
-      "listAttachments",
       "readInvoice",
     ])
+    expect(Object.keys(Read).sort()).toEqual(["InputError", "compareInvoices", "extractInvoiceFromPdf", "listAttachments", "readInvoice"])
   })
 })
 

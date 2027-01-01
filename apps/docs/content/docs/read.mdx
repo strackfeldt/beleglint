@@ -129,6 +129,23 @@ An empty list means that both documents state the same invoice: every field, lin
 
 `createInvoice` writes XRechnung and requires its mandatory fields. If the received invoice lacks one, the error names it. With `profile: "en16931"` it writes plain EN 16931, which needs fewer, and with `profile: "extended"` [ZUGFeRD EXTENDED](/docs/create#zugferd-extended). In TypeScript, assert the type first: `invoice as InvoiceInput`, or `invoice as CoreInvoiceInput` for plain EN 16931. `createInvoice` checks every field when it runs.
 
+## Get the files out of a PDF
+
+Two functions unpack a PDF without checking or reading the invoice:
+
+```ts
+import { writeFile } from "node:fs/promises"
+import { extractInvoiceFromPdf, listAttachments } from "beleglint/read"
+
+const found = await extractInvoiceFromPdf(pdf) // the invoice, chosen as in a check
+if (found.ok) await writeFile("invoice.xml", found.value.bytes)
+else console.error(found.error)
+
+for (const { name, bytes } of await listAttachments(pdf)) console.log(name, bytes.length)
+```
+
+For a PDF [beyond the limits](/docs/errors#large-pdfs), `extractInvoiceFromPdf` returns `ok: false` with the reason. `listAttachments` rejects with an error named `PdfLimitError` if the PDF unpacks to too much or has too many objects; it does not check the size of the invoice.
+
 ## Errors
 
 If the file is the problem, `readInvoice` rejects with an `InputError`: the input is not well-formed XML, not a UBL or CII invoice, or a PDF without one, or [too large](/docs/errors#large-invoices). For larger invoices, raise the limit with `readInvoice(bytes, { maxTags: 5_000_000 })`. A [`TypeError`](/docs/errors) means a mistake in the call. `beleglint/read` exports `InputError`, too.

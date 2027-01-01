@@ -41,23 +41,6 @@ const created = createInvoice(input, { syntax: "ubl" }).pipe(Effect.provide(Bele
 
 Die Eingabe beschreibt [Rechnung erstellen](/de/docs/create). `readInvoice` gibt einen Effect zurück, der mit `InputError` fehlschlägt; siehe [Rechnung auslesen](/de/docs/read).
 
-## Dateien aus einem PDF holen
-
-Zwei Funktionen entpacken ein PDF, ohne die Rechnung zu prüfen oder auszulesen. Sie geben Promises zurück, keine Effects:
-
-```ts
-import { writeFile } from "node:fs/promises"
-import { extractInvoiceFromPdf, listAttachments } from "beleglint/effect"
-
-const found = await extractInvoiceFromPdf(pdf) // die Rechnung, ausgewählt wie bei einer Prüfung
-if (found.ok) await writeFile("invoice.xml", found.value.bytes)
-else console.error(found.error)
-
-for (const { name, bytes } of await listAttachments(pdf)) console.log(name, bytes.length)
-```
-
-Bei einem PDF [jenseits der Grenzen](/de/docs/errors#große-pdfs) gibt `extractInvoiceFromPdf` `ok: false` mit dem Grund zurück. `listAttachments` schlägt mit einem Fehler namens `PdfLimitError` fehl, wenn das PDF entpackt zu groß ist oder zu viele Objekte hat; die Größe der Rechnung prüft es nicht.
-
 ## Was nicht exportiert wird
 
 Bis Version 0.9 enthielt dieser Einstiegspunkt auch Teile der Engine, etwa `compileSchematron`, `runSchematron`, `selectRuleSet` und `parseInput`. Sie ändern sich mit der Engine und werden nicht mehr exportiert. Verwende stattdessen:
@@ -67,7 +50,8 @@ Bis Version 0.9 enthielt dieser Einstiegspunkt auch Teile der Engine, etwa `comp
 | `compileSchematron`, `runSchematron`, `compileRuleSet`, `runRuleSet`, `filesOf` | [`customRuleSet`](/de/docs/custom-rules) aus `beleglint` für eigene Regeln, und `validate` |
 | `SchematronCompileError` | `RuleSetCompileError`, mit dem `validate` fehlschlägt, wenn sich ein Regelsatz nicht kompilieren lässt |
 | `selectRuleSet`, `inspect`, `pickVersion`, `ruleSetKey` | `ruleSet` und `document` im [Prüfbericht](/de/docs/report) und `ruleSets` des Service |
-| `parseInput`, `parseInputAsync`, `decodeXml` | [`readInvoice`](/de/docs/read), oder `extractInvoiceFromPdf` und eine XML-Bibliothek |
+| `extractInvoiceFromPdf`, `listAttachments` | Dieselben Funktionen aus [`beleglint/read`](/de/docs/read#dateien-aus-einem-pdf-holen) |
+| `parseInput`, `parseInputAsync`, `decodeXml` | [`readInvoice`](/de/docs/read), oder `extractInvoiceFromPdf` aus `beleglint/read` und eine XML-Bibliothek |
 | `Model` | Die Typen selbst, etwa `Report` und `RuleSet`. Statt `Flag`, `Source` und `Step` schreibst du `Finding["declared"]`, `Manifest["sources"][number]` und `RuleSet["steps"][number]`. Ein Manifest prüft `RuleFiles` selbst |
 | `isPdf`, `PROFILES` | `document.source` und `document.profile` im Prüfbericht |
 
