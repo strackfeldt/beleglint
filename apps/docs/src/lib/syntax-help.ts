@@ -13,6 +13,9 @@ export interface SyntaxHelp extends RuleHelp {
   paths: ReadonlyArray<string>
 }
 
+/** Rules on which elements, attributes and codes a syntax, Peppol or a ZUGFeRD profile allows: thousands, rarely looked up. */
+export const isSyntaxRule = (r: Pick<Rule, "id" | "once">) => r.once !== undefined || /^(CII|UBL|FX-SCH)-/.test(r.id)
+
 type Kind = "unused" | "max" | "exactly" | "min" | "required" | "code"
 interface Check {
   kind: Kind
@@ -31,6 +34,7 @@ const patterns: ReadonlyArray<readonly [Kind, RegExp]> = [
 ]
 
 const read = (r: Rule): Check | undefined => {
+  if (r.once) return { kind: "exactly", path: r.once.split("/").at(-1)!, n: 1 }
   const { kind, test } = r.implementations[0]!
   if (r.codes) return { kind: "code", path: /Value of '(@\w+)'/.exec(r.messages[0]!)?.[1] ?? "" }
   if (kind === "report") return test === "true()" ? { kind: "unused", path: "" } : /^@\w+$/.test(test) ? { kind: "unused", path: test } : undefined
@@ -57,7 +61,11 @@ const CII = "/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction"
 const CII_LINE = `${CII}/ram:IncludedSupplyChainTradeLineItem`
 const LINES = "(cac:InvoiceLine|cac:CreditNoteLine)"
 
+/** Peppol has most of these rules twice, once for each kind of document. */
+const inCreditNote = (r: Rule) => r.severities.every((s) => s.ruleSets.every((key) => key.includes("-ubl-creditnote@")))
+
 const fullPaths = (r: Rule, path: string) => {
+  if (r.once) return [`/${inCreditNote(r) ? "cn:CreditNote" : "ubl:Invoice"}/${r.once}`]
   if (path.startsWith("//")) return [path]
   // Everything in UBL starts at the root, which is an invoice or a credit note; one of the two is enough.
   const contexts = [...new Set(r.implementations.flatMap((i) => split(i.context, "|")))].filter((c) => c !== "/cn:CreditNote" && c !== "cac:CreditNoteLine")
@@ -112,7 +120,7 @@ const named = (step: string): Localized => {
 const placed = (step: string | undefined): Localized => {
   const family = step && /ends-with\(name\(\), ?'(\w+)'/.exec(step)?.[1]
   if (family) return { en: ` ${families[family]![0]}`, de: ` ${families[family]![1]}` }
-  if (!step || /^\*|^\.|:(Invoice|CrossIndustryInvoice)$/.test(step)) return { en: "", de: "" }
+  if (!step || /^\*|^\.|:(Invoice|CreditNote|CrossIndustryInvoice)$/.test(step)) return { en: "", de: "" }
   const { en, de } = named(step)
   return { en: ` in ${en}`, de: ` in ${de}` }
 }
@@ -543,6 +551,11 @@ const attributeValues: ReadonlyArray<readonly [pattern: RegExp, en: string, de: 
 /** Parts that every invoice or every line needs, so that leaving them out is no way to follow a rule. */
 const mandatory = /:(ApplicableHeader\w+|ExchangedDocument\w*|SupplyChainTradeTransaction|IncludedSupplyChainTradeLineItem|AssociatedDocumentLineDocument|SpecifiedLineTrade\w+|SpecifiedTradeProduct|SpecifiedTradeSettlement\w+Summation|SellerTradeParty|BuyerTradeParty|GuidelineSpecifiedDocumentContextParameter|IssueDateTime|InvoiceLine|Invoice|LegalMonetaryTotal|TaxTotal|TaxSubtotal)$/
 
+/** Parts that an invoice may leave out, but that need certain elements if they are there. */
+const optionalParts = /:(PayeeParty|TaxRepresentativeParty|DeliveryParty|BillingReference|DocumentReference|ExternalReference|AdditionalItemProperty|CommodityClassification|OriginCountry|PaymentTerms|PayeeFinancialAccount|PayerFinancialAccount|FinancialInstitutionBranch)$/
+
+const owners = /:(Accounting\w+Party|TaxRepresentativeParty|PayeeParty|Delivery|InvoiceLine|CreditNoteLine|AllowanceCharge|TaxSubtotal|PaymentMeans)$/
+
 const times = (n: number): Localized => ({ en: n === 1 ? "once" : `${n} times`, de: n === 1 ? "einmal" : `${n}-mal` })
 
 export const syntaxHelp = (r: Rule): SyntaxHelp => {
@@ -559,7 +572,9 @@ export const syntaxHelp = (r: Rule): SyntaxHelp => {
   const parents = new Set(paths.map((p) => split(p, "/").at(-2)))
   const parent = parents.size === 1 ? placed([...parents][0]) : { en: "", de: "" }
   // "schemeID in ID" says little without the element that the ID belongs to.
-  const above = isAttribute && paths.length === 1 && /:(ID|GlobalID|URIID|DateTimeString|DateString)$/.test(steps.at(-2) ?? "") && steps.length > 2 ? steps.at(-3)! : ""
+  // Without the party, for example, nobody knows whose address a rule of Peppol means.
+  const owner = r.once ? steps.slice(0, -2).find((step) => owners.test(step)) : undefined
+  const above = owner ?? (isAttribute && paths.length === 1 && /:(ID|GlobalID|URIID|DateTimeString|DateString)$/.test(steps.at(-2) ?? "") && steps.length > 2 ? steps.at(-3)! : "")
   const inParent = above ? { en: `${parent.en} of ${named(above).en}`, de: `${parent.de} von ${named(above).de}` } : parent
   const field = paths.length === 1 ? fieldAt(paths[0]!) : undefined
   const known = (locale: "en" | "de") => (field ? ` (${field.name[locale]}, ${field.id})` : "")
@@ -582,7 +597,7 @@ export const syntaxHelp = (r: Rule): SyntaxHelp => {
   const make = (...t: Text) => text(t, paths)
 
   // A count covers everything the rule looks at, which is more than the parent if the path has several steps.
-  const context = split(split(r.implementations[0]!.context, "|")[0]!, "/").at(-1)!
+  const context = split(split(r.implementations[0]?.context ?? steps.slice(0, -1).join("/"), "|")[0]!, "/").at(-1)!
   const scope: Localized | undefined =
     split(check.path, "/").length < 2
       ? undefined
@@ -629,15 +644,18 @@ export const syntaxHelp = (r: Rule): SyntaxHelp => {
         once ? "Behalte die richtige Angabe und entferne die übrigen oder fasse alles in einem Element zusammen." : `Behalte höchstens ${check.n} davon und entferne die übrigen.`,
       )
     }
-    case "exactly":
+    case "exactly": {
+      const document: Localized = !r.once ? { en: "", de: "" } : inCreditNote(r) ? { en: " (credit note)", de: " (Gutschrift)" } : { en: " (invoice)", de: " (Rechnung)" }
+      const isOptional = r.once && optionalParts.test(steps.at(-2)!)
       return make(
-        `${name.en} missing or repeated${inParent.en}`,
+        `${name.en} missing or repeated${inParent.en}${document.en}`,
         `${counted.en} must appear exactly ${times(check.n!).en}${within.en}.`,
-        "Add the element if it is missing. If it is there more than once, keep the correct one and remove the others.",
-        `${name.de} fehlt${inParent.de} oder ist mehrfach vorhanden`,
+        `Add the element if it is missing. If it is there more than once, keep the correct one and remove the others.${isOptional ? ` If you do not need ${named(steps.at(-2)!).en} at all, remove it completely.` : ""}`,
+        `${name.de} fehlt${inParent.de} oder ist mehrfach vorhanden${document.de}`,
         `${counted.de} muss${within.de} genau ${times(check.n!).de} vorkommen.`,
-        "Ergänze das Element, wenn es fehlt. Kommt es mehrmals vor, behalte das richtige und entferne die übrigen.",
+        `Ergänze das Element, wenn es fehlt. Kommt es mehrmals vor, behalte das richtige und entferne die übrigen.${isOptional ? ` Brauchst du ${named(steps.at(-2)!).de} gar nicht, entferne es ganz.` : ""}`,
       )
+    }
     case "min":
     case "required":
     {

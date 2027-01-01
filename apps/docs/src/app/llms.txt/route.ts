@@ -19,7 +19,7 @@ ${docs}
 
 ## Rule reference
 
-- [All business rules](/rules.md): the ${businessRules.length} EN 16931, XRechnung and ZUGFeRD rules, with one line on each
+- [All business rules](/rules.md): the ${businessRules.length} rules of EN 16931, XRechnung, ZUGFeRD and Peppol, with one line on each
 - One rule: \`/rules/<RULE-ID>.md\`, e.g. [BR-CO-16](/rules/BR-CO-16.md). Use the \`ruleId\` of a finding. For \`XSD\`, [this list](/rules/XSD.md) leads to the page for the message.
 `
   return new Response(text, { headers: { "Content-Type": "text/markdown; charset=utf-8" } })

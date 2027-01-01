@@ -7,8 +7,9 @@
 // Run `pnpm run generate` first. check-rules.ts fails until nothing is left.
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { ruleHelp } from "../src/lib/rule-help.ts"
-import { syntaxHelp } from "../src/lib/syntax-help.ts"
+import { ruleHelp } from "../src/lib/rule-texts.ts"
+import { officialPage } from "../src/lib/peppol.ts"
+import { isSyntaxRule, syntaxHelp } from "../src/lib/syntax-help.ts"
 import type { Rule, RuleData } from "./generate-rules.ts"
 
 const file = join(import.meta.dirname, "reviewed-rules.json")
@@ -23,7 +24,7 @@ export const gone = Object.keys(reviewed).filter((id) => !(id in current))
 
 /** The text of a syntax rule. A new kind of rule has none yet, and must not keep the rest from being shown. */
 const explained = (r: Rule) => {
-  if (!/^(CII|UBL|FX-SCH)-/.test(r.id)) return undefined
+  if (!isSyntaxRule(r)) return undefined
   try {
     return syntaxHelp(r)
   } catch {
@@ -47,6 +48,7 @@ if (import.meta.main) {
       const help = ruleHelp[r.id] ?? explained(r)
       console.log(`\n${r.id in reviewed ? "CHANGED" : "NEW"} ${r.id} (${r.severities.map((s) => s.severity).join(", ")})`)
       for (const m of r.messages) console.log(`  Official: ${m}`)
+      if (officialPage(r.id)) console.log(`  Peppol: ${officialPage(r.id)}`)
       for (const i of r.implementations) console.log(`  ${i.ruleSets.join(", ")}\n    ${i.kind} on ${i.context}\n    ${i.test}`)
       console.log(help ? `  Our text: ${help.why.en} ${help.fix.en}\n  Unser Text: ${help.why.de} ${help.fix.de}` : "  No text yet")
     }

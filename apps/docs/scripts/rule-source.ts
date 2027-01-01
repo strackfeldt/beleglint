@@ -55,9 +55,9 @@ export const checksOf = ({ patterns }: Pick<CompiledSchematron, "patterns">): Ch
     ),
   )
 
-/** A list of codes in a test: `contains(' 380 381 ', …)`. The space at the end is missing in some releases. */
-const codeLists = /contains\(\s*'( [^']+)'/g
-/** The codes that a test lists itself. The tests look for a code between two spaces, so without the last space the last code is not allowed. */
-export const codesIn = (test: string) => [...test.matchAll(codeLists)].flatMap((m) => m[1]!.split(/\s+/).slice(1, -1))
-/** The test without these codes, to compare the rest. */
-export const withoutCodes = (test: string) => test.replace(codeLists, "contains('codes'")
+/** A list of codes in a test: `contains(' 380 381 ', …)` or `tokenize('380 381', '\\s')`. The space at the end of the first is missing in some releases. */
+const codeLists = /contains\(\s*'( [^']+)'|tokenize\(\s*'([^']+)'\s*,\s*'\\s'/g
+/** The codes that a text lists itself. `contains` looks for a code between two spaces, so without the last space the last code is not allowed. */
+export const codesIn = (text: string) => [...text.matchAll(codeLists)].flatMap((m) => m[1]?.split(/\s+/).slice(1, -1) ?? m[2]!.trim().split(/\s+/))
+/** The text without these codes, to compare the rest. */
+export const withoutCodes = (text: string) => text.replace(codeLists, "codes(")

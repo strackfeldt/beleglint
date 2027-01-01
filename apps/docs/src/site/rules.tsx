@@ -12,21 +12,21 @@ const synced = syncedAt.slice(0, 10)
 
 const text = {
   en: {
-    metaDescription: "Every EN 16931, XRechnung and ZUGFeRD business rule beleglint checks: what it means, how to fix the invoice, and the exact test.",
-    description: `The ${businessRules.length} business rules, taken from the official rule files (last sync ${synced}). Got a rule ID from a report? Search for it.`,
+    metaDescription: "Every business rule of EN 16931, XRechnung, ZUGFeRD and Peppol that beleglint checks: what it means, how to fix the invoice, and what exactly is checked.",
+    description: `The ${businessRules.length} business rules of EN 16931, XRechnung, ZUGFeRD and Peppol (as of ${synced}). Got a rule ID from a report? Search for it.`,
     syntax: (
       <>
-        The {syntaxRules.toLocaleString("en")} syntax rules (<code>CII-*</code>, <code>UBL-*</code> and, for ZUGFeRD, <code>FX-SCH-*</code>) mostly say which elements and codes are allowed. They are not listed here, but each has a page, for example{" "}
+        The {syntaxRules.toLocaleString("en")} syntax rules (<code>CII-*</code>, <code>UBL-*</code>, for ZUGFeRD <code>FX-SCH-*</code> and for Peppol <code>PEPPOL-EN16931-R141</code> to <code>R276</code>) mostly say which elements and codes are allowed. They are not listed here, but each has a page, for example{" "}
         <Link href="/rules/UBL-CR-001">UBL-CR-001</Link>.
       </>
     ),
   },
   de: {
-    metaDescription: "Alle Geschäftsregeln aus EN 16931, XRechnung und ZUGFeRD, die beleglint prüft: was sie bedeuten, wie du den Fehler behebst und wie genau geprüft wird.",
-    description: `Die ${businessRules.length} Geschäftsregeln aus den offiziellen Regeldateien (Stand ${synced}). Du hast eine Regel-ID aus einem Prüfbericht? Such danach.`,
+    metaDescription: "Alle Geschäftsregeln aus EN 16931, XRechnung, ZUGFeRD und Peppol, die beleglint prüft: was sie bedeuten, wie du den Fehler behebst und wie genau geprüft wird.",
+    description: `Die ${businessRules.length} Geschäftsregeln aus EN 16931, XRechnung, ZUGFeRD und Peppol (Stand ${synced}). Du hast eine Regel-ID aus einem Prüfbericht? Such danach.`,
     syntax: (
       <>
-        Die {syntaxRules.toLocaleString("de")} Syntaxregeln (<code>CII-*</code>, <code>UBL-*</code> und für ZUGFeRD <code>FX-SCH-*</code>) sagen meist, welche Elemente und Codes erlaubt sind. Sie stehen nicht in dieser Liste, haben
+        Die {syntaxRules.toLocaleString("de")} Syntaxregeln (<code>CII-*</code>, <code>UBL-*</code>, für ZUGFeRD <code>FX-SCH-*</code> und für Peppol <code>PEPPOL-EN16931-R141</code> bis <code>R276</code>) sagen meist, welche Elemente und Codes erlaubt sind. Sie stehen nicht in dieser Liste, haben
         aber eigene Seiten, zum Beispiel <Link href="/de/rules/UBL-CR-001">UBL-CR-001</Link>.
       </>
     ),

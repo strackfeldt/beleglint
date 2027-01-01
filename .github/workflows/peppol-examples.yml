@@ -1,0 +1,26 @@
+# The examples on the website's pages about the Peppol rules, checked with these rules. They are not in this repository, so
+# this downloads them from OpenPeppol, and is apart from the tests, which need no network.
+name: peppol-examples
+on:
+  pull_request:
+    paths: [apps/docs/scripts/**, apps/docs/src/lib/**, packages/core/src/**, packages/rules/**, .github/workflows/peppol-examples.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: peppol-examples-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - working-directory: apps/docs
+        run: |
+          node --conditions=source scripts/generate-rules.ts
+          node --conditions=source scripts/check-peppol.ts

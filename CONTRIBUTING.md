@@ -129,6 +129,10 @@ fail until someone has read the texts of all new and changed rules. In `apps/doc
 `scripts/rule-history.ts` writes what each release changed; the pages show it. For a rule that no longer exists, say in
 `src/lib/rule-changes.ts` what applies instead. Its page stays, because older validators go on reporting it.
 
+The pages about the Peppol rules have only our own words in [`peppol-help.ts`](apps/docs/src/lib/peppol-help.ts), and facts such as
+the severity. For a new version in `PEPPOL_VERSIONS`, run `scripts/peppol-facts.ts` and `scripts/rule-history.ts` first.
+`scripts/check-peppol.ts` downloads the rules and lets them confirm every example.
+
 Installed desktop apps find the new release themselves. If building the app fails, re-run the failed
 jobs of `desktop-release` in the Actions tab. A new run publishes nothing while changesets are waiting.
 

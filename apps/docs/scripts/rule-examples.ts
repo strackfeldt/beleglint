@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
 /** An invoice as lines: one element per line, or `<a>`, its children, `</a>`. */
-type Lines = ReadonlyArray<string>
+export type Lines = ReadonlyArray<string>
 /** One change. It says which lines it is about, for the excerpt. */
 type Edit = (lines: Lines) => { lines: Lines; at: number; removed: number; added: number }
 
@@ -21,7 +21,7 @@ const end = (lines: Lines, at: number) => {
 }
 /** The line of the element at a path from the root, such as `cac:InvoiceLine[2]/cbc:ID`. */
 const find = (lines: Lines, path: string) => {
-  let from = lines.findIndex((l) => /^<(Invoice|rsm:CrossIndustryInvoice)\b/.test(l))
+  let from = lines.findIndex((l) => /^<(Invoice|CreditNote|rsm:CrossIndustryInvoice)\b/.test(l))
   let to = lines.length
   for (const step of path.split("/")) {
     const [, name, n] = /^([\w:]+)(?:\[(\d+)\])?$/.exec(step)!
@@ -41,16 +41,16 @@ const replace = (path: string, change: (old: Lines, indent: string) => Lines): E
 }
 const block = (xml: string, indent: string) => xml.split("\n").map((l) => indent + l)
 
-const remove = (path: string) => replace(path, () => [])
+export const remove = (path: string) => replace(path, () => [])
 /** Another text in an element without children. */
-const text = (path: string, value: string) => replace(path, ([line]) => [line!.replace(/>[^<]*</, () => `>${value}<`)])
+export const text = (path: string, value: string) => replace(path, ([line]) => [line!.replace(/>[^<]*</, () => `>${value}<`)])
 /** Another value of an attribute, or none. */
-const attribute = (path: string, name: string, value?: string) =>
+export const attribute = (path: string, name: string, value?: string) =>
   replace(path, ([line, ...rest]) => [line!.includes(` ${name}=`) ? line!.replace(new RegExp(` ${name}="[^"]*"`), value === undefined ? "" : ` ${name}="${value}"`) : line!.replace(/(<[\w:]+)/, `$1 ${name}="${value}"`), ...rest])
-const insertAfter = (path: string, xml: string) => replace(path, (old, indent) => [...old, ...block(xml, indent)])
-const swap = (path: string, xml: string) => replace(path, (_, indent) => block(xml, indent))
+export const insertAfter = (path: string, xml: string) => replace(path, (old, indent) => [...old, ...block(xml, indent)])
+export const swap = (path: string, xml: string) => replace(path, (_, indent) => block(xml, indent))
 
-const apply = (lines: Lines, edits: ReadonlyArray<Edit>) => edits.reduce((l, edit) => edit(l).lines, lines)
+export const apply = (lines: Lines, edits: ReadonlyArray<Edit>) => edits.reduce((l, edit) => edit(l).lines, lines)
 
 /** The lines of the parent of a line, or undefined below the root, where the parent is the whole invoice. */
 const parentOf = (lines: Lines, at: number, indent: number) => {
@@ -95,7 +95,7 @@ const focused = (lines: Lines, spans: ReadonlyArray<{ at: number; to: number }>)
     for (let i = from; i < to; i = end(lines, i)) {
       const next = end(lines, i)
       if (spans.some((s) => s.at <= i && next <= s.to)) shown.push(...lines.slice(i, next))
-      else if (spans.some((s) => i < s.at && s.to <= next)) shown.push(lines[i]!, ...show(i + 1, next - 1), lines[next - 1]!)
+      else if (spans.some((s) => i < s.at && s.at < next)) shown.push(lines[i]!, ...show(i + 1, next - 1), lines[next - 1]!)
       else if (shown.at(-1)?.trim() !== "…") shown.push(`${" ".repeat(depth(lines[i]!))}…`)
     }
     return shown
@@ -103,7 +103,7 @@ const focused = (lines: Lines, spans: ReadonlyArray<{ at: number; to: number }>)
   let shown: string[]
   if (around) shown = show(around.from, around.to)
   else {
-    const root = lines.findIndex((l) => /^<(Invoice|rsm:CrossIndustryInvoice)\b/.test(l))
+    const root = lines.findIndex((l) => /^<(Invoice|CreditNote|rsm:CrossIndustryInvoice)\b/.test(l))
     shown = show(root + 1, end(lines, root) - 1)
     if (shown[0]!.trim() === "…") shown.shift()
     if (shown.at(-1)!.trim() === "…") shown.pop()
@@ -114,7 +114,7 @@ const focused = (lines: Lines, spans: ReadonlyArray<{ at: number; to: number }>)
 
 // ---- Invoices ----
 
-const ubl = file("ubl.xml")
+export const ubl = file("ubl.xml")
 const variant = (...edits: Edit[]) => apply(ubl, edits)
 const XRECHNUNG = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0"
 const EXTENSION = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0#conformant#urn:xeinkauf.de:kosit:extension:xrechnung_3.0"
@@ -173,9 +173,14 @@ const cvd = variant(
 )
 
 /** An invoice whose lines, allowance and charge all have one VAT category. */
-const seller = "cac:AccountingSupplierParty/cac:Party"
-const buyer = "cac:AccountingCustomerParty/cac:Party"
-const onlyCategory = (code: string, percent?: string, reason?: string) => {
+export const seller = "cac:AccountingSupplierParty/cac:Party"
+export const buyer = "cac:AccountingCustomerParty/cac:Party"
+/** Electronic addresses for Peppol, which allows no email address. XRechnung allows them, too. */
+export const peppolAddresses = [
+  swap(`${seller}/cbc:EndpointID`, '<cbc:EndpointID schemeID="0088">4000001123452</cbc:EndpointID>'),
+  swap(`${buyer}/cbc:EndpointID`, '<cbc:EndpointID schemeID="0204">04011000-12345-34</cbc:EndpointID>'),
+]
+export const onlyCategory = (code: string, percent?: string, reason?: string) => {
   const of = category(code, percent, reason)
   const plain = category(code, percent)
   const tax = ((1070 * Number(percent ?? 0)) / 100).toFixed(2)
@@ -215,20 +220,20 @@ export interface Example {
   compared?: ReadonlyArray<string>
 }
 const withRules = (ruleSet: string, example: Example): Example => ({ ...example, ruleSet })
-const comparing = (example: Example, ...compared: string[]): Example => ({ ...example, compared })
+export const comparing = (example: Example, ...compared: string[]): Example => ({ ...example, compared })
 const ex = (...edits: Edit[]): Example => ({ invoice: ubl, edits })
-const inInvoice = (invoice: Lines, ...edits: Edit[]): Example => ({ invoice, edits })
+export const inInvoice = (invoice: Lines, ...edits: Edit[]): Example => ({ invoice, edits })
 
-const totals = "cac:LegalMonetaryTotal"
-const line = "cac:InvoiceLine"
-const representative = "cac:TaxRepresentativeParty"
+export const totals = "cac:LegalMonetaryTotal"
+export const line = "cac:InvoiceLine"
+export const representative = "cac:TaxRepresentativeParty"
 const address = "cac:Delivery/cac:DeliveryLocation/cac:Address"
 const country = "cac:PostalAddress/cac:Country"
-const subtotal = "cac:TaxTotal/cac:TaxSubtotal"
-const allowance = "cac:AllowanceCharge[1]"
-const charge = "cac:AllowanceCharge[2]"
-const attachment = "cac:AdditionalDocumentReference[3]/cac:Attachment"
-const means = "cac:PaymentMeans"
+export const subtotal = "cac:TaxTotal/cac:TaxSubtotal"
+export const allowance = "cac:AllowanceCharge[1]"
+export const charge = "cac:AllowanceCharge[2]"
+export const attachment = "cac:AdditionalDocumentReference[3]/cac:Attachment"
+export const means = "cac:PaymentMeans"
 const noBreakdown = `<cac:TaxTotal>\n  <cbc:TaxAmount currencyID="EUR">191.30</cbc:TaxAmount>\n</cac:TaxTotal>`
 
 /** The rules 01 to 10 that every VAT category has. */
@@ -603,11 +608,11 @@ export const examples: Record<string, Example> = {
   "PEPPOL-EN16931-R043-1": inInvoice(xrechnung(XRECHNUNG), text(`${settlement}/ram:SpecifiedTradeAllowanceCharge/ram:ChargeIndicator/udt:Indicator`, "0")),
   "PEPPOL-EN16931-R043-2": inInvoice(xrechnung(XRECHNUNG), text(`${item}/${prices}/ram:GrossPriceProductTradePrice/ram:AppliedTradeAllowanceCharge/ram:ChargeIndicator/udt:Indicator`, "0")),
 
-  "PEPPOL-EN16931-R001": ex(remove("cbc:ProfileID")),
+  "PEPPOL-EN16931-R001": comparing(ex(remove("cbc:ProfileID")), "cbc:ID"),
   "PEPPOL-EN16931-R005": inInvoice(twoCurrencies, text("cbc:TaxCurrencyCode", "EUR")),
   "PEPPOL-EN16931-R008": ex(text("cbc:Note", "")),
-  "PEPPOL-EN16931-R010": ex(remove(`${buyer}/cbc:EndpointID`)),
-  "PEPPOL-EN16931-R020": ex(remove(`${seller}/cbc:EndpointID`)),
+  "PEPPOL-EN16931-R010": inInvoice(variant(...peppolAddresses), remove(`${buyer}/cbc:EndpointID`)),
+  "PEPPOL-EN16931-R020": inInvoice(variant(...peppolAddresses), remove(`${seller}/cbc:EndpointID`)),
   "PEPPOL-EN16931-R040": ex(text(`${allowance}/cbc:MultiplierFactorNumeric`, "0.05")),
   "PEPPOL-EN16931-R041": ex(remove(`${allowance}/cbc:BaseAmount`)),
   "PEPPOL-EN16931-R042": ex(remove(`${allowance}/cbc:MultiplierFactorNumeric`)),

@@ -7,16 +7,15 @@ import { fileURLToPath } from "node:url"
 import type { RuleData } from "./generate-rules.ts"
 import { fieldIds, invoiceFields } from "../src/lib/invoice-fields.ts"
 import { releases, retired, successors } from "../src/lib/rule-changes.ts"
-import { ruleHelp } from "../src/lib/rule-help.ts"
-import { ruleTitles } from "../src/lib/rule-titles.ts"
-import { ruleTitles as germanTitles } from "../src/lib/rule-titles.de.ts"
+import { PEPPOL_VERSIONS } from "../../../packages/core/src/peppol-rules.ts"
+import peppolFacts from "../src/lib/peppol-facts.json" with { type: "json" }
+import { ruleHelp, ruleTitles } from "../src/lib/rule-texts.ts"
 import { gone, unreviewed } from "./review-rules.ts"
 import { schemaErrors } from "../src/lib/schema-errors.ts"
-import { syntaxHelp } from "../src/lib/syntax-help.ts"
+import { isSyntaxRule, syntaxHelp } from "../src/lib/syntax-help.ts"
 
 const { rules } = JSON.parse(readFileSync(join(import.meta.dirname, "../src/generated/rules.json"), "utf8")) as RuleData
-const isSyntax = (id: string) => /^(CII|UBL|FX-SCH)-/.test(id)
-const business = rules.filter((r) => !isSyntax(r.id))
+const business = rules.filter((r) => !isSyntaxRule(r))
 
 // ---- Texts ----
 
@@ -32,23 +31,24 @@ for (const id of retiredIds) {
 const shownRetired = retiredIds.filter((id) => !successors[id]!.renamed)
 for (const id of shownRetired)
   for (const locale of languages) {
-    assert.ok({ en: ruleTitles, de: germanTitles }[locale][id], `${id} has no title (${locale})`)
+    assert.ok(ruleTitles[locale][id], `${id} has no title (${locale})`)
     texts.push([id, ruleHelp[id]!.why[locale], locale], [id, ruleHelp[id]!.fix[locale], locale])
   }
+assert.deepEqual(peppolFacts.versions.map((v) => v.version), PEPPOL_VERSIONS.map((v) => v.version), "other versions of Peppol: run scripts/peppol-facts.ts")
 assert.deepEqual(Object.keys(ruleHelp).sort(), [...business.map((r) => r.id), ...shownRetired].sort(), "rule-help.ts has a text for every business rule, and for no other")
 // The texts are about the rules as they are now. If this fails, scripts/review-rules.ts shows what to read.
 assert.deepEqual([...unreviewed, ...gone], [], "rules that have changed since their pages were last read; see scripts/review-rules.ts")
 // The changes on the pages go up to the releases that beleglint runs.
-for (const [standard, prefix] of [["EN 16931", "en16931"], ["XRechnung", "xrechnung"]] as const) {
-  const used = rules.flatMap((r) => r.implementations.flatMap((i) => i.ruleSets)).filter((key) => key.startsWith(prefix)).map((key) => key.split("@")[1]!.replace(/\+.*/, ""))
+for (const [standard, prefix] of [["EN 16931", "en16931"], ["XRechnung", "xrechnung"], ["Peppol BIS Billing", "peppol"]] as const) {
+  const used = rules.flatMap((r) => r.severities.flatMap((s) => s.ruleSets)).filter((key) => key.startsWith(prefix)).map((key) => key.split("@")[1]!.replace(/\+.*/, ""))
   for (const version of new Set(used)) assert.ok(releases.some((r) => r.standard === standard && r.version === version), `${standard} ${version} is missing: run scripts/rule-history.ts`)
 }
 for (const r of rules) {
-  const help = isSyntax(r.id) ? syntaxHelp(r) : ruleHelp[r.id]!
+  const help = isSyntaxRule(r) ? syntaxHelp(r) : ruleHelp[r.id]!
   for (const locale of languages) {
-    const title = isSyntax(r.id) ? syntaxHelp(r).title[locale] : { en: ruleTitles, de: germanTitles }[locale][r.id]
+    const title = isSyntaxRule(r) ? syntaxHelp(r).title[locale] : ruleTitles[locale][r.id]
     assert.ok(title, `${r.id} has no title (${locale})`)
-    assert.doesNotMatch(title, /\.$|undefined/, r.id)
+    assert.doesNotMatch(title, /(?<!IdNr)\.$|undefined/, r.id)
     texts.push([r.id, title, locale])
     for (const text of [help.why[locale], help.fix[locale]]) {
       assert.match(text, /[.!?“”)]$/, `${r.id}: a sentence has no end: ${text}`)
@@ -84,7 +84,7 @@ const abbreviations = new Set("BIC BT CII CPV CSV EAS EN EU GLN GTIN IBAN ICD ID
 const named = (text: string) =>
   (text.replace(/\b(UNTDID|ISO(\/IEC)?|EN|UN\/ECE[ -](Recommendations|Empfehlungen)|Empfehlungen) [\d-]+( (and|und) \d+)?|\bB[TG]-[\w-]+|D-U-N-S|ZUGFeRD [A-Z]+/g, "").match(/(?<![\w.:-])(\d{2,4}|[A-Z][A-Z\d]{1,3}|VATEX-[A-Z\d-]+)(?![\w-])/g) ?? []).filter((c) => !abbreviations.has(c))
 // Only sellers and manufacturers may have a tax number (FC), says BR-FXEXT-03.
-for (const r of rules.filter((r) => isSyntax(r.id) && r.implementations.some((i) => /SpecifiedTaxRegistration\/ram:ID$/.test(i.context) && i.test.trim() === "@schemeID"))) {
+for (const r of rules.filter((r) => isSyntaxRule(r) && r.implementations.some((i) => /SpecifiedTaxRegistration\/ram:ID$/.test(i.context) && i.test.trim() === "@schemeID"))) {
   const { en, de } = syntaxHelp(r).fix
   const both = /\/ram:((Item)?Seller|Manufacturer)TradeParty\//.test(r.implementations[0]!.context.replace(/ram:SpecifiedTaxRegistration.*/, ""))
   for (const text of [en, de]) assert.equal(text.includes('"FC"'), both, `${r.id}: ${text}`)
@@ -93,7 +93,7 @@ let suggested = 0
 for (const r of rules.filter((r) => r.codes || /^BR-CL-/.test(r.id))) {
   const lists = r.implementations.map((i) => allowed(i.test)).filter((l) => l.length)
   if (!lists.length) continue
-  const help = isSyntax(r.id) ? syntaxHelp(r) : ruleHelp[r.id]!
+  const help = isSyntaxRule(r) ? syntaxHelp(r) : ruleHelp[r.id]!
   const codes = { en: named(`${help.why.en} ${help.fix.en}`), de: named(`${help.why.de} ${help.fix.de}`) }
   assert.deepEqual([...new Set(codes.de)].sort(), [...new Set(codes.en)].sort(), `${r.id} suggests other codes in German`)
   // BR-CL-06 has other codes in CII than in UBL, and its text names both. BR-CL-14 says that EL is wrong for Greece.
@@ -140,11 +140,13 @@ const load = (pattern: string) => {
   }
 }
 const inUbl = load("data/kosit-config/*/resources/ubl/2.1/xsd/{common/UBL-Common*,maindoc/UBL-Invoice-*}.xsd")
+const inCreditNote = load("data/kosit-config/*/resources/ubl/2.1/xsd/{common/UBL-Common*,maindoc/UBL-CreditNote-*}.xsd")
 const inCii = load("data/zugferd/*/EXTENDED/*.xsd")
 assert.ok(inUbl("Invoice", "cac:InvoiceLine/cac:Item/cbc:Name") && !inUbl("Invoice", "cac:InvoiceLine/cbc:Name"), "the lookup works")
 const lost: string[] = []
 for (const [id, { ubl, cii }] of Object.entries(invoiceFields)) {
-  for (const [path, found, start] of [[ubl, inUbl, "Invoice"], [cii, inCii, "CrossIndustryInvoice"]] as const) {
+  const isCredit = id.startsWith("credit-note-")
+  for (const [path, found, start] of [[ubl, isCredit ? inCreditNote : inUbl, isCredit ? "CreditNote" : "Invoice"], [cii, inCii, "CrossIndustryInvoice"]] as const) {
     if (!path || path.startsWith("//")) continue
     if (!found(start, path)) lost.push(`${id}: ${path}`)
     // `[cbc:ChargeIndicator="false"]` names an element, too.
@@ -153,8 +155,8 @@ for (const [id, { ubl, cii }] of Object.entries(invoiceFields)) {
 }
 assert.deepEqual(lost, [], "paths that are not in the XML Schema")
 // A rule about the scheme of a field is about the field, too.
-const used = new Set(business.flatMap((r) => fieldIds(r.id, r.messages)).flatMap((id) => [id, id.replace(/^(BT-\d+)-1$/, "$1")]))
+const used = new Set(business.flatMap((r) => fieldIds(r)).flatMap((id) => [id, id.replace(/^(BT-\d+)-1$/, "$1")]))
 assert.deepEqual(Object.keys(invoiceFields).filter((id) => !used.has(id)), [], "fields that no rule is about")
-const without = business.filter((r) => !fieldIds(r.id, r.messages).length).map((r) => r.id)
+const without = business.filter((r) => !fieldIds(r).length).map((r) => r.id)
 assert.deepEqual(without, ["PEPPOL-EN16931-R008"], "business rules without a field")
 console.log(`${Object.keys(invoiceFields).length} fields: ok`)

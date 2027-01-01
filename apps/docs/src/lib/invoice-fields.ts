@@ -50,6 +50,8 @@ export const invoiceFields: Record<string, InvoiceField> = {
   "BT-1": field("Invoice number", "Rechnungsnummer", "cbc:ID", `${DOC}/ram:ID`),
   "BT-2": field("Invoice date", "Rechnungsdatum", "cbc:IssueDate", `${DOC}/ram:IssueDateTime/udt:DateTimeString`),
   "BT-3": field("Invoice type code", "Code für den Rechnungstyp", "cbc:InvoiceTypeCode", `${DOC}/ram:TypeCode`),
+  "credit-note-type": field("Credit note type code", "Code für den Typ der Gutschrift", "cbc:CreditNoteTypeCode"),
+  "credit-note-project": field("Project number in a credit note", "Projektnummer in einer Gutschrift", 'cac:AdditionalDocumentReference[cbc:DocumentTypeCode="50"]/cbc:ID'),
   "BT-5": field("Invoice currency", "Rechnungswährung", "cbc:DocumentCurrencyCode", `${SETTLEMENT}/ram:InvoiceCurrencyCode`),
   "BT-6": field("VAT accounting currency", "Abrechnungswährung der Umsatzsteuer", "cbc:TaxCurrencyCode", `${SETTLEMENT}/ram:TaxCurrencyCode`),
   "BT-7": field("Tax point date", "Datum der Steuerfälligkeit", "cbc:TaxPointDate", `${C_VAT}/ram:TaxPointDate/udt:DateString`),
@@ -57,6 +59,7 @@ export const invoiceFields: Record<string, InvoiceField> = {
   "BT-9": field("Due date", "Fälligkeitsdatum", "cbc:DueDate", `${SETTLEMENT}/ram:SpecifiedTradePaymentTerms/ram:DueDateDateTime/udt:DateTimeString`),
   "BT-10": field("Buyer reference", "Käuferreferenz", "cbc:BuyerReference", `${AGREEMENT}/ram:BuyerReference`),
   "BT-12": field("Contract number", "Vertragsnummer", "cac:ContractDocumentReference/cbc:ID", `${AGREEMENT}/ram:ContractReferencedDocument/ram:IssuerAssignedID`),
+  "BT-13": field("Order number", "Bestellnummer", "cac:OrderReference/cbc:ID", `${AGREEMENT}/ram:BuyerOrderReferencedDocument/ram:IssuerAssignedID`),
   "BT-17": field("Tender or lot reference", "Vergabe- oder Losnummer", "cac:OriginatorDocumentReference/cbc:ID", `${AGREEMENT}/ram:AdditionalReferencedDocument[ram:TypeCode="50"]/ram:IssuerAssignedID`),
   "BT-18": field("Invoiced object identifier", "Kennung des abgerechneten Objekts", 'cac:AdditionalDocumentReference[cbc:DocumentTypeCode="130"]/cbc:ID', `${AGREEMENT}/ram:AdditionalReferencedDocument[ram:TypeCode="130"]/ram:IssuerAssignedID`),
   "BT-20": field("Payment terms", "Zahlungsbedingungen", "cac:PaymentTerms/cbc:Note", `${SETTLEMENT}/ram:SpecifiedTradePaymentTerms/ram:Description`),
@@ -70,12 +73,14 @@ export const invoiceFields: Record<string, InvoiceField> = {
   "BG-4": field("Seller", "Verkäufer", SELLER, C_SELLER),
   "BT-26": field("Date of the preceding invoice", "Datum der vorausgegangenen Rechnung", "cac:BillingReference/cac:InvoiceDocumentReference/cbc:IssueDate", `${SETTLEMENT}/ram:InvoiceReferencedDocument/ram:FormattedIssueDateTime/qdt:DateTimeString`),
   "BT-27": field("Seller name", "Name des Verkäufers", `${SELLER}/cac:PartyLegalEntity/cbc:RegistrationName`, `${C_SELLER}/ram:Name`),
+  "BT-28": field("Seller trading name", "Handelsname des Verkäufers", `${SELLER}/cac:PartyName/cbc:Name`, `${C_SELLER}/ram:SpecifiedLegalOrganization/ram:TradingBusinessName`),
   "BT-29": field("Seller identifier", "Kennung des Verkäufers", `${SELLER}/cac:PartyIdentification/cbc:ID`, `${C_SELLER}/ram:ID`),
   "BT-30": field("Seller registration number", "Registrierungsnummer des Verkäufers", `${SELLER}/cac:PartyLegalEntity/cbc:CompanyID`, `${C_SELLER}/ram:SpecifiedLegalOrganization/ram:ID`),
   "BT-31": field("Seller VAT ID", "USt-IdNr. des Verkäufers", `${SELLER}/cac:PartyTaxScheme[cac:TaxScheme/cbc:ID="VAT"]/cbc:CompanyID`, `${C_SELLER}/ram:SpecifiedTaxRegistration/ram:ID[@schemeID="VA"]`),
   "BT-32": field("Seller tax number", "Steuernummer des Verkäufers", `${SELLER}/cac:PartyTaxScheme[cac:TaxScheme/cbc:ID!="VAT"]/cbc:CompanyID`, `${C_SELLER}/ram:SpecifiedTaxRegistration/ram:ID[@schemeID="FC"]`),
   "BT-34": field("Seller electronic address", "Elektronische Adresse des Verkäufers", `${SELLER}/cbc:EndpointID`, `${C_SELLER}/ram:URIUniversalCommunication/ram:URIID`),
   "BG-5": field("Seller address", "Anschrift des Verkäufers", `${SELLER}/cac:PostalAddress`, `${C_SELLER}/ram:PostalTradeAddress`),
+  "BT-35": field("Seller street", "Straße des Verkäufers", `${SELLER}/cac:PostalAddress/cbc:StreetName`, `${C_SELLER}/ram:PostalTradeAddress/ram:LineOne`),
   "BT-37": field("Seller city", "Ort des Verkäufers", `${SELLER}/cac:PostalAddress/cbc:CityName`, `${C_SELLER}/ram:PostalTradeAddress/ram:CityName`),
   "BT-38": field("Seller postcode", "Postleitzahl des Verkäufers", `${SELLER}/cac:PostalAddress/cbc:PostalZone`, `${C_SELLER}/ram:PostalTradeAddress/ram:PostcodeCode`),
   "BT-40": field("Seller country code", "Ländercode des Verkäufers", `${SELLER}/cac:PostalAddress/cac:Country/cbc:IdentificationCode`, `${C_SELLER}/ram:PostalTradeAddress/ram:CountryID`),
@@ -85,11 +90,13 @@ export const invoiceFields: Record<string, InvoiceField> = {
   "BT-43": field("Seller contact email address", "E-Mail-Adresse des Ansprechpartners beim Verkäufer", `${SELLER}/cac:Contact/cbc:ElectronicMail`, `${C_SELLER}/ram:DefinedTradeContact/ram:EmailURIUniversalCommunication/ram:URIID`),
 
   "BT-44": field("Buyer name", "Name des Käufers", `${BUYER}/cac:PartyLegalEntity/cbc:RegistrationName`, `${C_BUYER}/ram:Name`),
+  "BT-45": field("Buyer trading name", "Handelsname des Käufers", `${BUYER}/cac:PartyName/cbc:Name`, `${C_BUYER}/ram:SpecifiedLegalOrganization/ram:TradingBusinessName`),
   "BT-46": field("Buyer identifier", "Kennung des Käufers", `${BUYER}/cac:PartyIdentification/cbc:ID`, `${C_BUYER}/ram:ID`),
   "BT-47": field("Buyer registration number", "Registrierungsnummer des Käufers", `${BUYER}/cac:PartyLegalEntity/cbc:CompanyID`, `${C_BUYER}/ram:SpecifiedLegalOrganization/ram:ID`),
   "BT-48": field("Buyer VAT ID", "USt-IdNr. des Käufers", `${BUYER}/cac:PartyTaxScheme[cac:TaxScheme/cbc:ID="VAT"]/cbc:CompanyID`, `${C_BUYER}/ram:SpecifiedTaxRegistration/ram:ID[@schemeID="VA"]`),
   "BT-49": field("Buyer electronic address", "Elektronische Adresse des Käufers", `${BUYER}/cbc:EndpointID`, `${C_BUYER}/ram:URIUniversalCommunication/ram:URIID`),
   "BG-8": field("Buyer address", "Anschrift des Käufers", `${BUYER}/cac:PostalAddress`, `${C_BUYER}/ram:PostalTradeAddress`),
+  "BT-50": field("Buyer street", "Straße des Käufers", `${BUYER}/cac:PostalAddress/cbc:StreetName`, `${C_BUYER}/ram:PostalTradeAddress/ram:LineOne`),
   "BT-52": field("Buyer city", "Ort des Käufers", `${BUYER}/cac:PostalAddress/cbc:CityName`, `${C_BUYER}/ram:PostalTradeAddress/ram:CityName`),
   "BT-53": field("Buyer postcode", "Postleitzahl des Käufers", `${BUYER}/cac:PostalAddress/cbc:PostalZone`, `${C_BUYER}/ram:PostalTradeAddress/ram:PostcodeCode`),
   "BT-55": field("Buyer country code", "Ländercode des Käufers", `${BUYER}/cac:PostalAddress/cac:Country/cbc:IdentificationCode`, `${C_BUYER}/ram:PostalTradeAddress/ram:CountryID`),
@@ -117,8 +124,10 @@ export const invoiceFields: Record<string, InvoiceField> = {
 
   "BG-16": field("Payment details", "Zahlungsangaben", "cac:PaymentMeans", C_MEANS),
   "BT-81": field("Payment method code", "Code für die Zahlungsart", "cac:PaymentMeans/cbc:PaymentMeansCode", `${C_MEANS}/ram:TypeCode`),
+  "BT-83": field("Payment reference", "Verwendungszweck", "cac:PaymentMeans/cbc:PaymentID", `${SETTLEMENT}/ram:PaymentReference`),
   "BG-17": field("Bank transfer", "Überweisung", "cac:PaymentMeans/cac:PayeeFinancialAccount", `${C_MEANS}/ram:PayeePartyCreditorFinancialAccount`),
   "BT-84": field("Payment account (IBAN)", "Zahlungskonto (IBAN)", "cac:PaymentMeans/cac:PayeeFinancialAccount/cbc:ID", `${C_MEANS}/ram:PayeePartyCreditorFinancialAccount/ram:IBANID`),
+  "BT-86": field("Bank of the payee (BIC)", "Bank des Zahlungsempfängers (BIC)", "cac:PaymentMeans/cac:PayeeFinancialAccount/cac:FinancialInstitutionBranch/cbc:ID", `${C_MEANS}/ram:PayeeSpecifiedCreditorFinancialInstitution/ram:BICID`),
   "BG-18": field("Payment card", "Zahlungskarte", "cac:PaymentMeans/cac:CardAccount", `${C_MEANS}/ram:ApplicableTradeSettlementFinancialCard`),
   "BT-87": field("Card number", "Kartennummer", "cac:PaymentMeans/cac:CardAccount/cbc:PrimaryAccountNumberID", `${C_MEANS}/ram:ApplicableTradeSettlementFinancialCard/ram:ID`),
   "BG-19": field("Direct debit", "Lastschrift", "cac:PaymentMeans/cac:PaymentMandate", C_MEANS),
@@ -175,6 +184,7 @@ export const invoiceFields: Record<string, InvoiceField> = {
   "BT-129": field("Quantity", "Menge", `${LINE}/cbc:InvoicedQuantity`, `${C_LINE}/ram:SpecifiedLineTradeDelivery/ram:BilledQuantity`),
   "BT-130": field("Unit of measure", "Einheit der Menge", `${LINE}/cbc:InvoicedQuantity/@unitCode`, `${C_LINE}/ram:SpecifiedLineTradeDelivery/ram:BilledQuantity/@unitCode`),
   "BT-131": field("Line net amount", "Nettobetrag der Rechnungsposition", `${LINE}/cbc:LineExtensionAmount`, `${C_LINE_SETTLEMENT}/ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount`),
+  "BT-132": field("Order line number", "Nummer der Bestellposition", `${LINE}/cac:OrderLineReference/cbc:LineID`, `${C_LINE_AGREEMENT}/ram:BuyerOrderReferencedDocument/ram:LineID`),
   "BG-26": field("Invoice line period", "Zeitraum der Rechnungsposition", `${LINE}/cac:InvoicePeriod`, `${C_LINE_SETTLEMENT}/ram:BillingSpecifiedPeriod`),
   "BT-134": field("Start of the line period", "Beginn des Zeitraums der Rechnungsposition", `${LINE}/cac:InvoicePeriod/cbc:StartDate`, `${C_LINE_SETTLEMENT}/ram:BillingSpecifiedPeriod/ram:StartDateTime/udt:DateTimeString`),
   "BT-135": field("End of the line period", "Ende des Zeitraums der Rechnungsposition", `${LINE}/cac:InvoicePeriod/cbc:EndDate`, `${C_LINE_SETTLEMENT}/ram:BillingSpecifiedPeriod/ram:EndDateTime/udt:DateTimeString`),
@@ -312,11 +322,11 @@ const fieldsOfRule: Record<string, ReadonlyArray<string>> = {
 }
 
 /** The fields a rule is about, in the order of its message. */
-export const fieldIds = (id: string, messages: ReadonlyArray<string>): ReadonlyArray<string> =>
-  fieldsOfRule[id] ?? [...new Set((messages.join(" ").match(/\bB[TG]-(?:(?:DEX|X)-)?\d+/gi) ?? []).map((f) => f.toUpperCase()))].filter((f) => f in invoiceFields)
+export const fieldIds = ({ id, messages, fields }: { id: string; messages: ReadonlyArray<string>; fields?: ReadonlyArray<string> }): ReadonlyArray<string> =>
+  fields ?? fieldsOfRule[id] ?? [...new Set((messages.join(" ").match(/\bB[TG]-(?:(?:DEX|X)-)?\d+/gi) ?? []).map((f) => f.toUpperCase()))].filter((f) => f in invoiceFields)
 
-// Paths in the rules start at the root and may name conditions with other quotes.
-const normalized = (path: string) => path.replace(/^\/(ubl:Invoice|rsm:CrossIndustryInvoice)\//, "").replace(/'/g, '"').replace(/\s+/g, "").replace(/normalize-space\(([^)]*)\)/g, "$1")
+// Paths in the rules start at the root, which can be a credit note with other names, and may name conditions with other quotes.
+const normalized = (path: string) => path.replace(/^\/(ubl:Invoice|cn:CreditNote|rsm:CrossIndustryInvoice)\//, "").replace("cac:CreditNoteLine", "cac:InvoiceLine").replace("cbc:CreditedQuantity", "cbc:InvoicedQuantity").replace("cbc:CreditNoteTypeCode", "cbc:InvoiceTypeCode").replace(/'/g, '"').replace(/\s+/g, "").replace(/normalize-space\(([^)]*)\)/g, "$1")
 const byPath = new Map<string, string | null>()
 for (const [id, { ubl, cii }] of Object.entries(invoiceFields))
   // Only fields with a number of EN 16931 are named in the texts of the syntax rules.

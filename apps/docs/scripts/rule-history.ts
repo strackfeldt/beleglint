@@ -24,13 +24,21 @@ export interface RuleChange {
   codes?: { added: ReadonlyArray<string>; removed: ReadonlyArray<string> }
 }
 export interface RuleHistory {
-  releases: ReadonlyArray<{ standard: "EN 16931" | "XRechnung"; version: string; date: string }>
+  releases: ReadonlyArray<{ standard: "EN 16931" | "XRechnung" | "Peppol BIS Billing"; version: string; date: string }>
   changes: Record<string, ReadonlyArray<RuleChange>>
   /** Rules that the newest releases do not have, with the last official messages. */
   retired: Record<string, { messages: ReadonlyArray<string>; last: number }>
 }
 
-const sources = [
+const sources: ReadonlyArray<{
+  standard: RuleHistory["releases"][number]["standard"]
+  repo: string
+  version: RegExp
+  first: string
+  /** The start of the name of the ZIP file, up to the version. Without it, the files are read from the repository. */
+  zip?: Record<"UBL" | "CII", string>
+  files: { UBL: string; CII?: string }
+}> = [
   {
     standard: "EN 16931",
     repo: "ConnectingEurope/eInvoicing-EN16931",
@@ -47,7 +55,14 @@ const sources = [
     zip: { UBL: "schematron-", CII: "schematron-" },
     files: { UBL: "schematron/ubl/XRechnung-UBL-validation.sch", CII: "schematron/cii/XRechnung-CII-validation.sch" },
   },
-] as const
+  {
+    standard: "Peppol BIS Billing",
+    repo: "OpenPEPPOL/peppol-bis-invoice-3",
+    version: /^v?(3\.\d+\.\d+)$/,
+    first: "3.0.15",
+    files: { UBL: "rules/sch/PEPPOL-EN16931-UBL.sch" },
+  },
+]
 
 const get = async (url: string) => {
   const token = url.startsWith("https://api.github.com/") && process.env["GITHUB_TOKEN"]
@@ -62,17 +77,23 @@ interface Version { flag: Check["flag"]; message: string; test: string; codes: R
 
 interface Release { tag_name: string; published_at: string; draft: boolean; prerelease: boolean; assets: Array<{ name: string; browser_download_url: string }> }
 
-/** The rules in a file of the ZIP file whose name ends like this. */
-const readRules = async (release: Release, zip: string, path: string) => {
-  const asset = release.assets.find((a) => a.name.endsWith(zip))
-  if (!asset) throw new Error(`${release.tag_name} has no ${zip}`)
-  const unzipped = unzipSync(new Uint8Array(await (await get(asset.browser_download_url)).arrayBuffer()), { filter: (f) => f.name.endsWith(".sch") })
+type Files = ReadonlyMap<string, string>
+/** The Schematron files in the ZIP file whose name ends like this. */
+const unzip = async ({ tag_name, assets }: Release, name: string): Promise<Files> => {
+  const asset = assets.find((a) => a.name.endsWith(name))
+  if (!asset) throw new Error(`${tag_name} has no ${name}`)
+  const files = unzipSync(new Uint8Array(await (await get(asset.browser_download_url)).arrayBuffer()), { filter: (f) => f.name.endsWith(".sch") })
   // In older ones everything is in a folder with the name of the ZIP file.
-  const files = new Map(Object.entries(unzipped).map(([name, bytes]) => [name.replace(/^.*?(?=schematron\/)/, ""), new TextDecoder().decode(bytes)]))
+  return new Map(Object.entries(files).map(([path, bytes]) => [path.replace(/^.*?(?=schematron\/)/, ""), new TextDecoder().decode(bytes)]))
+}
+/** One file in the repository. */
+const raw = async (repo: string, { tag_name }: Release, path: string): Promise<Files> => new Map([[path, await (await get(`https://raw.githubusercontent.com/${repo}/${tag_name}/${path}`)).text()]])
+
+const readRules = (files: Files, path: string) => {
   const used: string[] = []
   const text = (file: string) => {
     const content = files.get(file)
-    if (content === undefined) throw new Error(`${asset.name} has no ${file}`)
+    if (content === undefined) throw new Error(`there is no ${file}`)
     used.push(content)
     return content
   }
@@ -82,8 +103,9 @@ const readRules = async (release: Release, zip: string, path: string) => {
   for (const c of checksOf(schema)) {
     const old = rules.get(c.id)
     // Spaces mean nothing here, and the codes are compared on their own.
-    const plain = withoutCodes([c.kind, c.context, c.test, ...dependenciesOf(`${c.context} ${c.test}`, definitions)].join("\n")).replace(/\s+/g, "")
-    rules.set(c.id, { flag: old?.flag ?? c.flag, message: old?.message ?? c.message, test: `${old?.test ?? ""}${plain}`, codes: [...(old?.codes ?? []), ...codesIn(c.test)] })
+    const checked = [c.test, ...dependenciesOf(`${c.context} ${c.test}`, definitions)].join("\n")
+    const plain = withoutCodes([c.kind, c.context, checked].join("\n")).replace(/\s+/g, "")
+    rules.set(c.id, { flag: old?.flag ?? c.flag, message: old?.message ?? c.message, test: `${old?.test ?? ""}${plain}`, codes: [...(old?.codes ?? []), ...codesIn(checked)] })
   }
   return rules
 }
@@ -113,7 +135,12 @@ for (const { standard, repo, version, first, zip, files } of sources) {
       return v && !r.draft && !r.prerelease && byVersion(v, first) >= 0 ? [{ release: r, version: v, date: r.published_at.slice(0, 10) }] : []
     })
     .sort((a, b) => byVersion(a.version, b.version))
-  const all = await Promise.all(list.map(async (r) => ({ ...r, rules: { UBL: await readRules(r.release, `${zip.UBL}${r.version}.zip`, files.UBL), CII: await readRules(r.release, `${zip.CII}${r.version}.zip`, files.CII) } })))
+  const all = await Promise.all(
+    list.map(async (r) => {
+      const read = async (syntax: "UBL" | "CII") => (files[syntax] ? readRules(await (zip ? unzip(r.release, `${zip[syntax]}${r.version}.zip`) : raw(repo, r.release, files[syntax])), files[syntax]) : new Map<string, Version>())
+      return { ...r, rules: { UBL: await read("UBL"), CII: await read("CII") } }
+    }),
+  )
   all.forEach((r, i) => {
     const release = releases.push({ standard, version: r.version, date: r.date }) - 1
     const before = all[i - 1]?.rules
@@ -130,7 +157,8 @@ for (const { standard, repo, version, first, zip, files } of sources) {
     }
     for (const syntax of ["UBL", "CII"] as const)
       for (const [id, { message }] of before[syntax]) {
-        if (r.rules.UBL.has(id) || r.rules.CII.has(id)) continue
+        // Peppol's texts may not be in this repository, so its old rules have no pages.
+        if (r.rules.UBL.has(id) || r.rules.CII.has(id) || standard === "Peppol BIS Billing") continue
         const messages = retired[id]?.last === release - 1 ? retired[id].messages : []
         retired[id] = { messages: [...new Set([...messages, message])], last: release - 1 }
       }
