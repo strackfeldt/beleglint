@@ -10,8 +10,8 @@ import { button, link } from "@/components/home/styles"
 import { runWorker } from "@/components/viewer/run-worker"
 import { safeFileName, save, withoutInvisible } from "@/components/viewer/untrusted"
 import type { Locale, Localized } from "@/lib/i18n"
-import { fieldText, schemes } from "./field-text"
-import { fieldIds, fieldsOf, tidy, type FieldId, type Values } from "./fields"
+import { fieldText, schemeName, schemes } from "./field-text"
+import { fieldIds, fieldsOf, isIban, tidy, type FieldId, type Values } from "./fields"
 import type { Fields, Fixed } from "./fix"
 import type { FixRequest, FixResponse } from "./fix.worker"
 import { resendMail } from "./mail"
@@ -34,6 +34,7 @@ const en = {
   kind: "Kind of address",
   noKind: "Please choose",
   needKind: "Choose the kind of address, too.",
+  badIban: "This IBAN has a typo: its check digits are wrong.",
   usual: "Use the usual value",
   locked: "This invoice has several of them, or no place for one. Change it in your invoicing software.",
   emptied: "A field cannot be emptied here. It keeps its value:",
@@ -42,6 +43,7 @@ const en = {
   nothing: "Change at least one field first.",
   result: { valid: "The corrected invoice is valid", invalid: "The corrected invoice still has mistakes", incomplete: "The corrected invoice could not be checked fully" },
   blocked: "So you cannot save it here. Correct the remaining mistakes above or in your invoicing software.",
+  warnings: "The check still has warnings. Read them before you save.",
   was: "Before",
   is: "Now",
   missing: "missing",
@@ -79,6 +81,7 @@ const text: Localized<typeof en> = {
     kind: "Art der Adresse",
     noKind: "Bitte wählen",
     needKind: "Wähle auch die Art der Adresse.",
+    badIban: "In dieser IBAN ist ein Tippfehler: Die Prüfziffern passen nicht.",
     usual: "Üblichen Wert einsetzen",
     locked: "Diese Rechnung hat mehrere davon oder keinen Platz dafür. Ändere das in deinem Rechnungsprogramm.",
     emptied: "Leeren lässt sich ein Feld hier nicht. Es behält seinen Wert:",
@@ -87,6 +90,7 @@ const text: Localized<typeof en> = {
     nothing: "Ändere zuerst mindestens ein Feld.",
     result: { valid: "Die korrigierte Rechnung ist gültig", invalid: "Die korrigierte Rechnung hat noch Fehler", incomplete: "Die korrigierte Rechnung ließ sich nicht vollständig prüfen" },
     blocked: "Deshalb kannst du sie hier nicht speichern. Behebe die übrigen Fehler oben oder in deinem Rechnungsprogramm.",
+    warnings: "Die Prüfung hat noch Warnungen. Lies sie, bevor du speicherst.",
     was: "Vorher",
     is: "Jetzt",
     missing: "fehlt",
@@ -114,14 +118,22 @@ const work = (request: FixRequest, signal: AbortSignal) => runWorker<FixResponse
 
 const Notice = ({ children }: { children: ReactNode }) => <p className="mt-8 max-w-2xl rounded-lg border p-4">{children}</p>
 
-/** `onGuide` opens the guide, for mistakes that need more than this. */
-export function FixInvoice({ file, onGuide, locale }: { file?: File | undefined; onGuide: () => void; locale: Locale }) {
+interface Use {
+  /** Nobody has the invoice yet, so there is nothing to tell the customer. */
+  readonly isUnsent: boolean
+  /** Opens the guide, for mistakes that need more than this. */
+  readonly onGuide: () => void
+  readonly locale: Locale
+}
+
+export function FixInvoice({ file, ...use }: { file?: File | undefined } & Use) {
+  const { locale } = use
   const t = text[locale]
   return (
     <>
       <p className="mb-4 max-w-2xl font-medium max-sm:mx-2">{t.own}</p>
       <OpenInvoice file={file} title={t.empty} hint={t.emptyText} accept=".xml,.pdf,application/xml,text/xml,application/pdf" locale={locale}>
-        {(checked, key) => <Form key={key} checked={checked} onGuide={onGuide} locale={locale} />}
+        {(checked, key) => <Form key={key} checked={checked} {...use} />}
       </OpenInvoice>
     </>
   )
@@ -129,9 +141,9 @@ export function FixInvoice({ file, onGuide, locale }: { file?: File | undefined;
 
 type Result = { readonly fixed: Fixed; readonly report: Report }
 
-function Form({ checked, onGuide, locale }: { checked: Checked; onGuide: () => void; locale: Locale }) {
+function Form({ checked, isUnsent, onGuide, locale }: { checked: Checked } & Use) {
   const t = text[locale]
-  const { bytes, report } = checked
+  const { bytes, read, report } = checked
   const titles = useTitles(locale, {})
   const check = useCheck(locale)
   const [fields, setFields] = useState<Fields | string>()
@@ -163,9 +175,9 @@ function Form({ checked, onGuide, locale }: { checked: Checked; onGuide: () => v
   if ("refusal" in fields) return <Notice>{t.refusals[fields.refusal]}</Notice>
 
   const { values, locked } = fields
-  const broken = [...new Set(report.findings.filter((f) => f.severity === "error").map((f) => f.ruleId))]
-  const rulesOf = (id: FieldId) => broken.filter((rule) => fieldsOf(rule).includes(id))
-  const unfixable = broken.filter((rule) => !fieldsOf(rule).some((id) => !locked.includes(id)))
+  const broken = report.findings.filter((f) => f.severity === "error").map((f) => ({ rule: f.ruleId, fields: fieldsOf(f, read.document.syntax) }))
+  const rulesOf = (id: FieldId) => [...new Set(broken.filter(({ fields }) => fields.includes(id)).map(({ rule }) => rule))]
+  const unfixable = [...new Set(broken.filter(({ fields }) => fields.every((id) => locked.includes(id))).map(({ rule }) => rule))]
   const first = fieldIds.filter((id) => rulesOf(id).length > 0 && !locked.includes(id))
   const rest = fieldIds.filter((id) => !first.includes(id))
   const changed = Object.fromEntries(
@@ -177,7 +189,8 @@ function Form({ checked, onGuide, locale }: { checked: Checked; onGuide: () => v
   ) as Values
   const ids = Object.keys(changed) as FieldId[]
   const lacksKind = ids.some((id) => "scheme" in (typed[id] ?? {}) && !changed[id]!.scheme)
-  const canStart = ids.length > 0 && !lacksKind && state !== "working"
+  const hasTypo = changed["BT-84"] !== undefined && !isIban(changed["BT-84"].value)
+  const canStart = ids.length > 0 && !lacksKind && !hasTypo && state !== "working"
 
   const type = (id: FieldId, next: { value: string; scheme?: string }) => {
     run.current?.abort()
@@ -291,17 +304,17 @@ function Form({ checked, onGuide, locale }: { checked: Checked; onGuide: () => v
             {t.check}
           </button>
           <span role="status" className="text-sm text-fd-muted-foreground">
-            {state === "working" ? t.working : ids.length === 0 ? t.nothing : lacksKind ? t.needKind : ""}
+            {state === "working" ? t.working : ids.length === 0 ? t.nothing : lacksKind ? t.needKind : hasTypo ? t.badIban : ""}
           </span>
         </div>
       </form>
       {typeof state === "object" && "message" in state && <Notice>{state.message}</Notice>}
-      {typeof state === "object" && "fixed" in state && <Corrected {...state} checked={checked} heading={result} locale={locale} />}
+      {typeof state === "object" && "fixed" in state && <Corrected {...state} checked={checked} isUnsent={isUnsent} heading={result} locale={locale} />}
     </section>
   )
 }
 
-function Corrected({ fixed, report, checked, heading, locale }: Result & { checked: Checked; heading: React.Ref<HTMLHeadingElement>; locale: Locale }) {
+function Corrected({ fixed, report, checked, isUnsent, heading, locale }: Result & { checked: Checked; isUnsent: boolean; heading: React.Ref<HTMLHeadingElement>; locale: Locale }) {
   const t = text[locale]
   const titles = useTitles(locale, {})
   const [accepted, setAccepted] = useState(false)
@@ -320,6 +333,12 @@ function Corrected({ fixed, report, checked, heading, locale }: Result & { check
           <FindingList report={report} locale={locale} titles={titles} />
         </div>
       )}
+      {verdict === "valid" && report.counts.warning > 0 && (
+        <div className="checker mt-3">
+          <p>{t.warnings}</p>
+          <FindingList report={report} locale={locale} titles={titles} />
+        </div>
+      )}
       <dl className="mt-4 grid max-w-2xl gap-4">
         {changes.map(({ id, before, after }) => (
           <div key={id} className="rounded-lg border p-4">
@@ -330,7 +349,7 @@ function Corrected({ fixed, report, checked, heading, locale }: Result & { check
                 {value?.value ? (
                   <bdi className="min-w-0 break-words">
                     {value.value}
-                    {value.scheme && ` (${schemes.find(([code]) => code === value.scheme)?.[1][locale] ?? value.scheme})`}
+                    {value.scheme && ` (${schemeName(value.scheme, locale)})`}
                   </bdi>
                 ) : (
                   <span className="text-fd-muted-foreground">{t.missing}</span>
@@ -350,7 +369,11 @@ function Corrected({ fixed, report, checked, heading, locale }: Result & { check
           <button type="button" className={`mt-4 ${button.primary} disabled:cursor-default disabled:opacity-50`} disabled={!accepted} onClick={() => save(name, fixed.xml)}>
             {t.save}
           </button>
-          <MailDraft title={t.mail} compose={(language) => resendMail(checked.read, changes, language)} notes={[t.attach, t.portal, t.software, t.keep]} locale={locale} />
+          {isUnsent ? (
+            <p className="mt-4 max-w-2xl">{t.software}</p>
+          ) : (
+            <MailDraft title={t.mail} compose={(language) => resendMail(checked.read, changes, language)} notes={[t.attach, t.portal, t.software, t.keep]} locale={locale} />
+          )}
         </>
       )}
     </>

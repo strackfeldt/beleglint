@@ -126,8 +126,8 @@ try {
     await page.getByText(words.ready).waitFor({ timeout: 20_000 })
   }
   const languages = [
-    ["/checker", { correct: "Correct the invoice", ready: /rechnung\.xml is ready/, request: "Request a correction", resend: "Fix and send again", subject: /^Please correct invoice /, reference: /^Buyer reference/, check: "Correct and check", valid: "The corrected invoice is valid", accept: /I issued this invoice/, save: "Save the corrected invoice", saved: "rechnung-corrected.xml", mail: /Buyer reference: 991-01234-44 \(was missing\)/, help: "Help me choose", mine: "I wrote it", rejected: "It was rejected", wrong: "Something in it is wrong or missing", no: "No, only something else" }],
-    ["/de/checker", { correct: "Rechnung korrigieren", ready: /rechnung\.xml liegt bereit/, request: "Korrektur anfordern", resend: "Korrigieren und erneut senden", subject: /^Bitte um Korrektur: Rechnung /, reference: /^Käuferreferenz/, check: "Korrigieren und prüfen", valid: "Die korrigierte Rechnung ist gültig", accept: /Ich habe diese Rechnung ausgestellt/, save: "Korrigierte Rechnung speichern", saved: "rechnung-korrigiert.xml", mail: /Käuferreferenz: 991-01234-44 \(hat gefehlt\)/, help: "Hilf mir bei der Auswahl", mine: "Ich habe sie geschrieben", rejected: "Sie wurde abgelehnt", wrong: "Etwas ist falsch oder fehlt", no: "Nein, nur etwas anderes" }],
+    ["/checker", { correct: "Correct the invoice", ready: /rechnung\.xml is ready/, request: "Request a correction", resend: "Fix and send again", subject: /^Please correct invoice /, reference: /^Buyer reference/, check: "Correct and check", valid: "The corrected invoice is valid", accept: /I issued this invoice/, save: "Save the corrected invoice", saved: "rechnung-corrected.xml", mail: /Buyer reference: 991-01234-44 \(was missing\)/, help: "Help me choose", mine: "I wrote it", unsent: "I have not sent it yet", others: "Change something else", rejected: "It was rejected", wrong: "Something in it is wrong or missing", no: "No, only something else" }],
+    ["/de/checker", { correct: "Rechnung korrigieren", ready: /rechnung\.xml liegt bereit/, request: "Korrektur anfordern", resend: "Korrigieren und erneut senden", subject: /^Bitte um Korrektur: Rechnung /, reference: /^Käuferreferenz/, check: "Korrigieren und prüfen", valid: "Die korrigierte Rechnung ist gültig", accept: /Ich habe diese Rechnung ausgestellt/, save: "Korrigierte Rechnung speichern", saved: "rechnung-korrigiert.xml", mail: /Käuferreferenz: 991-01234-44 \(hat gefehlt\)/, help: "Hilf mir bei der Auswahl", mine: "Ich habe sie geschrieben", unsent: "Ich habe sie noch nicht verschickt", others: "Etwas anderes ändern", rejected: "Sie wurde abgelehnt", wrong: "Etwas ist falsch oder fehlt", no: "Nein, nur etwas anderes" }],
   ]
   for (const [path, words] of languages) {
     const page = await browser.newPage()
@@ -193,6 +193,24 @@ try {
     assert.equal(await save.count(), 0)
     check()
     console.log(`ok ${path}: an invoice can be corrected and saved`)
+    await page.close()
+  }
+  for (const [path, words] of languages) {
+    const page = await browser.newPage()
+    await fromChecker(page, path, words, withoutReference)
+    for (const name of [words.help, words.mine, words.unsent]) await page.getByRole("button", { name, exact: true }).click()
+    await page.getByLabel(words.reference).fill("991-01234-44")
+    // A typo in the IBAN is found before anything else.
+    await page.locator("summary", { hasText: words.others }).click()
+    const iban = page.getByLabel(/^IBAN/)
+    const right = await iban.inputValue()
+    await iban.fill(`${right.slice(0, -1)}${(Number(right.at(-1)) + 1) % 10}`)
+    assert.equal(await page.getByRole("button", { name: words.check }).isDisabled(), true, "an IBAN with a typo")
+    await iban.fill(right)
+    await page.getByRole("button", { name: words.check }).click()
+    await page.getByRole("button", { name: words.save }).waitFor({ timeout: 20_000 })
+    assert.equal(await page.locator("textarea").count(), 0, "nobody has the invoice, so nothing was replaced")
+    console.log(`ok ${path}: an invoice that was not sent yet needs no email`)
     await page.close()
   }
   {

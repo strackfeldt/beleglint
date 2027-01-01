@@ -1,6 +1,6 @@
 // Which fields of an invoice can be changed before it is sent again under the same number. Only data that German VAT law
 // does not require (lib/rule-vat.ts), so never the number, the date, the parties, what was delivered, or an amount.
-import type { Syntax } from "beleglint"
+import type { Finding, Syntax } from "beleglint"
 import type { Value } from "./edit-xml.ts"
 
 interface Editable {
@@ -47,8 +47,14 @@ export type FieldId = keyof typeof editable
 export const fieldIds = Object.keys(editable) as ReadonlyArray<FieldId>
 export const field = (id: FieldId): Editable => editable[id]
 
-/** The fields that a broken rule is about. None: it cannot be fixed here. */
-export const fieldsOf = (ruleId: string) => fieldIds.filter((id) => field(id).rules.includes(ruleId))
+/** An XPath without prefixes and positions. */
+export const plain = (path: string) => path.replace(/\[[^\]]*\]/g, "").replace(/[\w-]+:/g, "")
+
+/** The fields that a mistake is about: by its rule, or because it is at the field, such as one that is empty. None: it cannot be fixed here. */
+export const fieldsOf = ({ ruleId, location = "" }: Pick<Finding, "ruleId" | "location">, syntax: Syntax) => {
+  const place = plain(location).split("/").slice(2).join("/") // without the root
+  return fieldIds.filter((id) => field(id).rules.includes(ruleId) || plain(pathOf(id, syntax)) === place)
+}
 
 export type Values = Partial<Record<FieldId, Value>>
 
@@ -59,6 +65,10 @@ export const tidy = (id: FieldId, value: string) => {
   const line = value.replace(/[\p{Cc}\p{Bidi_Control}\ufffe\uffff]+/gu, " ").replace(/\s+/g, " ").trim().toWellFormed()
   return id === "BT-84" ? line.replace(/ /g, "").toUpperCase() : line
 }
+
+/** Whether its check digits are right, so that a typo does not send money elsewhere. */
+export const isIban = (value: string) =>
+  /^[A-Z]{2}\d{2}[A-Z\d]{10,30}$/.test(value) && BigInt((value.slice(4) + value.slice(0, 4)).replace(/[A-Z]/g, (c) => String(parseInt(c, 36)))) % 97n === 1n
 
 export interface Change {
   readonly id: FieldId

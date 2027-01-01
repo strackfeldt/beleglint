@@ -126,5 +126,14 @@ for (const locale of ["en", "de"] as const) {
     assert.match(resendMail(read, [{ id: "BT-84", after: { value: "DE75512108001245126199" } }], locale).body, /Bankverbindung|bank details/)
   }
   assert.equal(resendMail(read, [{ id: "BT-49", after: { value: "neu@stadt.example", scheme: "EM" } }], "de").to, "neu@stadt.example")
+  // The old address was wrong, so the email does not go there.
+  const other = resendMail(read, [{ id: "BT-49", before: { value: "1", scheme: "0088" }, after: { value: "1", scheme: "0204" } }], "de")
+  assert.equal(other.to, "")
+  assert.match(other.body, /: 1, Leitweg-ID \(vorher: 1, GLN\)/)
+  assert.match(other.body, /bezahlen/)
+  // Of a credit note, the customer has nothing to pay.
+  const credit = resendMail({ ...read, invoice: { ...read.invoice, typeCode: "381" } }, [reference], "de").body
+  assert.doesNotMatch(credit, /bezahlen/)
+  assert.match(credit, /nur einmal/)
 }
 console.log("Emails: ok")

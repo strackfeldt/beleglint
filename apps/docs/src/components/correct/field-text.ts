@@ -1,4 +1,4 @@
-import type { Localized } from "../../lib/i18n.ts"
+import type { Locale, Localized } from "../../lib/i18n.ts"
 import type { FieldId } from "./fields.ts"
 
 interface FieldText {
@@ -28,3 +28,4 @@ export const schemes: ReadonlyArray<readonly [code: string, name: Localized]> = 
   ["9930", { en: "German VAT ID", de: "Deutsche USt-IdNr." }],
   ["0088", { en: "GLN", de: "GLN" }],
 ]
+export const schemeName = (code: string, locale: Locale) => schemes.find(([c]) => c === code)?.[1][locale] ?? code

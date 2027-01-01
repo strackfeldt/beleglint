@@ -4,10 +4,11 @@ import type { Finding, Report } from "beleglint"
 import type { ReadResult } from "beleglint/read"
 import { ruleUrl, textOf, titleOf } from "../checker/verdict.ts"
 import { formats } from "../viewer/format.ts"
+import { paymentFacts } from "../viewer/payment.ts"
 import { withoutInvisible } from "../viewer/untrusted.ts"
 import type { Locale, Localized } from "../../lib/i18n.ts"
 import { vatRelevance } from "../../lib/rule-vat.ts"
-import { fieldText } from "./field-text.ts"
+import { fieldText, schemeName } from "./field-text.ts"
 import type { Change } from "./fields.ts"
 
 export interface Mail {
@@ -128,14 +129,16 @@ export const correctionMail = (read: ReadResult | undefined, report: Report, tit
   }
 }
 
-const again: Localized<{ subject: (invoice: string) => string; start: (invoice: string) => string; changed: string; before: (value: string) => string; added: string; same: string; account: string; end: string }> = {
+const again: Localized<{ subject: (invoice: string) => string; start: (invoice: string) => string; changed: string; before: (value: string) => string; added: string; same: string; book: string; bookAndPay: string; account: string; end: string }> = {
   en: {
     subject: (invoice) => `Corrected file for ${invoice}`,
     start: (invoice) => `Hello,\n\nplease find attached ${invoice} once more. This file replaces the one we sent before.`,
     changed: "We only changed:",
     before: (value) => `before: ${value}`,
     added: "was missing",
-    same: "The number, the date and the amounts are the same. Please book and pay the invoice only once.",
+    same: "The number, the date and the amounts are the same.",
+    book: "Please book the document only once.",
+    bookAndPay: "Please book and pay the invoice only once.",
     account: "Our bank details in the invoice have changed. Please check that before you pay, for example by calling a number of ours that you already know.",
     end: "Kind regards\n",
   },
@@ -145,7 +148,9 @@ const again: Localized<{ subject: (invoice: string) => string; start: (invoice: 
     changed: "Geändert haben wir nur:",
     before: (value) => `vorher: ${value}`,
     added: "hat gefehlt",
-    same: "Nummer, Datum und Beträge sind gleich geblieben. Bitte buchen und bezahlen Sie die Rechnung nur einmal.",
+    same: "Nummer, Datum und Beträge sind gleich geblieben.",
+    book: "Bitte buchen Sie das Dokument nur einmal.",
+    bookAndPay: "Bitte buchen und bezahlen Sie die Rechnung nur einmal.",
     account: "Die Bankverbindung in der Rechnung hat sich geändert. Bitte prüfen Sie das, bevor Sie überweisen, zum Beispiel mit einem Anruf unter einer Nummer, die Sie schon von uns kennen.",
     end: "Viele Grüße\n",
   },
@@ -155,13 +160,16 @@ const again: Localized<{ subject: (invoice: string) => string; start: (invoice: 
 export const resendMail = (read: ReadResult, changes: ReadonlyArray<Change>, locale: Locale): Mail => {
   const t = again[locale]
   const invoice = read.invoice.number ? nameOf(read, locale) : { en: "our invoice", de: "Rechnung" }[locale]
-  // The customer may have had another address in the invoice that was wrong.
-  const corrected = changes.find(({ id, after }) => id === "BT-49" && after.scheme === "EM")?.after.value
-  const entry = ({ id, before, after }: Change) => `- ${fieldText[id].name[locale]}: ${inline(after.value)} (${before?.value ? t.before(inline(before.value)) : t.added})`
+  // The address that was in the invoice was wrong, so it is not used any more.
+  const corrected = changes.find(({ id }) => id === "BT-49")?.after
+  const entry = ({ id, before, after }: Change) => {
+    const say = ({ value, scheme }: Change["after"]) => `${inline(value)}${scheme && before?.scheme !== after.scheme ? `, ${inline(schemeName(scheme, locale))}` : ""}`
+    return `- ${fieldText[id].name[locale]}: ${say(after)} (${before?.value ? t.before(say(before)) : t.added})`
+  }
   return {
-    to: address(corrected) ?? addressOf(read.invoice.buyer),
+    to: corrected ? ((corrected.scheme === "EM" && address(corrected.value)) || address(read.invoice.buyer?.contact?.email) || "") : addressOf(read.invoice.buyer),
     subject: t.subject(invoice),
-    body: [t.start(invoice), `${t.changed}\n${changes.map(entry).join("\n")}`, ...(changes.some(({ id }) => id === "BT-84") ? [t.account] : []), t.same, t.end].join("\n\n"),
+    body: [t.start(invoice), `${t.changed}\n${changes.map(entry).join("\n")}`, ...(changes.some(({ id }) => id === "BT-84") ? [t.account] : []), `${t.same} ${paymentFacts(read).owes ? t.bookAndPay : t.book}`, t.end].join("\n\n"),
   }
 }
 

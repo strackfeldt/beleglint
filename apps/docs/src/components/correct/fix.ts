@@ -1,7 +1,7 @@
 // Changes fields of an invoice and proves that nothing else changed. Runs in a worker.
 import { compareInvoices, readInvoice, type ReadResult } from "beleglint/read"
 import { CannotEdit, hasElement, readField, writeField, type Value } from "./edit-xml.ts"
-import { field, fieldIds, pathOf, tidy, type Change, type FieldId, type Values } from "./fields.ts"
+import { field, fieldIds, pathOf, plain, tidy, type Change, type FieldId, type Values } from "./fields.ts"
 
 export type Fields =
   /** What the document has, and the fields that cannot be changed because it has several. */
@@ -59,17 +59,25 @@ export const fixInvoice = async (bytes: Uint8Array, values: Values): Promise<Fix
   return { xml, changes }
 }
 
-/** Without prefixes and positions. */
-const plain = (path: string) => path.replace(/\[[^\]]*\]/g, "").replace(/[\w-]+:/g, "")
-
 /** Throws if the documents differ in anything but these fields. */
 export const onlyChanged = (before: ReadResult, after: ReadResult, changes: ReadonlyArray<Change>) => {
   const allowed = changes.map(({ id }) => field(id).read)
   const other = compareInvoices(before, after).find(({ path: [part, ...rest] }) => part !== "unmapped" && !(part === "invoice" && allowed.some((a) => `${rest.join(".")}.`.startsWith(`${a}.`) || `${a}.`.startsWith(`${rest.join(".")}.`))))
   if (other) throw new Error(`${other.path.join(".")} would change as well`)
+  // Without a valid IBAN, the BIC and the name of the account have no place in the object. With one, they do.
+  const placed = new Set<string>()
+  if (allowed.includes("payment")) {
+    const [was, is] = [before, after].map(({ invoice }) => new Map(Object.entries(invoice.payment ?? {}).filter(([key]) => key !== "iban" && key !== "accountId"))) as [Map<string, unknown>, Map<string, unknown>]
+    for (const key of new Set([...was.keys(), ...is.keys()])) {
+      if (was.get(key) === is.get(key)) continue
+      const from = before.unmapped.find(({ term, value }) => (term === "BT-85" || term === "BT-86") && value.trim() === is.get(key))
+      if (was.has(key) || !from) throw new Error(`payment.${key} would change as well`)
+      placed.add(from.location)
+    }
+  }
   // What has no place in the object, for example an IBAN that is none, must be the same, too.
   const paths = changes.map(({ id }) => plain(pathOf(id, before.document.syntax)))
-  const rest = ({ unmapped }: ReadResult) => unmapped.filter(({ location }) => !paths.some((p) => plain(location).includes(`/${p}`))).map((u) => JSON.stringify(u))
+  const rest = ({ unmapped }: ReadResult) => unmapped.filter(({ location }) => !placed.has(location) && !paths.some((p) => plain(location).includes(`/${p}`))).map((u) => JSON.stringify(u))
   const [was, is] = [rest(before), rest(after)]
   const moved = [...was.filter((u) => !is.includes(u)), ...is.filter((u) => !was.includes(u))][0]
   if (moved) throw new Error(`${moved} would change as well`)

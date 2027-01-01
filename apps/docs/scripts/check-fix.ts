@@ -7,7 +7,7 @@ import { createValidator } from "beleglint"
 import { createInvoice } from "beleglint/create"
 import { readInvoice } from "beleglint/read"
 import { childOrder, readField, writeField } from "../src/components/correct/edit-xml.ts"
-import { editable, fieldIds, fieldsOf, type FieldId, type Values } from "../src/components/correct/fields.ts"
+import { editable, fieldIds, fieldsOf, isIban, type FieldId, type Values } from "../src/components/correct/fields.ts"
 import { fieldsIn, fixInvoice, onlyChanged } from "../src/components/correct/fix.ts"
 import { vatRelevance } from "../src/lib/rule-vat.ts"
 
@@ -126,8 +126,24 @@ assert.equal(text(await set(valid, { "BT-10": { value: "  " } })), valid)
 const noIban = valid.replace("DE02120300000000202051", "DE00 1")
 assert.equal((await readInvoice(await set(noIban, { "BT-84": { value: "de75 5121 0800 1245 1261 99" } }))).invoice.payment && true, true)
 
-assert.deepEqual(fieldsOf("BR-DE-15"), ["BT-10"])
-assert.deepEqual(fieldsOf("BR-02"), [])
+// A BIC without a valid IBAN has no place in the object, and gets one with the IBAN. It must stay the same.
+const withBic = noIban.replace("</cac:PayeeFinancialAccount>", "<cac:FinancialInstitutionBranch><cbc:ID>BYLADEM1001</cbc:ID></cac:FinancialInstitutionBranch></cac:PayeeFinancialAccount>")
+const repaired = await set(withBic, { "BT-84": wanted["BT-84"] })
+assert.deepEqual((await readInvoice(repaired)).invoice.payment, { method: "transfer", code: "58", iban: "DE75512108001245126199", bic: "BYLADEM1001" })
+const otherBic = await readInvoice(text(repaired).replace("BYLADEM1001", "COBADEFFXXX"))
+for (const from of [await readInvoice(withBic), await readInvoice(repaired)]) assert.throws(() => onlyChanged(from, otherBic, [{ id: "BT-84", after: wanted["BT-84"] }]), /would change as well/)
+assert.ok(isIban("DE02120300000000202051") && isIban("GB82WEST12345698765432"))
+assert.ok(!isIban("DE02120300000000202052") && !isIban("DE00 1") && !isIban(""))
+
+assert.deepEqual(fieldsOf({ ruleId: "BR-DE-15" }, "ubl-invoice"), ["BT-10"])
+assert.deepEqual(fieldsOf({ ruleId: "BR-02", location: "/ubl:Invoice[1]" }, "ubl-invoice"), [])
+// An empty field breaks a rule that is about any element.
+for (const [xml, syntax] of [[valid, "ubl-invoice"], [cii, "cii"]] as const) {
+  const { findings } = await validator.validate(xml.replace(/(<(?:cbc|ram):BuyerReference>)[^<]*/, "$1"))
+  const broken = findings.filter((f) => f.severity === "error")
+  assert.ok(broken.length > 0, syntax)
+  for (const f of broken) assert.deepEqual(fieldsOf(f, syntax), ["BT-10"], `${f.ruleId} ${f.location}`)
+}
 // If anything else changed, the comparison would notice.
 const original = await readInvoice(valid)
 const changes = [{ id: "BT-10", after: { value: "x" } }, { id: "BT-41", after: { value: "x" } }] as const

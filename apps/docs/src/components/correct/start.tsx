@@ -185,7 +185,7 @@ function Answer({ path, file, onPath, locale, title }: { path: PathId; file: Fil
       {path !== "request" && <p className="mt-2 max-w-2xl text-sm text-fd-muted-foreground">{t.general}</p>}
       {(path === "resend" || path === "send" || path === "ask-first") && (
         <div className="mt-10 max-sm:-mx-2">
-          <FixInvoice file={file} onGuide={() => onPath()} locale={locale} />
+          <FixInvoice file={file} isUnsent={path === "send"} onGuide={() => onPath()} locale={locale} />
         </div>
       )}
       {path === "request" ? (
