@@ -47,8 +47,10 @@ export const examplesFor = (r: Rule) => (examples as Record<string, RuleExample[
 export const messageLocale = (message: string): Locale => (/\b(muss|müssen|muessen|dürfen|soll|sollen|sollte|darf|benutzt|maximale|wählen)\b/.test(message) ? "de" : "en")
 /** Whether OpenPeppol's terms keep the official text and the test from being shown here. */
 export const isOnlyPeppol = (r: Rule) => !r.implementations.length
-/** The standard that defines the rule. XRechnung takes over some Peppol rules. */
-export const ruleStandard = (r: Rule) => (isOnlyPeppol(r) ? "Peppol" : r.id.startsWith("PEPPOL-") ? "Peppol, XRechnung" : /^BR-(DE|DEX|TMP)-/.test(r.id) ? "XRechnung" : /^(BR-FXEXT|FX-SCH)-/.test(r.id) ? "ZUGFeRD" : "EN 16931")
+/** XRechnung takes over some Peppol rules, but it also has some of its own with such an ID. */
+const isOwnOfXrechnung = (r: Rule) => r.id.startsWith("PEPPOL-") && !r.severities.some((s) => s.ruleSets.some((key) => key.includes("peppol-bis-billing")))
+/** The standard that defines the rule. */
+export const ruleStandard = (r: Rule) => (isOnlyPeppol(r) ? "Peppol" : isOwnOfXrechnung(r) || /^BR-(DE|DEX|TMP)-/.test(r.id) ? "XRechnung" : r.id.startsWith("PEPPOL-") ? "Peppol, XRechnung" : /^(BR-FXEXT|FX-SCH)-/.test(r.id) ? "ZUGFeRD" : "EN 16931")
 
 // The first match wins.
 const groups: Array<readonly [title: Localized, pattern: RegExp]> = [
@@ -84,12 +86,13 @@ const groups: Array<readonly [title: Localized, pattern: RegExp]> = [
   [{ en: "UBL syntax", de: "UBL-Syntax" }, /^UBL-/],
   [{ en: "ZUGFeRD: elements and codes", de: "ZUGFeRD: Elemente und Codes" }, /^FX-SCH-/],
 ]
+const xrechnung = groups.find(([title]) => title.en === "XRechnung")![0]
 /** They all have an ID like those of the general rules. */
 const requiredByPeppol: Localized = { en: "Peppol: required elements", de: "Peppol: Pflichtelemente" }
 const other: Localized = { en: "Other", de: "Sonstige" }
 
 const order = ["Required information", "Totals and conditions", "XRechnung"]
-const groupTitle = (r: Rule) => r.once ? requiredByPeppol : (groups.find(([, p]) => p.test(r.id))?.[0] ?? other)
+const groupTitle = (r: Rule) => r.once ? requiredByPeppol : isOwnOfXrechnung(r) ? xrechnung : (groups.find(([, p]) => p.test(r.id))?.[0] ?? other)
 const groupId = (title: Localized) => title.en.toLowerCase().replace(/[^a-z]+/g, "-")
 /** The group of a rule in the reference. `id` is its anchor there. */
 export const ruleGroup = (r: Rule, locale: Locale) => ({ id: groupId(groupTitle(r)), title: groupTitle(r)[locale] })

@@ -11,7 +11,8 @@ import { createValidator, type Report } from "beleglint"
 import { loadPeppolRules } from "beleglint/peppol"
 import { checkExample } from "./example-checks.ts"
 import type { RuleData } from "./generate-rules.ts"
-import { peppolExamples } from "./peppol-examples.ts"
+import { forPeppol, peppolExamples } from "./peppol-examples.ts"
+import { buildExample, examples } from "./rule-examples.ts"
 
 const { rules } = JSON.parse(readFileSync(join(import.meta.dirname, "../src/generated/rules.json"), "utf8")) as RuleData
 const validator = createValidator({ customRuleSets: await loadPeppolRules() })
@@ -19,17 +20,24 @@ const validator = createValidator({ customRuleSets: await loadPeppolRules() })
 const GREEK = ["BR-CO-09"]
 const results = new Map<string, Promise<Report>>()
 const failed: string[] = []
+let examined = 0
 let checked = 0
 for (const rule of rules) {
-  const example = peppolExamples[rule.id]
+  const ruleSets = [...new Set(rule.severities.flatMap((s) => s.ruleSets).filter((key) => key.includes("peppol-bis-billing")))]
+  if (!ruleSets.length) continue
+  // XRechnung has some of the rules as well. What their pages show must be right for Peppol, too.
+  const shared = rule.id.startsWith("PEPPOL-") ? examples[rule.id] : undefined
+  const example = peppolExamples[rule.id] ?? (shared && { ...shared, invoice: forPeppol(shared.invoice) })
+  if (shared && example && buildExample(shared).right !== buildExample(example).right) failed.push(`${rule.id}: the page shows something that Peppol does not allow`)
   if (!example) {
-    // The others are about elements that must be there once, or have an example from XRechnung.
+    // The others are about elements that must be there once.
     if (!rule.implementations.length && !rule.once) failed.push(`${rule.id} has no example`)
     continue
   }
+  examined++
   const kind = example.invoice.some((l) => l.startsWith("<CreditNote")) ? "creditnote" : "invoice"
   // In every version that has the rule.
-  for (const ruleSet of new Set(rule.severities.flatMap((s) => s.ruleSets).filter((key) => key.includes(`peppol-bis-billing-ubl-${kind}@`)))) {
+  for (const ruleSet of ruleSets.filter((key) => key.includes(`-${kind}@`))) {
     const validate = (xml: string) => {
       const key = `${ruleSet} ${xml}`
       const result = results.get(key) ?? validator.validate(xml, { ruleSet, schematronAfterXsdErrors: true })
@@ -42,4 +50,4 @@ for (const rule of rules) {
 }
 await validator.dispose()
 assert.deepEqual(failed, [])
-console.log(`${checked} checks of ${Object.keys(peppolExamples).length} Peppol examples: ok`)
+console.log(`${checked} checks of ${examined} Peppol examples: ok`)
