@@ -1,8 +1,9 @@
 import type { Metadata } from "next"
 import { HomeLayout } from "fumadocs-ui/layouts/home"
 import { CorrectionStart } from "@/components/correct/start"
-import { alternates, type Locale, type Localized } from "@/lib/i18n"
+import type { Locale, Localized } from "@/lib/i18n"
 import { baseOptions } from "@/lib/layout.shared"
+import { pageMetadata } from "@/lib/page-metadata"
 import { Footer } from "./footer"
 
 const en = {
@@ -26,7 +27,7 @@ const text: Localized<typeof en> = {
 export const correctMetadata = (locale: Locale): Metadata => ({
   title: text[locale].metaTitle,
   description: text[locale].metaDescription,
-  alternates: alternates(locale, "/correct"),
+  ...pageMetadata(locale, "/correct"),
 })
 
 export function CorrectPage({ locale }: { locale: Locale }) {
