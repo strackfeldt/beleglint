@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react"
 import { button, link } from "@/components/home/styles"
 import { directPaths, nextStep, paths, questions, type Answers, type PathId, type QuestionId } from "@/lib/correction"
+import { count } from "@/lib/events"
 import { takeOver } from "@/lib/hand-over"
 import type { Locale, Localized } from "@/lib/i18n"
 import { FixInvoice } from "./fix-invoice"
@@ -67,6 +68,9 @@ export function CorrectionStart({ locale }: { locale: Locale }) {
   const go = (next: View) => {
     moved.current = true
     setView(next)
+    const step = next.kind === "guide" ? nextStep(next.answers) : next
+    const tool = "path" in step && directPaths.find((id) => id === step.path)
+    if (tool) count("Correction start", { path: tool, via: next.kind === "guide" ? "guide" : "direct" })
   }
   /** From the checker. Only its user knows who wrote the invoice, and so which tool is right. */
   const [given, setGiven] = useState<Given>()
@@ -241,7 +245,7 @@ function Answer({ path, given, onPath, locale, title }: { path: PathId; given: G
               </div>
             ) : (
               <div className="mt-6">
-                <button type="button" className={button.secondary} onClick={() => setShowAskFix(true)}>
+                <button type="button" className={button.secondary} onClick={() => (setShowAskFix(true), count("Correction start", { path: "resend", via: "guide" }))}>
                   {t.askFix}
                 </button>
               </div>

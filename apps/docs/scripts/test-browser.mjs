@@ -273,6 +273,68 @@ try {
     console.log("ok /de/correct: ask-first and cancel back navigation behave naturally")
     await page.close()
   }
+  // ---- Statistics ----
+  {
+    const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] })
+    const page = await context.newPage()
+    // In place of Vercel's script.
+    await page.addInitScript(() => {
+      window.counted = []
+      window.va = (kind, event) => kind === "event" && window.counted.push(event.data ? [event.name, event.data] : [event.name])
+    })
+    /** Exactly these since the last time, so nothing about the invoice either. */
+    const counts = async (...expected) => {
+      await page.waitForFunction((n) => window.counted.length >= n, expected.length, { timeout: 20_000 })
+      assert.deepEqual(await page.evaluate(() => window.counted.splice(0)), expected)
+    }
+    const upload = (files) => page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(files)
+
+    await page.goto(`${url}/viewer`, { waitUntil: "networkidle" })
+    await page.getByRole("button", { name: "sample" }).click()
+    await page.locator(".validity b.valid").waitFor({ timeout: 20_000 })
+    await counts()
+    await upload(file("mine.xml", valid))
+    await page.locator(".name", { hasText: "mine.xml" }).waitFor()
+    await counts(["Invoice view"])
+    await page.locator(".convert button", { hasText: "CII" }).click()
+    const actions = page.locator(".convert.open .actions button")
+    await actions.nth(1).waitFor({ timeout: 20_000 })
+    const accept = page.locator(".convert .accept input")
+    if (await accept.count()) await accept.check()
+    await counts()
+    await Promise.all([page.waitForEvent("download"), actions.first().click()])
+    await counts(["Invoice conversion", { to: "cii" }])
+
+    await page.goto(`${url}/checker`, { waitUntil: "networkidle" })
+    await upload([file("a.xml", valid), file("b.xml", withoutReference)])
+    await counts(["Invoice check", { files: "many", outcome: "completed" }])
+    await page.goto(`${url}/checker`, { waitUntil: "networkidle" })
+    await upload(file("unknown.xml", unknown))
+    await counts(["Invoice check", { files: "one", outcome: "failed" }])
+    // The same invoice with other rules is not another one.
+    await page.locator("#checker details.how select").selectOption("xrechnung-ubl-invoice")
+    await page.locator("#checker .verdict, #checker [aria-live]").getByText("Valid", { exact: true }).first().waitFor({ timeout: 20_000 })
+    await counts()
+    await upload(file("broken.xml", withoutReference))
+    await counts(["Invoice check", { files: "one", outcome: "completed" }])
+
+    await page.locator("#checker .toolbar").getByRole("link", { name: "Correct the invoice" }).click()
+    await page.getByRole("button", { name: "Fix and send again" }).click()
+    await counts(["Correction start", { path: "resend", via: "direct" }])
+    await page.getByLabel(/^Buyer reference/).fill("991-01234-44")
+    await page.getByRole("button", { name: "Correct and check" }).click()
+    await counts(["Correction check", { path: "resend" }])
+    await page.getByLabel(/I issued this invoice/).check()
+    await page.getByRole("button", { name: "Save the corrected invoice" }).click()
+    await counts(["Correction save", { path: "resend" }])
+    await page.getByRole("button", { name: "Copy the text" }).click()
+    await counts(["Correction email", { path: "resend", action: "copy" }])
+    await page.goto(`${url}/correct`, { waitUntil: "networkidle" })
+    for (const name of ["Help me choose", "I wrote it", "I have not sent it yet"]) await page.getByRole("button", { name, exact: true }).click()
+    await counts(["Correction start", { path: "send", via: "guide" }])
+    console.log("ok statistics: actions are counted once, and without anything about the invoice")
+    await context.close()
+  }
 } finally {
   await browser?.close()
   server.kill()

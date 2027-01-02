@@ -10,6 +10,7 @@ import { text as checkerText } from "@/components/checker/text"
 import { button, link } from "@/components/home/styles"
 import { runWorker } from "@/components/viewer/run-worker"
 import { safeFileName, save, withoutInvisible } from "@/components/viewer/untrusted"
+import { count } from "@/lib/events"
 import type { Locale, Localized } from "@/lib/i18n"
 import { fieldText, schemeName, schemes } from "./field-text"
 import { fieldIds, fieldsOf, isBlockingError, isIban, tidy, type FieldId, type Values } from "./fields"
@@ -129,6 +130,9 @@ const text: Localized<typeof en> = {
 const TIME_LIMIT_MS = 30_000
 const work = (request: FixRequest, signal: AbortSignal) => runWorker<FixResponse>(() => new Worker(new URL("./fix.worker.ts", import.meta.url), { type: "module" }), request, signal, TIME_LIMIT_MS)
 
+/** For the statistics. */
+const pathOf = (isUnsent: boolean) => (isUnsent ? "send" : "resend")
+
 const Notice = ({ children }: { children: ReactNode }) => <p className="mt-8 max-w-2xl rounded-lg border p-4">{children}</p>
 
 interface Use {
@@ -217,6 +221,7 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Readable } & Us
     run.current?.abort()
     const { signal } = (run.current = new AbortController())
     setState("working")
+    count("Correction check", { path: pathOf(isUnsent) })
     const settled = await work({ bytes, values: changed }, signal)
     if (!settled || signal.aborted) return
     if ("failure" in settled) return setState({ message: t.failures[settled.failure] })
@@ -408,13 +413,13 @@ function Corrected({ fixed, report, checked, isUnsent, heading, locale }: Result
             <input type="checkbox" className="mt-1.5" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
             {t.accept}
           </label>
-          <button type="button" className={`mt-4 ${saved ? button.secondary : button.primary} disabled:cursor-default disabled:opacity-50`} disabled={!accepted} onClick={() => (save(name, fixed.xml), setSaved(true))}>
+          <button type="button" className={`mt-4 ${saved ? button.secondary : button.primary} disabled:cursor-default disabled:opacity-50`} disabled={!accepted} onClick={() => (save(name, fixed.xml), setSaved(true), count("Correction save", { path: pathOf(isUnsent) }))}>
             {t.save}
           </button>
           {isUnsent ? (
             <p className="mt-4 max-w-2xl">{t.software}</p>
           ) : (
-            <MailDraft title={isSelfBilled(checked.read) ? t.mailSeller : t.mail} compose={(language) => resendMail(checked.read, changes, language)} notes={[t.attach, t.portal, t.software, t.keep]} primary={saved} locale={locale} />
+            <MailDraft path="resend" title={isSelfBilled(checked.read) ? t.mailSeller : t.mail} compose={(language) => resendMail(checked.read, changes, language)} notes={[t.attach, t.portal, t.software, t.keep]} primary={saved} locale={locale} />
           )}
         </>
       )}

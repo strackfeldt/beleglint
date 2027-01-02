@@ -14,6 +14,7 @@ import { sourcesOf, type Source } from "@/components/batch/files"
 import { reasonOf } from "@/components/batch/text"
 import { useBatch } from "@/components/batch/use-batch"
 import { HandOverLink } from "@/components/hand-over-link"
+import { count, isSample } from "@/lib/events"
 import { takeOver } from "@/lib/hand-over"
 import { noGuarantee } from "@/lib/no-guarantee"
 import { Choose, FILE_INPUT } from "./choose"
@@ -68,16 +69,18 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
   }, [call])
   useEffect(loadRuleSets, [loadRuleSets])
 
+  /** The answer is missing if another file was chosen in the meantime. */
   const check = async (next: Required<Invoice>, options: Options) => {
     const run = ++latest.current
     setInvoice(next)
     setResult(undefined)
     const r = await call({ kind: "validate", bytes: next.bytes, options: chosen(options) })
-    if (run !== latest.current) return // another file was chosen in the meantime
+    if (run !== latest.current) return
     // They could not be loaded when the page was opened, but have been for this check.
     if (!ruleSets.length && (r.ok || r.error.kind === "NoMatchingRuleSet")) loadRuleSets()
     if (!r.ok) setHowOpen(true) // choosing other rules may help
     setResult(r.ok && "report" in r ? { report: r.report } : { error: t.error(r.ok ? { kind: "other", message: "Unexpected answer" } : r.error) })
+    return r.ok ? "completed" : "failed"
   }
   const show = () => {
     const { current } = panel
@@ -96,10 +99,15 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
     setOpened((n) => n + 1)
     const buffer = await file.arrayBuffer().catch(() => undefined)
     if (run !== latest.current) return
-    if (buffer) return check({ name: file.name, bytes: new Uint8Array(buffer) }, AUTOMATIC)
+    if (buffer) {
+      const outcome = await check({ name: file.name, bytes: new Uint8Array(buffer) }, AUTOMATIC)
+      if (outcome && !isSample(file)) count("Invoice check", { files: "one", outcome })
+      return
+    }
     // Moved, changed or deleted since it was chosen.
     setInvoice({ name: file.name })
     setResult({ error: reasonOf({ kind: "unreadable" }, locale) })
+    count("Invoice check", { files: "one", outcome: "failed" })
   }
   const reset = () => {
     latest.current++ // ignore a check that is still running

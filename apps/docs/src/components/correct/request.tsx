@@ -50,6 +50,7 @@ export function RequestCorrection({ given, locale }: { given?: Given | undefined
         return (
           <MailDraft
             key={key}
+            path="request"
             title={t.mail}
             intro={
               verdictOf(report) === "valid" && (
