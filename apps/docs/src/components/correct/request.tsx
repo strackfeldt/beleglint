@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react"
 import type { Report, ValidateOptions } from "beleglint"
 import type { ReadResult } from "beleglint/read"
-import { Findings, useTitles, Verdict } from "@/components/checker/report"
+import { Findings, useTitles, Verdict, verdictOf } from "@/components/checker/report"
 import { startValidator } from "@/components/checker/start-validator"
 import { text as checkerText } from "@/components/checker/text"
 import { button } from "@/components/home/styles"
@@ -42,8 +42,8 @@ const en = {
   attach: "Attach the report and the invoice yourself. A website cannot do that.",
   attachInvoiceOnly: "Attach the invoice yourself. A website cannot do that.",
   tooLong: "The text is too long to hand over to the email program. Copy it and paste it there.",
-  keep: "Keep the invoice and the report, also when the correction has arrived.",
-  keepInvoiceOnly: "Keep the invoice, also when the correction has arrived.",
+  keep: "Keep the invoice and the report, even after the correction has arrived.",
+  keepInvoiceOnly: "Keep the invoice, even after the correction has arrived.",
   reportName: "check-report",
 }
 const text: Localized<typeof en> = {
@@ -196,7 +196,7 @@ function MailDraft({ checked: { name, read, report }, locale }: { checked: Check
       <h2 id="mail" className="text-2xl font-semibold tracking-[-0.02em]">
         {t.mail}
       </h2>
-      {report.counts.error === 0 && (
+      {verdictOf(report) === "valid" && (
         <p className="mt-3 max-w-2xl">
           <strong>{t.fine}.</strong> {t.fineText}
         </p>
@@ -250,8 +250,8 @@ function MailDraft({ checked: { name, read, report }, locale }: { checked: Check
       </p>
       <ul className="mt-4 max-w-2xl list-disc space-y-1 ps-5 text-sm text-fd-muted-foreground">
         {!hasBody && <li className="text-fd-foreground">{t.tooLong}</li>}
-        <li>{report.counts.error > 0 ? t.attach : t.attachInvoiceOnly}</li>
-        <li>{report.counts.error > 0 ? t.keep : t.keepInvoiceOnly}</li>
+        <li>{verdictOf(report) !== "valid" ? t.attach : t.attachInvoiceOnly}</li>
+        <li>{verdictOf(report) !== "valid" ? t.keep : t.keepInvoiceOnly}</li>
       </ul>
       <p className="mt-6 max-w-2xl text-xs text-fd-muted-foreground">{noGuarantee[locale]}</p>
     </section>

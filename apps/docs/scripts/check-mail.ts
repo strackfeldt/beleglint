@@ -62,6 +62,7 @@ for (const locale of ["en", "de"] as const) {
   assert.equal(mail.subject, "Please correct your invoice")
   assert.match(mail.body, /technical format:/)
   assert.match(reportText("broken.xml", undefined, report, en, "en", "2027-01-01"), /Invoice: –/)
+  assert.match(correctionMail(undefined, report, de, "de").body, /wir haben Ihre Rechnung geprüft/)
 }
 
 // Texts from the file.

@@ -120,7 +120,7 @@ const sameNumber = {
 export const paths: Record<PathId, Path> = {
   request: {
     title: { en: "Ask the sender for a correction", de: "Den Absender um eine Korrektur bitten" },
-    why: { en: "Only the business that issued an invoice can correct it. A file that the recipient changes has no effect for VAT.", de: "Nur wer eine Rechnung ausgestellt hat, kann sie berichtigen. Ändert der Empfänger die Datei, gilt das für die Umsatzsteuer nicht." },
+    why: { en: "Usually only the business that issued an invoice can correct it. A file that the recipient changes on their own has no effect for VAT.", de: "In der Regel kann nur wer eine Rechnung ausgestellt hat sie berichtigen. Ändert der Empfänger die Datei eigenmächtig, gilt das für die Umsatzsteuer nicht." },
     steps: {
       en: ["The sender gets the list of mistakes. We prepare the email.", "The invoice and the report of the check are kept."],
       de: ["Der Absender bekommt die Liste der Fehler. Wir bereiten die E-Mail vor.", "Die Rechnung und der Prüfbericht werden aufbewahrt."],
@@ -191,7 +191,7 @@ export const paths: Record<PathId, Path> = {
     why: { en: "Whoever shows too much VAT on an invoice to another business owes it all the same. With private customers this can be different. How to get it back depends on the case, for example on whether the customer has paid.", de: "Wer in einer Rechnung an ein anderes Unternehmen zu viel Umsatzsteuer ausweist, schuldet sie trotzdem. Bei Privatkunden kann das anders sein. Wie man sie zurückbekommt, hängt vom Einzelfall ab, zum Beispiel davon, ob der Kunde schon bezahlt hat." },
     steps: {
       en: ["A tax adviser needs the invoice, the payment and the VAT return.", "An important question is whether the customer has to be repaid before the VAT can be corrected."],
-      de: ["Die Steuerberatung braucht die Rechnung, die Zahlung und die Umsatzsteuer-Voranmeldung.", "Eine wichtige Frage ist, ob der Kunde erst Geld zurückbekommen muss, bevor die Steuer berichtigt werden kann."],
+      de: ["Die Steuerberatung braucht die Rechnung, den Zahlungsbeleg und die Umsatzsteuer-Voranmeldung.", "Eine wichtige Frage ist, ob der Kunde erst Geld zurückbekommen muss, bevor die Steuer berichtigt werden kann."],
     },
     sources: [overchargedLaw, overcharged],
   },
