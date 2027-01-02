@@ -15,6 +15,7 @@ export function baseOptions(locale: Locale): BaseLayoutProps {
     },
     links: [
       { text: { en: "Checker", de: "Prüfen" }[locale], url: localize(locale, "/checker"), active: "url" },
+      { text: { en: "Correct", de: "Korrigieren" }[locale], url: localize(locale, "/correct"), active: "url" },
       { text: "Viewer", url: localize(locale, "/viewer"), active: "url" },
       { text: "Desktop", url: localize(locale, "/desktop"), active: "url" },
       { text: { en: "Docs", de: "Doku" }[locale], url: localize(locale, "/docs"), active: "nested-url" },

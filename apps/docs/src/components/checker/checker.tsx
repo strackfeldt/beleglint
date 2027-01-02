@@ -165,7 +165,7 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
                   )}
                   {bytes && result && "report" in result && result.report.counts.error > 0 && (
                     <HandOverLink to="correction" file={() => new File([bytes], invoice.name)} rules={chosen(options)} locale={locale} className="button outline">
-                      {t.request}
+                      {t.correct}
                     </HandOverLink>
                   )}
                 </>

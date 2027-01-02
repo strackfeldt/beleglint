@@ -35,8 +35,8 @@ export const nextStep = ({ role, state, change, required }: Answers): Step => {
   return { path: state === "rejected" ? "resend" : "ask-first" }
 }
 
-/** What someone who knows what they need can choose directly. */
-export const directPaths = ["resend", "correct", "cancel", "request"] as const satisfies ReadonlyArray<PathId>
+/** The tools that someone who knows what they need can choose directly. */
+export const directPaths = ["send", "resend", "request"] as const satisfies ReadonlyArray<PathId>
 
 // ---- Texts ----
 
