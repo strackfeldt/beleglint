@@ -3,6 +3,8 @@ import { TRANSFER_CODES } from "beleglint/create"
 import { compareInvoices, readInvoice, type ReadResult } from "beleglint/read"
 import { CannotEdit, hasElement, readField, writeField, type Value } from "./edit-xml.ts"
 import { field, fieldIds, lockedByProfile, pathOf, plain, tidy, type Change, type FieldId, type Values } from "./fields.ts"
+import type { Locale } from "../../lib/i18n.ts"
+import type { Pages } from "./pages.ts"
 
 const TRANSFER = new Set<string>(TRANSFER_CODES)
 const CII_PROPRIETARY_ACCOUNT =
@@ -11,13 +13,15 @@ const CII_PROPRIETARY_ACCOUNT =
 export type Fields =
   /** What the document has, and the fields that cannot be changed because it has several. */
   | { readonly values: Values; readonly locked: ReadonlyArray<FieldId> }
-  | { readonly refusal: "pdf" | "encoding" | "doctype" }
+  | { readonly refusal: "ubl-pdf" | "encoding" | "doctype" }
 
 const isRefusal = (e: unknown): e is CannotEdit & { readonly reason: "encoding" | "doctype" } => e instanceof CannotEdit && e.reason !== "repeated"
 
-export const fieldsIn = async (bytes: Uint8Array): Promise<Fields> => {
-  const { document, invoice } = await readInvoice(bytes)
-  if (document.source === "pdf") return { refusal: "pdf" }
+export const fieldsIn = async (file: Uint8Array): Promise<Fields> => {
+  const { document, invoice } = await readInvoice(file)
+  // ZUGFeRD and Factur-X are always CII, so beleglint cannot write such a PDF again.
+  if (document.source === "pdf" && document.syntax !== "cii") return { refusal: "ubl-pdf" }
+  const bytes = document.source === "pdf" ? await (await import("./pages.ts")).xmlOf(file) : file
   const values: Values = {}
   const locked: FieldId[] = []
   const excluded = new Set(lockedByProfile(document.specificationId))
@@ -40,13 +44,19 @@ export const fieldsIn = async (bytes: Uint8Array): Promise<Fields> => {
 }
 
 export interface Fixed {
-  readonly xml: Uint8Array<ArrayBuffer>
+  /** XML or PDF, like the original. */
+  readonly file: Uint8Array<ArrayBuffer>
   readonly changes: ReadonlyArray<Change>
+  /** Of a PDF. */
+  readonly pages?: Pages
 }
 
-/** Writes the values into the document. Throws if anything else would change, which would be a mistake of ours. */
-export const fixInvoice = async (bytes: Uint8Array, values: Values): Promise<Fixed> => {
-  const before = await readInvoice(bytes)
+/** Writes the values into the document. Throws if anything else would change, which would be a mistake of ours. `locale`: of new pages, if the old ones do not tell. */
+export const fixInvoice = async (file: Uint8Array, values: Values, locale: Locale): Promise<Fixed> => {
+  const opened = await readInvoice(file)
+  const pdf = opened.document.source === "pdf" ? await import("./pages.ts") : undefined
+  const bytes = pdf ? await pdf.xmlOf(file) : file
+  const before = pdf ? await readInvoice(bytes) : opened
   const { syntax } = before.document
   const changes: Change[] = []
   let xml = Uint8Array.from(bytes)
@@ -64,7 +74,7 @@ export const fixInvoice = async (bytes: Uint8Array, values: Values): Promise<Fix
     const now = readField(xml, pathOf(id, syntax))
     if (now?.value !== after.value || now.scheme !== (after.scheme ?? now.scheme)) throw new Error(`${id} was not written as it should be`)
   }
-  return { xml, changes }
+  return pdf && changes.length ? { changes, ...(await pdf.fixPdf(file, xml, before.invoice.number, changes, locale)) } : { file: pdf ? Uint8Array.from(file) : xml, changes }
 }
 
 /** Throws if the documents differ in anything but these fields. */

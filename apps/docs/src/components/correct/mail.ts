@@ -10,6 +10,7 @@ import type { Locale, Localized } from "../../lib/i18n.ts"
 import { vatRelevance } from "../../lib/rule-vat.ts"
 import { fieldText, schemeName } from "./field-text.ts"
 import type { Change } from "./fields.ts"
+import type { Fixed } from "./fix.ts"
 
 export interface Mail {
   /** Empty if the invoice has no usable address. */
@@ -130,11 +131,12 @@ export const correctionMail = (read: ReadResult | undefined, report: Report, tit
   }
 }
 
-const again: Localized<{ subject: (invoice: string) => string; start: (invoice: string) => string; changed: string; before: (value: string) => string; added: string; same: string; book: string; bookAndPay: string; account: string; end: string }> = {
+const again: Localized<{ subject: (invoice: string) => string; start: (invoice: string) => string; changed: string; pages: string; before: (value: string) => string; added: string; same: string; book: string; bookAndPay: string; account: string; end: string }> = {
   en: {
     subject: (invoice) => `Corrected file for ${invoice}`,
     start: (invoice) => `Hello,\n\nPlease find attached ${invoice} once more. This file replaces the one we sent before.`,
     changed: "We only changed:",
+    pages: "The pages of the PDF were created anew, so they look different.",
     before: (value) => `before: ${value}`,
     added: "was missing",
     same: "The number, the date and the amounts are the same.",
@@ -147,6 +149,7 @@ const again: Localized<{ subject: (invoice: string) => string; start: (invoice: 
     subject: (invoice) => `Korrigierte Datei: ${invoice}`,
     start: (invoice) => `Guten Tag,\n\nim Anhang finden Sie noch einmal unsere ${invoice}. Die Datei ersetzt die vorherige.`,
     changed: "Geändert haben wir nur:",
+    pages: "Die Seiten des PDFs wurden neu erstellt und sehen deshalb anders aus.",
     before: (value) => `vorher: ${value}`,
     added: "hat gefehlt",
     same: "Nummer, Datum und Beträge sind gleich geblieben.",
@@ -158,7 +161,7 @@ const again: Localized<{ subject: (invoice: string) => string; start: (invoice: 
 }
 
 /** To whoever got the invoice, with the corrected file. That is the customer, or with self-billing the seller. */
-export const resendMail = (read: ReadResult, changes: ReadonlyArray<Change>, locale: Locale): Mail => {
+export const resendMail = (read: ReadResult, { changes, pages }: Pick<Fixed, "changes" | "pages">, locale: Locale): Mail => {
   const t = again[locale]
   const invoice = read.invoice.number ? nameOf(read, locale) : { en: "our invoice", de: "Rechnung" }[locale]
   // The address that was in the invoice was wrong, so it is not used any more.
@@ -188,7 +191,7 @@ export const resendMail = (read: ReadResult, changes: ReadonlyArray<Change>, loc
   return {
     to: (corrected?.scheme === "EM" && address(corrected.value)) || addressOf({ contact: { email }, ...(electronicAddress ? { electronicAddress } : {}) }),
     subject: t.subject(invoice),
-    body: [t.start(invoice), `${t.changed}\n${changes.map(entry).join("\n")}`, ...(isOwn && changes.some(({ id }) => id === "BT-84") ? [t.account] : []), `${t.same} ${isOwn && paymentFacts(read).owes ? t.bookAndPay : t.book}`, t.end].join("\n\n"),
+    body: [t.start(invoice), `${t.changed}\n${changes.map(entry).join("\n")}`, ...(pages?.kept === false ? [t.pages] : []), ...(isOwn && changes.some(({ id }) => id === "BT-84") ? [t.account] : []), `${t.same} ${isOwn && paymentFacts(read).owes ? t.bookAndPay : t.book}`, t.end].join("\n\n"),
   }
 }
 

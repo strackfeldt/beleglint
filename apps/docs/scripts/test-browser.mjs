@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { join } from "node:path"
 import { createInvoice } from "beleglint/create"
+import { createInvoicePdf, embedInvoice } from "beleglint/pdf"
 import { readInvoice } from "beleglint/read"
 import { chromium } from "playwright-core"
 
@@ -272,6 +273,33 @@ try {
     await page.getByRole("heading", { name: "Rechnungskorrektur" }).waitFor()
     console.log("ok /de/correct: ask-first and cancel back navigation behave naturally")
     await page.close()
+  }
+  {
+    const { xml } = await createInvoice({ ...(await readInvoice(valid)).invoice, number: "RE-1" }, { syntax: "cii", profile: "xrechnung", validate: false })
+    const own = (await embedInvoice(readFileSync(join(root, "../../packages/core/test/fixtures/pdf/libreoffice.pdf")), xml)).pdf
+    const drawn = (await createInvoicePdf(xml, { language: "de" })).pdf
+    for (const [name, pdf, result, mail] of [["own pages stay", own, /sehen aus wie vorher/, /nur:\n- Käuferreferenz[^\n]*\n\nNummer/], ["new pages are drawn", drawn, /Dein PDF hat neue Seiten/, /Seiten des PDFs wurden neu erstellt/]]) {
+      const page = await browser.newPage()
+      const check = nothingSent(page)
+      await page.goto(`${url}/de/correct`, { waitUntil: "networkidle" })
+      await page.getByRole("button", { name: "Korrigieren und erneut senden" }).click()
+      await page.locator("input[type=file]").setInputFiles({ name: "rechnung.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdf) })
+      await page.getByLabel(/^Käuferreferenz/).waitFor({ timeout: 20_000 })
+      assert.equal(await page.locator("summary", { hasText: "Etwas anderes ändern" }).count(), 0, "valid invoice shows fields directly")
+      await page.getByLabel(/^Käuferreferenz/).fill("991-01234-44")
+      await page.getByRole("button", { name: "Korrigieren und prüfen" }).click()
+      await page.getByRole("heading", { name: "Die korrigierte Rechnung ist gültig" }).waitFor({ timeout: 30_000 })
+      await page.getByText(result).waitFor()
+      if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name.replaceAll(" ", "-")}.png`), fullPage: true })
+      await page.getByLabel(/Ich habe diese Rechnung ausgestellt/).check()
+      const [saved] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Korrigierte Rechnung speichern" }).click()])
+      assert.equal(saved.suggestedFilename(), "rechnung-korrigiert.pdf")
+      assert.equal((await readInvoice(readFileSync(await saved.path()))).invoice.buyerReference, "991-01234-44")
+      assert.match(await page.locator("textarea").inputValue(), mail)
+      check()
+      console.log(`ok /de/correct: a PDF can be corrected, ${name}`)
+      await page.close()
+    }
   }
 } finally {
   await browser?.close()
