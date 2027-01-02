@@ -1,12 +1,15 @@
 import Link from "next/link"
 import type { Metadata } from "next"
 import { DocsBody, DocsDescription, DocsPage, DocsTitle, MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page"
+import { JsonLd } from "@/components/json-ld"
 import { ReportRules } from "@/components/report-rules"
-import { alternates, localize, type Locale } from "@/lib/i18n"
+import { localize, type Locale } from "@/lib/i18n"
+import { pageMetadata } from "@/lib/page-metadata"
 import { businessRules, ruleGroups, rulesText, ruleSummary, syncedAt } from "@/lib/rules"
 import { schemaErrorSummary, schemaText } from "@/lib/schema-error-page"
 import { schemaErrors } from "@/lib/schema-errors"
 import { zugferdNotice } from "@/lib/shared"
+import { breadcrumbStructuredData } from "@/lib/structured-data"
 import { syntaxIndexText, syntaxRules } from "@/lib/syntax-rules"
 import { RuleList, SyntaxDirectoryList } from "./syntax-rules"
 
@@ -26,7 +29,7 @@ const text = {
 export const rulesMetadata = (locale: Locale): Metadata => ({
   title: rulesText[locale].reference,
   description: text[locale].metaDescription,
-  alternates: alternates(locale, "/rules"),
+  ...pageMetadata(locale, "/rules"),
 })
 
 export function RulesPage({ locale }: { locale: Locale }) {
@@ -35,6 +38,7 @@ export function RulesPage({ locale }: { locale: Locale }) {
   const groups = ruleGroups(businessRules, locale)
   return (
     <DocsPage toc={[{ id: "syntax-rules", title: syntaxText.title }, { id: "xml-schema", title: schemaText[locale].group }, ...groups].map((g) => ({ title: g.title, url: `#${g.id}`, depth: 2 }))}>
+      <JsonLd data={breadcrumbStructuredData(locale, [{ name: rulesText[locale].reference, path: "/rules" }])} />
       <DocsTitle>{rulesText[locale].reference}</DocsTitle>
       <DocsDescription className="mb-0">{t.description}</DocsDescription>
       <div className="flex flex-row items-center gap-2 border-b pb-6">

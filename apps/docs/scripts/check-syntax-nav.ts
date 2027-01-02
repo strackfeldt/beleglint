@@ -62,6 +62,11 @@ for (const locale of ["en", "de"] as const) {
   for (const r of expectedSyntax) assert.ok(seen.has(r.id), `${locale}: missing syntax rule ${r.id}`)
 }
 
+// The party in the name of an element decides, also for the less common names.
+for (const [id, section] of [["UBL-CR-294", "buyer"], ["UBL-CR-295", "seller"]] as const) {
+  assert.ok(catalog.syntaxRuleLocation(id, "en")!.url.endsWith(`#${section}`), `${id} is not in the section ${section}`)
+}
+
 // Bilingual copy checks matching check-rules.ts conventions.
 const texts: Array<readonly [string, string, "en" | "de"]> = []
 for (const f of familySpecs) for (const locale of ["en", "de"] as const) texts.push([f.id, f.title[locale], locale], [f.id, f.description[locale], locale])

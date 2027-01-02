@@ -53,6 +53,8 @@ Die [Referenz](/de/docs/api-reference) nennt alle Parameter und Felder. [openapi
 - 5 MB pro Datei
 - 2 Sekunden Rechenzeit pro Datei; eine gewöhnliche Rechnung braucht wenige Millisekunden
 
+Jede JSON-Antwort von `/v1/validate` nennt die erste Grenze in einem Header: `RateLimit-Policy: per-client;q=30;w=60` bedeutet 30 Anfragen in 60 Sekunden. Ist sie erreicht, hat die Antwort den Status 429, `RateLimit: per-client;a=0;w=60` und `Retry-After`, die Zahl der Sekunden, die du warten musst. Vorher kann die API nicht sagen, wie viele Anfragen noch übrig sind. Die beiden `RateLimit`-Header folgen einem [Entwurf der IETF](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/) und können sich mit ihm ändern. `Retry-After` bleibt.
+
 Die API eignet sich zum Ausprobieren, für Tests und für kleine Mengen von Rechnungen. Dass sie immer erreichbar ist, garantieren wir nicht. Für mehr betreibst du den [Server](/de/docs/server) selbst: Er beantwortet `/v1/validate` genauso, es ändert sich also nur die Adresse. Außerdem liest und erstellt er Rechnungen und kann Peppol BIS Billing 3 prüfen, wofür die API keine Regeln hat.
 
 Brauchst du hier höhere Grenzen? [Schreib uns](mailto:hello@beleglint.com), wie viele Rechnungen du prüfst.
@@ -79,4 +81,4 @@ Verwende in Programmen `code`. Die Meldung ist für Menschen, ist auf Englisch u
 | 500 | `internal` | Ein Fehler in der API. Bitte [melde ihn](https://github.com/strackfeldt/beleglint/issues), ohne die Rechnung, falls sie vertraulich ist |
 | 503 | | Die Datei dauert zu lange. Diese Antwort ist kein JSON |
 
-Antworten können neue Felder bekommen. Alles andere, was ein Programm stören würde, bekommt eine neue Adresse, `/v2/…`.
+Antworten können neue Felder bekommen, und bis Version 1.0 kann sich die API noch ändern.

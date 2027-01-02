@@ -6,16 +6,19 @@ import { DocsBody, DocsDescription, DocsPage, DocsTitle, MarkdownCopyButton, Vie
 import { createRelativeLink } from "fumadocs-ui/mdx"
 import type { ReactNode } from "react"
 import { ApiReference } from "@/components/api-reference"
+import { JsonLd } from "@/components/json-ld"
 import { getMDXComponents } from "@/components/mdx"
 import { SidebarItem } from "@/components/sidebar-item"
 import { apiDocument, apiPath } from "@/lib/api-reference"
-import { alternates, localize, type Locale } from "@/lib/i18n"
+import { localize, type Locale } from "@/lib/i18n"
 import { baseOptions } from "@/lib/layout.shared"
+import { pageMetadata } from "@/lib/page-metadata"
 import { businessRules, ruleGroups, ruleSummary, rulesText } from "@/lib/rules"
 import { schemaErrorSummary, schemaText } from "@/lib/schema-error-page"
 import { schemaErrors } from "@/lib/schema-errors"
 import { appName, docsRoute, getPageImageUrl, gitConfig, repoUrl } from "@/lib/shared"
 import { source } from "@/lib/source"
+import { breadcrumbStructuredData } from "@/lib/structured-data"
 import { syntaxCategories, syntaxIndexText } from "@/lib/syntax-rules"
 import { LegalLinks } from "./legal-links"
 
@@ -59,7 +62,7 @@ const rulesTree = (locale: Locale): Root => ({
 })
 const trees = { docs: (locale: Locale) => source.getPageTree(locale), rules: rulesTree }
 
-const areas = {
+export const areas = {
   en: { docs: ["Guides", "How to use beleglint"], rules: ["Rules", "What each rule means"] },
   de: { docs: ["Anleitungen", "So benutzt du beleglint"], rules: ["Regeln", "Was jede Regel bedeutet"] },
 } as const
@@ -91,6 +94,8 @@ export function SidebarLayout({ area, locale, children }: { area: keyof typeof i
   )
 }
 
+const guidePath = (page: { slugs: string[] }) => [docsRoute, ...page.slugs].join("/")
+
 export const docsPage = (locale: Locale) => ({
   async Page({ params }: Props) {
     const page = source.getPage((await params).slug, locale)
@@ -101,6 +106,7 @@ export const docsPage = (locale: Locale) => ({
 
     return (
       <DocsPage toc={toc} full={page.data.full}>
+        <JsonLd data={breadcrumbStructuredData(locale, [{ name: areas[locale].docs[0], path: docsRoute }, ...(page.slugs.length ? [{ name: page.data.title, path: guidePath(page) }] : [])])} />
         <DocsTitle>{page.data.title}</DocsTitle>
         <DocsDescription className="mb-0">{page.data.description}</DocsDescription>
         <div className="flex flex-row gap-2 items-center border-b pb-6">
@@ -120,12 +126,12 @@ export const docsPage = (locale: Locale) => ({
   async generateMetadata({ params }: Props): Promise<Metadata> {
     const page = source.getPage((await params).slug, locale)
     if (!page) notFound()
+    const title = page.data.metaTitle ?? page.data.title
     return {
       // The name of the website is not added to a title that has it already.
-      title: page.data.title.includes(appName) ? { absolute: page.data.title } : page.data.title,
+      title: title.includes(appName) ? { absolute: title } : title,
       description: page.data.description,
-      alternates: alternates(locale, [docsRoute, ...page.slugs].join("/")),
-      openGraph: { images: getPageImageUrl(locale, page).url },
+      ...pageMetadata(locale, guidePath(page), { type: "article", picture: { url: getPageImageUrl(locale, page).url, alt: title } }),
     }
   },
 })

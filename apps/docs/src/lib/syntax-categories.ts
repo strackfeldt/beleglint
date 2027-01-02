@@ -103,17 +103,17 @@ const ublCrSections: ReadonlyArray<SectionSpec> = [
   {
     id: "seller",
     title: { en: "Seller", de: "Verkäufer" },
-    match: (_r, p) => /^cac:AccountingSupplierParty\b/.test(p),
+    match: (_r, p) => /^cac:(AccountingSupplierParty|SellerSupplierParty)\b/.test(p),
   },
   {
     id: "buyer",
     title: { en: "Buyer", de: "Käufer" },
-    match: (_r, p) => /^cac:AccountingCustomerParty\b/.test(p),
+    match: (_r, p) => /^cac:(AccountingCustomerParty|BuyerCustomerParty)\b/.test(p),
   },
   {
     id: "payee-and-tax-representative",
     title: { en: "Payee and tax representative", de: "Zahlungsempfänger und Steuervertreter" },
-    match: (_r, p) => /^cac:(PayeeParty|TaxRepresentativeParty|BuyerCustomerParty|SellerSupplierParty)\b/.test(p),
+    match: (_r, p) => /^cac:(PayeeParty|TaxRepresentativeParty)\b/.test(p),
   },
   {
     id: "delivery",

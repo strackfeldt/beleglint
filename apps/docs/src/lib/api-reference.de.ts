@@ -10,6 +10,8 @@ export const germanApiTexts: Readonly<Record<string, string>> = {
   "The invoice was checked. See `valid`.": "Die Rechnung wurde geprüft. Das Ergebnis steht in `valid`.",
   "`rate-limited`: try again after `Retry-After` seconds": "`rate-limited`: nach so vielen Sekunden erneut versuchen, wie in `Retry-After` stehen",
   Seconds: "Sekunden",
+  "The limit: `q` requests in `w` seconds for each client.": "Die Grenze: `q` Anfragen in `w` Sekunden für jeden Client.",
+  "No requests are left (`a=0`) for the next `w` seconds.": "In den nächsten `w` Sekunden sind keine Anfragen mehr übrig (`a=0`).",
   "Checking the file took too much time or memory. This answer comes from Cloudflare and is not JSON.":
     "Die Prüfung brauchte zu viel Zeit oder Arbeitsspeicher. Diese Antwort kommt von Cloudflare und ist kein JSON.",
   "A valid invoice": "Eine gültige Rechnung",

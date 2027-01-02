@@ -2,9 +2,12 @@ import Link from "next/link"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { DocsBody, DocsDescription, DocsPage, DocsTitle, MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page"
-import { alternates, localize, type Locale } from "@/lib/i18n"
+import { JsonLd } from "@/components/json-ld"
+import { localize, type Locale } from "@/lib/i18n"
+import { pageMetadata } from "@/lib/page-metadata"
 import { rulesText, ruleSummary } from "@/lib/rules"
 import { zugferdNotice } from "@/lib/shared"
+import { breadcrumbStructuredData } from "@/lib/structured-data"
 import {
   getSyntaxCategory,
   syntaxCategories,
@@ -23,7 +26,7 @@ export function RuleList({ locale, entries }: { locale: Locale; entries: Readonl
               {id}
             </Link>
           </dt>
-          <dd className="text-sm text-fd-muted-foreground">{summary}</dd>
+          <dd className="text-sm text-fd-muted-foreground wrap-anywhere">{summary}</dd>
         </div>
       ))}
     </dl>
@@ -39,7 +42,7 @@ export function SyntaxDirectoryList({ locale }: { locale: Locale }) {
       {categories.map((category) => (
         <div key={category.slug} className="grid gap-x-6 border-b py-2.5 sm:grid-cols-[17rem_1fr]">
           <dt>
-            <Link href={localize(locale, `/rules/syntax/${category.slug}`)} className="font-medium text-fd-primary underline underline-offset-4 wrap-anywhere">
+            <Link href={localize(locale, `/rules/syntax/${category.slug}`)} prefetch={false} className="font-medium text-fd-primary underline underline-offset-4 wrap-anywhere">
               {category.title}
             </Link>
           </dt>
@@ -52,10 +55,15 @@ export function SyntaxDirectoryList({ locale }: { locale: Locale }) {
   )
 }
 
+const hubCrumbs = (locale: Locale) => [
+  { name: rulesText[locale].reference, path: "/rules" },
+  { name: syntaxIndexText[locale].title, path: "/rules/syntax" },
+]
+
 export const syntaxHubMetadata = (locale: Locale): Metadata => ({
   title: syntaxIndexText[locale].title,
   description: syntaxIndexText[locale].metaDescription,
-  alternates: alternates(locale, "/rules/syntax"),
+  ...pageMetadata(locale, "/rules/syntax"),
 })
 
 export function SyntaxHubPage({ locale }: { locale: Locale }) {
@@ -63,6 +71,7 @@ export function SyntaxHubPage({ locale }: { locale: Locale }) {
   const families = syntaxFamilies(locale)
   return (
     <DocsPage toc={families.map((f) => ({ title: f.title, url: `#${f.id}`, depth: 2 }))} breadcrumb={{ enabled: false }}>
+      <JsonLd data={breadcrumbStructuredData(locale, hubCrumbs(locale))} />
       <p className="flex flex-wrap items-center gap-1.5 text-sm text-fd-muted-foreground">
         <Link href={localize(locale, "/rules")} className="transition-colors hover:text-fd-foreground">
           {rulesText[locale].reference}
@@ -85,7 +94,7 @@ export function SyntaxHubPage({ locale }: { locale: Locale }) {
               {family.categories.map((category) => (
                 <div key={category.slug} className="grid gap-x-6 border-b py-3 sm:grid-cols-[17rem_1fr]">
                   <dt>
-                    <Link href={localize(locale, `/rules/syntax/${category.slug}`)} className="font-medium text-fd-primary underline underline-offset-4 wrap-anywhere">
+                    <Link href={localize(locale, `/rules/syntax/${category.slug}`)} prefetch={false} className="font-medium text-fd-primary underline underline-offset-4 wrap-anywhere">
                       {category.title}
                     </Link>
                   </dt>
@@ -133,7 +142,7 @@ export const syntaxCategoryPage = (locale: Locale) => ({
     return {
       title: `${category.title} (${category.code})`,
       description: t.categorySummary(category.rules.length, category.range, category.description),
-      alternates: alternates(locale, `/rules/syntax/${category.slug}`),
+      ...pageMetadata(locale, `/rules/syntax/${category.slug}`),
     }
   },
 })
@@ -147,6 +156,7 @@ function SyntaxCategoryPage({ locale, slug }: { locale: Locale; slug: string }) 
 
   return (
     <DocsPage toc={toc} breadcrumb={{ enabled: false }}>
+      <JsonLd data={breadcrumbStructuredData(locale, [...hubCrumbs(locale), { name: category.title, path: `/rules/syntax/${category.slug}` }])} />
       <p className="flex flex-wrap items-center gap-1.5 text-sm text-fd-muted-foreground">
         <Link href={localize(locale, "/rules")} className="transition-colors hover:text-fd-foreground">
           {rulesText[locale].reference}

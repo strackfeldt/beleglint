@@ -23,3 +23,19 @@ export const homeStructuredData = (locale: Locale) => ({
   license: `${repoUrl}/blob/main/LICENSE`,
   sameAs: [repoUrl, "https://www.npmjs.com/package/beleglint"],
 })
+
+/** The name that search engines show for the website: https://developers.google.com/search/docs/appearance/site-names */
+export const websiteStructuredData = { "@context": "https://schema.org", "@type": "WebSite", name: appName, alternateName: new URL(siteUrl).host, url: new URL("/", siteUrl).href }
+
+export interface Crumb {
+  readonly name: string
+  /** In English, without the language. */
+  readonly path: string
+}
+
+/** Where a page is, for search results: https://schema.org/BreadcrumbList */
+export const breadcrumbStructuredData = (locale: Locale, crumbs: ReadonlyArray<Crumb>) => ({
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  itemListElement: [{ name: appName, path: "/" }, ...crumbs].map(({ name, path }, i) => ({ "@type": "ListItem", position: i + 1, name, item: new URL(localize(locale, path), siteUrl).href })),
+})
