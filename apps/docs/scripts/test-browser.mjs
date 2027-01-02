@@ -6,6 +6,8 @@ import { once } from "node:events"
 import { readFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { join } from "node:path"
+import { createInvoice } from "beleglint/create"
+import { readInvoice } from "beleglint/read"
 import { chromium } from "playwright-core"
 
 const root = join(import.meta.dirname, "..")
@@ -224,6 +226,21 @@ try {
     await page.getByRole("heading", { name: "Die korrigierte Rechnung hat noch Fehler" }).waitFor({ timeout: 20_000 })
     assert.equal(await page.getByRole("button", { name: "Korrigierte Rechnung speichern" }).count(), 0)
     console.log("ok /de/correct: an edit that leaves errors cannot be saved")
+
+    // Missing CII bank account (CII-SR-470) and empty UBL contact (PEPPOL-EN16931-R008) keep the inputs available and clear cleanly.
+    const { xml: ciiXml } = await createInvoice((await readInvoice(valid)).invoice, { syntax: "cii", profile: "xrechnung", validate: false })
+    await page.locator("input[type=file]").setInputFiles(file("cii-no-iban.xml", ciiXml.replace(/<ram:PayeePartyCreditorFinancialAccount>[^]*?<\/ram:PayeePartyCreditorFinancialAccount>/, "")))
+    await page.getByLabel(/^IBAN/).fill("DE75512108001245126199")
+    await page.getByRole("button", { name: "Korrigieren und prüfen" }).click()
+    await page.getByRole("heading", { name: "Die korrigierte Rechnung ist gültig" }).waitFor({ timeout: 20_000 })
+
+    await page.locator("input[type=file]").setInputFiles(file("empty-contact.xml", valid.replace(/<cac:Contact>[^]*?<\/cac:Contact>/, "<cac:Contact/>")))
+    await page.getByLabel(/^Ansprechpartner/).fill("Ada Weiß")
+    await page.getByLabel(/^Telefonnummer/).fill("+49 30 999")
+    await page.getByLabel(/^E-Mail-Adresse für Rückfragen/).fill("ada@firma.example")
+    await page.getByRole("button", { name: "Korrigieren und prüfen" }).click()
+    await page.getByRole("heading", { name: "Die korrigierte Rechnung ist gültig" }).waitFor({ timeout: 20_000 })
+    console.log("ok /de/correct: missing CII IBAN and empty UBL contact can be repaired")
 
     // A mistake in an amount is not for this tool, so no edit form is shown.
     await page.locator("input[type=file]").setInputFiles(file("summe.xml", withoutReference.replace(/(<cbc:PayableAmount[^>]*>)[^<]*/, "$11.00")))

@@ -12,7 +12,7 @@ import { runWorker } from "@/components/viewer/run-worker"
 import { safeFileName, save, withoutInvisible } from "@/components/viewer/untrusted"
 import type { Locale, Localized } from "@/lib/i18n"
 import { fieldText, schemeName, schemes } from "./field-text"
-import { fieldIds, fieldsOf, isIban, tidy, type FieldId, type Values } from "./fields"
+import { fieldIds, fieldsOf, isBlockingError, isIban, tidy, type FieldId, type Values } from "./fields"
 import type { Fields, Fixed } from "./fix"
 import type { FixRequest, FixResponse } from "./fix.worker"
 import { distinct, isSelfBilled, resendMail } from "./mail"
@@ -188,8 +188,8 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Readable } & Us
   const broken = report.findings.filter((f) => f.severity === "error").map((finding) => ({ finding, fields: fieldsOf(finding, read.document.syntax) }))
   const mistakesIn = (id: FieldId) => distinct(broken.filter(({ fields }) => fields.includes(id)).map(({ finding }) => finding))
   const unfixable = distinct(broken.filter(({ fields }) => fields.every((id) => locked.includes(id))).map(({ finding }) => finding))
-  /** A business rule that none of the editable fields can satisfy guarantees saving is blocked. */
-  const isBlocked = unfixable.some((f) => f.ruleId !== "XSD")
+  /** A known business rule that none of the editable fields can satisfy guarantees saving is blocked. */
+  const isBlocked = unfixable.some(isBlockingError)
   const first = fieldIds.filter((id) => mistakesIn(id).length > 0 && !locked.includes(id))
   const rest = fieldIds.filter((id) => !first.includes(id))
   const changed = Object.fromEntries(

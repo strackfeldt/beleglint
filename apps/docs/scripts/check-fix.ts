@@ -7,7 +7,7 @@ import { createValidator } from "beleglint"
 import { createInvoice } from "beleglint/create"
 import { readInvoice } from "beleglint/read"
 import { childOrder, readField, writeField } from "../src/components/correct/edit-xml.ts"
-import { editable, fieldIds, fieldsOf, isIban, type FieldId, type Values } from "../src/components/correct/fields.ts"
+import { editable, fieldIds, fieldsOf, isBlockingError, isIban, type FieldId, type Values } from "../src/components/correct/fields.ts"
 import { fieldsIn, fixInvoice, onlyChanged } from "../src/components/correct/fix.ts"
 import { vatRelevance } from "../src/lib/rule-vat.ts"
 
@@ -28,7 +28,9 @@ for (const [name, order] of Object.entries(childOrder)) {
   assert.ok(body, name)
   assert.equal(order, [...body.matchAll(/<xsd?:element [^>]*?(?:ref|name)="(?:\w+:)?([^"]+)"/g)].map((m) => m[1]).join(" "), `the children of ${name}`)
 }
-for (const id of fieldIds) for (const rule of editable[id].rules) assert.equal(vatRelevance(rule), "other", `${rule} is about data that VAT law may require, so ${id} must not be changed here`)
+for (const id of fieldIds)
+  for (const rule of editable[id].rules)
+    if (!/^(CII|UBL)-SR-/.test(rule)) assert.equal(vatRelevance(rule), "other", `${rule} is about data that VAT law may require, so ${id} must not be changed here`)
 
 // ---- Every field, changed and added, in every syntax ----
 
@@ -150,6 +152,28 @@ for (const [xml, syntax] of [[valid, "ubl-invoice"], [cii, "cii"]] as const) {
   const broken = findings.filter((f) => f.severity === "error")
   assert.ok(broken.length > 0, syntax)
   for (const f of broken) assert.deepEqual(fieldsOf(f, syntax), ["BT-49"], `${f.ruleId} ${f.location}`)
+}
+// Missing CII account (CII-SR-470) and empty editable containers (PEPPOL-EN16931-R008) stay editable and clear cleanly.
+{
+  const ciiNoAccount = cii.replace(/<ram:PayeePartyCreditorFinancialAccount>[^]*?<\/ram:PayeePartyCreditorFinancialAccount>/, "")
+  const broken = (await validator.validate(ciiNoAccount)).findings.filter((f) => f.severity === "error")
+  assert.ok(broken.some((f) => f.ruleId === "CII-SR-470"))
+  for (const f of broken) assert.deepEqual(fieldsOf(f, "cii"), ["BT-84"], `${f.ruleId} ${f.location}`)
+  assert.equal((await validator.validate((await fixInvoice(utf8(ciiNoAccount), { "BT-84": wanted["BT-84"] })).xml)).valid, true)
+
+  const ublEmptyContact = valid.replace(/<cac:Contact>[^]*?<\/cac:Contact>/, "<cac:Contact/>")
+  const contactBroken = (await validator.validate(ublEmptyContact)).findings.filter((f) => f.severity === "error")
+  assert.ok(contactBroken.some((f) => f.ruleId === "PEPPOL-EN16931-R008"))
+  for (const f of contactBroken) assert.ok(fieldsOf(f, "ubl-invoice").length > 0, `${f.ruleId} ${f.location}`)
+  assert.equal((await validator.validate((await fixInvoice(utf8(ublEmptyContact), { "BT-41": wanted["BT-41"], "BT-42": wanted["BT-42"], "BT-43": wanted["BT-43"] })).xml)).valid, true)
+
+  // Non-editable business rules block upfront; unknown syntax rules and XSD do not.
+  assert.equal(isBlockingError({ ruleId: "BR-CO-16" }), true)
+  assert.equal(isBlockingError({ ruleId: "PEPPOL-EN16931-R008" }), true)
+  assert.equal(isBlockingError({ ruleId: "XSD" }), false)
+  assert.equal(isBlockingError({ ruleId: "CII-SR-999" }), false)
+  assert.deepEqual(fieldsOf({ ruleId: "PEPPOL-EN16931-R008", location: "/ubl:Invoice[1]/cbc:Note[1]" }, "ubl-invoice"), [])
+  assert.deepEqual(fieldsOf({ ruleId: "PEPPOL-EN16931-R008", location: "/ubl:Invoice[1]/cac:AccountingSupplierParty[1]/cac:Party[1]" }, "ubl-invoice"), [])
 }
 // An empty field breaks a rule that is about any element.
 for (const [xml, syntax] of [[valid, "ubl-invoice"], [cii, "cii"]] as const) {
