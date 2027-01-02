@@ -2,13 +2,13 @@
   "name": "@beleglint/docs",
   "private": true,
   "scripts": {
-    "generate": "node --conditions=source scripts/generate-rules.ts && node --conditions=source scripts/generate-samples.ts && node scripts/copy-rules.mjs",
+    "generate": "node --conditions=source scripts/generate-rules.ts && node --conditions=source scripts/generate-samples.ts && node --conditions=source scripts/generate-openapi.ts && node scripts/copy-rules.mjs",
     "dev": "pnpm run generate && next dev",
     "build": "pnpm run generate && next build && node scripts/check-build.ts",
     "start": "next start",
     "typecheck": "pnpm run generate && next typegen && tsc --noEmit",
     "test:browser": "node scripts/test-browser.mjs",
-    "test": "node --conditions=source scripts/generate-rules.ts && node --conditions=source scripts/check-rules.ts && node --conditions=source scripts/check-examples.ts && node --conditions=source scripts/check-find-rules.ts && node --conditions=source scripts/check-correction.ts && node --conditions=source scripts/check-mail.ts && node --conditions=source scripts/check-fix.ts && node scripts/check-csv.ts && node scripts/check-operator.ts && node --conditions=source scripts/check-checker.ts && node --conditions=source scripts/check-viewer.ts && node --conditions=source scripts/check-payment.ts && node --conditions=source scripts/check-convert.ts && node --conditions=source scripts/check-profiles.ts"
+    "test": "node --conditions=source scripts/generate-rules.ts && node --conditions=source scripts/generate-openapi.ts && node --conditions=source scripts/check-rules.ts && node --conditions=source scripts/check-syntax-nav.ts && node --conditions=source scripts/check-examples.ts && node --conditions=source scripts/check-find-rules.ts && node --conditions=source scripts/check-correction.ts && node --conditions=source scripts/check-mail.ts && node --conditions=source scripts/check-fix.ts && node scripts/check-csv.ts && node scripts/check-operator.ts && node --conditions=source scripts/check-checker.ts && node --conditions=source scripts/check-viewer.ts && node --conditions=source scripts/check-payment.ts && node --conditions=source scripts/check-convert.ts && node --conditions=source scripts/check-profiles.ts && node --conditions=source scripts/check-api-reference.ts"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",
@@ -16,6 +16,7 @@
     "cn": "^0.5.2",
     "fumadocs-core": "17.0.3",
     "fumadocs-mdx": "16.1.6",
+    "fumadocs-openapi": "13.0.3",
     "fumadocs-ui": "17.0.3",
     "next": "16.5.3",
     "react": "19.3.1",

@@ -24,7 +24,7 @@ const config = {
     return ["", "/de"].map((prefix) => ({ source: `${prefix}/batch`, destination: `${prefix}/checker`, permanent: true }))
   },
   async rewrites() {
-    return [
+    const markdown = [
       ["", "en"],
       ["/de", "de"],
     ].flatMap(([prefix, locale]) => [
@@ -32,8 +32,19 @@ const config = {
       { source: `${prefix}/docs/:path*.md`, destination: `/llms.mdx${prefix}/docs/:path*.md` },
       { source: `${prefix}/docs/:path*.txt`, destination: `/llms.mdx${prefix}/docs/:path*.txt` },
       { source: `${prefix}/rules.md`, destination: `/md/${locale}/rules` },
+      { source: `${prefix}/rules/syntax.md`, destination: `/md/${locale}/rules/syntax` },
+      { source: `${prefix}/rules/syntax/:group.md`, destination: `/md/${locale}/rules/syntax/:group` },
       { source: `${prefix}/rules/:id.md`, destination: `/md/${locale}/rules/:id` },
     ])
+    return {
+      beforeFiles: [],
+      afterFiles: markdown,
+      // For addresses that belong to no page. Whoever lists Markdown gets a short answer in it, and browsers the page.
+      fallback: [
+        { source: "/:path*", has: [{ type: "header", key: "accept", value: ".*text/markdown.*" }], destination: "/md/not-found" },
+        { source: "/:path*.md", destination: "/md/not-found" },
+      ],
+    }
   },
 }
 

@@ -1,0 +1,47 @@
+---
+title: beleglint MCP server
+description: Let Claude and other AI assistants check and create XRechnung and ZUGFeRD invoices on your computer, with the MCP server of the desktop app.
+---
+
+The [desktop app](/desktop) contains an MCP server. With it, an AI assistant on your computer can check invoices, create them, and hand you drafts.
+
+> The server runs on your computer and cannot be reached from outside. But **an assistant may pass what it reads to its provider**. Invoices can contain personal data.
+
+## Connect an assistant
+
+1. Install the [desktop app](/desktop) and open the **Assistants** tab.
+2. Turn on **MCP server**. It is off until you do, and runs while the app is open.
+3. For Claude Code, copy the command shown there and run it in a terminal. For other clients, copy the settings shown below it.
+
+Both contain a secret key. Anyone who has it and can use this computer can use the server.
+
+The settings look like this, with your own port and key:
+
+```json
+{
+  "mcpServers": {
+    "beleglint": {
+      "type": "http",
+      "url": "http://127.0.0.1:<port>/mcp",
+      "headers": { "Authorization": "Bearer <key>" }
+    }
+  }
+}
+```
+
+The server speaks Streamable HTTP. Clients that can only start programs (stdio) need a bridge.
+
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `check_invoice` | Checks an XML or PDF file, or XML text, with the official rules |
+| `create_invoice` | Creates an XRechnung or EN 16931 invoice as XML, with totals calculated |
+| `create_pdf` | Makes a ZUGFeRD PDF from a valid XML invoice. If converting the invoice changes something, it saves nothing until you agree |
+| `open_draft` | Offers you a draft, complete or not, which you check and save in the Create tab |
+
+Invoices are saved as new files. Existing files are never replaced.
+
+## Without the app
+
+An agent that can run commands does not need the MCP server: it can use the [command line](/docs/cli). Programs can also call the [API](/docs/api). [For coding agents](/docs/agents) has instructions to copy.

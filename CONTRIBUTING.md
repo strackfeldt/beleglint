@@ -151,6 +151,7 @@ it (`create.mdx`, `create.de.mdx`), and so do the texts of the rule pages, all i
 | `rule-help.ts` | what each business rule wants and how to fix the invoice, in both languages |
 | `syntax-help.ts` | the same and the titles for the syntax rules, mostly built from the official test |
 | `invoice-fields.ts` | the names of the fields and where they are in UBL and CII |
+| `api-reference.de.ts` | the German for the descriptions in `openapi.json`, which come from `apps/server/src/openapi.ts` and `apps/api/scripts/openapi.ts` |
 
 Write for someone who has to repair an invoice and does not know the standard. Change both languages;
 `pnpm --filter @beleglint/docs test` fails if one is missing, for example for a new rule. The wrong and right XML on a rule

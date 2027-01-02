@@ -6,7 +6,8 @@ import { text as batchText, type Status } from "@/components/batch/text"
 import { Checker } from "@/components/checker/checker"
 import { link } from "@/components/home/styles"
 import samples from "@/generated/samples.json"
-import { alternates, localize, type Locale, type Localized } from "@/lib/i18n"
+import { localize, type Locale, type Localized } from "@/lib/i18n"
+import { pageMetadata } from "@/lib/page-metadata"
 import { baseOptions } from "@/lib/layout.shared"
 import { shortTitle } from "@/lib/rules"
 import { Footer } from "./footer"
@@ -62,7 +63,7 @@ export function SampleChecker({ locale }: { locale: Locale }) {
 export const checkerMetadata = (locale: Locale): Metadata => ({
   title: text[locale].metaTitle,
   description: text[locale].metaDescription,
-  alternates: alternates(locale, "/checker"),
+  ...pageMetadata(locale, "/checker"),
 })
 
 export function CheckerPage({ locale }: { locale: Locale }) {
