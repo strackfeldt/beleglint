@@ -38,7 +38,10 @@ const config = {
       beforeFiles: [],
       afterFiles: markdown,
       // For addresses that belong to no page. Whoever lists Markdown gets a short answer in it, and browsers the page.
-      fallback: [{ source: "/:path*", has: [{ type: "header", key: "accept", value: ".*text/markdown.*" }], destination: "/md/not-found" }],
+      fallback: [
+        { source: "/:path*", has: [{ type: "header", key: "accept", value: ".*text/markdown.*" }], destination: "/md/not-found" },
+        { source: "/:path*.md", destination: "/md/not-found" },
+      ],
     }
   },
 }
