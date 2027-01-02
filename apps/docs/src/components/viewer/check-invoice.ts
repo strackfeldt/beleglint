@@ -1,3 +1,4 @@
+import type { ValidateOptions } from "beleglint"
 import type { startValidator } from "@/components/checker/start-validator"
 import type { Response } from "@/components/checker/validator.worker"
 
@@ -20,14 +21,14 @@ export const invoiceCheck = (start: () => Validator, timeLimit = TIME_LIMIT_MS, 
   }
   return {
     /** Settles with nothing once `signal` aborts, and with "stalled" after the time limit. */
-    check: async (bytes: Uint8Array, signal: AbortSignal): Promise<Response | "stalled" | undefined> => {
+    check: async (bytes: Uint8Array, signal: AbortSignal, options: ValidateOptions = {}): Promise<Response | "stalled" | undefined> => {
       if (signal.aborted) return
       const used = validator
       const { promise, resolve } = Promise.withResolvers<"stalled" | undefined>()
       const onAbort = () => resolve(undefined)
       const timer = setTimeout(() => resolve("stalled"), timeLimit)
       signal.addEventListener("abort", onAbort, { once: true })
-      const response = await Promise.race([used.call({ kind: "validate", bytes, options: {}, maxFindings }), promise])
+      const response = await Promise.race([used.call({ kind: "validate", bytes, options, maxFindings }), promise])
       clearTimeout(timer)
       signal.removeEventListener("abort", onAbort)
       const isUsable = typeof response === "object" && (response.ok || !["start", "crash", "rules", "outdated"].includes(response.error.kind))

@@ -4,7 +4,7 @@ import type { ReadResponse } from "./reader.worker"
 import { runWorker } from "./run-worker"
 
 export type ReadError = { readonly kind: "size" } | { readonly kind: "unreadable" } | { readonly kind: "stalled" } | { readonly kind: "start" } | { readonly kind: "timeout" } | { readonly kind: "input" | "other"; readonly message: string }
-export type Opened = { readonly ok: true; readonly bytes: Uint8Array<ArrayBuffer>; readonly result: ReadResult } | { readonly ok: false; readonly error: ReadError }
+export type Opened = { readonly ok: true; readonly bytes: Uint8Array<ArrayBuffer>; readonly result: ReadResult } | { readonly ok: false; readonly error: ReadError; readonly bytes?: Uint8Array<ArrayBuffer> }
 
 /** An invoice takes milliseconds; whatever needs this long will not end. */
 const TIME_LIMIT_MS = 30_000
@@ -27,5 +27,5 @@ export const readFile = async (file: File, signal: AbortSignal): Promise<Opened 
   if (!settled) return
   if ("failure" in settled) return { ok: false, error: settled.failure === "crash" ? { kind: "other", message: "" } : { kind: settled.failure } }
   const { answer } = settled
-  return answer.ok ? { ok: true, bytes, result: answer.result } : answer
+  return answer.ok ? { ok: true, bytes, result: answer.result } : { ...answer, bytes }
 }
