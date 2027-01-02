@@ -4,7 +4,7 @@ import { createInvoicePdf, embedInvoice, PdfConformanceError, PdfInputError } fr
 import { extractInvoiceFromPdf, readInvoice } from "beleglint/read"
 import type { Locale } from "../../lib/i18n.ts"
 import { schemeName } from "./field-text.ts"
-import { PdfRefusal, WithoutLines, type Change, type FieldId } from "./fields.ts"
+import { isIban, PdfRefusal, WithoutLines, type Change, type FieldId } from "./fields.ts"
 
 export interface Pages {
   /** Otherwise they were drawn anew, from the invoice alone. */
@@ -82,12 +82,12 @@ const indexOf = (text: string): ReadonlyArray<Sign> => {
   for (const m of text.matchAll(/[\p{L}\p{N}]/gu)) out.push({ char: m[0].toLowerCase(), start: m.index, end: m.index + m[0].length })
   return out
 }
-const PHONE_PREFIXES: ReadonlyArray<string> = ["00490", "0049", "490", "49", "0", ""]
+const PHONE_PREFIXES: ReadonlyArray<string> = ["00490", "0049", "490", "49", "00", "0", ""]
 
 /** Linear-time search for a value however it is spaced and punctuated, without backtracking. Preserves leading/trailing symbols on non-phone values. */
 const placesOf = (text: string, signs: ReadonlyArray<Sign>, value: string, isPhone: boolean): ReadonlyArray<Place> => {
   const raw = signsOf(value).toLowerCase()
-  const core = [...(isPhone ? raw.replace(/^(?:0049|49|0)0?/, "") : raw)]
+  const core = [...(isPhone ? raw.replace(/^(?:(?:00)?490?|00(?=[1-9])|0(?=[1-9]))/, "") : raw)]
   if (!core.length) return []
   const lead = isPhone ? "" : (/^[^\p{L}\p{N}\s]+/u.exec(value)?.[0] ?? "")
   const trail = isPhone ? "" : (/[^\p{L}\p{N}\s]+$/u.exec(value)?.[0] ?? "")
@@ -163,18 +163,44 @@ const oldOn = (text: string, signs: ReadonlyArray<Sign>, { id, before, after }: 
   return found.has("old") ? "old" : found.has("unclear") ? "unclear" : undefined
 }
 
+/** Whether the page text already shows a different valid IBAN (for example when BT-84 was missing in the XML). */
+const otherIbanOn = (signs: ReadonlyArray<Sign>, expected: string): boolean => {
+  const target = signsOf(expected).toUpperCase()
+  for (let i = 0; i <= signs.length - 15; i++) {
+    if (i > 0 && signs[i]!.start === signs[i - 1]!.end) continue
+    const a = signs[i]!.char
+    const b = signs[i + 1]!.char
+    if (!/^[a-z]$/.test(a) || !/^[a-z]$/.test(b) || !/^\d$/.test(signs[i + 2]!.char) || !/^\d$/.test(signs[i + 3]!.char)) continue
+    let candidate = a.toUpperCase()
+    for (let k = 1; k < 34 && i + k < signs.length; k++) {
+      if (signs[i + k]!.start - signs[i + k - 1]!.end > MAX_GAP) break
+      const c = signs[i + k]!.char
+      if (!/^[a-z0-9]$/.test(c)) break
+      candidate += c.toUpperCase()
+      const atBoundary = i + k + 1 === signs.length || signs[i + k + 1]!.start > signs[i + k]!.end
+      if (atBoundary && candidate.length >= 15 && candidate !== target && isIban(candidate)) return true
+    }
+  }
+  return false
+}
+
 /** Compares the text of the pages with what changed. `number`: of the invoice. If it is not found, the text cannot be trusted. */
 export const comparePages = (text: string, number: string | undefined, changes: ReadonlyArray<Change>): Omit<Pages, "kept"> => {
   const signs = indexOf(text)
   const isReadable = number !== undefined && placesOf(text, signs, number, false).length > 0
-  // The business process is for programs.
-  const shown = changes.filter(({ id }) => id !== "BT-23").map((change) => ({ ...change, old: oldOn(text, signs, change) }))
   const hasAfter = ({ id, after }: Change) => placesOf(text, signs, after.value, id === "BT-42").length > 0
+  // The business process is for programs.
+  const shown = changes
+    .filter(({ id }) => id !== "BT-23")
+    .map((change) => {
+      const old = oldOn(text, signs, change) ?? (change.id === "BT-84" && !hasAfter(change) && otherIbanOn(signs, change.after.value) ? "old" : undefined)
+      return { ...change, old }
+    })
   const idsOf = (list: ReadonlyArray<Change>) => list.map(({ id }) => id)
   return {
     outdated: idsOf(shown.filter(({ old }) => old === "old")),
-    // A changed IBAN missing from the text layer may still sit in a letterhead image, so ask the user to check.
-    unsure: idsOf(shown.filter(({ id, old, before, after }) => old === "unclear" || (!old && before?.value && (!isReadable || (id === "BT-84" && before.value !== after.value && !hasAfter({ id, before, after })))))),
+    // An added or changed IBAN missing from the text layer may still sit in a letterhead image, so ask the user to check.
+    unsure: idsOf(shown.filter(({ id, old, before, after }) => old === "unclear" || (!old && ((before?.value && !isReadable) || (id === "BT-84" && !hasAfter({ id, before, after })))))),
     absent: isReadable ? idsOf(shown.filter(({ id, before, after }) => before?.value !== after.value && !hasAfter({ id, before, after }))) : [],
   }
 }
