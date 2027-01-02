@@ -6,7 +6,7 @@ import { createValidator } from "beleglint"
 import { createInvoice } from "beleglint/create"
 import { createInvoicePdf, embedInvoice } from "beleglint/pdf"
 import { readInvoice } from "beleglint/read"
-import { WithoutLines, type Change, type Values } from "../src/components/correct/fields.ts"
+import { PdfRefusal, WithoutLines, type Change, type Values } from "../src/components/correct/fields.ts"
 import { fieldsIn, fixInvoice } from "../src/components/correct/fix.ts"
 import { resendMail } from "../src/components/correct/mail.ts"
 import { comparePages, fixPdf, textOf, xmlOf } from "../src/components/correct/pages.ts"
@@ -62,6 +62,9 @@ const wl = (await embedInvoice(fixture("libreoffice"), short)).pdf
 assert.equal((await fixInvoice(wl, { "BT-10": { value: "991-01234-44" } }, "en")).pages?.kept, true)
 const wlLoose = (await embedInvoice(fixture("reportlab-helvetica"), short, { allowNonConformant: true })).pdf
 await assert.rejects(fixInvoice(wlLoose, { "BT-10": { value: "991-01234-44" } }, "en"), WithoutLines)
+// If the invoice has characters the font lacks and needs new pages, the refusal is structured so the UI can localize it.
+const rare = (await embedInvoice(fixture("reportlab-helvetica"), xml, { allowNonConformant: true })).pdf
+await assert.rejects(fixInvoice(rare, { "BT-41": { value: "Ada ≥" } }, "de"), (e) => e instanceof PdfRefusal && e.refusal.reason === "characters" && e.refusal.characters.includes("≥"))
 // If the invoice cannot be in a ZUGFeRD PDF, neither way works.
 await assert.rejects(fixPdf(fixture("libreoffice"), new TextEncoder().encode("<a/>"), "RE-1", [], "de"))
 

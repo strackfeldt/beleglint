@@ -107,6 +107,19 @@ export const lockedByProfile = (specificationId: string | undefined): ReadonlyAr
 /** New pages would not have the lines of the invoice, because only the old pages show them. */
 export class WithoutLines extends Error {}
 
+/** Why new pages could not be drawn from the invoice; matches viewer/pdf.ts so refusalText can explain it. */
+export type DrawRefusal =
+  | { readonly reason: "characters"; readonly characters: ReadonlyArray<string> }
+  | { readonly reason: "size" | "zugferd20" | "profile" }
+
+export class PdfRefusal extends Error {
+  readonly refusal: DrawRefusal
+  constructor(refusal: DrawRefusal) {
+    super(refusal.reason)
+    this.refusal = refusal
+  }
+}
+
 export interface Change {
   readonly id: FieldId
   readonly before?: Value

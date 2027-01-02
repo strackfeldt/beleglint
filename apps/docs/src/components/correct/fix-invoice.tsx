@@ -8,6 +8,7 @@ import type { ReadResult } from "beleglint/read"
 import { FindingList, ruleUrl, textOf, titleOf, useTitles, Verdict, verdictOf } from "@/components/checker/report"
 import { text as checkerText } from "@/components/checker/text"
 import { button, link } from "@/components/home/styles"
+import { refusalText } from "@/components/viewer/convert-panel"
 import { runWorker } from "@/components/viewer/run-worker"
 import { safeFileName, save, withoutInvisible } from "@/components/viewer/untrusted"
 import type { Locale, Localized } from "@/lib/i18n"
@@ -243,6 +244,7 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Readable } & Us
     if (!settled || signal.aborted) return
     if ("failure" in settled) return setState({ message: t.failures[settled.failure] })
     if (!settled.answer.ok && settled.answer.isWithoutLines) return setState({ message: t.pages.withoutLines })
+    if (!settled.answer.ok && settled.answer.refusal) return setState({ message: refusalText(settled.answer.refusal, locale) })
     if (!settled.answer.ok || !("fixed" in settled.answer)) return setState({ message: `${t.failed}${settled.answer.ok ? "" : ` (${settled.answer.message})`}` })
     const { fixed } = settled.answer
     const report = await check(fixed.file, signal, rules)
@@ -388,7 +390,14 @@ function Corrected({ fixed, report, checked, isUnsent, heading, locale }: Result
   const changes = withoutInvisible(fixed.changes)
   const type = pages ? "pdf" : "xml"
   const name = `${safeFileName(checked.name, `application/${type}`).slice(0, -4)}-${t.fileEnd}.${type}`
-  const names = (ids: ReadonlyArray<FieldId>) => ids.map((id) => fieldText[id].name[locale]).join(", ")
+  const names = (ids: ReadonlyArray<FieldId>) =>
+    ids
+      .map((id) => {
+        const change = changes.find((c) => c.id === id)
+        const schemeOnly = change && change.before?.value === change.after.value && change.before?.scheme !== change.after.scheme
+        return schemeOnly ? `${fieldText[id].name[locale]} (${t.kind})` : fieldText[id].name[locale]
+      })
+      .join(", ")
   return (
     <>
       <h3 ref={heading} tabIndex={-1} className="mt-12 text-xl font-semibold tracking-[-0.01em] outline-none">
@@ -438,7 +447,7 @@ function Corrected({ fixed, report, checked, isUnsent, heading, locale }: Result
         <div className="mt-6 max-w-2xl rounded-lg border p-4">
           <p className="font-medium">{t.pages.drawn}</p>
           <p className="mt-1">
-            {pages.outdated.length > 0 ? t.pages.outdated(names(pages.outdated)) : t.pages.locked} {t.pages.lost}
+            {pages.outdated.length > 0 ? t.pages.outdated(names(pages.outdated)) : t.pages.locked} {t.pages.lost} {t.pages.look}
           </p>
         </div>
       )}
@@ -451,12 +460,13 @@ function Corrected({ fixed, report, checked, isUnsent, heading, locale }: Result
           <button type="button" className={`mt-4 ${saved ? button.secondary : button.primary} disabled:cursor-default disabled:opacity-50`} disabled={!accepted} onClick={() => (save(name, fixed.file), setSaved(true))}>
             {t.save}
           </button>
+          {pages && !isUnsent && <p className="mt-3 max-w-2xl text-sm text-fd-muted-foreground">{t.pages.look}</p>}
           {isUnsent ? (
             <p className="mt-4 max-w-2xl">
               {pages && t.pages.look} {t.software}
             </p>
           ) : (
-            <MailDraft title={isSelfBilled(checked.read) ? t.mailSeller : t.mail} compose={(language) => resendMail(checked.read, { ...fixed, changes }, language)} notes={[...(pages ? [t.pages.look] : []), t.attach, t.portal, t.software, t.keep]} primary={saved} locale={locale} />
+            <MailDraft title={isSelfBilled(checked.read) ? t.mailSeller : t.mail} compose={(language) => resendMail(checked.read, { ...fixed, changes }, language)} notes={[t.attach, t.portal, t.software, t.keep]} primary={saved} locale={locale} />
           )}
         </>
       )}

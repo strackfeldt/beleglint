@@ -4,7 +4,7 @@ import { createInvoicePdf, embedInvoice, PdfConformanceError, PdfInputError } fr
 import { extractInvoiceFromPdf, readInvoice } from "beleglint/read"
 import type { Locale } from "../../lib/i18n.ts"
 import { schemeName } from "./field-text.ts"
-import { WithoutLines, type Change, type FieldId } from "./fields.ts"
+import { PdfRefusal, WithoutLines, type Change, type FieldId } from "./fields.ts"
 
 export interface Pages {
   /** Otherwise they were drawn anew, from the invoice alone. */
@@ -134,6 +134,15 @@ export const fixPdf = async (pdf: Uint8Array, xml: Uint8Array, number: string | 
       // For example signed, or not PDF/A. If it is about the invoice, drawing it fails as well.
       if (!(e instanceof PdfConformanceError || e instanceof PdfInputError)) throw e
     }
-  if (!(await readInvoice(xml)).invoice.lines?.length) throw new WithoutLines()
-  return { file: Uint8Array.from((await createInvoicePdf(xml, { language: languageOf(text) ?? locale })).pdf), pages: { kept: false, outdated: compared.outdated, unsure: [], absent: [] } }
+  const read = await readInvoice(xml)
+  if (!read.invoice.lines?.length) throw new WithoutLines()
+  try {
+    return { file: Uint8Array.from((await createInvoicePdf(xml, { language: languageOf(text) ?? locale })).pdf), pages: { kept: false, outdated: compared.outdated, unsure: [], absent: [] } }
+  } catch (e) {
+    if (!(e instanceof PdfInputError)) throw e
+    if (e.reason === "size") throw new PdfRefusal({ reason: "size" })
+    if (e.reason === "xml") throw new PdfRefusal({ reason: read.document.specificationId?.includes("urn:zugferd.de:2p0:") ? "zugferd20" : "profile" })
+    if (e.reason === "characters") throw new PdfRefusal({ reason: "characters", characters: Array.from(e.message.matchAll(/\(U\+([\dA-F]{4,6})\)/g), ([, code]) => String.fromCodePoint(parseInt(code!, 16))) })
+    throw e
+  }
 }
