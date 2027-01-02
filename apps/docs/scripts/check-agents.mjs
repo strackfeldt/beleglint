@@ -44,6 +44,12 @@ export async function checkAgents(url) {
     isMarkdown(answer, path)
     assert.ok(answer.text.includes("](/llms.txt)"), path)
   }
+  // An address that ends in .md needs no header.
+  for (const path of ["/does-not-exist.md", "/docs/does-not-exist.md", "/de/docs/does-not-exist.md", "/de/rules/DOES-NOT-EXIST.md"]) {
+    const answer = await get(path)
+    assert.equal(answer.status, 404, path)
+    isMarkdown(answer, path)
+  }
   for (const path of ["/does-not-exist", "/docs/does-not-exist", "/rules/DOES-NOT-EXIST"]) {
     const { status, type } = await get(path, browser)
     assert.equal(status, 404, path)
