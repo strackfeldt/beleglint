@@ -1,6 +1,7 @@
 import { docsLlms } from "@/lib/source"
 import { businessRules } from "@/lib/rules"
 import { description } from "@/lib/shared"
+import { syntaxRules } from "@/lib/syntax-rules"
 
 export const revalidate = false
 
@@ -34,6 +35,7 @@ ${docs}
 ## Rule reference
 
 - [All business rules](/rules.md): the ${businessRules.length} rules of EN 16931, XRechnung, ZUGFeRD and Peppol, with one line on each
+- [Syntax rules](/rules/syntax.md): the ${syntaxRules.length.toLocaleString("en")} syntax rules of UBL, CII, ZUGFeRD and Peppol, grouped into subindexes
 - One rule: \`/rules/<RULE-ID>.md\`, e.g. [BR-CO-16](/rules/BR-CO-16.md). Use the \`ruleId\` of a finding. For \`XSD\`, [this list](/rules/XSD.md) leads to the page for the message.
 `
   return new Response(text, { headers: { "Content-Type": "text/markdown; charset=utf-8" } })

@@ -110,7 +110,27 @@ try {
     assert.ok(gap >= 8, `the two examples touch: ${gap}`)
     await page.goto(`${url}${path}/BR-CO-16`, { waitUntil: "networkidle" })
     await page.getByText("ram:DuePayableAmount").first().waitFor()
-    console.log(`ok ${path}: a report leads to its rules`)
+    // Syntax rules are reachable from the main rules directory through their categorized subindexes and link back cleanly.
+    await page.goto(url + path, { waitUntil: "networkidle" })
+    await page.locator(`a[href="${path}/syntax/ubl-cr"]`).first().click()
+    await page.waitForURL(`${url}${path}/syntax/ubl-cr`)
+    await page.locator(`a[href="${path}/UBL-CR-001"]`).first().click()
+    await page.waitForURL(`${url}${path}/UBL-CR-001`)
+    await page.locator(`a[href^="${path}/syntax/ubl-cr"]`).first().click()
+    await page.waitForURL((u) => u.pathname === `${path}/syntax/ubl-cr`)
+    // Long XML names must not be cut off on phones. The page hides what is too wide, so its own width says nothing.
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.goto(`${url}${path}/syntax/cii-dt`)
+    const cut = await page.locator("article").evaluate((article) => {
+      const edge = article.getBoundingClientRect().right
+      return [...article.querySelectorAll("dd")].filter((dd) => {
+        const range = document.createRange()
+        range.selectNodeContents(dd)
+        return range.getBoundingClientRect().right > edge
+      }).map((dd) => dd.textContent)
+    })
+    assert.deepEqual(cut, [])
+    console.log(`ok ${path}: a report leads to its rules and syntax subindexes link through`)
     await page.close()
   }
 

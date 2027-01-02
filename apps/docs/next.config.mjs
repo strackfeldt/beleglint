@@ -32,6 +32,8 @@ const config = {
       { source: `${prefix}/docs/:path*.md`, destination: `/llms.mdx${prefix}/docs/:path*.md` },
       { source: `${prefix}/docs/:path*.txt`, destination: `/llms.mdx${prefix}/docs/:path*.txt` },
       { source: `${prefix}/rules.md`, destination: `/md/${locale}/rules` },
+      { source: `${prefix}/rules/syntax.md`, destination: `/md/${locale}/rules/syntax` },
+      { source: `${prefix}/rules/syntax/:group.md`, destination: `/md/${locale}/rules/syntax/:group` },
       { source: `${prefix}/rules/:id.md`, destination: `/md/${locale}/rules/:id` },
     ])
     return {

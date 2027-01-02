@@ -19,18 +19,31 @@ import { schemaErrors } from "@/lib/schema-errors"
 import { appName, docsRoute, getPageImageUrl, gitConfig, repoUrl } from "@/lib/shared"
 import { source } from "@/lib/source"
 import { breadcrumbStructuredData } from "@/lib/structured-data"
+import { syntaxCategories, syntaxIndexText } from "@/lib/syntax-rules"
 import { LegalLinks } from "./legal-links"
 
 interface Props {
   params: Promise<{ slug?: string[] }>
 }
 
-/** The sidebar of the rules: all business rules in their groups. */
+/** The sidebar of the rules: syntax rule subindexes, schema errors and all business rules in their groups. */
 const rulesTree = (locale: Locale): Root => ({
   $id: `rules-${locale}`,
   name: rulesText[locale].breadcrumb,
   children: [
     { type: "page", name: rulesText[locale].reference, url: localize(locale, "/rules") },
+    {
+      type: "folder",
+      $id: `${locale}-syntax`,
+      name: syntaxIndexText[locale].title,
+      index: { type: "page", name: syntaxIndexText[locale].title, url: localize(locale, "/rules/syntax") },
+      children: syntaxCategories(locale).map((c) => ({
+        type: "page",
+        name: c.title,
+        description: `${c.code} · ${syntaxIndexText[locale].ruleCount(c.rules.length)}`,
+        url: localize(locale, `/rules/syntax/${c.slug}`),
+      })),
+    },
     {
       type: "folder",
       $id: `${locale}-xml-schema`,

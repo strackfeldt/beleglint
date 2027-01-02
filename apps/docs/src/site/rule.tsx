@@ -14,6 +14,7 @@ import {
 import { ruleVersions } from "@/lib/rule-changes"
 import { findSchemaError, schemaErrors } from "@/lib/schema-errors"
 import { breadcrumbStructuredData } from "@/lib/structured-data"
+import { syntaxIndexText, syntaxRuleLocation } from "@/lib/syntax-rules"
 import { RetiredRulePage, retiredMetadata } from "./retired-rule"
 import { Feedback, RuleChanges } from "./rule-changes"
 import { ExampleTabs } from "./rule-example"
@@ -60,6 +61,7 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
   }
   const { why, fix } = helpFor(rule)
   const group = ruleGroup(rule, locale)
+  const syntaxLoc = isSyntaxRule(rule) ? syntaxRuleLocation(rule.id, locale) : undefined
   const places = rulePlaces(rule, locale)
   const intro = placesIntro(places, locale)
   const severities = ruleSeverities(rule)
@@ -70,14 +72,28 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
 
   return (
     <DocsPage toc={toc} breadcrumb={{ enabled: false }}>
-      <JsonLd data={breadcrumbStructuredData(locale, [{ name: t.reference, path: "/rules" }, { name: ruleTitle(rule, locale), path: `/rules/${rule.id}` }])} />
+      <JsonLd
+        data={breadcrumbStructuredData(locale, [
+          { name: t.reference, path: "/rules" },
+          ...(syntaxLoc ? [{ name: syntaxIndexText[locale].title, path: "/rules/syntax" }, { name: syntaxLoc.categoryTitle, path: `/rules/syntax/${syntaxLoc.slug}` }] : []),
+          { name: ruleTitle(rule, locale), path: `/rules/${rule.id}` },
+        ])}
+      />
       <p className="flex flex-wrap items-center gap-1.5 text-sm text-fd-muted-foreground">
         <Link href={localize(locale, "/rules")} className="transition-colors hover:text-fd-foreground">
           {t.reference}
         </Link>
         <span aria-hidden="true">/</span>
-        {isSyntaxRule(rule) ? (
-          group.title // not in the list
+        {syntaxLoc ? (
+          <>
+            <Link href={localize(locale, "/rules/syntax")} className="transition-colors hover:text-fd-foreground">
+              {syntaxIndexText[locale].title}
+            </Link>
+            <span aria-hidden="true">/</span>
+            <Link href={syntaxLoc.url} className="transition-colors hover:text-fd-foreground">
+              {syntaxLoc.categoryTitle}
+            </Link>
+          </>
         ) : (
           <Link href={`${localize(locale, "/rules")}#${group.id}`} className="transition-colors hover:text-fd-foreground">
             {group.title}
