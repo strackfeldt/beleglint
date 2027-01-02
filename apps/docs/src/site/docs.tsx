@@ -12,7 +12,7 @@ import { baseOptions } from "@/lib/layout.shared"
 import { businessRules, ruleGroups, ruleSummary, rulesText } from "@/lib/rules"
 import { schemaErrorSummary, schemaText } from "@/lib/schema-error-page"
 import { schemaErrors } from "@/lib/schema-errors"
-import { docsRoute, getPageImageUrl, gitConfig, repoUrl } from "@/lib/shared"
+import { appName, docsRoute, getPageImageUrl, gitConfig, repoUrl } from "@/lib/shared"
 import { source } from "@/lib/source"
 import { LegalLinks } from "./legal-links"
 
@@ -106,7 +106,8 @@ export const docsPage = (locale: Locale) => ({
     const page = source.getPage((await params).slug, locale)
     if (!page) notFound()
     return {
-      title: page.data.title,
+      // The name of the website is not added to a title that has it already.
+      title: page.data.title.includes(appName) ? { absolute: page.data.title } : page.data.title,
       description: page.data.description,
       alternates: alternates(locale, [docsRoute, ...page.slugs].join("/")),
       openGraph: { images: getPageImageUrl(locale, page).url },
