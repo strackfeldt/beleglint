@@ -5,8 +5,10 @@ import { DocsLayout } from "fumadocs-ui/layouts/docs"
 import { DocsBody, DocsDescription, DocsPage, DocsTitle, MarkdownCopyButton, ViewOptionsPopover } from "fumadocs-ui/layouts/docs/page"
 import { createRelativeLink } from "fumadocs-ui/mdx"
 import type { ReactNode } from "react"
+import { ApiReference } from "@/components/api-reference"
 import { getMDXComponents } from "@/components/mdx"
 import { SidebarItem } from "@/components/sidebar-item"
+import { apiDocument, apiPath } from "@/lib/api-reference"
 import { alternates, localize, type Locale } from "@/lib/i18n"
 import { baseOptions } from "@/lib/layout.shared"
 import { businessRules, ruleGroups, ruleSummary, rulesText } from "@/lib/rules"
@@ -94,7 +96,7 @@ export const docsPage = (locale: Locale) => ({
         </div>
         <DocsBody>
           {/* `a` allows links to other pages with relative file paths. */}
-          <MDX components={getMDXComponents({ a: createRelativeLink(source, page) })} />
+          <MDX components={getMDXComponents({ a: createRelativeLink(source, page), ApiReference: () => <ApiReference payload={{ bundled: apiDocument(locale) }} operations={[{ path: apiPath, method: "post" }]} showTitle showDescription /> })} />
         </DocsBody>
       </DocsPage>
     )

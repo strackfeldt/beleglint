@@ -23,5 +23,5 @@ export const source = loader(docs.toFumadocsSource(), {
 export const docsLlms = llms(source, {
   renderPage: async (page) => `# ${page.data.title} (${page.url})
 
-${await page.data.getText('processed')}`,
+${(await page.data.getText('processed')).replace('<ApiReference />', '').trim()}`,
 });
