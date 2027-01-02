@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from "react"
 import { useTitles, type Titles } from "@/components/checker/report"
 import { button } from "@/components/home/styles"
+import { count } from "@/lib/events"
 import type { Locale, Localized } from "@/lib/i18n"
 import { noGuarantee } from "@/lib/no-guarantee"
 import { mailLink, type Mail } from "./mail"
@@ -39,7 +40,7 @@ const text: Localized<typeof en> = {
 export const field = "mt-1 block w-full rounded-lg border bg-fd-background px-3 py-2 text-[15px] font-normal outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
 
 /** `compose` writes the email in a language; `actions` go next to the buttons, `notes` below them. */
-export function MailDraft({ title, intro, compose, actions, notes, primary = true, locale }: { title: string; intro?: ReactNode; compose: (language: Locale, titles: Titles) => Mail; actions?: (language: Locale, titles: Titles) => ReactNode; notes: ReadonlyArray<string>; primary?: boolean; locale: Locale }) {
+export function MailDraft({ path, title, intro, compose, actions, notes, primary = true, locale }: { path: "resend" | "request"; title: string; intro?: ReactNode; compose: (language: Locale, titles: Titles) => Mail; actions?: (language: Locale, titles: Titles) => ReactNode; notes: ReadonlyArray<string>; primary?: boolean; locale: Locale }) {
   const t = text[locale]
   const [language, setLanguage] = useState(locale)
   const titles = useTitles(language, {})
@@ -80,7 +81,7 @@ export function MailDraft({ title, intro, compose, actions, notes, primary = tru
         </label>
       </div>
       <div className="mt-5 flex flex-wrap gap-3">
-        <a href={href} className={primary ? button.primary : button.secondary}>
+        <a href={href} className={primary ? button.primary : button.secondary} onClick={() => count("Correction email", { path, action: "open" })}>
           {t.open}
         </a>
         <button
@@ -88,7 +89,7 @@ export function MailDraft({ title, intro, compose, actions, notes, primary = tru
           className={button.secondary}
           onClick={() =>
             void navigator.clipboard.writeText(mail.body).then(
-              () => setCopied("yes"),
+              () => (setCopied("yes"), count("Correction email", { path, action: "copy" })),
               () => setCopied("failed"),
             )
           }

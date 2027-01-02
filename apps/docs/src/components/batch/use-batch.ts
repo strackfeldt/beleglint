@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { startValidator } from "@/components/checker/start-validator"
 import type { CheckError } from "@/components/checker/validator.worker.ts"
+import { count } from "@/lib/events"
 import { checkFile, type Outcome } from "./check-file"
 import { collect, type Picked, type Source } from "./files"
 
@@ -77,7 +78,10 @@ export const useBatch = () => {
       await Promise.allSettled(Array.from({ length: Math.min(LANES, files.length) }, lane))
       clearInterval(timer)
       if (run.current !== controller) return // replaced by another selection, or the page is gone
-      publish(outcomes.includes(undefined) ? "stopped" : "done", problem)
+      const isDone = !outcomes.includes(undefined)
+      publish(isDone ? "done" : "stopped", problem)
+      // Not if a person stopped it: they may go on.
+      if (isDone || problem) count("Invoice check", { files: "many", outcome: isDone ? "completed" : "failed" })
     },
     [update],
   )

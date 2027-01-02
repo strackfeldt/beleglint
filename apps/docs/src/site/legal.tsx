@@ -5,7 +5,7 @@
 // - hosting: vercel.json. At most one day for the logs and twelve months for the statistics: those are the periods of Vercel's Pro
 //   plan, and Hobby has shorter ones. They are longer with Observability Plus and Web
 //   Analytics Plus: https://vercel.com/docs/logs/runtime, https://vercel.com/docs/analytics/limits-and-pricing
-// - statistics: site/statistics.tsx and lib/page-address.ts, which leave out the parameters of addresses; the
+// - statistics: lib/events.ts for what is counted; site/statistics.tsx and lib/page-address.ts, which leave out the parameters of addresses; the
 //   Referrer-Policy in next.config.mjs
 // - search: app/api/search
 // - storage: "theme" (next-themes in Fumadocs) and "package-manager" (lib/package-managers.ts)
@@ -195,18 +195,21 @@ function PrivacyEn() {
 
       <h2>Visitor statistics</h2>
       <p>
-        We use Vercel Web Analytics to see which pages are read. It records the time, the address of the page and the page you came from, the approximate location (country, region, city), the browser, the operating system and the type of device. It does not use cookies. To count visits, Vercel
+        We use Vercel Web Analytics to see which pages are read and which tools are used. The statistics are pseudonymous: we see how often something happens, not who did it, but Vercel can recognize for up to 24 hours that several visits or actions belong together. Vercel Web Analytics records the time, the address of the page and the page you came from, the approximate location (country, region, city), the browser, the operating system and the type of device. It does not use cookies. To count visits, Vercel
         calculates a hash, a kind of checksum, from the request. According to Vercel, the statistics are not linked to a person or an IP address.
       </p>
       <p>
         An address can have parameters, the part after a question mark. Your browser removes them, from the address of the page and of the page you came from, before it sends anything to the statistics, because we do not need them.
       </p>
       <p>
-        According to Vercel, a visitor’s session is discarded after 24 hours, so visits on different days are not linked. The recorded page views are kept longer: we can look back twelve months at most, and Vercel says that
+        We also count some actions: checking, viewing, converting or correcting an invoice, preparing an email about a correction, and downloading the desktop app. With each, we record simple details such as one file or several, whether the check could be carried out, the format you asked for, the kind of correction or the operating system of the download.
+      </p>
+      <p>
+        According to Vercel, a visitor’s session is discarded after 24 hours, so visits on different days are not linked. The recorded page views and actions are kept longer: we can look back twelve months at most, and Vercel says that
         it may store them for longer.
       </p>
       <p>
-        The statistics contain no files, file names, contents or results from the invoices you check. If you open the page of a rule from a result, it is recorded like any other page. The legal basis is Art. 6(1)(f) GDPR. Our legitimate interest is to find out which pages are useful. You can object to this, see “Your rights”. More in{" "}
+        The statistics contain no files, file names, contents or results from the invoices you check. There is one exception: you can only save a corrected invoice, or send it again by email, once it has passed the check, so counting this shows that the corrected version is valid. If you open the page of a rule from a result, it is recorded like any other page. The legal basis is Art. 6(1)(f) GDPR. Our legitimate interest is to find out which pages and tools are useful. You can object to this, see “Your rights”. More in{" "}
         <a href={analyticsPrivacy} rel="noreferrer">
           Vercel’s description of the statistics
         </a>
@@ -364,18 +367,21 @@ function PrivacyDe() {
 
       <h2>Besuchsstatistik</h2>
       <p>
-        Mit Vercel Web Analytics sehen wir, welche Seiten gelesen werden. Erfasst werden der Zeitpunkt, die Adresse der Seite und die Seite, von der du kommst, der ungefähre Standort (Land, Region, Stadt), Browser, Betriebssystem und Art des Geräts. Cookies werden dafür nicht verwendet. Um
+        Mit Vercel Web Analytics sehen wir, welche Seiten gelesen und welche Werkzeuge benutzt werden. Die Statistik ist pseudonym: Wir sehen, wie oft etwas passiert, aber nicht, wer es war. Vercel kann jedoch bis zu 24 Stunden lang erkennen, dass mehrere Besuche oder Aktionen zusammengehören. Erfasst werden der Zeitpunkt, die Adresse der Seite und die Seite, von der du kommst, der ungefähre Standort (Land, Region, Stadt), Browser, Betriebssystem und Art des Geräts. Cookies werden dafür nicht verwendet. Um
         Besuche zu zählen, berechnet Vercel aus der Anfrage einen Hash, eine Art Prüfsumme. Nach Angaben von Vercel ist die Statistik mit keiner Person und keiner IP-Adresse verknüpft.
       </p>
       <p>
         Eine Adresse kann Parameter haben, das ist der Teil nach einem Fragezeichen. Dein Browser entfernt sie bei beiden Adressen, bevor er etwas an die Statistik sendet, denn wir brauchen sie nicht.
       </p>
       <p>
-        Nach Angaben von Vercel wird die Sitzung eines Besuchers nach 24 Stunden verworfen, Besuche an verschiedenen Tagen werden also nicht verknüpft. Die erfassten Seitenaufrufe bleiben länger gespeichert: Wir können höchstens zwölf Monate zurückblicken, und Vercel behält sich
+        Außerdem zählen wir einige Aktionen: wenn du eine Rechnung prüfst, ansiehst, umwandelst oder korrigierst, eine E-Mail zu einer Korrektur vorbereitest oder die Desktop-App herunterlädst. Dazu erfassen wir einfache Angaben, zum Beispiel ob es eine Datei war oder mehrere, ob die Prüfung durchgeführt werden konnte, das Zielformat, die Art der Korrektur oder das Betriebssystem des Downloads.
+      </p>
+      <p>
+        Nach Angaben von Vercel wird die Sitzung eines Besuchers nach 24 Stunden verworfen, Besuche an verschiedenen Tagen werden also nicht verknüpft. Die erfassten Seitenaufrufe und Aktionen bleiben länger gespeichert: Wir können höchstens zwölf Monate zurückblicken, und Vercel behält sich
         eine längere Speicherung vor.
       </p>
       <p>
-        Dateien, Dateinamen, Inhalte oder Ergebnisse der geprüften Rechnungen stehen nicht in der Statistik. Öffnest du aus einem Ergebnis die Seite einer Regel, wird sie wie jede andere Seite erfasst. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist zu erfahren, welche Seiten nützlich sind. Du kannst dem widersprechen, siehe „Deine Rechte“. Mehr dazu in der{" "}
+        Dateien, Dateinamen, Inhalte oder Ergebnisse der geprüften Rechnungen stehen nicht in der Statistik. Es gibt eine Ausnahme: Eine korrigierte Rechnung kannst du erst speichern oder per E-Mail erneut senden, wenn sie die Prüfung bestanden hat. Zählen wir das, zeigt es also, dass die korrigierte Fassung gültig ist. Öffnest du aus einem Ergebnis die Seite einer Regel, wird sie wie jede andere Seite erfasst. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist zu erfahren, welche Seiten und Werkzeuge nützlich sind. Du kannst dem widersprechen, siehe „Deine Rechte“. Mehr dazu in der{" "}
         <a href={analyticsPrivacy} rel="noreferrer">
           Beschreibung der Statistik von Vercel
         </a>{" "}

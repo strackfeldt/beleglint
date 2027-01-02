@@ -12,6 +12,7 @@ import { countsOf, verdictOf } from "@/components/checker/report"
 import { startValidator } from "@/components/checker/start-validator"
 import { text as checkerText } from "@/components/checker/text"
 import { HandOverLink } from "@/components/hand-over-link"
+import { count, isSample, markSample } from "@/lib/events"
 import { handOver, takeOver } from "@/lib/hand-over"
 import { localize, type Locale } from "@/lib/i18n"
 import { invoiceCheck } from "./check-invoice"
@@ -62,6 +63,7 @@ export function Viewer({ locale }: { locale: Locale }) {
       if (!opened || signal.aborted) return
       if (!opened.ok) return setState({ phase: "failed", message: t.errors(opened.error) })
       setState({ phase: "shown", file, bytes: opened.bytes, result: opened.result })
+      if (!isSample(file)) count("Invoice view")
       const r = await validator.current!.check(opened.bytes, signal)
       if (!r || signal.aborted) return
       if (r === "stalled") return setCheck({ error: t.checkStalled })
@@ -76,7 +78,7 @@ export function Viewer({ locale }: { locale: Locale }) {
     try {
       const response = await fetch(`/samples/${SAMPLE}`, { signal: controller.signal })
       if (!response.ok) throw new Error(response.statusText)
-      await show(new File([await response.arrayBuffer()], SAMPLE), controller)
+      await show(markSample(new File([await response.arrayBuffer()], SAMPLE)), controller)
     } catch {
       if (!controller.signal.aborted) setState({ phase: "failed", message: t.sampleFailed })
     }
@@ -146,7 +148,7 @@ export function Viewer({ locale }: { locale: Locale }) {
           {state.phase === "shown" ? (
             <>
               <InvoiceView key={state.file.name + state.file.size} result={state.result} name={state.file.name} locale={locale} heading={heading} />
-              <Convert bytes={state.bytes} original={state.result} name={state.file.name} locale={locale} />
+              <Convert bytes={state.bytes} original={state.result} name={state.file.name} onRequest={(to) => !isSample(state.file) && count("Invoice conversion", { to })} locale={locale} />
             </>
           ) : (
             <div className="paper blank">

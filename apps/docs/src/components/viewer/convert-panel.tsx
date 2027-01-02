@@ -73,7 +73,7 @@ export const convertInSteps = async (to: Target | "pdf", bytes: Uint8Array, isCi
   return "stop" in pdf ? pdf.stop : { phase: "done", converted, report, pdf }
 }
 
-export function Convert({ bytes, original, name, locale }: { bytes: Uint8Array; original: ReadResult; name: string; locale: Locale }) {
+export function Convert({ bytes, original, name, onRequest, locale }: { bytes: Uint8Array; original: ReadResult; name: string; onRequest: (to: Target | "pdf") => void; locale: Locale }) {
   const isCii = original.document.syntax === "cii"
   const other: Target = isCii ? "ubl" : "cii"
   const t = text[locale].convert
@@ -147,11 +147,11 @@ export function Convert({ bytes, original, name, locale }: { bytes: Uint8Array; 
       <p className="convert">
         {/* A PDF with an invoice inside already is what this would make, and has the pages of the seller. */}
         {original.document.source !== "pdf" && (
-          <button ref={to === "pdf" ? button : undefined} type="button" className="button" onClick={() => void start("pdf")}>
+          <button ref={to === "pdf" ? button : undefined} type="button" className="button" onClick={() => (onRequest("pdf"), void start("pdf"))}>
             {t.pdf.start}
           </button>
         )}
-        <button ref={to === "pdf" ? undefined : button} type="button" className="button" onClick={() => void start(other)}>
+        <button ref={to === "pdf" ? undefined : button} type="button" className="button" onClick={() => (onRequest(other), void start(other))}>
           {t.start(t.names[other])}
         </button>
       </p>
