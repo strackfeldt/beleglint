@@ -113,6 +113,25 @@ try {
     console.log(`ok ${path}: a report leads to its rules`)
     await page.close()
   }
+
+  // The API reference shows the description, and has nothing that could send an invoice.
+  for (const [path, words] of [["/docs/api-reference", { title: "Check an invoice", text: "Only error makes an invoice invalid.", answer: "Response Body" }], ["/de/docs/api-reference", { title: "Rechnung prüfen", text: "Nur error macht eine Rechnung ungültig.", answer: "Antwort" }]]) {
+    const page = await browser.newPage()
+    const problems = []
+    page.on("pageerror", (error) => problems.push(error))
+    page.on("request", (r) => new URL(r.url()).origin === url || problems.push(r.url()))
+    await page.goto(url + path, { waitUntil: "networkidle" })
+    const article = page.locator("article")
+    await article.getByRole("heading", { name: words.title }).waitFor()
+    await article.getByRole("heading", { name: words.answer }).first().waitFor()
+    await article.getByText("curl --data-binary @invoice.xml").waitFor()
+    await article.locator("button", { hasText: /^object$/ }).nth(2).click() // findings
+    await page.getByText(words.text).waitFor()
+    assert.equal(await page.locator("input[type=file], form, [type=submit]").count(), 0)
+    assert.deepEqual(problems, [])
+    console.log(`ok ${path}: shows the description of the API`)
+    await page.close()
+  }
 } finally {
   await browser?.close()
   server.kill()

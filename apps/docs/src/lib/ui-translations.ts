@@ -1,10 +1,12 @@
 import { i18nProvider, uiTranslations } from "fumadocs-ui/i18n"
+import { openapiTranslations } from "fumadocs-openapi/i18n"
 import { i18n, type Locale } from "./i18n"
 
 /** The texts of Fumadocs' own components. */
 const translations = i18n
   .translations()
   .extend(uiTranslations())
+  .extend(openapiTranslations())
   .add({
     en: { displayName: "English" },
     de: {
@@ -21,6 +23,33 @@ const translations = i18n
       "Copy Anchor Link(heading anchor)(aria-label)": "Link zum Abschnitt kopieren",
       "Copy Markdown(page actions)": "Markdown kopieren",
       "Copy Text(code block)(aria-label)": "Kopieren",
+      // The API reference. It has more texts, for things that our API does not have.
+      "Code language(operation page)": "Programmiersprache",
+      "Copied Link(schema UI)(aria-label)": "Link kopiert",
+      "Copy Link(schema UI)(aria-label)": "Link kopieren",
+      "Default(schema UI)": "Standard",
+      "Empty(operation page)": "Leer",
+      "Example Request(operation page)": "Beispielanfrage",
+      "Example Response(operation page)": "Beispielantwort",
+      "Example(operation page)": "Beispiel",
+      "Example(schema UI)": "Beispiel",
+      "Filter Properties(schema UI)": "Felder filtern",
+      "Format(schema UI)": "Format",
+      "Items(schema UI)": "Einträge",
+      "Length(schema UI)": "Länge",
+      "Media type(operation page)": "Dateityp",
+      "No property matching(schema UI)": "Kein Feld passt zu",
+      "Properties(schema UI)": "Felder",
+      "Query Parameters(operation page)": "Parameter in der Adresse",
+      "Range(schema UI)": "Bereich",
+      "Request Body(operation page)": "Inhalt der Anfrage",
+      "Response Body(operation page)": "Antwort",
+      "Response status(operation page)": "Status der Antwort",
+      "Schema(operation page)": "Schema",
+      "Show less(schema UI)": "Weniger anzeigen",
+      "Show Path(schema UI)(aria-label)": "Pfad anzeigen",
+      "Show {count} more(schema UI)": "{count} weitere anzeigen",
+      "Value in(schema UI)": "Mögliche Werte",
       "Dark(theme switcher)(aria-label)": "Dunkel",
       "Hide Sidebar(sidebar)": "Seitenleiste ausblenden",
       "Language(language switcher)": "Sprache",
