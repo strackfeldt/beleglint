@@ -265,7 +265,7 @@ If the connection ends without an answer, the server was stopped, had more than 
 
 `/health` answers 200 if the server can check invoices, and otherwise 503. That can happen for about a second when a worker is replaced after a file took too much time or memory. Let an orchestrator restart the container only after several failures in a row.
 
-Answers may gain new fields. Whatever else would break your program gets a new address, `/v2/…`.
+Answers may gain new fields, and the API may still change before version 1.0.
 
 ## Settings
 

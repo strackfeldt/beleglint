@@ -68,7 +68,8 @@ export async function checkAgents(url) {
   const llms = (await get("/llms.txt")).text
   assert.ok(llms.includes("](/openapi.json)"))
   // A section of llms.txt is a list of links: https://llmstxt.org
-  const [, whenToUse] = llms.match(/^## When to use beleglint\n\n(.*?)\n\n## /ms)
+  const whenToUse = llms.match(/^## When to use beleglint\n\n(.*?)\n\n## /ms)?.[1]
+  assert.ok(whenToUse, "llms.txt does not say when to use beleglint. Is this version deployed?")
   for (const line of whenToUse.split("\n")) assert.match(line, /^- \[[^\]]+\]\(\/[^)]+\): \S/)
   for (const [, path] of whenToUse.matchAll(/\]\((\/[^)]+)\)/g)) isMarkdown(await get(path), path)
 

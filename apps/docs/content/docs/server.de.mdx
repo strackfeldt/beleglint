@@ -265,7 +265,7 @@ Endet die Verbindung ohne Antwort, wurde der Server beendet, hatte mehr als 1000
 
 `/health` antwortet mit 200, wenn der Server Rechnungen prüfen kann, sonst mit 503. Das kann etwa eine Sekunde lang vorkommen, wenn ein Worker ersetzt wird, weil eine Datei zu viel Zeit oder Speicher gebraucht hat. Lass einen Orchestrator den Container erst nach mehreren Fehlschlägen hintereinander neu starten.
 
-In Antworten können neue Felder dazukommen. Alles andere, was dein Programm stören würde, bekommt eine neue Adresse, `/v2/…`.
+In Antworten können neue Felder dazukommen, und bis Version 1.0 kann sich die API noch ändern.
 
 ## Einstellungen
 
