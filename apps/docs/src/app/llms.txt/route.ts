@@ -17,6 +17,10 @@ export async function GET() {
 
 ${docs}
 
+## OpenAPI
+
+- [openapi.json](/openapi.json): OpenAPI 3.1 description of the API at https://api.beleglint.com, free and without a key. [Guide](/docs/api.md)
+
 ## Rule reference
 
 - [All business rules](/rules.md): the ${businessRules.length} rules of EN 16931, XRechnung, ZUGFeRD and Peppol, with one line on each

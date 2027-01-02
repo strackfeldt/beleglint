@@ -1,4 +1,4 @@
-// Opens the built website in Chromium and uses the invoice checker and the rule reference like a visitor. CI has Chrome; elsewhere, install the
+// Checks what the built website answers to agents (check-agents.mjs), then opens it in Chromium and uses the invoice checker and the rule reference like a visitor. CI has Chrome; elsewhere, install the
 // browser first: pnpm exec playwright-core install chromium-headless-shell
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { join } from "node:path"
 import { chromium } from "playwright-core"
+import { checkAgents } from "./check-agents.mjs"
 
 const root = join(import.meta.dirname, "..")
 const valid = readFileSync(join(root, "public/samples/valid.xml"), "utf8")
@@ -27,6 +28,7 @@ try {
     assert.ok(attempt < 100 && server.exitCode === null, "the website did not start")
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
+  await checkAgents(url)
   browser = await chromium.launch(process.env.CI ? { channel: "chrome" } : {})
 
   for (const [path, words] of [["/checker", { valid: "Valid", invalid: "Invalid" }], ["/de/checker", { valid: "Gültig", invalid: "Ungültig" }]]) {

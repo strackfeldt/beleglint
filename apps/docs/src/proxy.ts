@@ -5,7 +5,11 @@ import { docsRoute } from "@/lib/shared"
 
 const rewrites = i18n.languages.flatMap((locale) => {
   const docs = localize(locale, docsRoute)
-  return [rewritePath(`${docs}{/*path}`, `/llms.mdx${docs}{/*path}.md`), rewritePath(`${localize(locale, "/rules")}{/*path}`, `/md/${locale}/rules{/*path}`)]
+  return [
+    rewritePath(localize(locale, "/"), `/md/${locale}`),
+    rewritePath(`${docs}{/*path}`, `/llms.mdx${docs}{/*path}.md`),
+    rewritePath(`${localize(locale, "/rules")}{/*path}`, `/md/${locale}/rules{/*path}`),
+  ]
 })
 
 // A page and its Markdown version share a URL, selected by `Accept`; `/docs/page.md` and
@@ -21,4 +25,4 @@ export default function proxy(request: NextRequest) {
 }
 
 // The rule files of the checker live under /rules/, too.
-export const config = { matcher: ["/docs/:path*", "/rules", "/rules/:id", "/de/docs/:path*", "/de/rules", "/de/rules/:id"] }
+export const config = { matcher: ["/", "/de", "/docs/:path*", "/rules", "/rules/:id", "/de/docs/:path*", "/de/rules", "/de/rules/:id"] }

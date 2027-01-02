@@ -1,0 +1,47 @@
+---
+title: beleglint-MCP-Server
+description: Lass Claude und andere KI-Assistenten XRechnung und ZUGFeRD auf deinem Computer prüfen und erstellen, mit dem MCP-Server der Desktop-App.
+---
+
+Die [Desktop-App](/de/desktop) enthält einen MCP-Server. Damit kann ein KI-Assistent auf deinem Computer Rechnungen prüfen, erstellen und dir Entwürfe geben.
+
+> Der Server läuft auf deinem Computer und ist von außen nicht erreichbar. Aber **ein Assistent kann an seinen Anbieter weitergeben, was er liest**. Rechnungen können personenbezogene Daten enthalten.
+
+## Assistenten verbinden
+
+1. Installiere die [Desktop-App](/de/desktop) und öffne den Tab **Assistenten**.
+2. Schalte den **MCP-Server** ein. Bis dahin ist er aus, und er läuft nur, solange die App offen ist.
+3. Für Claude Code kopierst du den angezeigten Befehl und führst ihn im Terminal aus. Für andere Programme kopierst du die Einstellungen darunter.
+
+Beide enthalten einen geheimen Schlüssel. Wer ihn hat und diesen Computer benutzen kann, kann auch den Server benutzen.
+
+Die Einstellungen sehen so aus, mit deinem Port und deinem Schlüssel:
+
+```json
+{
+  "mcpServers": {
+    "beleglint": {
+      "type": "http",
+      "url": "http://127.0.0.1:<Port>/mcp",
+      "headers": { "Authorization": "Bearer <Schlüssel>" }
+    }
+  }
+}
+```
+
+Der Server spricht Streamable HTTP. Programme, die nur andere Programme starten können (stdio), brauchen eine Brücke.
+
+## Werkzeuge
+
+| Werkzeug | Was es macht |
+| --- | --- |
+| `check_invoice` | Prüft eine XML- oder PDF-Datei oder XML-Text mit den offiziellen Regeln |
+| `create_invoice` | Erstellt eine XRechnung oder eine Rechnung nach EN 16931 als XML und berechnet die Summen |
+| `create_pdf` | Macht aus einer gültigen XML-Rechnung ein ZUGFeRD-PDF. Ändert das Umwandeln etwas an der Rechnung, wird erst gespeichert, wenn du zustimmst |
+| `open_draft` | Gibt dir einen Entwurf, vollständig oder nicht, den du unter „Erstellen“ prüfst und speicherst |
+
+Rechnungen werden als neue Dateien gespeichert. Vorhandene Dateien werden nie ersetzt.
+
+## Ohne die App
+
+Ein Agent, der Befehle ausführen kann, braucht den MCP-Server nicht: Er kann die [Kommandozeile](/de/docs/cli) benutzen. Programme können auch die [API](/de/docs/api) aufrufen. Unter [Für Coding-Agents](/de/docs/agents) stehen Anweisungen zum Kopieren.

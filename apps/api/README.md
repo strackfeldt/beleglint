@@ -13,7 +13,7 @@ curl --data-binary @invoice.xml https://api.beleglint.com/v1/validate
 - Nothing about an invoice is stored or logged.
 - No rules for Peppol BIS Billing 3, and only `/v1/validate`. The server has the rest.
 
-The code for checking and the error codes come from `apps/server/src`, and `scripts/assets.ts` makes `openapi.json` from the description of the
+The code for checking and the error codes come from `apps/server/src`, and `scripts/openapi.ts` makes `openapi.json` from the description of the
 server. A new error or option there also appears here.
 
 `pnpm --filter @beleglint/api dev` runs it locally, `test` checks it in Cloudflare's runtime. Both need `pnpm --filter beleglint build` first.

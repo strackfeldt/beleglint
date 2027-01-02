@@ -1,3 +1,4 @@
+import { markdownHeaders, markdownNotFound } from '@/lib/markdown';
 import { docsLlms } from '@/lib/source';
 
 export const revalidate = false;
@@ -6,7 +7,10 @@ export const dynamicParams = false;
 
 export async function GET(_req: Request, { params }: RouteContext<'/llms.mdx/[...path]'>) {
   const { path } = await params;
-  return (await docsLlms.serve(`/${path.join('/')}`)) ?? new Response(null, { status: 404 });
+  const response = await docsLlms.serve(`/${path.join('/')}`);
+  if (!response) return markdownNotFound();
+  response.headers.set('Vary', markdownHeaders.Vary);
+  return response;
 }
 
 export async function generateStaticParams() {
