@@ -4,13 +4,17 @@ import Link from "next/link"
 import { notFound, permanentRedirect } from "next/navigation"
 import { ServerCodeBlock } from "fumadocs-ui/components/codeblock.rsc"
 import { DocsBody, DocsPage, DocsTitle, MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page"
-import { alternates, localize, type Locale } from "@/lib/i18n"
+import { JsonLd } from "@/components/json-ld"
+import { localize, type Locale } from "@/lib/i18n"
+import { pageMetadata } from "@/lib/page-metadata"
 import {
   businessRules, creditNoteDifferences, examplesFor, findRuleId, getRule, helpFor, implementationTitle, isOnlyPeppol, isSyntaxRule, messageLocale, needsRuleSets, officialNote, officialPeppol, relatedRules, retiredRules, ruleGroup,
   placesIntro, rulePlaces, ruleSetLabels, ruleSeverities, ruleStandard, rulesText, ruleTitle,
 } from "@/lib/rules"
 import { ruleVersions } from "@/lib/rule-changes"
 import { findSchemaError, schemaErrors } from "@/lib/schema-errors"
+import { breadcrumbStructuredData } from "@/lib/structured-data"
+import { syntaxIndexText, syntaxRuleLocation } from "@/lib/syntax-rules"
 import { RetiredRulePage, retiredMetadata } from "./retired-rule"
 import { Feedback, RuleChanges } from "./rule-changes"
 import { ExampleTabs } from "./rule-example"
@@ -36,7 +40,7 @@ export const rulePage = (locale: Locale) => ({
     return {
       title: `${ruleTitle(rule, locale)} (${ruleStandard(rule)})`,
       description: helpFor(rule).why[locale],
-      alternates: alternates(locale, `/rules/${rule.id}`),
+      ...pageMetadata(locale, `/rules/${rule.id}`),
     }
   },
 })
@@ -57,6 +61,7 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
   }
   const { why, fix } = helpFor(rule)
   const group = ruleGroup(rule, locale)
+  const syntaxLoc = isSyntaxRule(rule) ? syntaxRuleLocation(rule.id, locale) : undefined
   const places = rulePlaces(rule, locale)
   const intro = placesIntro(places, locale)
   const severities = ruleSeverities(rule)
@@ -67,13 +72,28 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
 
   return (
     <DocsPage toc={toc} breadcrumb={{ enabled: false }}>
+      <JsonLd
+        data={breadcrumbStructuredData(locale, [
+          { name: t.reference, path: "/rules" },
+          ...(syntaxLoc ? [{ name: syntaxIndexText[locale].title, path: "/rules/syntax" }, { name: syntaxLoc.categoryTitle, path: `/rules/syntax/${syntaxLoc.slug}` }] : []),
+          { name: ruleTitle(rule, locale), path: `/rules/${rule.id}` },
+        ])}
+      />
       <p className="flex flex-wrap items-center gap-1.5 text-sm text-fd-muted-foreground">
         <Link href={localize(locale, "/rules")} className="transition-colors hover:text-fd-foreground">
           {t.reference}
         </Link>
         <span aria-hidden="true">/</span>
-        {isSyntaxRule(rule) ? (
-          group.title // not in the list
+        {syntaxLoc ? (
+          <>
+            <Link href={localize(locale, "/rules/syntax")} className="transition-colors hover:text-fd-foreground">
+              {syntaxIndexText[locale].title}
+            </Link>
+            <span aria-hidden="true">/</span>
+            <Link href={syntaxLoc.url} className="transition-colors hover:text-fd-foreground">
+              {syntaxLoc.categoryTitle}
+            </Link>
+          </>
         ) : (
           <Link href={`${localize(locale, "/rules")}#${group.id}`} className="transition-colors hover:text-fd-foreground">
             {group.title}

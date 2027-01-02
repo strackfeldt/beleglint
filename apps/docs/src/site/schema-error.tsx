@@ -1,17 +1,20 @@
 import Link from "next/link"
 import type { Metadata } from "next"
 import { DocsBody, DocsPage, DocsTitle, MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page"
-import { alternates, localize, type Locale } from "@/lib/i18n"
+import { JsonLd } from "@/components/json-ld"
+import { localize, type Locale } from "@/lib/i18n"
+import { pageMetadata } from "@/lib/page-metadata"
 import { rulesText } from "@/lib/rules"
 import { schemaErrorCauses, schemaErrorTitle, schemaText } from "@/lib/schema-error-page"
 import { schemaErrors, type SchemaError } from "@/lib/schema-errors"
+import { breadcrumbStructuredData } from "@/lib/structured-data"
 import { Feedback } from "./rule-changes"
 import { ExampleBlocks } from "./rule-example"
 
 export const schemaErrorMetadata = (error: SchemaError, locale: Locale): Metadata => ({
   title: `${schemaErrorTitle(error, locale)} (XML Schema)`,
   description: error.why[locale],
-  alternates: alternates(locale, `/rules/${error.id}`),
+  ...pageMetadata(locale, `/rules/${error.id}`),
 })
 
 /** The page about a kind of XML Schema error, with the sections of a rule page. */
@@ -20,6 +23,7 @@ export function SchemaErrorPage({ locale, error }: { locale: Locale; error: Sche
   const titles = { fix: t.fix, severity: t.severity, places: t.places, official: s.official, related: t.related }
   return (
     <DocsPage toc={Object.entries(titles).map(([id, title]) => ({ title, url: `#${id}`, depth: 2 }))} breadcrumb={{ enabled: false }}>
+      <JsonLd data={breadcrumbStructuredData(locale, [{ name: t.reference, path: "/rules" }, { name: schemaErrorTitle(error, locale), path: `/rules/${error.id}` }])} />
       <p className="flex flex-wrap items-center gap-1.5 text-sm text-fd-muted-foreground">
         <Link href={localize(locale, "/rules")} className="transition-colors hover:text-fd-foreground">
           {t.reference}

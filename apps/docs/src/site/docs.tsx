@@ -5,27 +5,45 @@ import { DocsLayout } from "fumadocs-ui/layouts/docs"
 import { DocsBody, DocsDescription, DocsPage, DocsTitle, MarkdownCopyButton, ViewOptionsPopover } from "fumadocs-ui/layouts/docs/page"
 import { createRelativeLink } from "fumadocs-ui/mdx"
 import type { ReactNode } from "react"
+import { ApiReference } from "@/components/api-reference"
+import { JsonLd } from "@/components/json-ld"
 import { getMDXComponents } from "@/components/mdx"
 import { SidebarItem } from "@/components/sidebar-item"
-import { alternates, localize, type Locale } from "@/lib/i18n"
+import { apiDocument, apiPath } from "@/lib/api-reference"
+import { localize, type Locale } from "@/lib/i18n"
 import { baseOptions } from "@/lib/layout.shared"
+import { pageMetadata } from "@/lib/page-metadata"
 import { businessRules, ruleGroups, ruleSummary, rulesText } from "@/lib/rules"
 import { schemaErrorSummary, schemaText } from "@/lib/schema-error-page"
 import { schemaErrors } from "@/lib/schema-errors"
-import { docsRoute, getPageImageUrl, gitConfig, repoUrl } from "@/lib/shared"
+import { appName, docsRoute, getPageImageUrl, gitConfig, repoUrl } from "@/lib/shared"
 import { source } from "@/lib/source"
+import { breadcrumbStructuredData } from "@/lib/structured-data"
+import { syntaxCategories, syntaxIndexText } from "@/lib/syntax-rules"
 import { LegalLinks } from "./legal-links"
 
 interface Props {
   params: Promise<{ slug?: string[] }>
 }
 
-/** The sidebar of the rules: all business rules in their groups. */
+/** The sidebar of the rules: syntax rule subindexes, schema errors and all business rules in their groups. */
 const rulesTree = (locale: Locale): Root => ({
   $id: `rules-${locale}`,
   name: rulesText[locale].breadcrumb,
   children: [
     { type: "page", name: rulesText[locale].reference, url: localize(locale, "/rules") },
+    {
+      type: "folder",
+      $id: `${locale}-syntax`,
+      name: syntaxIndexText[locale].title,
+      index: { type: "page", name: syntaxIndexText[locale].title, url: localize(locale, "/rules/syntax") },
+      children: syntaxCategories(locale).map((c) => ({
+        type: "page",
+        name: c.title,
+        description: `${c.code} · ${syntaxIndexText[locale].ruleCount(c.rules.length)}`,
+        url: localize(locale, `/rules/syntax/${c.slug}`),
+      })),
+    },
     {
       type: "folder",
       $id: `${locale}-xml-schema`,
@@ -44,7 +62,7 @@ const rulesTree = (locale: Locale): Root => ({
 })
 const trees = { docs: (locale: Locale) => source.getPageTree(locale), rules: rulesTree }
 
-const areas = {
+export const areas = {
   en: { docs: ["Guides", "How to use beleglint"], rules: ["Rules", "What each rule means"] },
   de: { docs: ["Anleitungen", "So benutzt du beleglint"], rules: ["Regeln", "Was jede Regel bedeutet"] },
 } as const
@@ -76,6 +94,8 @@ export function SidebarLayout({ area, locale, children }: { area: keyof typeof i
   )
 }
 
+const guidePath = (page: { slugs: string[] }) => [docsRoute, ...page.slugs].join("/")
+
 export const docsPage = (locale: Locale) => ({
   async Page({ params }: Props) {
     const page = source.getPage((await params).slug, locale)
@@ -86,6 +106,7 @@ export const docsPage = (locale: Locale) => ({
 
     return (
       <DocsPage toc={toc} full={page.data.full}>
+        <JsonLd data={breadcrumbStructuredData(locale, [{ name: areas[locale].docs[0], path: docsRoute }, ...(page.slugs.length ? [{ name: page.data.title, path: guidePath(page) }] : [])])} />
         <DocsTitle>{page.data.title}</DocsTitle>
         <DocsDescription className="mb-0">{page.data.description}</DocsDescription>
         <div className="flex flex-row gap-2 items-center border-b pb-6">
@@ -94,7 +115,7 @@ export const docsPage = (locale: Locale) => ({
         </div>
         <DocsBody>
           {/* `a` allows links to other pages with relative file paths. */}
-          <MDX components={getMDXComponents({ a: createRelativeLink(source, page) })} />
+          <MDX components={getMDXComponents({ a: createRelativeLink(source, page), ApiReference: () => <ApiReference payload={{ bundled: apiDocument(locale) }} operations={[{ path: apiPath, method: "post" }]} showTitle showDescription /> })} />
         </DocsBody>
       </DocsPage>
     )
@@ -105,11 +126,12 @@ export const docsPage = (locale: Locale) => ({
   async generateMetadata({ params }: Props): Promise<Metadata> {
     const page = source.getPage((await params).slug, locale)
     if (!page) notFound()
+    const title = page.data.metaTitle ?? page.data.title
     return {
-      title: page.data.title,
+      // The name of the website is not added to a title that has it already.
+      title: title.includes(appName) ? { absolute: title } : title,
       description: page.data.description,
-      alternates: alternates(locale, [docsRoute, ...page.slugs].join("/")),
-      openGraph: { images: getPageImageUrl(locale, page).url },
+      ...pageMetadata(locale, guidePath(page), { type: "article", picture: { url: getPageImageUrl(locale, page).url, alt: title } }),
     }
   },
 })

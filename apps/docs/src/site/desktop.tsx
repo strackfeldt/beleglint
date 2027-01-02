@@ -4,7 +4,8 @@ import { HomeLayout } from "fumadocs-ui/layouts/home"
 import { AppShot } from "@/components/home/app-shot"
 import { Downloads } from "@/components/home/downloads"
 import { link } from "@/components/home/styles"
-import { alternates, localize, type Locale, type Localized } from "@/lib/i18n"
+import { localize, type Locale, type Localized } from "@/lib/i18n"
+import { pageMetadata } from "@/lib/page-metadata"
 import { baseOptions } from "@/lib/layout.shared"
 import { repoUrl } from "@/lib/shared"
 import { Footer } from "./footer"
@@ -138,7 +139,7 @@ const heading = "text-2xl font-semibold tracking-[-0.02em] text-balance md:text-
 export const desktopMetadata = (locale: Locale): Metadata => ({
   title: text[locale].metaTitle,
   description: text[locale].metaDescription,
-  alternates: alternates(locale, "/desktop"),
+  ...pageMetadata(locale, "/desktop"),
 })
 
 function Mark({ yes, label }: { yes: boolean; label: string }) {
