@@ -81,12 +81,4 @@ Verwende in Programmen `code`. Die Meldung ist für Menschen, ist auf Englisch u
 | 500 | `internal` | Ein Fehler in der API. Bitte [melde ihn](https://github.com/strackfeldt/beleglint/issues), ohne die Rechnung, falls sie vertraulich ist |
 | 503 | | Die Datei dauert zu lange. Diese Antwort ist kein JSON |
 
-## Versionen
-
-Die Version steht in der Adresse: `/v1/…`.
-
-- **Ohne neue Version:** Antworten können neue Felder, Header und Fehlercodes bekommen. Ignoriere Felder, die du nicht kennst, und behandle einen unbekannten Code wie seinen Status.
-- **Mit neuer Version:** Alles andere, was ein Programm stören würde, bekommt eine neue Adresse, `/v2/…`. Die alte funktioniert zunächst weiter.
-- **Bevor eine alte Adresse abgeschaltet wird:** Ihre Antworten haben den Header `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) und `Sunset` ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) mit dem Tag, an dem sie endet. Diese Seite sagt dann, was du stattdessen verwendest.
-
-Zurzeit ist keine Adresse veraltet.
+Antworten können neue Felder bekommen. Alles andere, was ein Programm stören würde, bekommt eine neue Adresse, `/v2/…`.

@@ -73,7 +73,6 @@ export const describeApi = (url: string) => {
       description: [
         "Check e-invoices (XRechnung, ZUGFeRD, Factur-X, EN 16931) with the official rules. Free and without an account. Files are processed in memory and neither stored nor logged: https://beleglint.com/privacy. New properties may be added to answers; ignore those you do not know.",
         `At most ${PER_MINUTE} requests a minute for each client, and ${MAX_BODY / 1024 / 1024} MB for each file. For more, or if invoices must not leave your systems, run the same API yourself: https://beleglint.com/docs/server`,
-        "A change that would break a program gets a new address, `/v2/…`. Before an old address is switched off, its answers have the headers `Deprecation` and `Sunset`: https://beleglint.com/docs/api#versions",
       ].join("\n\n"),
     },
     servers: [{ url }],

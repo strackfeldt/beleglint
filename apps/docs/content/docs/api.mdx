@@ -81,12 +81,4 @@ Use `code` in programs. The message is for people and may change.
 | 500 | `internal` | An error in the API. Please [report it](https://github.com/strackfeldt/beleglint/issues), without the invoice if it is confidential |
 | 503 | | The file takes too long. This answer is not JSON |
 
-## Versions
-
-The version is part of the address: `/v1/…`.
-
-- **Without a new version:** answers may gain new fields, headers and error codes. Ignore fields you do not know, and treat an unknown code like its status.
-- **With a new version:** whatever else would break a program gets a new address, `/v2/…`. The old address keeps working at first.
-- **Before an old address is switched off:** its answers have the header `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), and `Sunset` ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) with the day on which it ends. This page then says what to use instead.
-
-No address is deprecated at the moment.
+Answers may gain new fields. Whatever else would break a program gets a new address, `/v2/…`.
