@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { validate } from "beleglint"
 import { readInvoice } from "beleglint/read"
-import { correctionMail, mailLink, reportText } from "../src/components/correct/mail.ts"
+import { correctionMail, mailLink, reportText, resendMail } from "../src/components/correct/mail.ts"
 import { ruleTitles as en } from "../src/lib/rule-titles.ts"
 import { ruleTitles as de } from "../src/lib/rule-titles.de.ts"
 
@@ -112,4 +112,39 @@ for (const locale of ["en", "de"] as const) {
   const trimmedDe = correctionMail(read, { ...report, counts: { ...report.counts, error: 45 }, findings }, de, "de")
   assert.match(trimmedDe.body, /und mindestens 25 weitere/)
 }
-console.log("Email for a correction: ok")
+// To the customer, with a corrected file.
+{
+  const read = await readInvoice(valid)
+  const reference = { id: "BT-10", before: { value: "old\nline" }, after: { value: "991-01234-44" } } as const
+  for (const locale of ["en", "de"] as const) {
+    const { to, subject, body } = resendMail(read, [reference, { id: "BT-13", after: { value: "B-7" } }], locale)
+    assert.equal(to, "eingang@stadt-beispiel.example")
+    assert.match(subject, /2026-0042/)
+    assert.match(body, /: 991-01234-44 \((vorher|before): old line\)\n.*: B-7 \((hat gefehlt|was missing)\)/)
+    assert.doesNotMatch(body, /undefined|Bankverbindung|bank details/)
+    // Mails about a new account are a common fraud, so the customer is told to check.
+    assert.match(resendMail(read, [{ id: "BT-84", after: { value: "DE75512108001245126199" } }], locale).body, /Bankverbindung|bank details/)
+  }
+  assert.equal(resendMail(read, [{ id: "BT-49", after: { value: "neu@stadt.example", scheme: "EM" } }], "de").to, "neu@stadt.example")
+  // The old address was wrong, so the email does not go there — even if contact.email holds the same superseded address.
+  const other = resendMail(read, [{ id: "BT-49", before: { value: "1", scheme: "0088" }, after: { value: "1", scheme: "0204" } }], "de")
+  assert.equal(other.to, "")
+  const sameContact = { ...read, invoice: { ...read.invoice, buyer: { ...read.invoice.buyer, contact: { email: "old@stadt.example" } } } }
+  assert.equal(resendMail(sameContact, [{ id: "BT-49", before: { value: "old@stadt.example", scheme: "EM" }, after: { value: "991-01234-44", scheme: "0204" } }], "de").to, "")
+  assert.match(other.body, /: 1, Leitweg-ID \(vorher: 1, GLN\)/)
+  assert.match(other.body, /bezahlen/)
+  // Of a credit note, the customer has nothing to pay.
+  const credit = resendMail({ ...read, invoice: { ...read.invoice, typeCode: "381" } }, [reference], "de").body
+  assert.doesNotMatch(credit, /bezahlen/)
+  assert.match(credit, /nur einmal/)
+  // With self-billing the seller gets the file, and the money.
+  const selfBilled = { ...read, invoice: { ...read.invoice, typeCode: "389", seller: { ...read.invoice.seller, contact: { email: "seller@example.org" } } } }
+  const toSeller = resendMail(selfBilled, [{ id: "BT-84", after: { value: "DE75512108001245126199" } }], "de")
+  assert.equal(toSeller.to, "seller@example.org")
+  assert.doesNotMatch(toSeller.body, /bezahlen|Unsere Bankverbindung|Die Bankverbindung/)
+  assert.equal(resendMail(selfBilled, [{ id: "BT-43", before: { value: "seller@example.org" }, after: { value: "new@example.org" } }], "de").to, "new@example.org")
+  // If BT-43 changes to an address mailto rejects, do not fall back to a matching superseded EM endpoint.
+  const selfBilledSameEm = { ...selfBilled, invoice: { ...selfBilled.invoice, seller: { ...selfBilled.invoice.seller, electronicAddress: { scheme: "EM", value: "seller@example.org" } } } }
+  assert.equal(resendMail(selfBilledSameEm, [{ id: "BT-43", before: { value: "seller@example.org" }, after: { value: "o'hara@example.org" } }], "de").to, "")
+}
+console.log("Emails: ok")

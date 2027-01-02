@@ -44,7 +44,7 @@ const walk = (answers: Answers): void => {
   for (const { value } of questions[step.question].options) walk({ ...answers, [step.question]: value })
 }
 walk({})
-assert.deepEqual(Object.keys(paths).filter((id) => !reached.has(id as PathId) && !(directPaths as ReadonlyArray<string>).includes(id)), [], "answers that nobody can get")
+assert.deepEqual(Object.keys(paths).filter((id) => !reached.has(id as PathId) && !(directPaths as ReadonlyArray<string>).includes(id)), ["cancel"], "answers that nobody can get; the correction links to the cancellation")
 console.log(`${ways} ways through the questions: ok`)
 
 // ---- Texts ----

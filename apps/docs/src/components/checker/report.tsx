@@ -7,7 +7,7 @@ import { bySeverity } from "./severity"
 import { text, type CheckerText } from "./text"
 import { ruleUrl, textOf, titleOf, verdictOf } from "./verdict"
 
-export { ruleUrl, verdictOf }
+export { ruleUrl, textOf, titleOf, verdictOf }
 
 export type Titles = Readonly<Record<string, string>>
 
