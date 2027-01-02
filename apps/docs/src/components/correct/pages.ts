@@ -93,6 +93,7 @@ const placesOf = (text: string, signs: ReadonlyArray<Sign>, value: string, isPho
   const lead = isPhone ? "" : (/^[^\p{L}\p{N}\s]+/u.exec(value)?.[0] ?? "")
   const trail = isPhone ? "" : (/[^\p{L}\p{N}\s]+$/u.exec(value)?.[0] ?? "")
   const hasPlus = (i: number) => text.slice(Math.max(0, signs[i]!.start - MAX_GAP), signs[i]!.start).includes("+")
+  const hasZeros = (i: number) => i >= 2 && signs[i - 2]!.char === "0" && signs[i - 1]!.char === "0" && (i === 2 || signs[i - 2]!.start > signs[i - 3]!.end) && signs[i - 1]!.start - signs[i - 2]!.end <= MAX_GAP && signs[i]!.start - signs[i - 1]!.end <= MAX_GAP
   const out: Place[] = []
   outer: for (let i = 0; i <= signs.length - core.length; i++) {
     for (let k = 0; k < core.length; k++) {
@@ -105,7 +106,7 @@ const placesOf = (text: string, signs: ReadonlyArray<Sign>, value: string, isPho
     if (isForeignPhone) {
       let matched: number | undefined
       // Foreign numbers must keep their explicit international prefix (00 or +) so +43 never matches +49 43.
-      if (i >= 2 && signs[i - 2]!.char === "0" && signs[i - 1]!.char === "0" && (i === 2 || signs[i - 2]!.start > signs[i - 3]!.end) && signs[i - 1]!.start - signs[i - 2]!.end <= MAX_GAP && signs[i]!.start - signs[i - 1]!.end <= MAX_GAP) {
+      if (hasZeros(i)) {
         matched = i - 2
       } else if ((i === 0 || signs[i]!.start > signs[i - 1]!.end) && hasPlus(i)) {
         matched = i
@@ -117,8 +118,8 @@ const placesOf = (text: string, signs: ReadonlyArray<Sign>, value: string, isPho
       prefix: for (const p of GERMAN_PREFIXES) {
         const start = i - p.length
         if (start < 0) continue
-        // After a plus comes a country, so +43 1… is not the German 431….
-        if (!p && hasPlus(i)) continue
+        // After a plus or 00 comes a country, so +43 1… is not the German 431….
+        if (p ? text.slice(signs[start]!.end, signs[i]!.start).includes("+") : hasPlus(i) || hasZeros(i)) continue
         if (start > 0 && signs[start]!.start === signs[start - 1]!.end) continue
         for (let k = 0; k < p.length; k++) {
           if (signs[start + k]!.char !== p[k]) continue prefix
@@ -185,19 +186,21 @@ const otherIbanOn = (text: string, signs: ReadonlyArray<Sign>, expected: string)
     const a = signs[i]!.char
     const b = signs[i + 1]!.char
     if (!/^[a-z]$/.test(a) || !/^[a-z]$/.test(b) || !/^\d$/.test(signs[i + 2]!.char) || !/^\d$/.test(signs[i + 3]!.char)) continue
+    // Only digits follow in a German one, so other text is not taken for it, however it is written.
+    const isGerman = a === "d" && b === "e"
     let candidate = a.toUpperCase()
     let hasLower = text.slice(signs[i]!.start, signs[i]!.end) !== candidate
     let hasGap = false
     for (let k = 1; k < 34 && i + k < signs.length; k++) {
       const gap = text.slice(signs[i + k - 1]!.end, signs[i + k]!.start)
-      if (!/^[ -]?$/.test(gap)) break
+      if (gap.length > (isGerman ? MAX_GAP : 1) || !/^[ -]*$/.test(gap)) break
       if (gap) hasGap = true
       const raw = text.slice(signs[i + k]!.start, signs[i + k]!.end)
       if (!/^[A-Za-z0-9]$/.test(raw)) break
       if (/[a-z]/.test(raw)) hasLower = true
       candidate += raw.toUpperCase()
       const atBoundary = i + k + 1 === signs.length || signs[i + k + 1]!.start > signs[i + k]!.end
-      if (atBoundary && candidate.length >= 15 && candidate !== target && (candidate.startsWith("DE") ? /^DE\d{20}$/.test(candidate) : !hasLower || !hasGap) && isIban(candidate)) return true
+      if (atBoundary && candidate.length >= 15 && candidate !== target && (isGerman ? /^DE\d{20}$/.test(candidate) : !hasLower || !hasGap) && isIban(candidate)) return true
     }
   }
   return false
