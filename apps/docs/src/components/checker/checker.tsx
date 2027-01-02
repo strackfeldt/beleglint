@@ -4,7 +4,7 @@
 // checked, and validates other files in a Web Worker with the rule files that scripts/copy-rules.mjs
 // puts under /rules/.
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react"
-import type { Report, RuleSet } from "beleglint"
+import type { Report, RuleSet, ValidateOptions } from "beleglint"
 import type { Locale } from "@/lib/i18n"
 import type { Samples } from "../../../scripts/generate-samples"
 import samplesJson from "@/generated/samples.json"
@@ -35,6 +35,7 @@ interface Options {
 }
 /** The invoice decides. */
 const AUTOMATIC: Options = { ruleSet: "", date: "" }
+const chosen = ({ ruleSet, date }: Options): ValidateOptions => ({ ...(ruleSet ? { ruleSet } : {}), ...(date ? { date } : {}) })
 type Result = { readonly report: Report } | { readonly error: string }
 
 /** `sampleTitles`: titles of the rules in the sample, which are on the page from the start. */
@@ -67,11 +68,11 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
   }, [call])
   useEffect(loadRuleSets, [loadRuleSets])
 
-  const check = async (next: Required<Invoice>, { ruleSet, date }: Options) => {
+  const check = async (next: Required<Invoice>, options: Options) => {
     const run = ++latest.current
     setInvoice(next)
     setResult(undefined)
-    const r = await call({ kind: "validate", bytes: next.bytes, options: { ...(ruleSet ? { ruleSet } : {}), ...(date ? { date } : {}) } })
+    const r = await call({ kind: "validate", bytes: next.bytes, options: chosen(options) })
     if (run !== latest.current) return // another file was chosen in the meantime
     // They could not be loaded when the page was opened, but have been for this check.
     if (!ruleSets.length && (r.ok || r.error.kind === "NoMatchingRuleSet")) loadRuleSets()
@@ -120,7 +121,7 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
     panel.current?.focus({ preventScroll: true }) // the button is gone
   }
   // From the viewer: an invoice, to see what is wrong with it, or several that were dropped there.
-  useEffect(() => take(takeOver("checker") ?? []), [])
+  useEffect(() => take(takeOver("checker")?.files ?? []), [])
   const change = (next: Options) => {
     setOptions(next)
     if (invoice && bytes) void check({ name: invoice.name, bytes }, next)
@@ -160,6 +161,11 @@ export function Checker({ locale, sampleTitles }: { locale: Locale; sampleTitles
                   {bytes && (
                     <HandOverLink to="viewer" file={() => new File([bytes], invoice.name)} locale={locale} className="button outline">
                       {t.read}
+                    </HandOverLink>
+                  )}
+                  {bytes && result && "report" in result && result.report.counts.error > 0 && (
+                    <HandOverLink to="correction" file={() => new File([bytes], invoice.name)} rules={chosen(options)} locale={locale} className="button outline">
+                      {t.request}
                     </HandOverLink>
                   )}
                 </>

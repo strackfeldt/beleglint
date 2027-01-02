@@ -9,7 +9,7 @@
 //   Referrer-Policy in next.config.mjs
 // - search: app/api/search
 // - storage: "theme" (next-themes in Fumadocs) and "package-manager" (lib/package-managers.ts)
-// - checking, reading, converting and creating PDFs: components/checker, components/batch, components/viewer; lib/hand-over.ts passes files between
+// - checking, reading, converting and creating PDFs: components/checker, components/batch, components/viewer, components/correct; lib/hand-over.ts passes files between
 //   the pages in memory
 // - "Open in …": ViewOptionsPopover in site/docs.tsx
 // - links from a result to the page of a rule: components/checker/report.tsx, apps/desktop/src/renderer/check-tab.tsx
