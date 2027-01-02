@@ -53,6 +53,8 @@ The [reference](/docs/api-reference) lists every parameter and field. [openapi.j
 - 5 MB for each file
 - 2 seconds of computing for each file; an ordinary invoice needs a few milliseconds
 
+Every JSON answer from `/v1/validate` states the first limit in a header: `RateLimit-Policy: per-client;q=30;w=60` means 30 requests in 60 seconds. Once you reach it, the answer has status 429, `RateLimit: per-client;a=0;w=60` and `Retry-After`, the number of seconds to wait. Before that, the API cannot say how many requests are left. Both `RateLimit` headers follow an [IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/) and may change with it. `Retry-After` stays.
+
 The API is good for trying things out, for tests and for small numbers of invoices. It comes without a guarantee that it is always available. For more, run the [server](/docs/server) yourself: it answers `/v1/validate` in the same way, so only the address changes. It also reads and creates invoices, and can check Peppol BIS Billing 3, for which the API has no rules.
 
 Do you need higher limits here? [Write to us](mailto:hello@beleglint.com) and say how many invoices you check.
@@ -79,4 +81,12 @@ Use `code` in programs. The message is for people and may change.
 | 500 | `internal` | An error in the API. Please [report it](https://github.com/strackfeldt/beleglint/issues), without the invoice if it is confidential |
 | 503 | | The file takes too long. This answer is not JSON |
 
-Answers may gain new fields. Whatever else would break a program gets a new address, `/v2/…`.
+## Versions
+
+The version is part of the address: `/v1/…`.
+
+- **Without a new version:** answers may gain new fields, headers and error codes. Ignore fields you do not know, and treat an unknown code like its status.
+- **With a new version:** whatever else would break a program gets a new address, `/v2/…`. The old address keeps working at first.
+- **Before an old address is switched off:** its answers have the header `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), and `Sunset` ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) with the day on which it ends. This page then says what to use instead.
+
+No address is deprecated at the moment.

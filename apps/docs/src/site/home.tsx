@@ -8,10 +8,11 @@ import { OpenInViewer } from "@/components/home/open-in-viewer"
 import { button, link } from "@/components/home/styles"
 import { XmlToPaper } from "@/components/home/xml-to-paper"
 import { Install } from "@/components/install"
+import { JsonLd } from "@/components/json-ld"
 import { commonRules, homeText, snippets } from "@/lib/home"
-import { homeStructuredData } from "@/lib/home-structured-data"
 import { localize, type Locale } from "@/lib/i18n"
 import { businessRules, shortTitle } from "@/lib/rules"
+import { homeStructuredData, websiteStructuredData } from "@/lib/structured-data"
 import { SampleChecker } from "./checker"
 import { Footer } from "./footer"
 
@@ -30,7 +31,8 @@ export function Home({ locale }: { locale: Locale }) {
   const t = homeText[locale]
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(homeStructuredData(locale)).replaceAll("<", "\\u003c") }} />
+      <JsonLd data={homeStructuredData(locale)} />
+      <JsonLd data={websiteStructuredData} />
       <div className="mx-auto w-full max-w-6xl px-4 pt-14 pb-20 md:pt-20 md:pb-28">
         <h1 className="max-w-4xl text-[44px] leading-[1.02] font-semibold tracking-[-0.04em] text-balance md:text-[64px]">{t.title}</h1>
         <div className="mt-6 flex flex-wrap items-end justify-between gap-x-12 gap-y-6">

@@ -3,7 +3,7 @@
 import core from "../../../packages/core/package.json" with { type: "json" }
 import { readConfig } from "../../server/src/config.ts"
 import { describe } from "../../server/src/openapi.ts"
-import { MAX_BODY, PER_MINUTE } from "../src/limits.ts"
+import { MAX_BODY, PER_MINUTE, RATE_LIMIT_POLICY, RATE_LIMIT_REACHED } from "../src/limits.ts"
 
 const { openapi, info, paths, components } = describe({ ...readConfig({}), maxBody: MAX_BODY })
 const { post } = paths["/v1/validate"]
@@ -32,8 +32,15 @@ const errorSchema = {
     },
   },
 }
+const policy = { "RateLimit-Policy": { $ref: "#/components/headers/RateLimit-Policy" } }
+/** With the headers that every answer of the Worker to /v1/validate has. */
+const limited = <T extends object>(responses: Record<string, T>) => Object.fromEntries(Object.entries(responses).map(([status, response]) => [status, { headers: policy, ...response }]))
+
 const all: Record<string, Record<string, unknown>> = {
   schemas: { ...components.schemas, Error: errorSchema },
+  headers: {
+    "RateLimit-Policy": { description: "The limit: `q` requests in `w` seconds for each client.", schema: { type: "string" }, example: RATE_LIMIT_POLICY },
+  },
   examples: {
     ...components.examples,
     ...Object.fromEntries(
@@ -46,6 +53,16 @@ const all: Record<string, Record<string, unknown>> = {
     health: { summary: "Ready", value: { status: "ok", version: core.version } },
   },
 }
+const descriptionSchema = {
+  type: "object",
+  required: ["openapi", "info", "paths"],
+  properties: {
+    openapi: { type: "string", description: "Version of OpenAPI." },
+    info: { type: "object", required: ["title", "version"], properties: { title: { type: "string" }, version: { type: "string", description: "Version of beleglint." } } },
+    paths: { type: "object", description: "What the API can do, by address." },
+  },
+}
+
 /** With the address of the API, which can be relative to that of the description. */
 export const describeApi = (url: string) => {
   const described = {
@@ -56,6 +73,7 @@ export const describeApi = (url: string) => {
       description: [
         "Check e-invoices (XRechnung, ZUGFeRD, Factur-X, EN 16931) with the official rules. Free and without an account. Files are processed in memory and neither stored nor logged: https://beleglint.com/privacy. New properties may be added to answers; ignore those you do not know.",
         `At most ${PER_MINUTE} requests a minute for each client, and ${MAX_BODY / 1024 / 1024} MB for each file. For more, or if invoices must not leave your systems, run the same API yourself: https://beleglint.com/docs/server`,
+        "A change that would break a program gets a new address, `/v2/…`. Before an old address is switched off, its answers have the headers `Deprecation` and `Sunset`: https://beleglint.com/docs/api#versions",
       ].join("\n\n"),
     },
     servers: [{ url }],
@@ -66,23 +84,35 @@ export const describeApi = (url: string) => {
           ...post,
           description: "An invalid invoice is a normal answer with status 200 and `valid: false`. There are no rules for Peppol BIS Billing 3: the answer is then `no-matching-rules`.",
           responses: {
-            "200": ok,
-            ...errors("400", "bad-request", "unknown-rule-set"),
-            ...errors("413", "too-large"),
-            ...errors("415", "unsupported-media-type"),
-            ...errors("422", "not-an-invoice", "no-matching-rules", "limit-exceeded"),
+            ...limited({
+              "200": ok!,
+              ...errors("400", "bad-request", "unknown-rule-set"),
+              ...errors("413", "too-large"),
+              ...errors("415", "unsupported-media-type"),
+              ...errors("422", "not-an-invoice", "no-matching-rules", "limit-exceeded"),
+              ...errors("500", "internal"),
+            }),
             "429": {
               description: "`rate-limited`: try again after `Retry-After` seconds",
-              headers: { "Retry-After": { description: "Seconds", schema: { type: "integer" } } },
+              headers: {
+                ...policy,
+                RateLimit: { description: "No requests are left (`a=0`) for the next `w` seconds.", schema: { type: "string" }, example: RATE_LIMIT_REACHED },
+                "Retry-After": { description: "Seconds", schema: { type: "integer" } },
+              },
               content: { "application/json": anError },
             },
-            ...errors("500", "internal"),
             "503": { description: "Checking the file took too much time or memory. This answer comes from Cloudflare and is not JSON." },
           },
         },
       },
-      "/health": { get: { ...paths["/health"].get, responses: { "200": paths["/health"].get.responses["200"] } } },
-      "/openapi.json": { get: { ...paths["/openapi.json"].get, responses: { "200": { description: "OpenAPI 3.1", content: { "application/json": { schema: { type: "object" } } } } } } },
+      "/health": { get: { ...paths["/health"].get, description: "Checks no invoice and does not count towards the limit.", responses: { "200": paths["/health"].get.responses["200"] } } },
+      "/openapi.json": {
+        get: {
+          ...paths["/openapi.json"].get,
+          description: "Every address, parameter and answer of this API, for tools that create a client from it.",
+          responses: { "200": { description: "OpenAPI 3.1", content: { "application/json": { schema: descriptionSchema } } } },
+        },
+      },
     },
   }
 
