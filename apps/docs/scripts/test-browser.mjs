@@ -216,25 +216,44 @@ try {
   {
     const page = await browser.newPage()
     await page.goto(`${url}/de/correct`, { waitUntil: "networkidle" })
-    await page.getByRole("button", { name: "Korrigieren und erneut senden" }).click()
-    // A mistake in an amount is not for this tool, and the invoice cannot be saved with it.
-    await page.locator("input[type=file]").setInputFiles(file("summe.xml", withoutReference.replace(/(<cbc:PayableAmount[^>]*>)[^<]*/, "$11.00")))
-    const field = page.getByLabel(/^Käuferreferenz/)
-    await field.waitFor({ timeout: 20_000 })
-    await page.getByText(/hier nicht beheben/).waitFor()
-    await field.fill("1")
+    // Direct path for unsent invoices: fixing only one of two missing fields still leaves errors and blocks saving.
+    await page.getByRole("button", { name: "Vor dem Versand korrigieren" }).click()
+    await page.locator("input[type=file]").setInputFiles(file("unsent.xml", withoutReference.replace(/<cac:Contact>[^]*?<\/cac:Contact>/, "")))
+    await page.getByLabel(/^Käuferreferenz/).fill("991-01234-44")
     await page.getByRole("button", { name: "Korrigieren und prüfen" }).click()
     await page.getByRole("heading", { name: "Die korrigierte Rechnung hat noch Fehler" }).waitFor({ timeout: 20_000 })
     assert.equal(await page.getByRole("button", { name: "Korrigierte Rechnung speichern" }).count(), 0)
-    console.log("ok /de/correct: an invoice with other mistakes cannot be saved")
+    console.log("ok /de/correct: an edit that leaves errors cannot be saved")
+
+    // A mistake in an amount is not for this tool, so no edit form is shown.
+    await page.locator("input[type=file]").setInputFiles(file("summe.xml", withoutReference.replace(/(<cbc:PayableAmount[^>]*>)[^<]*/, "$11.00")))
+    await page.getByText(/hier nicht speichern/).waitFor({ timeout: 20_000 })
+    assert.equal(await page.getByRole("button", { name: "Korrigieren und prüfen" }).count(), 0)
+    console.log("ok /de/correct: an invoice with unfixable business errors stops upfront")
 
     // Each error in the format is listed, with the page of its kind.
     await page.locator("input[type=file]").setInputFiles(file("format.xml", valid.replace(/(<cbc:IssueDate>)[^<]*/, "$1gestern").replace(/<cbc:DueDate>[^<]*/, "<cbc:DueDate>morgen")))
-    const unfixable = page.locator("section li").filter({ hasText: "Wert im falschen Format" })
+    const unfixable = page.locator('section[aria-labelledby="fix"] li').filter({ hasText: "Wert im falschen Format" })
     await unfixable.nth(1).waitFor({ timeout: 20_000 })
     assert.match(await unfixable.nth(0).innerText(), /Zeile \d+/)
     assert.match(await unfixable.nth(0).getByRole("link").getAttribute("href"), /\/de\/rules\/cvc-datatype-valid\.1\.2\.1$/)
     console.log("ok /de/correct: errors in the format lead to their pages")
+
+    // Guide: "ask-first" shows steps first and reveals the editor only on request; "Back" from cancel returns to 384.
+    await page.goto(`${url}/de/correct`, { waitUntil: "networkidle" })
+    for (const name of ["Hilf mir bei der Auswahl", "Ich habe sie geschrieben", "Der Kunde hat sie", "Etwas ist falsch oder fehlt", "Nein, nur etwas anderes"]) {
+      await page.getByRole("button", { name, exact: true }).click()
+    }
+    assert.equal(await page.locator("input[type=file]").count(), 0, "ask-first does not open the editor immediately")
+    await page.getByRole("button", { name: /neue Datei – hier korrigieren/ }).click()
+    await page.locator("input[type=file]").waitFor()
+    await page.getByRole("button", { name: "Ändern: Nein, nur etwas anderes" }).click()
+    await page.getByRole("button", { name: "Ja, eine Pflichtangabe", exact: true }).click()
+    await page.getByRole("button", { name: "Storno und neue Rechnung" }).click()
+    await page.getByRole("heading", { name: "Storno und neue Rechnung" }).waitFor()
+    await page.getByRole("button", { name: "Zurück", exact: true }).click()
+    await page.getByRole("heading", { name: "Rechnungskorrektur" }).waitFor()
+    console.log("ok /de/correct: ask-first and cancel back navigation behave naturally")
     await page.close()
   }
 } finally {

@@ -39,7 +39,7 @@ const text: Localized<typeof en> = {
 export const field = "mt-1 block w-full rounded-lg border bg-fd-background px-3 py-2 text-[15px] font-normal outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
 
 /** `compose` writes the email in a language; `actions` go next to the buttons, `notes` below them. */
-export function MailDraft({ title, intro, compose, actions, notes, locale }: { title: string; intro?: ReactNode; compose: (language: Locale, titles: Titles) => Mail; actions?: (language: Locale, titles: Titles) => ReactNode; notes: ReadonlyArray<string>; locale: Locale }) {
+export function MailDraft({ title, intro, compose, actions, notes, primary = true, locale }: { title: string; intro?: ReactNode; compose: (language: Locale, titles: Titles) => Mail; actions?: (language: Locale, titles: Titles) => ReactNode; notes: ReadonlyArray<string>; primary?: boolean; locale: Locale }) {
   const t = text[locale]
   const [language, setLanguage] = useState(locale)
   const titles = useTitles(language, {})
@@ -80,7 +80,7 @@ export function MailDraft({ title, intro, compose, actions, notes, locale }: { t
         </label>
       </div>
       <div className="mt-5 flex flex-wrap gap-3">
-        <a href={href} className={button.primary}>
+        <a href={href} className={primary ? button.primary : button.secondary}>
           {t.open}
         </a>
         <button

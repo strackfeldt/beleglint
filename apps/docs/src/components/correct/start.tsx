@@ -18,8 +18,10 @@ const en = {
   helpText: "Four short questions at most, then you see what is usual in such a case.",
   or: "or choose directly",
   mine: "I wrote the invoice",
+  mineHint: "For Leitweg-ID, order or contract number, contact, electronic address and IBAN — not for amounts, dates or addresses.",
   theirs: "I received the invoice",
-  tools: { resend: "Fix and send again", request: "Request a correction" } satisfies Record<(typeof directPaths)[number], string>,
+  tools: { send: "Fix before sending", resend: "Fix and send again", request: "Request a correction" } satisfies Record<(typeof directPaths)[number], string>,
+  askFix: "The customer wants a new file — fix it here",
   ready: (name: string) => `${name} is ready and opens in the tool you choose.`,
   also: "Also common:",
   back: "Back",
@@ -38,8 +40,10 @@ const text: Localized<typeof en> = {
     helpText: "Höchstens vier kurze Fragen, dann siehst du, was in so einem Fall üblich ist.",
     or: "oder direkt auswählen",
     mine: "Ich habe die Rechnung geschrieben",
+    mineHint: "Für Leitweg-ID, Bestell- oder Vertragsnummer, Ansprechpartner, elektronische Adresse und IBAN – nicht für Beträge, Daten oder Anschriften.",
     theirs: "Ich habe die Rechnung bekommen",
-    tools: { resend: "Korrigieren und erneut senden", request: "Korrektur anfordern" },
+    tools: { send: "Vor dem Versand korrigieren", resend: "Korrigieren und erneut senden", request: "Korrektur anfordern" },
+    askFix: "Der Kunde möchte eine neue Datei – hier korrigieren",
     ready: (name) => `${name} liegt bereit und öffnet sich im Werkzeug, das du wählst.`,
     also: "Auch üblich:",
     back: "Zurück",
@@ -53,7 +57,7 @@ const text: Localized<typeof en> = {
 }
 const heading = "text-2xl font-semibold tracking-[-0.02em] outline-none"
 
-type View = { readonly kind: "start" } | { readonly kind: "guide"; readonly answers: Answers } | { readonly kind: "path"; readonly path: PathId }
+type View = { readonly kind: "start" } | { readonly kind: "guide"; readonly answers: Answers } | { readonly kind: "path"; readonly path: PathId; readonly back?: View }
 
 export function CorrectionStart({ locale }: { locale: Locale }) {
   const t = text[locale]
@@ -94,9 +98,10 @@ export function CorrectionStart({ locale }: { locale: Locale }) {
           <span className="text-fd-muted-foreground">{t.helpText}</span>
         </div>
         <p className="my-8 flex items-center gap-4 text-sm text-fd-muted-foreground before:flex-1 before:border-t after:flex-1 after:border-t">{t.or}</p>
-        {([[t.mine, directPaths.filter((id) => id !== "request")], [t.theirs, ["request"]]] as const).map(([who, tools]) => (
+        {([[t.mine, directPaths.filter((id) => id !== "request"), t.mineHint], [t.theirs, ["request"], undefined]] as const).map(([who, tools, hint]) => (
           <div key={who} role="group" aria-label={who} className="mt-6">
             <p className="font-medium">{who}</p>
+            {hint && <p className="mt-1 max-w-2xl text-sm text-fd-muted-foreground">{hint}</p>}
             <div className="mt-3 flex flex-wrap gap-3">
               {tools.map((id) => (
                 <button key={id} type="button" className={button.secondary} onClick={() => go({ kind: "path", path: id })}>
@@ -114,13 +119,14 @@ export function CorrectionStart({ locale }: { locale: Locale }) {
   const before = (n: number): View => ({ kind: "guide", answers: Object.fromEntries(answered.slice(0, n)) })
   const step = view.kind === "guide" ? nextStep(answers) : { path: view.path }
   const question = "question" in step ? questions[step.question] : undefined
+  const backTarget: View = view.kind === "path" && view.back ? view.back : answered.length ? before(answered.length - 1) : { kind: "start" }
   return (
     <section>
       <p className="flex gap-5 text-sm">
-        <button type="button" className={`${link} cursor-pointer`} onClick={() => go(answered.length ? before(answered.length - 1) : { kind: "start" })}>
+        <button type="button" className={`${link} cursor-pointer`} onClick={() => go(backTarget)}>
           {t.back}
         </button>
-        {answered.length > 0 && (
+        {(answered.length > 0 || (view.kind === "path" && view.back)) && (
           <button type="button" className={`${link} cursor-pointer`} onClick={() => go({ kind: "start" })}>
             {t.restart}
           </button>
@@ -167,7 +173,7 @@ export function CorrectionStart({ locale }: { locale: Locale }) {
           </ul>
         </>
       )}
-      {"path" in step && <Answer key={step.path} path={step.path} given={given} onPath={(path) => go(path ? { kind: "path", path } : { kind: "guide", answers: { role: "issuer" } })} locale={locale} title={title} />}
+      {"path" in step && <Answer key={step.path} path={step.path} given={given} onPath={(path) => go(path ? { kind: "path", path, back: view } : { kind: "guide", answers: { role: "issuer" } })} locale={locale} title={title} />}
     </section>
   )
 }
@@ -175,7 +181,9 @@ export function CorrectionStart({ locale }: { locale: Locale }) {
 /** `onPath` goes to another answer, or to the questions for issuers. */
 function Answer({ path, given, onPath, locale, title }: { path: PathId; given: Given | undefined; onPath: (path?: PathId) => void; locale: Locale; title: React.Ref<HTMLHeadingElement> }) {
   const t = text[locale]
+  const [showAskFix, setShowAskFix] = useState(false)
   const { title: name, why, steps, sources, unsettled } = paths[path]
+  const isDirectFix = path === "resend" || path === "send"
   return (
     <>
       <h2 ref={title} tabIndex={-1} className={`mt-6 ${heading}`}>
@@ -184,9 +192,14 @@ function Answer({ path, given, onPath, locale, title }: { path: PathId; given: G
       <p className="mt-3 max-w-2xl">
         <WithTerms locale={locale}>{why[locale]}</WithTerms>
       </p>
+      {isDirectFix && unsettled && (
+        <p className="mt-3 max-w-2xl text-sm text-fd-muted-foreground">
+          <strong className="font-medium text-fd-foreground">{t.unsettled}</strong> {unsettled[locale]}
+        </p>
+      )}
       {path !== "request" && <p className="mt-2 max-w-2xl text-sm text-fd-muted-foreground">{t.general}</p>}
-      {(path === "resend" || path === "send" || path === "ask-first") && (
-        <div className="mt-10 max-sm:-mx-2">
+      {isDirectFix && (
+        <div className="mt-8 max-sm:-mx-2">
           <FixInvoice given={given} isUnsent={path === "send"} onGuide={() => onPath()} locale={locale} />
         </div>
       )}
@@ -194,7 +207,7 @@ function Answer({ path, given, onPath, locale, title }: { path: PathId; given: G
         <div className="mt-6 max-sm:-mx-2">
           <RequestCorrection given={given} locale={locale} />
         </div>
-      ) : (
+      ) : !isDirectFix ? (
         <>
           <h3 className="mt-8 font-medium">{t.steps}</h3>
           <ol className="mt-2 max-w-2xl list-decimal space-y-2 ps-5">
@@ -209,6 +222,18 @@ function Answer({ path, given, onPath, locale, title }: { path: PathId; given: G
               <strong className="font-medium">{t.unsettled}</strong> {unsettled[locale]}
             </p>
           )}
+          {path === "ask-first" &&
+            (showAskFix ? (
+              <div className="mt-8 max-sm:-mx-2">
+                <FixInvoice given={given} isUnsent={false} onGuide={() => onPath()} locale={locale} />
+              </div>
+            ) : (
+              <div className="mt-6">
+                <button type="button" className={button.secondary} onClick={() => setShowAskFix(true)}>
+                  {t.askFix}
+                </button>
+              </div>
+            ))}
           {path === "correct" && (
             <p className="mt-5">
               {t.also}{" "}
@@ -218,7 +243,7 @@ function Answer({ path, given, onPath, locale, title }: { path: PathId; given: G
             </p>
           )}
         </>
-      )}
+      ) : null}
       {sources.length > 0 && (
         <p className="mt-6 flex flex-wrap gap-x-4 text-sm text-fd-muted-foreground">
           {t.sources}:

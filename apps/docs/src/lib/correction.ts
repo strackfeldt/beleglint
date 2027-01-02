@@ -36,7 +36,7 @@ export const nextStep = ({ role, state, change, required }: Answers): Step => {
 }
 
 /** The tools that someone who knows what they need can choose directly. */
-export const directPaths = ["resend", "request"] as const satisfies ReadonlyArray<PathId>
+export const directPaths = ["send", "resend", "request"] as const satisfies ReadonlyArray<PathId>
 
 // ---- Texts ----
 

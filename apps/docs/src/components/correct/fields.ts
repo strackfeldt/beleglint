@@ -50,10 +50,11 @@ export const field = (id: FieldId): Editable => editable[id]
 /** An XPath without prefixes and positions. */
 export const plain = (path: string) => path.replace(/\[[^\]]*\]/g, "").replace(/[\w-]+:/g, "")
 
-/** The fields that a mistake is about: by its rule, or because it is at the field, such as one that is empty. None: it cannot be fixed here. */
+/** The fields that a mistake is about: by its place if it points to one, otherwise by its rule. None: it cannot be fixed here. */
 export const fieldsOf = ({ ruleId, location = "" }: Pick<Finding, "ruleId" | "location">, syntax: Syntax) => {
   const place = plain(location).split("/").slice(2).join("/") // without the root
-  return fieldIds.filter((id) => field(id).rules.includes(ruleId) || plain(pathOf(id, syntax)) === place)
+  const at = fieldIds.filter((id) => plain(pathOf(id, syntax)) === place)
+  return at.length ? at : fieldIds.filter((id) => field(id).rules.includes(ruleId))
 }
 
 export type Values = Partial<Record<FieldId, Value>>

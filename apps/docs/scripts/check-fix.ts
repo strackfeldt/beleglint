@@ -144,6 +144,13 @@ assert.ok(!isIban("DE02120300000000202052") && !isIban("DE00 1") && !isIban(""))
 
 assert.deepEqual(fieldsOf({ ruleId: "BR-DE-15" }, "ubl-invoice"), ["BT-10"])
 assert.deepEqual(fieldsOf({ ruleId: "BR-02", location: "/ubl:Invoice[1]" }, "ubl-invoice"), [])
+// A scheme error on one party's electronic address points only to that field, not both.
+for (const [xml, syntax] of [[valid, "ubl-invoice"], [cii, "cii"]] as const) {
+  const { findings } = await validator.validate(xml.replace('schemeID="EM">eingang', 'schemeID="9999">eingang'))
+  const broken = findings.filter((f) => f.severity === "error")
+  assert.ok(broken.length > 0, syntax)
+  for (const f of broken) assert.deepEqual(fieldsOf(f, syntax), ["BT-49"], `${f.ruleId} ${f.location}`)
+}
 // An empty field breaks a rule that is about any element.
 for (const [xml, syntax] of [[valid, "ubl-invoice"], [cii, "cii"]] as const) {
   const { findings } = await validator.validate(xml.replace(/(<(?:cbc|ram):BuyerReference>)[^<]*/, "$1"))

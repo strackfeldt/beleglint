@@ -4,6 +4,7 @@
 // invoice again, with the same number. Nothing can be saved that breaks the rules, or before every change was shown.
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { Finding, Report } from "beleglint"
+import type { ReadResult } from "beleglint/read"
 import { FindingList, ruleUrl, textOf, titleOf, useTitles, Verdict, verdictOf } from "@/components/checker/report"
 import { text as checkerText } from "@/components/checker/text"
 import { button, link } from "@/components/home/styles"
@@ -14,7 +15,7 @@ import { fieldText, schemeName, schemes } from "./field-text"
 import { fieldIds, fieldsOf, isIban, tidy, type FieldId, type Values } from "./fields"
 import type { Fields, Fixed } from "./fix"
 import type { FixRequest, FixResponse } from "./fix.worker"
-import { distinct, resendMail } from "./mail"
+import { distinct, isSelfBilled, resendMail } from "./mail"
 import { field, MailDraft } from "./mail-draft"
 import { OpenInvoice, useCheck, type Checked, type Given } from "./open-invoice"
 import { WithTerms } from "./terms"
@@ -31,6 +32,8 @@ const en = {
   fixed: "You can change only these fields here. Number, date, names, addresses, items, amounts and VAT stay as they are.",
   unfixable: (n: number): string => (n === 1 ? "This mistake cannot be corrected here:" : "These mistakes cannot be corrected here:"),
   unfixableText: "Correct it in your invoicing software.",
+  unfixableBlocked: "So this invoice cannot be saved here. Correct it in your invoicing software.",
+  unreadable: "This file cannot be edited here. Create it again in your invoicing software.",
   guide: "See what is usual then",
   kind: "Kind of address",
   noKind: "Please choose",
@@ -53,6 +56,7 @@ const en = {
   save: "Save the corrected invoice",
   fileEnd: "corrected",
   mail: "Your email to the customer",
+  mailSeller: "Your email to the seller",
   attach: "Attach the corrected invoice yourself. A website cannot do that.",
   portal: "If you send invoices through a portal, upload the file there instead.",
   software: "Make the same change in your invoicing software, so that your books match and the next invoice is right.",
@@ -79,6 +83,8 @@ const text: Localized<typeof en> = {
     fixed: "Ändern kannst du hier nur diese Felder. Nummer, Datum, Namen, Anschriften, Positionen, Beträge und Umsatzsteuer bleiben, wie sie sind.",
     unfixable: (n) => (n === 1 ? "Dieser Fehler lässt sich hier nicht beheben:" : "Diese Fehler lassen sich hier nicht beheben:"),
     unfixableText: "Korrigiere das in deinem Rechnungsprogramm.",
+    unfixableBlocked: "Deshalb kannst du diese Rechnung hier nicht speichern. Korrigiere sie in deinem Rechnungsprogramm.",
+    unreadable: "Diese Datei lässt sich hier nicht bearbeiten. Erstelle sie in deinem Rechnungsprogramm neu.",
     guide: "Was dann üblich ist",
     kind: "Art der Adresse",
     noKind: "Bitte wählen",
@@ -101,6 +107,7 @@ const text: Localized<typeof en> = {
     save: "Korrigierte Rechnung speichern",
     fileEnd: "korrigiert",
     mail: "Deine E-Mail an den Kunden",
+    mailSeller: "Deine E-Mail an den Verkäufer",
     attach: "Häng die korrigierte Rechnung selbst an. Eine Website kann das nicht.",
     portal: "Verschickst du Rechnungen über ein Portal, lade die Datei stattdessen dort hoch.",
     software: "Ändere dasselbe in deinem Rechnungsprogramm. Dann passt deine Buchhaltung, und die nächste Rechnung stimmt.",
@@ -134,16 +141,17 @@ export function FixInvoice({ given, ...use }: { given?: Given | undefined } & Us
   return (
     <>
       <p className="mb-4 max-w-2xl font-medium max-sm:mx-2">{t.own}</p>
-      <OpenInvoice given={given} title={t.empty} hint={t.emptyText} accept=".xml,.pdf,application/xml,text/xml,application/pdf" locale={locale}>
-        {(checked, key) => <Form key={key} checked={checked} {...use} />}
+      <OpenInvoice given={given} title={t.empty} hint={t.emptyText} accept=".xml,.pdf,application/xml,text/xml,application/pdf" collapseFindings locale={locale}>
+        {(checked, key) => (checked.read ? <Form key={key} checked={{ ...checked, read: checked.read }} {...use} /> : <Notice>{t.unreadable}</Notice>)}
       </OpenInvoice>
     </>
   )
 }
 
+type Readable = Omit<Checked, "read"> & { readonly read: ReadResult }
 type Result = { readonly fixed: Fixed; readonly report: Report }
 
-function Form({ checked, isUnsent, onGuide, locale }: { checked: Checked } & Use) {
+function Form({ checked, isUnsent, onGuide, locale }: { checked: Readable } & Use) {
   const t = text[locale]
   const { bytes, read, report, rules } = checked
   const titles = useTitles(locale, {})
@@ -180,6 +188,8 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Checked } & Use
   const broken = report.findings.filter((f) => f.severity === "error").map((finding) => ({ finding, fields: fieldsOf(finding, read.document.syntax) }))
   const mistakesIn = (id: FieldId) => distinct(broken.filter(({ fields }) => fields.includes(id)).map(({ finding }) => finding))
   const unfixable = distinct(broken.filter(({ fields }) => fields.every((id) => locked.includes(id))).map(({ finding }) => finding))
+  /** A business rule that none of the editable fields can satisfy guarantees saving is blocked. */
+  const isBlocked = unfixable.some((f) => f.ruleId !== "XSD")
   const first = fieldIds.filter((id) => mistakesIn(id).length > 0 && !locked.includes(id))
   const rest = fieldIds.filter((id) => !first.includes(id))
   const changed = Object.fromEntries(
@@ -228,6 +238,8 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Checked } & Use
     const kind = now.scheme ?? ""
     const isLocked = locked.includes(id)
     const original = values[id]?.value
+    const isBadIban = id === "BT-84" && hasTypo
+    const isMissingKind = hasKind && changed[id] !== undefined && !changed[id]!.scheme
     return (
       <div key={id}>
         {mistakesIn(id).map((f, i) => (
@@ -243,14 +255,16 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Checked } & Use
             disabled={isLocked}
             autoComplete="off"
             spellCheck={false}
+            aria-invalid={isBadIban || undefined}
             aria-describedby={`${id}-hint`}
             onChange={(e) => type(id, { value: e.target.value, ...(hasKind ? { scheme: kind } : {}) })}
           />
         </label>
+        {isBadIban && <p className="mt-1 text-sm font-medium">{t.badIban}</p>}
         {hasKind && (
           <label className="mt-2 block text-sm font-medium">
             {t.kind}
-            <select className={`${field} max-w-64 disabled:opacity-60`} disabled={isLocked} value={kind} onChange={(e) => type(id, { value: now.value, scheme: e.target.value })}>
+            <select className={`${field} max-w-64 disabled:opacity-60`} disabled={isLocked} aria-invalid={isMissingKind || undefined} value={kind} onChange={(e) => type(id, { value: now.value, scheme: e.target.value })}>
               {!kind && <option value="">{t.noKind}</option>}
               {schemes.map(([code, name]) => (
                 <option key={code} value={code}>
@@ -261,6 +275,7 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Checked } & Use
             </select>
           </label>
         )}
+        {isMissingKind && <p className="mt-1 text-sm font-medium">{t.needKind}</p>}
         <p id={`${id}-hint`} className="mt-1 text-sm text-fd-muted-foreground">
           {isLocked ? t.locked : original !== undefined && original !== "" && !tidy(id, now.value) ? `${t.emptied} ${original}` : hint && <WithTerms locale={locale}>{hint[locale]}</WithTerms>}{" "}
           {usual && now.value !== usual && !isLocked && (
@@ -289,44 +304,58 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Checked } & Use
             {unfixable.length > 20 && <li>…</li>}
           </ul>
           <p>
-            {t.unfixableText}{" "}
+            {isBlocked ? t.unfixableBlocked : t.unfixableText}{" "}
             <button type="button" className={`${link} cursor-pointer`} onClick={onGuide}>
               {t.guide}
             </button>
           </p>
         </div>
       )}
-      <form
-        className="mt-6 max-w-2xl"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (canStart) void start()
-        }}
-      >
-        {first.length > 0 && <div className="grid gap-6">{first.map(input)}</div>}
-        <details className="mt-6" open={first.length === 0 || undefined}>
-          <summary className="cursor-pointer font-medium">{t.others}</summary>
-          <div className="mt-4 grid gap-6">{rest.map(input)}</div>
-        </details>
-        <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <button type="submit" className={`${isDone ? button.secondary : button.primary} disabled:cursor-default disabled:opacity-50`} disabled={!canStart}>
-            {t.check}
-          </button>
-          <span role="status" className="text-sm text-fd-muted-foreground">
-            {state === "working" ? t.working : ids.length === 0 ? t.nothing : lacksKind ? t.needKind : hasTypo ? t.badIban : ""}
-          </span>
-        </div>
-      </form>
+      {!isBlocked && (
+        <form
+          className="mt-6 max-w-2xl"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (canStart) void start()
+          }}
+        >
+          {first.length > 0 ? (
+            <>
+              <div className="grid gap-6">{first.map(input)}</div>
+              <details className="mt-6">
+                <summary className="cursor-pointer font-medium">{t.others}</summary>
+                <div className="mt-4 grid gap-6">{rest.map(input)}</div>
+              </details>
+            </>
+          ) : unfixable.length > 0 ? (
+            <details className="mt-6">
+              <summary className="cursor-pointer font-medium">{t.others}</summary>
+              <div className="mt-4 grid gap-6">{rest.map(input)}</div>
+            </details>
+          ) : (
+            <div className="grid gap-6">{rest.map(input)}</div>
+          )}
+          <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <button type="submit" className={`${isDone ? button.secondary : button.primary} disabled:cursor-default disabled:opacity-50`} disabled={!canStart}>
+              {t.check}
+            </button>
+            <span role="status" className="text-sm text-fd-muted-foreground">
+              {state === "working" ? t.working : ids.length === 0 ? t.nothing : lacksKind ? t.needKind : hasTypo ? t.badIban : ""}
+            </span>
+          </div>
+        </form>
+      )}
       {typeof state === "object" && "message" in state && <Notice>{state.message}</Notice>}
       {typeof state === "object" && "fixed" in state && <Corrected {...state} checked={checked} isUnsent={isUnsent} heading={result} locale={locale} />}
     </section>
   )
 }
 
-function Corrected({ fixed, report, checked, isUnsent, heading, locale }: Result & { checked: Checked; isUnsent: boolean; heading: React.Ref<HTMLHeadingElement>; locale: Locale }) {
+function Corrected({ fixed, report, checked, isUnsent, heading, locale }: Result & { checked: Readable; isUnsent: boolean; heading: React.Ref<HTMLHeadingElement>; locale: Locale }) {
   const t = text[locale]
   const titles = useTitles(locale, {})
   const [accepted, setAccepted] = useState(false)
+  const [saved, setSaved] = useState(false)
   const verdict = verdictOf(report)
   const changes = withoutInvisible(fixed.changes)
   const name = `${safeFileName(checked.name, "application/xml").replace(/\.xml$/i, "")}-${t.fileEnd}.xml`
@@ -375,13 +404,13 @@ function Corrected({ fixed, report, checked, isUnsent, heading, locale }: Result
             <input type="checkbox" className="mt-1.5" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
             {t.accept}
           </label>
-          <button type="button" className={`mt-4 ${button.primary} disabled:cursor-default disabled:opacity-50`} disabled={!accepted} onClick={() => save(name, fixed.xml)}>
+          <button type="button" className={`mt-4 ${saved ? button.secondary : button.primary} disabled:cursor-default disabled:opacity-50`} disabled={!accepted} onClick={() => (save(name, fixed.xml), setSaved(true))}>
             {t.save}
           </button>
           {isUnsent ? (
             <p className="mt-4 max-w-2xl">{t.software}</p>
           ) : (
-            <MailDraft title={t.mail} compose={(language) => resendMail(checked.read, changes, language)} notes={[t.attach, t.portal, t.software, t.keep]} locale={locale} />
+            <MailDraft title={isSelfBilled(checked.read) ? t.mailSeller : t.mail} compose={(language) => resendMail(checked.read, changes, language)} notes={[t.attach, t.portal, t.software, t.keep]} primary={saved} locale={locale} />
           )}
         </>
       )}
