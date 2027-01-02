@@ -4,7 +4,7 @@ import { createValidator, rulesFromUrl } from "beleglint"
 import core from "../../../packages/core/package.json" with { type: "json" }
 import { ApiError, traceOf } from "../../server/src/errors.ts"
 import { messagesWith, validateWith } from "../../server/src/validate.ts"
-import { MAX_BODY, PER_MINUTE } from "./limits.ts"
+import { MAX_BODY, PER_MINUTE, RATE_LIMIT_POLICY, RATE_LIMIT_REACHED } from "./limits.ts"
 
 interface Env {
   readonly ASSETS: Fetcher
@@ -31,7 +31,7 @@ const headers = {
   "x-content-type-options": "nosniff",
   // Any website may use the API: it has no accounts, so there is nothing to gain from another one's visitors.
   "access-control-allow-origin": "*",
-  "access-control-expose-headers": "retry-after",
+  "access-control-expose-headers": "retry-after, ratelimit, ratelimit-policy",
 }
 const json = (status: number, value: unknown, more: Record<string, string> = {}) => new Response(JSON.stringify(value), { status, headers: { ...headers, ...more } })
 
@@ -69,7 +69,7 @@ const check = async (request: Request, query: URLSearchParams, env: Env): Promis
   const { success } = await env.PER_CLIENT.limit({ key: clientOf(request.headers.get("cf-connecting-ip") ?? "") })
   if (!success) {
     const message = `More than ${PER_MINUTE} requests in a minute. Try again later, or run the server yourself: https://beleglint.com/docs/server`
-    return json(429, { error: { code: "rate-limited", message } }, { "retry-after": "60" })
+    return json(429, { error: { code: "rate-limited", message } }, { "retry-after": "60", ratelimit: RATE_LIMIT_REACHED })
   }
   if (/^multipart\//i.test(request.headers.get("content-type") ?? "")) throw new ApiError("unsupported-media-type", "Send the file itself as the request body, not a form.")
   if (!/^(identity)?$/i.test(request.headers.get("content-encoding") ?? "")) throw new ApiError("unsupported-media-type", "Compressed requests are not supported.")
@@ -86,8 +86,15 @@ const routes = new Map<string, Route>([
 ])
 
 const answer = async (request: Request, env: Env): Promise<Response> => {
+  const { pathname, searchParams } = new URL(request.url)
+  const response = await answerTo(request, pathname, searchParams, env)
+  // Also on errors, so that a client knows the limit from its first request.
+  if (pathname === "/v1/validate") response.headers.set("ratelimit-policy", RATE_LIMIT_POLICY)
+  return response
+}
+
+const answerTo = async (request: Request, pathname: string, searchParams: URLSearchParams, env: Env): Promise<Response> => {
   try {
-    const { pathname, searchParams } = new URL(request.url)
     const route = routes.get(pathname)
     if (!route) throw new ApiError("not-found", "There is nothing at this address. /openapi.json describes the API.")
     const allow = [...route.methods, "OPTIONS"].join(", ")

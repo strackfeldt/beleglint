@@ -26,7 +26,8 @@
 import type { Metadata } from "next"
 import { HomeLayout } from "fumadocs-ui/layouts/home"
 import type { ReactNode } from "react"
-import { alternates, localize, type Locale, type Localized } from "@/lib/i18n"
+import { localize, type Locale, type Localized } from "@/lib/i18n"
+import { pageMetadata } from "@/lib/page-metadata"
 import { baseOptions } from "@/lib/layout.shared"
 import { operator } from "@/lib/operator"
 import { appName } from "@/lib/shared"
@@ -45,7 +46,7 @@ const meta: Record<LegalPath, Localized<{ title: string; description: string }>>
   },
 }
 
-export const legalMetadata = (locale: Locale, path: LegalPath): Metadata => ({ ...meta[path][locale], alternates: alternates(locale, path) })
+export const legalMetadata = (locale: Locale, path: LegalPath): Metadata => ({ ...meta[path][locale], ...pageMetadata(locale, path) })
 
 function LegalPage({ locale, path, children }: { locale: Locale; path: LegalPath; children: ReactNode }) {
   return (

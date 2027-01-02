@@ -4,6 +4,7 @@ import { source } from "@/lib/source"
 import { schemaErrorSummary, schemaText } from "@/lib/schema-error-page"
 import { schemaErrors } from "@/lib/schema-errors"
 import { businessRules, helpFor, ruleSummary, rulesText } from "@/lib/rules"
+import { syntaxCategories, syntaxIndexText } from "@/lib/syntax-rules"
 
 // zbsearch 4.0.4 crashes on the word "constructor" (it looks words up in plain objects), and with it
 // every search that starts the same way, such as "BR-CO-16".
@@ -38,6 +39,27 @@ export const { GET } = createI18nSearchAPI("advanced", {
           }),
         ),
       )),
+      ...i18n.languages.map((locale) => ({
+        id: localize(locale, "/rules/syntax"),
+        locale,
+        url: localize(locale, "/rules/syntax"),
+        title: syntaxIndexText[locale].title,
+        breadcrumbs: [rulesText[locale].breadcrumb],
+        structuredData: { headings: [], contents: [syntaxIndexText[locale].description].map((content) => ({ heading: undefined, content })) },
+      })),
+      ...i18n.languages.flatMap((locale) =>
+        syntaxCategories(locale).map((c) => ({
+          id: localize(locale, `/rules/syntax/${c.slug}`),
+          locale,
+          url: localize(locale, `/rules/syntax/${c.slug}`),
+          title: c.title,
+          breadcrumbs: [rulesText[locale].breadcrumb, syntaxIndexText[locale].title],
+          structuredData: {
+            headings: c.sections.length > 1 ? c.sections.map((s) => ({ id: s.id, content: s.title })) : [],
+            contents: [c.code, c.range, c.description].map((content) => ({ heading: undefined, content })),
+          },
+        })),
+      ),
       // Reports call all XML Schema errors XSD.
       ...i18n.languages.map((locale) => ({
         id: localize(locale, "/rules/XSD"),

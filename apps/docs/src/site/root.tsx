@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from "next/font/google"
 import type { ReactNode } from "react"
 import type { Locale } from "@/lib/i18n"
 import { isTestBuild } from "@/lib/operator"
+import { openGraph } from "@/lib/page-metadata"
 import { appName, description, siteUrl } from "@/lib/shared"
 import { uiProvider } from "@/lib/ui-translations"
 import { Statistics } from "./statistics"
@@ -21,6 +22,7 @@ export const rootMetadata = (locale: Locale): Metadata => ({
   title: { default: `${appName}: ${tagline[locale]}`, template: `%s | ${appName}` },
   description: description[locale],
   icons: "/icon.svg",
+  openGraph: openGraph(locale), // for the pages about errors, which have no address
   ...(isTestBuild ? { robots: { index: false, follow: false } } : {}),
 })
 
