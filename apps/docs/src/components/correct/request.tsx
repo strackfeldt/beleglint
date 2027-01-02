@@ -250,8 +250,8 @@ function MailDraft({ checked: { name, read, report }, locale }: { checked: Check
       </p>
       <ul className="mt-4 max-w-2xl list-disc space-y-1 ps-5 text-sm text-fd-muted-foreground">
         {!hasBody && <li className="text-fd-foreground">{t.tooLong}</li>}
-        <li>{verdictOf(report) !== "valid" ? t.attach : t.attachInvoiceOnly}</li>
-        <li>{verdictOf(report) !== "valid" ? t.keep : t.keepInvoiceOnly}</li>
+        <li>{report.findings.length > 0 ? t.attach : t.attachInvoiceOnly}</li>
+        <li>{report.findings.length > 0 ? t.keep : t.keepInvoiceOnly}</li>
       </ul>
       <p className="mt-6 max-w-2xl text-xs text-fd-muted-foreground">{noGuarantee[locale]}</p>
     </section>
