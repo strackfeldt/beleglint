@@ -37,7 +37,7 @@ const en = {
   maybeRequired: "These mistakes can affect data that an invoice needs for VAT:",
   rest: "Other mistakes:",
   only: "These are the mistakes:",
-  more: (n: number) => `and ${n} more, see the report`,
+  more: (n: number, atLeast: boolean) => (n > 0 ? `and ${atLeast ? "at least " : ""}${n} more, see the report` : "and more, see the report"),
   end: "Only the issuer can correct an invoice. Please send us a corrected e-invoice. The report of the check is attached.\n\nKind regards\n",
   endWithoutReport: "Only the issuer can correct an invoice. Please send us a corrected e-invoice.\n\nKind regards\n",
   report: { title: "Report of the invoice check", file: "File", invoice: "Invoice", seller: "Seller", checked: "Checked on", rules: "Rules", result: "Result", valid: "no errors", invalid: "invalid", incomplete: "invalid or not fully checked", place: "Place", line: "Line", hidden: (n: number) => `${n} more findings are not listed.`, severities: { error: "Error", warning: "Warning", information: "Note" } },
@@ -58,7 +58,7 @@ const text: Localized<typeof en> = {
     maybeRequired: "Diese Fehler können Angaben betreffen, die eine Rechnung für die Umsatzsteuer braucht:",
     rest: "Weitere Fehler:",
     only: "Das sind die Fehler:",
-    more: (n) => `und ${n} weitere, siehe Prüfbericht`,
+    more: (n, atLeast) => (n > 0 ? `und ${atLeast ? "mindestens " : ""}${n} weitere, siehe Prüfbericht` : "und weitere, siehe Prüfbericht"),
     end: "Nur der Aussteller kann eine Rechnung berichtigen. Bitte schicken Sie uns eine korrigierte E-Rechnung. Der Prüfbericht ist angehängt.\n\nViele Grüße\n",
     endWithoutReport: "Nur der Aussteller kann eine Rechnung berichtigen. Bitte schicken Sie uns eine korrigierte E-Rechnung.\n\nViele Grüße\n",
     report: { title: "Prüfbericht zur Rechnung", file: "Datei", invoice: "Rechnung", seller: "Verkäufer", checked: "Geprüft am", rules: "Regeln", result: "Ergebnis", valid: "keine Fehler", invalid: "ungültig", incomplete: "ungültig oder nicht vollständig geprüft", place: "Stelle", line: "Zeile", hidden: (n) => `${n} weitere Meldungen sind nicht aufgeführt.`, severities: { error: "Fehler", warning: "Warnung", information: "Hinweis" } },
@@ -104,7 +104,8 @@ export const correctionMail = (read: ReadResult | undefined, report: Report, tit
     return `- ${what}${url ? `\n  ${new URL(url, SITE).href}` : ""}`
   }
   const bucket = (f: Finding) => (isFormat(f) ? "format" : vatRelevance(f.ruleId) === "required" ? "required" : vatRelevance(f.ruleId) === "check" ? "check" : "rest")
-  const all = distinct(report.findings.filter((f) => f.severity === "error"))
+  const errors = report.findings.filter((f) => f.severity === "error")
+  const all = distinct(errors)
   const ordered = (["format", "required", "check", "rest"] as const).flatMap((k) => all.filter((f) => bucket(f) === k))
   const listed = ordered.slice(0, MAX_LISTED)
   const groupOf = (f: Finding) => (bucket(f) === "check" ? "required" : bucket(f))
@@ -115,12 +116,13 @@ export const correctionMail = (read: ReadResult | undefined, report: Report, tit
     return [`${heading}\n${list.map(entry).join("\n")}`]
   })
   const more = ordered.length - listed.length
+  const omitted = report.counts.error > errors.length
   const electronic = issuer?.electronicAddress
   const name = nameOf(read, locale)
   return {
     to: address(issuer?.contact?.email) ?? (electronic?.scheme === "EM" ? address(electronic.value) : undefined) ?? "",
     subject: t.subject(name),
-    body: [groups.length ? t.start(name) : t.startWithoutErrors(name), ...(groups.length ? groups : [t.nothing]), ...(more > 0 ? [t.more(more)] : []), groups.length ? t.end : t.endWithoutReport].join("\n\n"),
+    body: [groups.length ? t.start(name) : t.startWithoutErrors(name), ...(groups.length ? groups : [t.nothing]), ...(more > 0 || omitted ? [t.more(more, omitted)] : []), groups.length ? t.end : t.endWithoutReport].join("\n\n"),
   }
 }
 

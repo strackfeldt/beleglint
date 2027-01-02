@@ -99,12 +99,16 @@ for (const locale of ["en", "de"] as const) {
   assert.doesNotThrow(() => mailLink(correctionMail({ ...read, invoice: { ...read.invoice, number: `${"a".repeat(99)}😀😀` } }, report, en, "en")))
 }
 
-// A file with very many mistakes.
+// A file with very many mistakes, including reports trimmed by the worker.
 {
   const [read, report] = await open(valid)
   const findings = Array.from({ length: 40 }, (_, i) => ({ ruleId: `cvc-${i}`, severity: "error", declared: "error", message: `Element ${i}`, line: i + 1, step: "xsd" }) as const)
-  const { body } = correctionMail(read, { ...report, findings }, en, "en")
+  const { body } = correctionMail(read, { ...report, counts: { ...report.counts, error: 40 }, findings }, en, "en")
   assert.equal(body.match(/^- /gm)?.length, 15)
   assert.match(body, /technical format:[^]*and 25 more/)
+  const trimmed = correctionMail(read, { ...report, counts: { ...report.counts, error: 45 }, findings }, en, "en")
+  assert.match(trimmed.body, /and at least 25 more/)
+  const trimmedDe = correctionMail(read, { ...report, counts: { ...report.counts, error: 45 }, findings }, de, "de")
+  assert.match(trimmedDe.body, /und mindestens 25 weitere/)
 }
 console.log("Email for a correction: ok")

@@ -24,14 +24,24 @@ export function Verdict({ kind, title, text }: { kind: "valid" | "invalid" | "in
 export const countsOf = ({ counts: { error, warning, information } }: Report, t: CheckerText) =>
   [error && t.errors(error), warning && t.warnings(warning), information && t.notes(information)].filter(Boolean).join(", ")
 
+const loadedTitles: Partial<Record<Locale, Titles>> = {}
+
 /** The titles of all rules; only `initial` until they are loaded. */
 export const useTitles = (locale: Locale, initial: Titles) => {
-  const [titles, setTitles] = useState(initial)
+  const [state, setState] = useState<{ readonly locale: Locale; readonly titles: Titles }>(() => ({ locale, titles: loadedTitles[locale] ?? initial }))
   useEffect(() => {
+    if (loadedTitles[locale]) return setState({ locale, titles: loadedTitles[locale]! })
+    let active = true
     const load = locale === "de" ? import("@/lib/rule-titles.de") : import("@/lib/rule-titles")
-    void load.then((m) => setTitles(m.ruleTitles))
+    void load.then((m) => {
+      loadedTitles[locale] = m.ruleTitles
+      if (active) setState({ locale, titles: m.ruleTitles })
+    })
+    return () => {
+      active = false
+    }
   }, [locale])
-  return titles
+  return state.locale === locale ? state.titles : loadedTitles[locale] ?? initial
 }
 
 interface FindingsProps {
