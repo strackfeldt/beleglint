@@ -173,13 +173,13 @@ for (const [xml, syntax] of [[valid, "ubl-invoice"], [cii, "cii"]] as const) {
   const broken = (await validator.validate(ciiNoAccount)).findings.filter((f) => f.severity === "error")
   assert.ok(broken.some((f) => f.ruleId === "CII-SR-470"))
   for (const f of broken) assert.deepEqual(fieldsOf(f, "cii"), ["BT-84"], `${f.ruleId} ${f.location}`)
-  assert.equal((await validator.validate((await fixInvoice(utf8(ciiNoAccount), { "BT-84": wanted["BT-84"] })).xml)).valid, true)
+  assert.equal((await validator.validate((await fixInvoice(utf8(ciiNoAccount), { "BT-84": wanted["BT-84"] }, "de")).file)).valid, true)
 
   const ublEmptyContact = valid.replace(/<cac:Contact>[^]*?<\/cac:Contact>/, "<cac:Contact/>")
   const contactBroken = (await validator.validate(ublEmptyContact)).findings.filter((f) => f.severity === "error")
   assert.ok(contactBroken.some((f) => f.ruleId === "PEPPOL-EN16931-R008"))
   for (const f of contactBroken) assert.ok(fieldsOf(f, "ubl-invoice").length > 0, `${f.ruleId} ${f.location}`)
-  assert.equal((await validator.validate((await fixInvoice(utf8(ublEmptyContact), { "BT-41": wanted["BT-41"], "BT-42": wanted["BT-42"], "BT-43": wanted["BT-43"] })).xml)).valid, true)
+  assert.equal((await validator.validate((await fixInvoice(utf8(ublEmptyContact), { "BT-41": wanted["BT-41"], "BT-42": wanted["BT-42"], "BT-43": wanted["BT-43"] }, "de")).file)).valid, true)
 
   // Non-editable business rules block upfront; unknown syntax rules and XSD do not.
   assert.equal(isBlockingError({ ruleId: "BR-CO-16" }), true)

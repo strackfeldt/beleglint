@@ -78,6 +78,7 @@ const placesOf = (text: string, value: string, isPhone: boolean) => [...text.mat
 /** How far a kind of address may be from it, as in "991-01234 (Leitweg-ID)". */
 const NEAR = 30
 const compact = (value: string) => value.replace(/\s+/g, "").toLowerCase()
+const spaced = (value: string) => value.replace(/\s+/g, " ").trim()
 
 /** What the pages still say about a field: the old value, or something that may be the old one. */
 const oldOn = (text: string, { id, before, after }: Change): "old" | "unclear" | undefined => {
@@ -93,7 +94,11 @@ const oldOn = (text: string, { id, before, after }: Change): "old" | "unclear" |
       const cover = now.find(({ from, to }) => from <= old.from && to >= old.to)
       if (!cover) found.add(sure)
       // The same letters and digits, so only the punctuation tells, as in max-m@… and maxm@….
-      else if (cover.from === old.from && cover.to === old.to && !isPhone && compact(old.found) !== compact(after.value)) found.add(compact(old.found) === compact(before.value) ? sure : "unclear")
+      else if (cover.from === old.from && cover.to === old.to && !isPhone) {
+        if (compact(old.found) !== compact(after.value)) found.add(compact(old.found) === compact(before.value) ? sure : "unclear")
+        // Spacing or capitalization-only edits (except grouped IBANs): flag if the page still shows another spelling.
+        else if (id !== "BT-84" && compact(before.value) === compact(after.value) && spaced(old.found) !== spaced(after.value)) found.add("unclear")
+      }
     }
   if (before.scheme && before.scheme !== after.scheme && now.length) {
     const names = [before.scheme, schemeName(before.scheme, "de"), schemeName(before.scheme, "en")]
