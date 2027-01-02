@@ -62,34 +62,84 @@ export const textOf = async (pdf: Uint8Array): Promise<string> => {
 }
 
 const signsOf = (value: string) => value.replace(/[^\p{L}\p{N}]/gu, "")
-const GAP = "[^\\p{L}\\p{N}]{0,3}"
-/** Finds a value however it is spaced and punctuated, such as an IBAN in groups of four, but not as a part of a longer one. */
-const printed = (value: string, isPhone = false) => {
-  const signs = signsOf(value)
-  // +49 30 1234 is also written 030 1234 or +49 (0)30 1234.
-  const core = [...(isPhone ? signs.replace(/^(?:0049|49|0)0?/, "") : signs)].join(GAP)
-  return new RegExp(`(?<![\\p{L}\\p{N}])${isPhone ? `(?:(?:00)?49)?${GAP}0?${GAP}` : ""}${core}(?![\\p{L}\\p{N}])`, "giu")
-}
+const MAX_GAP = 3
 /** A shorter value may be on a page for any reason, such as a quantity. */
 const MIN_SIGNS = 4
 const isShort = (value: string) => signsOf(value).length < MIN_SIGNS
 
-const placesOf = (text: string, value: string, isPhone: boolean) => [...text.matchAll(printed(value, isPhone))].map(({ 0: found, index }) => ({ found, from: index, to: index + found.length }))
+interface Sign {
+  readonly char: string
+  readonly start: number
+  readonly end: number
+}
+interface Place {
+  readonly found: string
+  readonly from: number
+  readonly to: number
+}
+const indexOf = (text: string): ReadonlyArray<Sign> => {
+  const out: Sign[] = []
+  for (const m of text.matchAll(/[\p{L}\p{N}]/gu)) out.push({ char: m[0].toLowerCase(), start: m.index, end: m.index + m[0].length })
+  return out
+}
+const PHONE_PREFIXES: ReadonlyArray<string> = ["00490", "0049", "490", "49", "0", ""]
+
+/** Linear-time search for a value however it is spaced and punctuated, without backtracking. Preserves leading/trailing symbols on non-phone values. */
+const placesOf = (text: string, signs: ReadonlyArray<Sign>, value: string, isPhone: boolean): ReadonlyArray<Place> => {
+  const raw = signsOf(value).toLowerCase()
+  const core = [...(isPhone ? raw.replace(/^(?:0049|49|0)0?/, "") : raw)]
+  if (!core.length) return []
+  const lead = isPhone ? "" : (/^[^\p{L}\p{N}\s]+/u.exec(value)?.[0] ?? "")
+  const trail = isPhone ? "" : (/[^\p{L}\p{N}\s]+$/u.exec(value)?.[0] ?? "")
+  const out: Place[] = []
+  outer: for (let i = 0; i <= signs.length - core.length; i++) {
+    for (let k = 0; k < core.length; k++) {
+      if (signs[i + k]!.char !== core[k]) continue outer
+      if (k > 0 && signs[i + k]!.start - signs[i + k - 1]!.end > MAX_GAP) continue outer
+    }
+    const last = i + core.length - 1
+    if (last + 1 < signs.length && signs[last + 1]!.start === signs[last]!.end) continue
+    let first = i
+    if (isPhone) {
+      let matched: number | undefined
+      prefix: for (const p of PHONE_PREFIXES) {
+        const start = i - p.length
+        if (start < 0) continue
+        if (start > 0 && signs[start]!.start === signs[start - 1]!.end) continue
+        for (let k = 0; k < p.length; k++) {
+          if (signs[start + k]!.char !== p[k]) continue prefix
+          if (signs[start + k + 1]!.start - signs[start + k]!.end > MAX_GAP) continue prefix
+        }
+        matched = start
+        break
+      }
+      if (matched === undefined) continue
+      first = matched
+    } else if (i > 0 && signs[i]!.start === signs[i - 1]!.end) continue
+    const from = signs[first]!.start - lead.length
+    const to = signs[last]!.end + trail.length
+    if (from < 0 || to > text.length) continue
+    if (lead && text.slice(from, signs[first]!.start) !== lead) continue
+    if (trail && text.slice(signs[last]!.end, to) !== trail) continue
+    out.push({ found: text.slice(from, to), from, to })
+  }
+  return out
+}
 /** How far a kind of address may be from it, as in "991-01234 (Leitweg-ID)". */
 const NEAR = 30
 const compact = (value: string) => value.replace(/\s+/g, "").toLowerCase()
 const spaced = (value: string) => value.replace(/\s+/g, " ").trim()
 
 /** What the pages still say about a field: the old value, or something that may be the old one. */
-const oldOn = (text: string, { id, before, after }: Change): "old" | "unclear" | undefined => {
+const oldOn = (text: string, signs: ReadonlyArray<Sign>, { id, before, after }: Change): "old" | "unclear" | undefined => {
   if (!before?.value) return
   const isPhone = id === "BT-42"
-  const now = placesOf(text, after.value, isPhone)
+  const now = placesOf(text, signs, after.value, isPhone)
   // A short value can be on a page for another reason.
   const sure = isShort(before.value) ? "unclear" : "old"
   const found = new Set<"old" | "unclear">()
   if (before.value !== after.value)
-    for (const old of placesOf(text, before.value, isPhone)) {
+    for (const old of placesOf(text, signs, before.value, isPhone)) {
       // The old value may be a part of the new one.
       const cover = now.find(({ from, to }) => from <= old.from && to >= old.to)
       if (!cover) found.add(sure)
@@ -102,7 +152,12 @@ const oldOn = (text: string, { id, before, after }: Change): "old" | "unclear" |
     }
   if (before.scheme && before.scheme !== after.scheme && now.length) {
     const names = [before.scheme, schemeName(before.scheme, "de"), schemeName(before.scheme, "en")]
-    const isNamed = now.some(({ from, to }) => names.some((name) => [text.slice(Math.max(0, from - NEAR), from), text.slice(to, to + NEAR)].some((near) => near.search(printed(name)) >= 0)))
+    const isNamed = now.some(({ from, to }) =>
+      [text.slice(Math.max(0, from - NEAR), from), text.slice(to, to + NEAR)].some((near) => {
+        const nearSigns = indexOf(near)
+        return names.some((name) => placesOf(near, nearSigns, name, false).length > 0)
+      }),
+    )
     found.add(isNamed ? sure : "unclear")
   }
   return found.has("old") ? "old" : found.has("unclear") ? "unclear" : undefined
@@ -110,14 +165,17 @@ const oldOn = (text: string, { id, before, after }: Change): "old" | "unclear" |
 
 /** Compares the text of the pages with what changed. `number`: of the invoice. If it is not found, the text cannot be trusted. */
 export const comparePages = (text: string, number: string | undefined, changes: ReadonlyArray<Change>): Omit<Pages, "kept"> => {
-  const isReadable = number !== undefined && text.search(printed(number)) >= 0
+  const signs = indexOf(text)
+  const isReadable = number !== undefined && placesOf(text, signs, number, false).length > 0
   // The business process is for programs.
-  const shown = changes.filter(({ id }) => id !== "BT-23").map((change) => ({ ...change, old: oldOn(text, change) }))
+  const shown = changes.filter(({ id }) => id !== "BT-23").map((change) => ({ ...change, old: oldOn(text, signs, change) }))
+  const hasAfter = ({ id, after }: Change) => placesOf(text, signs, after.value, id === "BT-42").length > 0
   const idsOf = (list: ReadonlyArray<Change>) => list.map(({ id }) => id)
   return {
     outdated: idsOf(shown.filter(({ old }) => old === "old")),
-    unsure: idsOf(shown.filter(({ old, before }) => old === "unclear" || (!old && !isReadable && before?.value))),
-    absent: isReadable ? idsOf(shown.filter(({ id, before, after }) => before?.value !== after.value && text.search(printed(after.value, id === "BT-42")) < 0)) : [],
+    // A changed IBAN missing from the text layer may still sit in a letterhead image, so ask the user to check.
+    unsure: idsOf(shown.filter(({ id, old, before, after }) => old === "unclear" || (!old && before?.value && (!isReadable || (id === "BT-84" && before.value !== after.value && !hasAfter({ id, before, after })))))),
+    absent: isReadable ? idsOf(shown.filter(({ id, before, after }) => before?.value !== after.value && !hasAfter({ id, before, after }))) : [],
   }
 }
 

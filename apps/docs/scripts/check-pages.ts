@@ -94,6 +94,19 @@ assert.deepEqual(compared("Kontakt: AnnaMeyer", change("BT-41", "AnnaMeyer", "An
 assert.deepEqual(compared("Kontakt: Anna Meyer", change("BT-41", "AnnaMeyer", "Anna Meyer")), { outdated: [], unsure: [], absent: [] })
 assert.deepEqual(compared("Referenz AbCd-123", change("BT-10", "AbCd-123", "ABCD-123")), { outdated: [], unsure: ["BT-10"], absent: [] })
 assert.deepEqual(compared("IBAN DE02 1203 0000 0000 2020 51", change("BT-84", "DE02 1203 0000 0000 2020 51", "DE02120300000000202051")), { outdated: [], unsure: [], absent: [] })
+// Leading/trailing punctuation differences on addresses are caught instead of silently keeping the old address.
+assert.deepEqual(compared("E-Mail: +orders@firma.example", change("BT-49", "+orders@firma.example", "orders@firma.example")), { outdated: ["BT-49"], unsure: [], absent: [] })
+assert.deepEqual(compared("E-Mail: orders@firma.example", change("BT-49", "+orders@firma.example", "orders@firma.example")), { outdated: [], unsure: [], absent: [] })
+assert.deepEqual(compared("E-Mail: orders@firma.example", change("BT-49", "orders@firma.example", "+orders@firma.example")), { outdated: ["BT-49"], unsure: [], absent: ["BT-49"] })
+// A changed IBAN missing from the text layer may still sit in a letterhead image, so it is flagged as unsure.
+assert.deepEqual(compared("Rechnung ohne Kontodaten im Text", change(...iban)), { outdated: [], unsure: ["BT-84"], absent: ["BT-84"] })
+// Phone comparison stays fast on two-byte Unicode text (e.g. en dashes) without regex backtracking.
+{
+  const started = performance.now()
+  const unicodePage = `Invoice RE-1 — ${"Service – ".repeat(200)}Tel. +49 40 1234567`
+  assert.deepEqual(comparePages(unicodePage, "RE-1", [change("BT-42", "+49 40 1234567", "+49 40 1234568")]).outdated, ["BT-42"])
+  assert.ok(performance.now() - started < 500, "phone search took too long on two-byte text")
+}
 // This short reference is the number of the invoice, which every page shows.
 assert.deepEqual(compared("", change("BT-10", "RE-1", "RE1")), { outdated: [], unsure: ["BT-10"], absent: [] })
 // The same address of another kind.

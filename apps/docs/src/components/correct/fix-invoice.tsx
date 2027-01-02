@@ -437,22 +437,22 @@ function Corrected({ fixed, report, checked, isUnsent, heading, locale }: Result
         ))}
       </dl>
       <p className="mt-4">{t.same}</p>
-      {pages?.kept && (
-        <p className="mt-2 max-w-2xl">
-          {t.pages.kept} {pages.absent.length > 0 && t.pages.absent(names(pages.absent))}
-        </p>
-      )}
-      {pages && pages.unsure.length > 0 && <Notice>{t.pages.unsure(names(pages.unsure))}</Notice>}
-      {pages && !pages.kept && (
-        <div className="mt-6 max-w-2xl rounded-lg border p-4">
-          <p className="font-medium">{t.pages.drawn}</p>
-          <p className="mt-1">
-            {pages.outdated.length > 0 ? t.pages.outdated(names(pages.outdated)) : t.pages.locked} {t.pages.lost} {t.pages.look}
-          </p>
-        </div>
-      )}
       {verdict === "valid" && (
         <>
+          {pages?.kept && (
+            <p className="mt-2 max-w-2xl">
+              {t.pages.kept} {pages.absent.length > 0 && t.pages.absent(names(pages.absent))}
+            </p>
+          )}
+          {pages && pages.unsure.length > 0 && <Notice>{t.pages.unsure(names(pages.unsure))}</Notice>}
+          {pages && !pages.kept && (
+            <div className="mt-6 max-w-2xl rounded-lg border p-4">
+              <p className="font-medium">{t.pages.drawn}</p>
+              <p className="mt-1">
+                {pages.outdated.length > 0 ? t.pages.outdated(names(pages.outdated)) : t.pages.locked} {t.pages.lost} {t.pages.look}
+              </p>
+            </div>
+          )}
           <label className="mt-6 flex max-w-2xl items-start gap-3">
             <input type="checkbox" className="mt-1.5" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
             {t.accept}
@@ -460,10 +460,10 @@ function Corrected({ fixed, report, checked, isUnsent, heading, locale }: Result
           <button type="button" className={`mt-4 ${saved ? button.secondary : button.primary} disabled:cursor-default disabled:opacity-50`} disabled={!accepted} onClick={() => (save(name, fixed.file), setSaved(true))}>
             {t.save}
           </button>
-          {pages && !isUnsent && <p className="mt-3 max-w-2xl text-sm text-fd-muted-foreground">{t.pages.look}</p>}
+          {pages?.kept && !isUnsent && <p className="mt-3 max-w-2xl text-sm text-fd-muted-foreground">{t.pages.look}</p>}
           {isUnsent ? (
             <p className="mt-4 max-w-2xl">
-              {pages && t.pages.look} {t.software}
+              {pages?.kept && t.pages.look} {t.software}
             </p>
           ) : (
             <MailDraft title={isSelfBilled(checked.read) ? t.mailSeller : t.mail} compose={(language) => resendMail(checked.read, { ...fixed, changes }, language)} notes={[t.attach, t.portal, t.software, t.keep]} primary={saved} locale={locale} />
