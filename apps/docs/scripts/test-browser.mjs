@@ -351,7 +351,7 @@ try {
       await page.locator(".name", { hasText: name }).waitFor()
       await page.locator(".convert button", { hasText: "PDF" }).click()
       await page.locator(".convert.open h3").waitFor({ timeout: 20_000 })
-      assert.equal(await page.locator(".convert b.valid").count(), name === "valid.xml" ? 1 : 0)
+      assert.equal(await page.locator(name === "valid.xml" ? ".convert b.valid" : ".convert b.invalid").count(), 1, name)
       await counts(["Invoice view"], ["Invoice conversion", { to: "pdf" }])
     }
 

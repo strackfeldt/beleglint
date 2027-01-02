@@ -202,7 +202,7 @@ function PrivacyEn() {
         An address can have parameters, the part after a question mark. Your browser removes them, from the address of the page and of the page you came from, before it sends anything to the statistics, because we do not need them.
       </p>
       <p>
-        We also count some actions: checking, viewing, converting or correcting an invoice, preparing an email about a correction, and downloading the desktop app. With each, we record simple details such as one file or several, whether the check could be carried out, the format you converted to, the kind of correction or the operating system of the download.
+        We also count some actions: checking, viewing, converting or correcting an invoice, preparing an email about a correction, and downloading the desktop app. With each, we record simple details such as one file or several, whether the check could be carried out, the format you asked for, the kind of correction or the operating system of the download.
       </p>
       <p>
         According to Vercel, a visitor’s session is discarded after 24 hours, so visits on different days are not linked. The recorded page views and actions are kept longer: we can look back twelve months at most, and Vercel says that
