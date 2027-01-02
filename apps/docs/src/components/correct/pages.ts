@@ -92,6 +92,7 @@ const placesOf = (text: string, signs: ReadonlyArray<Sign>, value: string, isPho
   if (!core.length) return []
   const lead = isPhone ? "" : (/^[^\p{L}\p{N}\s]+/u.exec(value)?.[0] ?? "")
   const trail = isPhone ? "" : (/[^\p{L}\p{N}\s]+$/u.exec(value)?.[0] ?? "")
+  const hasPlus = (i: number) => text.slice(Math.max(0, signs[i]!.start - MAX_GAP), signs[i]!.start).includes("+")
   const out: Place[] = []
   outer: for (let i = 0; i <= signs.length - core.length; i++) {
     for (let k = 0; k < core.length; k++) {
@@ -106,7 +107,7 @@ const placesOf = (text: string, signs: ReadonlyArray<Sign>, value: string, isPho
       // Foreign numbers must keep their explicit international prefix (00 or +) so +43 never matches +49 43.
       if (i >= 2 && signs[i - 2]!.char === "0" && signs[i - 1]!.char === "0" && (i === 2 || signs[i - 2]!.start > signs[i - 3]!.end) && signs[i - 1]!.start - signs[i - 2]!.end <= MAX_GAP && signs[i]!.start - signs[i - 1]!.end <= MAX_GAP) {
         matched = i - 2
-      } else if ((i === 0 || signs[i]!.start > signs[i - 1]!.end) && text.slice(Math.max(0, signs[i]!.start - MAX_GAP), signs[i]!.start).includes("+")) {
+      } else if ((i === 0 || signs[i]!.start > signs[i - 1]!.end) && hasPlus(i)) {
         matched = i
       }
       if (matched === undefined) continue
@@ -116,6 +117,8 @@ const placesOf = (text: string, signs: ReadonlyArray<Sign>, value: string, isPho
       prefix: for (const p of GERMAN_PREFIXES) {
         const start = i - p.length
         if (start < 0) continue
+        // After a plus comes a country, so +43 1… is not the German 431….
+        if (!p && hasPlus(i)) continue
         if (start > 0 && signs[start]!.start === signs[start - 1]!.end) continue
         for (let k = 0; k < p.length; k++) {
           if (signs[start + k]!.char !== p[k]) continue prefix
@@ -194,7 +197,7 @@ const otherIbanOn = (text: string, signs: ReadonlyArray<Sign>, expected: string)
       if (/[a-z]/.test(raw)) hasLower = true
       candidate += raw.toUpperCase()
       const atBoundary = i + k + 1 === signs.length || signs[i + k + 1]!.start > signs[i + k]!.end
-      if (atBoundary && candidate.length >= 15 && candidate !== target && (!hasLower || !hasGap) && (!candidate.startsWith("DE") || /^DE\d{20}$/.test(candidate)) && isIban(candidate)) return true
+      if (atBoundary && candidate.length >= 15 && candidate !== target && (candidate.startsWith("DE") ? /^DE\d{20}$/.test(candidate) : !hasLower || !hasGap) && isIban(candidate)) return true
     }
   }
   return false
