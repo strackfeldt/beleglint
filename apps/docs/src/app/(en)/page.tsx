@@ -1,9 +1,9 @@
 import { HomeLayout } from "fumadocs-ui/layouts/home"
-import { alternates } from "@/lib/i18n"
 import { baseOptions } from "@/lib/layout.shared"
+import { pageMetadata } from "@/lib/page-metadata"
 import { Home } from "@/site/home"
 
-export const metadata = { alternates: alternates("en", "/") }
+export const metadata = pageMetadata("en", "/")
 
 export default function Page() {
   return (

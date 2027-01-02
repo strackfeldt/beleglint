@@ -7,7 +7,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { unstable_startWorker } from "wrangler"
-import { MAX_BODY, PER_MINUTE } from "../src/limits.ts"
+import { MAX_BODY, PER_MINUTE, RATE_LIMIT_POLICY, RATE_LIMIT_REACHED } from "../src/limits.ts"
 
 const root = join(import.meta.dirname, "..")
 const fixture = (name: string) => readFileSync(join(root, "../../packages/core/test/fixtures", name), "utf8")
@@ -94,9 +94,25 @@ const tests: Record<string, () => Promise<void>> = {
     for (const client of ["2001:db8:0:0:1::1", "2001:0db8::1:2:3:4", "2001:db8:0:0:1:2:3:4"]) {
       const { headers } = await refused(429, "rate-limited", "/v1/validate", { ...wrong, client })
       assert.equal(headers.get("retry-after"), "60")
+      assert.equal(headers.get("ratelimit"), "per-client;a=0;w=60")
+      assert.equal(headers.get("ratelimit-policy"), "per-client;q=30;w=60")
     }
     for (const client of ["2001:db8:0:1::1", "2001:db8::1:2:3:4:5", "2001:db8:1::", "::1"]) await refused(422, "not-an-invoice", "/v1/validate", { ...wrong, client })
     assert.equal((await send("/health", { method: "GET", client: "2001:db8::1" })).status, 200)
+  },
+  "the limit is in the headers": async () => {
+    const answers = [await send("/v1/validate", { body: ubl }), await send("/v1/validate", { body: "not xml" }), await send("/v1/validate", { method: "GET" })]
+    assert.deepEqual(answers.map(({ status }) => status), [200, 422, 405])
+    for (const { headers } of answers) {
+      assert.equal(headers.get("ratelimit-policy"), RATE_LIMIT_POLICY)
+      assert.equal(headers.get("ratelimit"), null) // how many are left is not known
+      assert.match(headers.get("access-control-expose-headers")!, /ratelimit-policy/)
+    }
+    assert.equal((await send("/health", { method: "GET" })).headers.get("ratelimit-policy"), null) // not limited
+    const { responses } = openapi.paths["/v1/validate"].post
+    for (const status of ["200", "400", "413", "415", "422", "429", "500"]) assert.ok(responses[status].headers["RateLimit-Policy"], status)
+    assert.equal(openapi.components.headers["RateLimit-Policy"].example, RATE_LIMIT_POLICY)
+    assert.equal(responses["429"].headers.RateLimit.example, RATE_LIMIT_REACHED)
   },
   "from another website": async () => {
     const asked = await send("/v1/validate", { method: "OPTIONS", headers: { origin: "https://example.com", "access-control-request-method": "POST" } })

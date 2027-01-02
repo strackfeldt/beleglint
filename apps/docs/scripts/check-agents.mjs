@@ -64,7 +64,14 @@ export async function checkAgents(url) {
   assert.deepEqual(openapi.servers, [{ url: "https://api.beleglint.com" }]) // not the website
   assert.ok(openapi.paths["/v1/validate"].post)
   for (const [, kind, name] of described.text.matchAll(/"#\/components\/(\w+)\/([\w-]+)"/g)) assert.ok(openapi.components[kind]?.[name], `${kind}/${name}`)
-  assert.ok((await get("/llms.txt")).text.includes("](/openapi.json)"))
+
+  const llms = (await get("/llms.txt")).text
+  assert.ok(llms.includes("](/openapi.json)"))
+  // A section of llms.txt is a list of links: https://llmstxt.org
+  const whenToUse = llms.match(/^## When to use beleglint\n\n(.*?)\n\n## /ms)?.[1]
+  assert.ok(whenToUse, "llms.txt does not say when to use beleglint. Is this version deployed?")
+  for (const line of whenToUse.split("\n")) assert.match(line, /^- \[[^\]]+\]\(\/[^)]+\): \S/)
+  for (const [, path] of whenToUse.matchAll(/\]\((\/[^)]+)\)/g)) isMarkdown(await get(path), path)
 
   for (const path of ["/", "/de"]) {
     const { text } = await get(path, html)
@@ -72,6 +79,15 @@ export async function checkAgents(url) {
     assert.deepEqual([data["@type"], data.name], ["SoftwareApplication", "beleglint"])
     const visible = text.replace(/<script\b.*?<\/script>/gs, "").replaceAll("\u2060", "")
     for (const keyword of data.keywords) assert.ok(visible.includes(keyword), `${path} does not mention ${keyword}`)
+  }
+  for (const [path, type] of [["/", "website"], ["/de", "website"], ["/checker", "website"], ["/viewer", "website"], ["/rules/BR-CO-16", "website"], ["/docs/api", "article"]]) {
+    const { text } = await get(path, html)
+    const og = Object.fromEntries([...text.matchAll(/<meta property="og:([\w:]+)" content="([^"]*)"/g)].map(([, name, content]) => [name, content]))
+    assert.equal(og.type, type, path)
+    assert.ok(og.title && og.description, path)
+    // The address is that of production. The picture is the same here.
+    const picture = await fetch(url + new URL(og.image).pathname)
+    assert.deepEqual([picture.status, picture.headers.get("content-type")], [200, "image/png"], path)
   }
   for (const [path, title] of [["/docs/api", "beleglint API"], ["/docs/cli", "beleglint CLI"], ["/docs/mcp", "beleglint MCP server"], ["/de/docs/api", "beleglint-API"]]) {
     const { text } = await get(path, html)
