@@ -143,5 +143,8 @@ for (const locale of ["en", "de"] as const) {
   assert.equal(toSeller.to, "seller@example.org")
   assert.doesNotMatch(toSeller.body, /bezahlen|Unsere Bankverbindung|Die Bankverbindung/)
   assert.equal(resendMail(selfBilled, [{ id: "BT-43", before: { value: "seller@example.org" }, after: { value: "new@example.org" } }], "de").to, "new@example.org")
+  // If BT-43 changes to an address mailto rejects, do not fall back to a matching superseded EM endpoint.
+  const selfBilledSameEm = { ...selfBilled, invoice: { ...selfBilled.invoice, seller: { ...selfBilled.invoice.seller, electronicAddress: { scheme: "EM", value: "seller@example.org" } } } }
+  assert.equal(resendMail(selfBilledSameEm, [{ id: "BT-43", before: { value: "seller@example.org" }, after: { value: "o'hara@example.org" } }], "de").to, "")
 }
 console.log("Emails: ok")

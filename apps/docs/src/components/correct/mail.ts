@@ -166,11 +166,21 @@ export const resendMail = (read: ReadResult, changes: ReadonlyArray<Change>, loc
   const recipient = isOwn ? read.invoice.buyer : read.invoice.seller
   const changeOf = (id: Change["id"]) => changes.find((c) => c.id === id)
   const endpointChange = changeOf(isOwn ? "BT-49" : "BT-34")
+  const contactChange = !isOwn ? changeOf("BT-43") : undefined
   const corrected = endpointChange?.after
-  const superseded = endpointChange?.before?.scheme === "EM" ? address(endpointChange.before.value)?.toLowerCase() : undefined
-  const electronicAddress = corrected ?? recipient?.electronicAddress
-  const contactEmail = (!isOwn && changeOf("BT-43")?.after.value) || recipient?.contact?.email
-  const email = contactEmail && address(contactEmail)?.toLowerCase() === superseded ? undefined : contactEmail
+  const superseded = new Set(
+    [
+      endpointChange?.before?.scheme === "EM" ? address(endpointChange.before.value)?.toLowerCase() : undefined,
+      address(contactChange?.before?.value)?.toLowerCase(),
+    ].filter((v): v is string => v !== undefined),
+  )
+  const fallbackEndpoint =
+    recipient?.electronicAddress?.scheme === "EM" && superseded.has(address(recipient.electronicAddress.value)?.toLowerCase() ?? "")
+      ? undefined
+      : recipient?.electronicAddress
+  const electronicAddress = corrected ?? fallbackEndpoint
+  const contactEmail = contactChange?.after.value ?? (recipient?.contact?.email && !superseded.has(address(recipient.contact.email)?.toLowerCase() ?? "") ? recipient.contact.email : undefined)
+  const email = contactEmail
   const entry = ({ id, before, after }: Change) => {
     const say = ({ value, scheme }: Change["after"]) => `${inline(value)}${scheme && before?.scheme !== after.scheme ? `, ${inline(schemeName(scheme, locale))}` : ""}`
     return `- ${fieldText[id].name[locale]}: ${say(after)} (${before?.value ? t.before(say(before)) : t.added})`
