@@ -209,7 +209,7 @@ function PrivacyEn() {
         it may store them for longer.
       </p>
       <p>
-        The statistics contain no files, file names, contents or results from the invoices you check. If you open the page of a rule from a result, it is recorded like any other page. The legal basis is Art. 6(1)(f) GDPR. Our legitimate interest is to find out which pages and tools are useful. You can object to this, see “Your rights”. More in{" "}
+        The statistics contain no files, file names, contents or results from the invoices you check. There is one exception: you can only save a corrected invoice, or send it again by email, once it has passed the check, so counting this shows that the corrected version is valid. If you open the page of a rule from a result, it is recorded like any other page. The legal basis is Art. 6(1)(f) GDPR. Our legitimate interest is to find out which pages and tools are useful. You can object to this, see “Your rights”. More in{" "}
         <a href={analyticsPrivacy} rel="noreferrer">
           Vercel’s description of the statistics
         </a>
@@ -381,7 +381,7 @@ function PrivacyDe() {
         eine längere Speicherung vor.
       </p>
       <p>
-        Dateien, Dateinamen, Inhalte oder Ergebnisse der geprüften Rechnungen stehen nicht in der Statistik. Öffnest du aus einem Ergebnis die Seite einer Regel, wird sie wie jede andere Seite erfasst. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist zu erfahren, welche Seiten und Werkzeuge nützlich sind. Du kannst dem widersprechen, siehe „Deine Rechte“. Mehr dazu in der{" "}
+        Dateien, Dateinamen, Inhalte oder Ergebnisse der geprüften Rechnungen stehen nicht in der Statistik. Es gibt eine Ausnahme: Eine korrigierte Rechnung kannst du erst speichern oder per E-Mail erneut senden, wenn sie die Prüfung bestanden hat. Zählen wir das, zeigt es also, dass die korrigierte Fassung gültig ist. Öffnest du aus einem Ergebnis die Seite einer Regel, wird sie wie jede andere Seite erfasst. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist zu erfahren, welche Seiten und Werkzeuge nützlich sind. Du kannst dem widersprechen, siehe „Deine Rechte“. Mehr dazu in der{" "}
         <a href={analyticsPrivacy} rel="noreferrer">
           Beschreibung der Statistik von Vercel
         </a>{" "}

@@ -148,7 +148,7 @@ export function Viewer({ locale }: { locale: Locale }) {
           {state.phase === "shown" ? (
             <>
               <InvoiceView key={state.file.name + state.file.size} result={state.result} name={state.file.name} locale={locale} heading={heading} />
-              <Convert bytes={state.bytes} original={state.result} name={state.file.name} onSave={(to) => !isSample(state.file) && count("Invoice conversion", { to })} locale={locale} />
+              <Convert bytes={state.bytes} original={state.result} name={state.file.name} onRequest={(to) => !isSample(state.file) && count("Invoice conversion", { to })} locale={locale} />
             </>
           ) : (
             <div className="paper blank">

@@ -1,5 +1,6 @@
 // What visitors do with the tools, counted in Vercel Web Analytics, which adds the page itself. The privacy policy
-// says what is sent: change both together. Nothing here may say anything about an invoice, not even whether it is valid.
+// says what is sent: change both together. Nothing here may say anything about the invoice that was opened, not even
+// whether it is valid. Only a corrected one is known to be: it cannot be saved or sent before.
 import { track } from "@vercel/analytics"
 
 interface Events {
@@ -7,7 +8,7 @@ interface Events {
   /** A check of a file ended. `failed`: it could not be checked. That an invoice has errors is not sent. */
   "Invoice check": { files: "one" | "many"; outcome: "completed" | "failed" }
   "Invoice view": undefined
-  /** The new file was saved. */
+  /** It was asked for. Not that it was saved: a PDF is only made of a valid invoice. */
   "Invoice conversion": { to: "ubl" | "cii" | "pdf" }
   /** A tool was opened, after the questions or directly. */
   "Correction start": { path: "send" | "resend" | "request"; via: "guide" | "direct" }

@@ -73,7 +73,7 @@ export const convertInSteps = async (to: Target | "pdf", bytes: Uint8Array, isCi
   return "stop" in pdf ? pdf.stop : { phase: "done", converted, report, pdf }
 }
 
-export function Convert({ bytes, original, name, onSave, locale }: { bytes: Uint8Array; original: ReadResult; name: string; onSave: (to: Target | "pdf") => void; locale: Locale }) {
+export function Convert({ bytes, original, name, onRequest, locale }: { bytes: Uint8Array; original: ReadResult; name: string; onRequest: (to: Target | "pdf") => void; locale: Locale }) {
   const isCii = original.document.syntax === "cii"
   const other: Target = isCii ? "ubl" : "cii"
   const t = text[locale].convert
@@ -147,11 +147,11 @@ export function Convert({ bytes, original, name, onSave, locale }: { bytes: Uint
       <p className="convert">
         {/* A PDF with an invoice inside already is what this would make, and has the pages of the seller. */}
         {original.document.source !== "pdf" && (
-          <button ref={to === "pdf" ? button : undefined} type="button" className="button" onClick={() => void start("pdf")}>
+          <button ref={to === "pdf" ? button : undefined} type="button" className="button" onClick={() => (onRequest("pdf"), void start("pdf"))}>
             {t.pdf.start}
           </button>
         )}
-        <button ref={to === "pdf" ? undefined : button} type="button" className="button" onClick={() => void start(other)}>
+        <button ref={to === "pdf" ? undefined : button} type="button" className="button" onClick={() => (onRequest(other), void start(other))}>
           {t.start(t.names[other])}
         </button>
       </p>
@@ -174,7 +174,7 @@ export function Convert({ bytes, original, name, onSave, locale }: { bytes: Uint
           <p>{state.message}</p>
         </>
       ) : (
-        <Result {...state} original={original} closing={closing} heading={(title) => <h3 ref={heading} tabIndex={-1}>{title}</h3>} name={safeFileName(fileName, to === "pdf" ? "application/pdf" : "application/xml")} to={to} onSave={() => onSave(to)} locale={locale} />
+        <Result {...state} original={original} closing={closing} heading={(title) => <h3 ref={heading} tabIndex={-1}>{title}</h3>} name={safeFileName(fileName, to === "pdf" ? "application/pdf" : "application/xml")} to={to} locale={locale} />
       )}
       {state.phase !== "done" && (
         <p className="actions">
@@ -226,7 +226,7 @@ const Warning = ({ title, items, advice }: { title: string; items: ReadonlyArray
   </div>
 )
 
-export function Result({ converted, report, pdf, isUnchanged = false, original, heading, closing, name, to, onSave, locale }: { converted: Converted; report?: Report; pdf?: Uint8Array; isUnchanged?: boolean; original: ReadResult; heading: (title: string) => ReactNode; closing?: ReactNode; name: string; to: Target | "pdf"; onSave?: () => void; locale: Locale }) {
+export function Result({ converted, report, pdf, isUnchanged = false, original, heading, closing, name, to, locale }: { converted: Converted; report?: Report; pdf?: Uint8Array; isUnchanged?: boolean; original: ReadResult; heading: (title: string) => ReactNode; closing?: ReactNode; name: string; to: Target | "pdf"; locale: Locale }) {
   const t = text[locale].convert
   const format = t.names[to]
   const isPdf = to === "pdf"
@@ -338,7 +338,7 @@ export function Result({ converted, report, pdf, isUnchanged = false, original, 
       {isAllowed && <p>{t.keep(format)}</p>}
       <p className="actions">
         {isAllowed && !isHidden && (!isPdf || pdf) && (
-          <button type="button" className={`button ${count ? "outline" : "primary"}`} disabled={mustAccept && !accepted} onClick={() => (save(name, pdf ?? new TextEncoder().encode(xml)), onSave?.())}>
+          <button type="button" className={`button ${count ? "outline" : "primary"}`} disabled={mustAccept && !accepted} onClick={() => save(name, pdf ?? new TextEncoder().encode(xml))}>
             {count ? t.saveDifferent : t.save(format)}
           </button>
         )}

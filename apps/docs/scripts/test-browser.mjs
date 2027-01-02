@@ -328,6 +328,7 @@ try {
       await page.waitForFunction((n) => window.counted.length >= n, expected.length, { timeout: 20_000 })
       assert.deepEqual(await page.evaluate(() => window.counted.splice(0)), expected)
     }
+    const { xml: ciiXml } = await createInvoice((await readInvoice(valid)).invoice, { syntax: "cii", profile: "xrechnung" })
     const upload = (files) => page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(files)
 
     await page.goto(`${url}/viewer`, { waitUntil: "networkidle" })
@@ -342,9 +343,17 @@ try {
     await actions.nth(1).waitFor({ timeout: 20_000 })
     const accept = page.locator(".convert .accept input")
     if (await accept.count()) await accept.check()
-    await counts()
-    await Promise.all([page.waitForEvent("download"), actions.first().click()])
     await counts(["Invoice conversion", { to: "cii" }])
+    // A PDF is only made of a valid invoice. The statistics must not tell whether it was.
+    await Promise.all([page.waitForEvent("download"), actions.first().click()])
+    for (const [name, xml] of [["valid.xml", ciiXml], ["invalid.xml", ciiXml.replace(/<ram:BuyerReference>[^<]*<\/ram:BuyerReference>/, "")]]) {
+      await upload(file(name, xml))
+      await page.locator(".name", { hasText: name }).waitFor()
+      await page.locator(".convert button", { hasText: "PDF" }).click()
+      await page.locator(".convert.open h3").waitFor({ timeout: 20_000 })
+      assert.equal(await page.locator(".convert b.valid").count(), name === "valid.xml" ? 1 : 0)
+      await counts(["Invoice view"], ["Invoice conversion", { to: "pdf" }])
+    }
 
     await page.goto(`${url}/checker`, { waitUntil: "networkidle" })
     await upload([file("a.xml", valid), file("b.xml", withoutReference)])
