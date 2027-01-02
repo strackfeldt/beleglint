@@ -11,6 +11,7 @@ import {
 } from "@/lib/rules"
 import { ruleVersions } from "@/lib/rule-changes"
 import { findSchemaError, schemaErrors } from "@/lib/schema-errors"
+import { syntaxIndexText, syntaxRuleLocation } from "@/lib/syntax-rules"
 import { RetiredRulePage, retiredMetadata } from "./retired-rule"
 import { Feedback, RuleChanges } from "./rule-changes"
 import { ExampleTabs } from "./rule-example"
@@ -57,6 +58,7 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
   }
   const { why, fix } = helpFor(rule)
   const group = ruleGroup(rule, locale)
+  const syntaxLoc = isSyntaxRule(rule) ? syntaxRuleLocation(rule.id, locale) : undefined
   const places = rulePlaces(rule, locale)
   const intro = placesIntro(places, locale)
   const severities = ruleSeverities(rule)
@@ -72,8 +74,16 @@ function RulePage({ locale, id }: { locale: Locale; id: string }) {
           {t.reference}
         </Link>
         <span aria-hidden="true">/</span>
-        {isSyntaxRule(rule) ? (
-          group.title // not in the list
+        {syntaxLoc ? (
+          <>
+            <Link href={localize(locale, "/rules/syntax")} className="transition-colors hover:text-fd-foreground">
+              {syntaxIndexText[locale].title}
+            </Link>
+            <span aria-hidden="true">/</span>
+            <Link href={syntaxLoc.url} className="transition-colors hover:text-fd-foreground">
+              {syntaxLoc.categoryTitle}
+            </Link>
+          </>
         ) : (
           <Link href={`${localize(locale, "/rules")}#${group.id}`} className="transition-colors hover:text-fd-foreground">
             {group.title}

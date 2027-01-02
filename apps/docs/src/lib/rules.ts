@@ -413,9 +413,9 @@ export const retiredMarkdown = (id: string, locale: Locale) => {
 
 const indexIntro: Localized<(business: number, syntax: number, synced: string) => string> = {
   en: (business, syntax, synced) =>
-    `The ${business} business rules beleglint runs, from EN 16931, XRechnung, ZUGFeRD and Peppol BIS Billing (as of ${synced}). Peppol rules are only run if you pass them to beleglint, see /docs/peppol.md. Add \`.md\` to a rule's URL for its Markdown version. The ${syntax} syntax rules (CII-*, UBL-*, FX-SCH-* and PEPPOL-EN16931-R141 to R276) are not listed here but have pages of their own, e.g. /rules/UBL-CR-001.md.`,
+    `The ${business} business rules and ${syntax.toLocaleString("en")} syntax rules beleglint runs, from EN 16931, XRechnung, ZUGFeRD and Peppol BIS Billing (as of ${synced}). Peppol rules are only run if you pass them to beleglint, see /docs/peppol.md. Add \`.md\` to a rule's URL for its Markdown version.`,
   de: (business, syntax, synced) =>
-    `Die ${business} Geschäftsregeln, die beleglint ausführt, aus EN 16931, XRechnung, ZUGFeRD und Peppol BIS Billing (Stand ${synced}). Peppol-Regeln führt es nur aus, wenn du sie ihm übergibst, siehe /de/docs/peppol.md. Mit \`.md\` am Ende der URL gibt es jede Regel als Markdown. Die ${syntax} Syntaxregeln (CII-*, UBL-*, FX-SCH-* und PEPPOL-EN16931-R141 bis R276) fehlen in dieser Liste, haben aber eigene Seiten, z. B. /de/rules/UBL-CR-001.md.`,
+    `Die ${business} Geschäftsregeln und ${syntax.toLocaleString("de")} Syntaxregeln, die beleglint ausführt, aus EN 16931, XRechnung, ZUGFeRD und Peppol BIS Billing (Stand ${synced}). Peppol-Regeln führt es nur aus, wenn du sie ihm übergibst, siehe /de/docs/peppol.md. Mit \`.md\` am Ende der URL gibt es jede Regel als Markdown.`,
 }
 
 /** @param first a section before the groups of rules */

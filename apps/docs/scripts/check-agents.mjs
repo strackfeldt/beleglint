@@ -17,7 +17,7 @@ export async function checkAgents(url) {
     assert.match(text, /^# \S/, path)
   }
 
-  for (const path of ["/", "/de", "/docs", "/docs/api", "/de/docs/mcp", "/rules", "/rules/BR-CO-16"]) {
+  for (const path of ["/", "/de", "/docs", "/docs/api", "/de/docs/mcp", "/rules", "/de/rules", "/rules/syntax", "/de/rules/syntax", "/rules/syntax/ubl-cr", "/de/rules/syntax/ubl-cr", "/rules/BR-CO-16", "/rules/UBL-CR-001"]) {
     for (const accept of [markdown, `${markdown}, ${html};q=0.9, */*;q=0.1`]) {
       const answer = await get(path, accept)
       assert.equal(answer.status, 200, path)
@@ -38,14 +38,14 @@ export async function checkAgents(url) {
   assert.ok(links.size > 30)
   for (const path of links) assert.equal((await get(path)).status, 200, path)
 
-  for (const path of ["/does-not-exist", "/de/does/not/exist", "/docs/does-not-exist", "/de/docs/does-not-exist", "/docs/does-not-exist.md", "/rules/DOES-NOT-EXIST", "/rules/DOES-NOT-EXIST.md"]) {
+  for (const path of ["/does-not-exist", "/de/does/not/exist", "/docs/does-not-exist", "/de/docs/does-not-exist", "/docs/does-not-exist.md", "/rules/DOES-NOT-EXIST", "/rules/DOES-NOT-EXIST.md", "/rules/syntax/does-not-exist", "/rules/syntax/does-not-exist.md"]) {
     const answer = await get(path, markdown)
     assert.equal(answer.status, 404, path)
     isMarkdown(answer, path)
     assert.ok(answer.text.includes("](/llms.txt)"), path)
   }
   // An address that ends in .md needs no header.
-  for (const path of ["/does-not-exist.md", "/docs/does-not-exist.md", "/de/docs/does-not-exist.md", "/de/rules/DOES-NOT-EXIST.md"]) {
+  for (const path of ["/does-not-exist.md", "/docs/does-not-exist.md", "/de/docs/does-not-exist.md", "/de/rules/DOES-NOT-EXIST.md", "/de/rules/syntax/does-not-exist.md"]) {
     const answer = await get(path)
     assert.equal(answer.status, 404, path)
     isMarkdown(answer, path)

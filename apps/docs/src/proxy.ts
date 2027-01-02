@@ -25,4 +25,19 @@ export default function proxy(request: NextRequest) {
 }
 
 // The rule files of the checker live under /rules/, too.
-export const config = { matcher: ["/", "/de", "/docs/:path*", "/rules", "/rules/:id", "/de/docs/:path*", "/de/rules", "/de/rules/:id"] }
+export const config = {
+  matcher: [
+    "/",
+    "/de",
+    "/docs/:path*",
+    "/rules",
+    "/rules/syntax",
+    "/rules/syntax/:group",
+    "/rules/:id",
+    "/de/docs/:path*",
+    "/de/rules",
+    "/de/rules/syntax",
+    "/de/rules/syntax/:group",
+    "/de/rules/:id",
+  ],
+}
