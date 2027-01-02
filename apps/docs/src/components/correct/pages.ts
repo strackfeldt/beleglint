@@ -82,12 +82,13 @@ const indexOf = (text: string): ReadonlyArray<Sign> => {
   for (const m of text.matchAll(/[\p{L}\p{N}]/gu)) out.push({ char: m[0].toLowerCase(), start: m.index, end: m.index + m[0].length })
   return out
 }
-const PHONE_PREFIXES: ReadonlyArray<string> = ["00490", "0049", "490", "49", "00", "0", ""]
+const GERMAN_PREFIXES: ReadonlyArray<string> = ["00490", "0049", "490", "49", "0", ""]
 
 /** Linear-time search for a value however it is spaced and punctuated, without backtracking. Preserves leading/trailing symbols on non-phone values. */
 const placesOf = (text: string, signs: ReadonlyArray<Sign>, value: string, isPhone: boolean): ReadonlyArray<Place> => {
   const raw = signsOf(value).toLowerCase()
-  const core = [...(isPhone ? raw.replace(/^(?:(?:00)?490?|00(?=[1-9])|0(?=[1-9]))/, "") : raw)]
+  const isForeignPhone = isPhone && (/^\+/.test(value.trim()) ? !raw.startsWith("49") : /^00[1-9]/.test(raw) && !raw.startsWith("0049"))
+  const core = [...(isForeignPhone ? raw.replace(/^00/, "") : isPhone ? raw.replace(/^(?:(?:00)?490?|0(?=[1-9]))/, "") : raw)]
   if (!core.length) return []
   const lead = isPhone ? "" : (/^[^\p{L}\p{N}\s]+/u.exec(value)?.[0] ?? "")
   const trail = isPhone ? "" : (/[^\p{L}\p{N}\s]+$/u.exec(value)?.[0] ?? "")
@@ -100,9 +101,19 @@ const placesOf = (text: string, signs: ReadonlyArray<Sign>, value: string, isPho
     const last = i + core.length - 1
     if (last + 1 < signs.length && signs[last + 1]!.start === signs[last]!.end) continue
     let first = i
-    if (isPhone) {
+    if (isForeignPhone) {
       let matched: number | undefined
-      prefix: for (const p of PHONE_PREFIXES) {
+      // Foreign numbers must keep their explicit international prefix (00 or +) so +43 never matches +49 43.
+      if (i >= 2 && signs[i - 2]!.char === "0" && signs[i - 1]!.char === "0" && (i === 2 || signs[i - 2]!.start > signs[i - 3]!.end) && signs[i - 1]!.start - signs[i - 2]!.end <= MAX_GAP && signs[i]!.start - signs[i - 1]!.end <= MAX_GAP) {
+        matched = i - 2
+      } else if ((i === 0 || signs[i]!.start > signs[i - 1]!.end) && text.slice(Math.max(0, signs[i]!.start - MAX_GAP), signs[i]!.start).includes("+")) {
+        matched = i
+      }
+      if (matched === undefined) continue
+      first = matched
+    } else if (isPhone) {
+      let matched: number | undefined
+      prefix: for (const p of GERMAN_PREFIXES) {
         const start = i - p.length
         if (start < 0) continue
         if (start > 0 && signs[start]!.start === signs[start - 1]!.end) continue
@@ -164,7 +175,7 @@ const oldOn = (text: string, signs: ReadonlyArray<Sign>, { id, before, after }: 
 }
 
 /** Whether the page text already shows a different valid IBAN (for example when BT-84 was missing in the XML). */
-const otherIbanOn = (signs: ReadonlyArray<Sign>, expected: string): boolean => {
+const otherIbanOn = (text: string, signs: ReadonlyArray<Sign>, expected: string): boolean => {
   const target = signsOf(expected).toUpperCase()
   for (let i = 0; i <= signs.length - 15; i++) {
     if (i > 0 && signs[i]!.start === signs[i - 1]!.end) continue
@@ -172,13 +183,18 @@ const otherIbanOn = (signs: ReadonlyArray<Sign>, expected: string): boolean => {
     const b = signs[i + 1]!.char
     if (!/^[a-z]$/.test(a) || !/^[a-z]$/.test(b) || !/^\d$/.test(signs[i + 2]!.char) || !/^\d$/.test(signs[i + 3]!.char)) continue
     let candidate = a.toUpperCase()
+    let hasLower = text.slice(signs[i]!.start, signs[i]!.end) !== candidate
+    let hasGap = false
     for (let k = 1; k < 34 && i + k < signs.length; k++) {
-      if (signs[i + k]!.start - signs[i + k - 1]!.end > MAX_GAP) break
-      const c = signs[i + k]!.char
-      if (!/^[a-z0-9]$/.test(c)) break
-      candidate += c.toUpperCase()
+      const gap = text.slice(signs[i + k - 1]!.end, signs[i + k]!.start)
+      if (!/^[ -]?$/.test(gap)) break
+      if (gap) hasGap = true
+      const raw = text.slice(signs[i + k]!.start, signs[i + k]!.end)
+      if (!/^[A-Za-z0-9]$/.test(raw)) break
+      if (/[a-z]/.test(raw)) hasLower = true
+      candidate += raw.toUpperCase()
       const atBoundary = i + k + 1 === signs.length || signs[i + k + 1]!.start > signs[i + k]!.end
-      if (atBoundary && candidate.length >= 15 && candidate !== target && isIban(candidate)) return true
+      if (atBoundary && candidate.length >= 15 && candidate !== target && (!hasLower || !hasGap) && (!candidate.startsWith("DE") || /^DE\d{20}$/.test(candidate)) && isIban(candidate)) return true
     }
   }
   return false
@@ -193,7 +209,7 @@ export const comparePages = (text: string, number: string | undefined, changes: 
   const shown = changes
     .filter(({ id }) => id !== "BT-23")
     .map((change) => {
-      const old = oldOn(text, signs, change) ?? (change.id === "BT-84" && !hasAfter(change) && otherIbanOn(signs, change.after.value) ? "old" : undefined)
+      const old = oldOn(text, signs, change) ?? (change.id === "BT-84" && !hasAfter(change) && otherIbanOn(text, signs, change.after.value) ? "old" : undefined)
       return { ...change, old }
     })
   const idsOf = (list: ReadonlyArray<Change>) => list.map(({ id }) => id)

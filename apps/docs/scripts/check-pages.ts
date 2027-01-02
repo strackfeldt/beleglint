@@ -104,9 +104,13 @@ assert.deepEqual(compared("Rechnung ohne Kontodaten im Text", change(...iban)), 
 assert.deepEqual(compared("Rechnung ohne Kontodaten im Text", change("BT-84", undefined, "DE75512108001245126199")), { outdated: [], unsure: ["BT-84"], absent: ["BT-84"] })
 assert.deepEqual(compared("IBAN: DE02 1203 0000 0000 2020 51", change("BT-84", undefined, "DE75512108001245126199")), { outdated: ["BT-84"], unsure: [], absent: ["BT-84"] })
 assert.deepEqual(compared("IBAN: DE75 5121 0800 1245 1261 99", change("BT-84", undefined, "DE75512108001245126199")), { outdated: [], unsure: [], absent: [] })
-// Non-German international phone numbers starting with 00 are detected too.
+// Unrelated text (such as a VAT ID followed by contact words) does not trigger a false IBAN redraw.
+assert.deepEqual(compared("USt-IdNr. DE123456789 Kontakt Iris Meyer", change("BT-84", undefined, "DE75512108001245126199")), { outdated: [], unsure: ["BT-84"], absent: ["BT-84"] })
+// Non-German international phone numbers starting with 00 match +43 / 0043, and stay distinct from German +49 43….
 assert.ok(shows("Tel. 0043 1 1234567", "BT-42", "0043 1 1234567", "0043 1 8888888"))
 assert.ok(shows("Tel. +43 1 1234567", "BT-42", "0043 1 1234567", "0043 1 8888888"))
+assert.ok(shows("Tel. 0043 1 1234567", "BT-42", "0043 1 1234567", "+49 431 1234567"))
+assert.ok(!shows("Tel. +49 431 1234567", "BT-42", "0043 1 1234567", "0043 1 8888888"))
 // Phone comparison stays fast on two-byte Unicode text (e.g. en dashes) without regex backtracking.
 {
   const started = performance.now()
