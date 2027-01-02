@@ -142,7 +142,21 @@ assert.throws(() => onlyChanged(was42, code30, [{ id: "BT-84", after: wanted["BT
 const otherBic = await readInvoice(text(repaired).replace("BYLADEM1001", "COBADEFFXXX"))
 for (const from of [await readInvoice(withBic), await readInvoice(repaired)]) assert.throws(() => onlyChanged(from, otherBic, [{ id: "BT-84", after: wanted["BT-84"] }]), /would change as well/)
 assert.ok(isIban("DE02120300000000202051") && isIban("GB82WEST12345698765432"))
-assert.ok(!isIban("DE02120300000000202052") && !isIban("DE00 1") && !isIban(""))
+assert.ok(!isIban("DE02120300000000202052") && !isIban("DE421234567890123") && !isIban("DE00 1") && !isIban(""))
+// Wrong-length IBANs and non-transfer payment means (like cash 10) cannot pass fixInvoice.
+await assert.rejects(set(valid, { "BT-84": { value: "DE421234567890123" } }), /transfer IBAN/)
+const cash = valid.replace(/(<cbc:PaymentMeansCode[^>]*>)58/, "$110").replace(/<cac:PayeeFinancialAccount>[^]*?<\/cac:PayeeFinancialAccount>/, "")
+assert.ok(((await fieldsIn(utf8(cash))) as { locked: ReadonlyArray<string> }).locked.includes("BT-84"))
+await assert.rejects(set(cash, { "BT-84": wanted["BT-84"] }), /transfer IBAN/)
+// CII ProprietaryID locks BT-84, and ZUGFeRD MINIMUM / BASIC WL lock schema-excluded fields.
+const proprietary = cii.replace(/<ram:IBANID>[^<]*<\/ram:IBANID>/, "<ram:ProprietaryID>123456</ram:ProprietaryID>")
+assert.ok(((await fieldsIn(utf8(proprietary))) as { locked: ReadonlyArray<string> }).locked.includes("BT-84"))
+const minimum = cii.replace(/(<ram:GuidelineSpecifiedDocumentContextParameter>\s*<ram:ID>)[^<]*/, "$1urn:factur-x.eu:1p0:minimum")
+const minimumLocked = ((await fieldsIn(utf8(minimum))) as { locked: ReadonlyArray<string> }).locked
+assert.ok(["BT-12", "BT-34", "BT-49", "BT-41", "BT-42", "BT-43", "BT-84"].every((id) => minimumLocked.includes(id)))
+const basicWl = cii.replace(/(<ram:GuidelineSpecifiedDocumentContextParameter>\s*<ram:ID>)[^<]*/, "$1urn:factur-x.eu:1p0:basicwl")
+const basicWlLocked = ((await fieldsIn(utf8(basicWl))) as { locked: ReadonlyArray<string> }).locked
+assert.ok(["BT-41", "BT-42", "BT-43"].every((id) => basicWlLocked.includes(id)))
 
 assert.deepEqual(fieldsOf({ ruleId: "BR-DE-15" }, "ubl-invoice"), ["BT-10"])
 assert.deepEqual(fieldsOf({ ruleId: "BR-02", location: "/ubl:Invoice[1]" }, "ubl-invoice"), [])

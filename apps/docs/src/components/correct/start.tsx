@@ -18,7 +18,7 @@ const en = {
   helpText: "Four short questions at most, then you see what is usual in such a case.",
   or: "or choose directly",
   mine: "I wrote the invoice",
-  mineHint: "For Leitweg-ID, order or contract number, contact, electronic address and IBAN — not for amounts, dates or addresses.",
+  mineHint: "For Leitweg-ID, order or contract number, contact, electronic address and IBAN — not for amounts, dates or postal addresses.",
   theirs: "I received the invoice",
   tools: { send: "Fix before sending", resend: "Fix and send again", request: "Request a correction" } satisfies Record<(typeof directPaths)[number], string>,
   askFix: "The customer wants a new file — fix it here",
@@ -40,7 +40,7 @@ const text: Localized<typeof en> = {
     helpText: "Höchstens vier kurze Fragen, dann siehst du, was in so einem Fall üblich ist.",
     or: "oder direkt auswählen",
     mine: "Ich habe die Rechnung geschrieben",
-    mineHint: "Für Leitweg-ID, Bestell- oder Vertragsnummer, Ansprechpartner, elektronische Adresse und IBAN – nicht für Beträge, Daten oder Anschriften.",
+    mineHint: "Für Leitweg-ID, Bestell- oder Vertragsnummer, Ansprechpartner, elektronische Adresse und IBAN – nicht für Beträge, Rechnungsdatum oder Anschriften.",
     theirs: "Ich habe die Rechnung bekommen",
     tools: { send: "Vor dem Versand korrigieren", resend: "Korrigieren und erneut senden", request: "Korrektur anfordern" },
     askFix: "Der Kunde möchte eine neue Datei – hier korrigieren",
@@ -199,9 +199,21 @@ function Answer({ path, given, onPath, locale, title }: { path: PathId; given: G
       )}
       {path !== "request" && <p className="mt-2 max-w-2xl text-sm text-fd-muted-foreground">{t.general}</p>}
       {isDirectFix && (
-        <div className="mt-8 max-sm:-mx-2">
-          <FixInvoice given={given} isUnsent={path === "send"} onGuide={() => onPath()} locale={locale} />
-        </div>
+        <>
+          <div className="mt-8 max-sm:-mx-2">
+            <FixInvoice given={given} isUnsent={path === "send"} onGuide={() => onPath()} locale={locale} />
+          </div>
+          <details className="mt-8 max-w-2xl">
+            <summary className="cursor-pointer text-sm font-medium">{t.steps}</summary>
+            <ol className="mt-2 list-decimal space-y-2 ps-5 text-sm text-fd-muted-foreground">
+              {steps[locale].map((s) => (
+                <li key={s}>
+                  <WithTerms locale={locale}>{s}</WithTerms>
+                </li>
+              ))}
+            </ol>
+          </details>
+        </>
       )}
       {path === "request" ? (
         <div className="mt-6 max-sm:-mx-2">

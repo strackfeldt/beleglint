@@ -33,6 +33,8 @@ const en = {
   unfixable: (n: number): string => (n === 1 ? "This mistake cannot be corrected here:" : "These mistakes cannot be corrected here:"),
   unfixableText: "Correct it in your invoicing software.",
   unfixableBlocked: "So this invoice cannot be saved here. Correct it in your invoicing software.",
+  unmapped: (n: number): string => (n === 1 ? "This error could not be matched to a field:" : "These errors could not be matched to a field:"),
+  unmappedText: "It may clear when you fix a field below; otherwise correct it in your invoicing software.",
   unreadable: "This file cannot be edited here. Create it again in your invoicing software.",
   guide: "See what is usual then",
   kind: "Kind of address",
@@ -84,6 +86,8 @@ const text: Localized<typeof en> = {
     unfixable: (n) => (n === 1 ? "Dieser Fehler lässt sich hier nicht beheben:" : "Diese Fehler lassen sich hier nicht beheben:"),
     unfixableText: "Korrigiere das in deinem Rechnungsprogramm.",
     unfixableBlocked: "Deshalb kannst du diese Rechnung hier nicht speichern. Korrigiere sie in deinem Rechnungsprogramm.",
+    unmapped: (n) => (n === 1 ? "Dieser Fehler ließ sich keinem Feld zuordnen:" : "Diese Fehler ließen sich keinem Feld zuordnen:"),
+    unmappedText: "Vielleicht verschwindet er, wenn du unten ein Feld korrigierst – sonst korrigiere die Rechnung in deinem Rechnungsprogramm.",
     unreadable: "Diese Datei lässt sich hier nicht bearbeiten. Erstelle sie in deinem Rechnungsprogramm neu.",
     guide: "Was dann üblich ist",
     kind: "Art der Adresse",
@@ -296,7 +300,7 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Readable } & Us
       <p className="mt-3 max-w-2xl text-fd-muted-foreground">{t.fixed}</p>
       {unfixable.length > 0 && (
         <div className="mt-6 max-w-2xl rounded-lg border p-4">
-          <p className="font-medium">{t.unfixable(unfixable.length)}</p>
+          <p className="font-medium">{isBlocked ? t.unfixable(unfixable.length) : t.unmapped(unfixable.length)}</p>
           <ul className="my-2 list-disc ps-5">
             {unfixable.slice(0, 20).map((f, i) => (
               <li key={i}>{about(f)}</li>
@@ -304,10 +308,15 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Readable } & Us
             {unfixable.length > 20 && <li>…</li>}
           </ul>
           <p>
-            {isBlocked ? t.unfixableBlocked : t.unfixableText}{" "}
-            <button type="button" className={`${link} cursor-pointer`} onClick={onGuide}>
-              {t.guide}
-            </button>
+            {isBlocked ? t.unfixableBlocked : t.unmappedText}
+            {!isUnsent && (
+              <>
+                {" "}
+                <button type="button" className={`${link} cursor-pointer`} onClick={onGuide}>
+                  {t.guide}
+                </button>
+              </>
+            )}
           </p>
         </div>
       )}
@@ -327,11 +336,6 @@ function Form({ checked, isUnsent, onGuide, locale }: { checked: Readable } & Us
                 <div className="mt-4 grid gap-6">{rest.map(input)}</div>
               </details>
             </>
-          ) : unfixable.length > 0 ? (
-            <details className="mt-6">
-              <summary className="cursor-pointer font-medium">{t.others}</summary>
-              <div className="mt-4 grid gap-6">{rest.map(input)}</div>
-            </details>
           ) : (
             <div className="grid gap-6">{rest.map(input)}</div>
           )}

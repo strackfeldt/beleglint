@@ -133,13 +133,13 @@ export const correctionMail = (read: ReadResult | undefined, report: Report, tit
 const again: Localized<{ subject: (invoice: string) => string; start: (invoice: string) => string; changed: string; before: (value: string) => string; added: string; same: string; book: string; bookAndPay: string; account: string; end: string }> = {
   en: {
     subject: (invoice) => `Corrected file for ${invoice}`,
-    start: (invoice) => `Hello,\n\nplease find attached ${invoice} once more. This file replaces the one we sent before.`,
+    start: (invoice) => `Hello,\n\nPlease find attached ${invoice} once more. This file replaces the one we sent before.`,
     changed: "We only changed:",
     before: (value) => `before: ${value}`,
     added: "was missing",
     same: "The number, the date and the amounts are the same.",
-    book: "Please book the document only once.",
-    bookAndPay: "Please book and pay the invoice only once.",
+    book: "Please record the document only once.",
+    bookAndPay: "Please record and pay the invoice only once.",
     account: "Our bank details in the invoice have changed. Please check that before you pay, for example by calling a number of ours that you already know.",
     end: "Kind regards\n",
   },
@@ -164,10 +164,13 @@ export const resendMail = (read: ReadResult, changes: ReadonlyArray<Change>, loc
   // The address that was in the invoice was wrong, so it is not used any more.
   const isOwn = !isSelfBilled(read)
   const recipient = isOwn ? read.invoice.buyer : read.invoice.seller
-  const now = (id: Change["id"]) => changes.find((c) => c.id === id)?.after
-  const corrected = now(isOwn ? "BT-49" : "BT-34")
+  const changeOf = (id: Change["id"]) => changes.find((c) => c.id === id)
+  const endpointChange = changeOf(isOwn ? "BT-49" : "BT-34")
+  const corrected = endpointChange?.after
+  const superseded = endpointChange?.before?.scheme === "EM" ? address(endpointChange.before.value)?.toLowerCase() : undefined
   const electronicAddress = corrected ?? recipient?.electronicAddress
-  const email = (!isOwn && now("BT-43")?.value) || recipient?.contact?.email
+  const contactEmail = (!isOwn && changeOf("BT-43")?.after.value) || recipient?.contact?.email
+  const email = contactEmail && address(contactEmail)?.toLowerCase() === superseded ? undefined : contactEmail
   const entry = ({ id, before, after }: Change) => {
     const say = ({ value, scheme }: Change["after"]) => `${inline(value)}${scheme && before?.scheme !== after.scheme ? `, ${inline(schemeName(scheme, locale))}` : ""}`
     return `- ${fieldText[id].name[locale]}: ${say(after)} (${before?.value ? t.before(say(before)) : t.added})`

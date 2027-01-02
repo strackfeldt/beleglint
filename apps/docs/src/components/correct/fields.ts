@@ -83,9 +83,26 @@ export const tidy = (id: FieldId, value: string) => {
   return id === "BT-84" ? line.replace(/ /g, "").toUpperCase() : line
 }
 
-/** Whether its check digits are right, so that a typo does not send money elsewhere. */
+/** The countries with IBANs, and how long those are (IBAN registry, ISO 13616; matches packages/core/src/read/values.ts). */
+const IBAN_LENGTHS: ReadonlyMap<string, number> = new Map(
+  "AD24 AE23 AL28 AT20 AZ28 BA20 BE16 BG22 BH22 BI27 BR29 BY28 CH21 CR22 CY28 CZ24 DE22 DJ27 DK18 DO28 EE20 EG29 ES24 FI18 FK18 FO18 FR27 GB22 GE22 GI23 GL18 GR27 GT28 HN28 HR21 HU28 IE22 IL23 IQ23 IS26 IT27 JO30 KW30 KZ20 LB28 LC32 LI21 LT20 LU20 LV21 LY25 MC27 MD24 ME22 MK19 MN20 MR27 MT31 MU30 NI28 NL18 NO15 OM23 PK24 PL28 PS29 PT25 QA29 RO24 RS22 RU33 SA24 SC31 SD18 SE24 SI19 SK24 SM27 SO23 ST25 SV28 TL23 TN24 TR26 UA29 VA22 VG24 XK20 YE30"
+    .split(" ")
+    .map((entry) => [entry.slice(0, 2), Number(entry.slice(2))]),
+)
+
+/** Whether its country length and check digits are right, so that a typo does not send money elsewhere. */
 export const isIban = (value: string) =>
-  /^[A-Z]{2}\d{2}[A-Z\d]{10,30}$/.test(value) && BigInt((value.slice(4) + value.slice(0, 4)).replace(/[A-Z]/g, (c) => String(parseInt(c, 36)))) % 97n === 1n
+  /^[A-Z]{2}(?:0[2-9]|[1-8]\d|9[0-8])[A-Z\d]{11,30}$/.test(value) &&
+  value.length === IBAN_LENGTHS.get(value.slice(0, 2)) &&
+  BigInt((value.slice(4) + value.slice(0, 4)).replace(/[A-Z]/g, (c) => String(parseInt(c, 36)))) % 97n === 1n
+
+/** Fields that a ZUGFeRD / Factur-X profile excludes by schema, so adding them would always fail validation. */
+export const lockedByProfile = (specificationId: string | undefined): ReadonlyArray<FieldId> => {
+  if (!specificationId) return []
+  if (/:minimum$/i.test(specificationId)) return ["BT-12", "BT-34", "BT-49", "BT-41", "BT-42", "BT-43", "BT-84"]
+  if (/:basic(?:wl)?$/i.test(specificationId)) return ["BT-41", "BT-42", "BT-43"]
+  return []
+}
 
 export interface Change {
   readonly id: FieldId

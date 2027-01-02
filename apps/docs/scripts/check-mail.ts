@@ -126,9 +126,11 @@ for (const locale of ["en", "de"] as const) {
     assert.match(resendMail(read, [{ id: "BT-84", after: { value: "DE75512108001245126199" } }], locale).body, /Bankverbindung|bank details/)
   }
   assert.equal(resendMail(read, [{ id: "BT-49", after: { value: "neu@stadt.example", scheme: "EM" } }], "de").to, "neu@stadt.example")
-  // The old address was wrong, so the email does not go there.
+  // The old address was wrong, so the email does not go there — even if contact.email holds the same superseded address.
   const other = resendMail(read, [{ id: "BT-49", before: { value: "1", scheme: "0088" }, after: { value: "1", scheme: "0204" } }], "de")
   assert.equal(other.to, "")
+  const sameContact = { ...read, invoice: { ...read.invoice, buyer: { ...read.invoice.buyer, contact: { email: "old@stadt.example" } } } }
+  assert.equal(resendMail(sameContact, [{ id: "BT-49", before: { value: "old@stadt.example", scheme: "EM" }, after: { value: "991-01234-44", scheme: "0204" } }], "de").to, "")
   assert.match(other.body, /: 1, Leitweg-ID \(vorher: 1, GLN\)/)
   assert.match(other.body, /bezahlen/)
   // Of a credit note, the customer has nothing to pay.

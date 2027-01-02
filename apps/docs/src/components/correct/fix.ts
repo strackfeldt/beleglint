@@ -1,7 +1,12 @@
 // Changes fields of an invoice and proves that nothing else changed. Runs in a worker.
+import { TRANSFER_CODES } from "beleglint/create"
 import { compareInvoices, readInvoice, type ReadResult } from "beleglint/read"
 import { CannotEdit, hasElement, readField, writeField, type Value } from "./edit-xml.ts"
-import { field, fieldIds, pathOf, plain, tidy, type Change, type FieldId, type Values } from "./fields.ts"
+import { field, fieldIds, lockedByProfile, pathOf, plain, tidy, type Change, type FieldId, type Values } from "./fields.ts"
+
+const TRANSFER = new Set<string>(TRANSFER_CODES)
+const CII_PROPRIETARY_ACCOUNT =
+  "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementPaymentMeans/ram:PayeePartyCreditorFinancialAccount/ram:ProprietaryID"
 
 export type Fields =
   /** What the document has, and the fields that cannot be changed because it has several. */
@@ -11,17 +16,20 @@ export type Fields =
 const isRefusal = (e: unknown): e is CannotEdit & { readonly reason: "encoding" | "doctype" } => e instanceof CannotEdit && e.reason !== "repeated"
 
 export const fieldsIn = async (bytes: Uint8Array): Promise<Fields> => {
-  const { document } = await readInvoice(bytes)
+  const { document, invoice } = await readInvoice(bytes)
   if (document.source === "pdf") return { refusal: "pdf" }
   const values: Values = {}
   const locked: FieldId[] = []
+  const excluded = new Set(lockedByProfile(document.specificationId))
   for (const id of fieldIds) {
     try {
       const path = pathOf(id, document.syntax)
       const value = readField(bytes, path)
       if (value) values[id] = value
       const needs = field(id).needs
-      if (!value && needs && !hasElement(bytes, document.syntax === "cii" ? needs.cii : needs.ubl)) locked.push(id)
+      const nonTransfer = id === "BT-84" && invoice.payment?.code !== undefined && !TRANSFER.has(invoice.payment.code)
+      const hasProprietary = id === "BT-84" && document.syntax === "cii" && hasElement(bytes, CII_PROPRIETARY_ACCOUNT)
+      if (excluded.has(id) || nonTransfer || hasProprietary || (!value && needs && !hasElement(bytes, document.syntax === "cii" ? needs.cii : needs.ubl))) locked.push(id)
     } catch (e) {
       if (isRefusal(e)) return { refusal: e.reason }
       if (!(e instanceof CannotEdit)) throw e
@@ -67,6 +75,14 @@ export const onlyChanged = (before: ReadResult, after: ReadResult, changes: Read
   // Without a valid IBAN, the BIC and the name of the account have no place in the object. With one, they do.
   const placed = new Set<string>()
   if (allowed.includes("payment")) {
+    const ibanChange = changes.find(({ id }) => id === "BT-84")
+    if (ibanChange) {
+      const expected = ibanChange.after.value.replace(/\s+/g, "").toUpperCase()
+      const actual = after.invoice.payment?.method === "transfer" ? after.invoice.payment.iban?.replace(/\s+/g, "").toUpperCase() : undefined
+      if (actual !== expected) throw new Error("BT-84 was not accepted as a transfer IBAN")
+      const bad = after.unmapped.find(({ term, reason }) => term === "BT-84" && (reason === "conflict" || reason === "unsupported-value"))
+      if (bad) throw new Error(`BT-84 has ${bad.reason}`)
+    }
     // The same goes for the method: some codes only mean a transfer if there is an account. The code itself is compared.
     const isTransferNow = before.invoice.payment?.method === "other" && after.invoice.payment?.method === "transfer"
     const [was, is] = [before, after].map(({ invoice }) => new Map(Object.entries(invoice.payment ?? {}).filter(([key]) => key !== "iban" && key !== "accountId"))) as [Map<string, unknown>, Map<string, unknown>]
