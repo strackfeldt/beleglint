@@ -40,8 +40,10 @@ const en = {
   copyFailed: "The browser did not allow copying. Select the text and copy it yourself.",
   report: "Download the report",
   attach: "Attach the report and the invoice yourself. A website cannot do that.",
+  attachInvoiceOnly: "Attach the invoice yourself. A website cannot do that.",
   tooLong: "The text is too long to hand over to the email program. Copy it and paste it there.",
   keep: "Keep the invoice and the report, also when the correction has arrived.",
+  keepInvoiceOnly: "Keep the invoice, also when the correction has arrived.",
   reportName: "check-report",
 }
 const text: Localized<typeof en> = {
@@ -66,15 +68,18 @@ const text: Localized<typeof en> = {
     copyFailed: "Der Browser hat das Kopieren nicht erlaubt. Markiere den Text und kopiere ihn selbst.",
     report: "Prüfbericht herunterladen",
     attach: "Häng den Prüfbericht und die Rechnung selbst an. Eine Website kann das nicht.",
+    attachInvoiceOnly: "Häng die Rechnung selbst an. Eine Website kann das nicht.",
     tooLong: "Der Text ist zu lang, um ihn an das E-Mail-Programm zu übergeben. Kopiere ihn und füg ihn dort ein.",
     keep: "Bewahre die Rechnung und den Prüfbericht auf, auch wenn die Korrektur da ist.",
+    keepInvoiceOnly: "Bewahre die Rechnung auf, auch wenn die Korrektur da ist.",
     reportName: "pruefbericht",
   },
 }
 
 interface Checked {
   readonly name: string
-  readonly read: ReadResult
+  /** Missing if the file is broken XML that only the validator could report on. */
+  readonly read: ReadResult | undefined
   readonly report: Report
 }
 /** As many as the list shows at once. */
@@ -102,12 +107,14 @@ export function RequestCorrection({ locale }: { locale: Locale }) {
       setState({ phase: "busy" })
       const opened = await readFile(file, signal)
       if (!opened || signal.aborted) return
-      if (!opened.ok) return setState({ phase: "failed", message: viewerText[locale].errors(opened.error) })
-      const r = await validator.current!.check(opened.bytes, signal, rules)
+      // Malformed XML cannot be read as an invoice, but the validator still reports what is wrong with it.
+      const bytes = opened.ok ? opened.bytes : opened.error.kind === "input" ? opened.bytes : undefined
+      if (!bytes) return setState({ phase: "failed", message: viewerText[locale].errors(opened.ok ? { kind: "other", message: "" } : opened.error) })
+      const r = await validator.current!.check(bytes, signal, rules)
       if (!r || signal.aborted) return
       if (r === "stalled") return setState({ phase: "failed", message: viewerText[locale].checkStalled })
-      if (r.ok && "report" in r) return setState({ phase: "checked", name: file.name, read: opened.result, report: r.report })
-      setState({ phase: "failed", message: checkErrorText(r.ok ? { kind: "other", message: "Unexpected answer" } : r.error, locale) })
+      if (r.ok && "report" in r) return setState({ phase: "checked", name: file.name, read: opened.ok ? opened.result : undefined, report: r.report })
+      setState({ phase: "failed", message: opened.ok ? checkErrorText(r.ok ? { kind: "other", message: "Unexpected answer" } : r.error, locale) : viewerText[locale].errors(opened.error) })
     },
     [locale],
   )
@@ -232,17 +239,19 @@ function MailDraft({ checked: { name, read, report }, locale }: { checked: Check
         >
           {copied === "yes" ? t.copied : t.copy}
         </button>
-        <button type="button" className={button.secondary} onClick={() => save(`${t.reportName}-${safeFileName(name, "application/xml").replace(/\.xml$/, "")}.txt`, new TextEncoder().encode(reportText(name, read, report, titles, language, today)))}>
-          {t.report}
-        </button>
+        {report.findings.length > 0 && (
+          <button type="button" className={button.secondary} onClick={() => save(`${t.reportName}-${safeFileName(name, "application/xml").replace(/\.xml$/, "")}.txt`, new TextEncoder().encode(reportText(name, read, report, titles, language, today)))}>
+            {t.report}
+          </button>
+        )}
       </div>
       <p role="status" className="mt-3 text-sm empty:hidden">
         {copied === "failed" ? t.copyFailed : ""}
       </p>
       <ul className="mt-4 max-w-2xl list-disc space-y-1 ps-5 text-sm text-fd-muted-foreground">
         {!hasBody && <li className="text-fd-foreground">{t.tooLong}</li>}
-        <li>{t.attach}</li>
-        <li>{t.keep}</li>
+        <li>{report.counts.error > 0 ? t.attach : t.attachInvoiceOnly}</li>
+        <li>{report.counts.error > 0 ? t.keep : t.keepInvoiceOnly}</li>
       </ul>
       <p className="mt-6 max-w-2xl text-xs text-fd-muted-foreground">{noGuarantee[locale]}</p>
     </section>

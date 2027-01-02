@@ -30,13 +30,16 @@ const en = {
   unknown: "your invoice",
   dated: (date: string) => ` of ${date}`,
   start: (invoice: string) => `Hello,\n\nwe checked ${invoice} and found mistakes.`,
+  startWithoutErrors: (invoice: string) => `Hello,\n\nsomething is wrong with ${invoice}:`,
   nothing: "[Describe here what is wrong]",
   format: "The file does not follow the technical format:",
   required: "These mistakes concern data that an invoice needs for VAT:",
+  maybeRequired: "These mistakes can affect data that an invoice needs for VAT:",
   rest: "Other mistakes:",
   only: "These are the mistakes:",
   more: (n: number) => `and ${n} more, see the report`,
   end: "Only the issuer can correct an invoice. Please send us a corrected e-invoice. The report of the check is attached.\n\nKind regards\n",
+  endWithoutReport: "Only the issuer can correct an invoice. Please send us a corrected e-invoice.\n\nKind regards\n",
   report: { title: "Report of the invoice check", file: "File", invoice: "Invoice", seller: "Seller", checked: "Checked on", rules: "Rules", result: "Result", valid: "no errors", invalid: "invalid", incomplete: "invalid or not fully checked", place: "Place", line: "Line", hidden: (n: number) => `${n} more findings are not listed.`, severities: { error: "Error", warning: "Warning", information: "Note" } },
 }
 // Businesses write to each other with “Sie”.
@@ -48,13 +51,16 @@ const text: Localized<typeof en> = {
     unknown: "Ihre Rechnung",
     dated: (date) => ` vom ${date}`,
     start: (invoice) => `Guten Tag,\n\nwir haben folgende Rechnung geprüft und Fehler gefunden: ${invoice}.`,
+    startWithoutErrors: (invoice) => `Guten Tag,\n\nbei folgender Rechnung stimmt etwas nicht: ${invoice}.`,
     nothing: "[Beschreibe hier, was nicht stimmt]",
     format: "Die Datei hält das technische Format nicht ein:",
     required: "Diese Fehler betreffen Angaben, die eine Rechnung für die Umsatzsteuer braucht:",
+    maybeRequired: "Diese Fehler können Angaben betreffen, die eine Rechnung für die Umsatzsteuer braucht:",
     rest: "Weitere Fehler:",
     only: "Das sind die Fehler:",
     more: (n) => `und ${n} weitere, siehe Prüfbericht`,
     end: "Nur der Aussteller kann eine Rechnung berichtigen. Bitte schicken Sie uns eine korrigierte E-Rechnung. Der Prüfbericht ist angehängt.\n\nViele Grüße\n",
+    endWithoutReport: "Nur der Aussteller kann eine Rechnung berichtigen. Bitte schicken Sie uns eine korrigierte E-Rechnung.\n\nViele Grüße\n",
     report: { title: "Prüfbericht zur Rechnung", file: "Datei", invoice: "Rechnung", seller: "Verkäufer", checked: "Geprüft am", rules: "Regeln", result: "Ergebnis", valid: "keine Fehler", invalid: "ungültig", incomplete: "ungültig oder nicht vollständig geprüft", place: "Stelle", line: "Zeile", hidden: (n) => `${n} weitere Meldungen sind nicht aufgeführt.`, severities: { error: "Fehler", warning: "Warnung", information: "Hinweis" } },
   },
 }
@@ -72,13 +78,13 @@ const address = (value: string | undefined) => (value && value.length <= 254 && 
 /** Self-billed invoices, credit notes and debit notes. */
 const SELF_BILLED = new Set(["261", "389", "471", "473", "500", "501", "502", "527"])
 /** Whoever wrote the invoice: usually the seller, with self-billing the buyer. */
-const issuerOf = ({ invoice }: ReadResult) => (SELF_BILLED.has(invoice.typeCode ?? "") ? invoice.buyer : invoice.seller)
+const issuerOf = (read: ReadResult | undefined) => (read ? (SELF_BILLED.has(read.invoice.typeCode ?? "") ? read.invoice.buyer : read.invoice.seller) : undefined)
 
 /** "Rechnung 2027-14 vom 4. Januar 2027", as far as the file says so. */
-const nameOf = ({ invoice }: ReadResult, locale: Locale) => {
+const nameOf = (read: ReadResult | undefined, locale: Locale) => {
   const t = text[locale]
-  const number = inline(invoice.number)
-  const date = inline(invoice.issueDate)
+  const number = inline(read?.invoice.number)
+  const date = inline(read?.invoice.issueDate)
   return `${number ? t.invoice(number) : t.unknown}${date ? t.dated(formats(locale).date(date)) : ""}`
 }
 
@@ -87,7 +93,7 @@ const isFormat = (f: Finding) => f.ruleId === "XSD" || !ruleUrl(f, "en")
 /** Each rule once. Errors in the format share an ID, and even two that look the same are two mistakes. */
 const distinct = (findings: ReadonlyArray<Finding>) => findings.filter((f, i) => isFormat(f) || findings.findIndex(({ ruleId }) => ruleId === f.ruleId) === i)
 
-export const correctionMail = (read: ReadResult, report: Report, titles: Titles, locale: Locale): Mail => {
+export const correctionMail = (read: ReadResult | undefined, report: Report, titles: Titles, locale: Locale): Mail => {
   const t = text[locale]
   const issuer = issuerOf(read)
   const entry = (f: Finding) => {
@@ -97,20 +103,24 @@ export const correctionMail = (read: ReadResult, report: Report, titles: Titles,
     const what = isFormat(f) ? `${title ? `${title}: ` : ""}${inline(textOf(f), 300)}${line}` : `${title ?? inline(textOf(f), 300)} (${f.ruleId})`
     return `- ${what}${url ? `\n  ${new URL(url, SITE).href}` : ""}`
   }
-  const kind = (f: Finding) => (isFormat(f) ? "format" : vatRelevance(f.ruleId) === "required" ? "required" : "rest")
+  const bucket = (f: Finding) => (isFormat(f) ? "format" : vatRelevance(f.ruleId) === "required" ? "required" : vatRelevance(f.ruleId) === "check" ? "check" : "rest")
   const all = distinct(report.findings.filter((f) => f.severity === "error"))
-  const ordered = (["format", "required", "rest"] as const).flatMap((k) => all.filter((f) => kind(f) === k))
+  const ordered = (["format", "required", "check", "rest"] as const).flatMap((k) => all.filter((f) => bucket(f) === k))
   const listed = ordered.slice(0, MAX_LISTED)
+  const groupOf = (f: Finding) => (bucket(f) === "check" ? "required" : bucket(f))
   const groups = (["format", "required", "rest"] as const).flatMap((k) => {
-    const list = listed.filter((f) => kind(f) === k)
-    return list.length ? [`${k === "rest" && list.length === listed.length ? t.only : t[k]}\n${list.map(entry).join("\n")}`] : []
+    const list = listed.filter((f) => groupOf(f) === k)
+    if (!list.length) return []
+    const heading = k === "rest" && list.length === listed.length ? t.only : k === "required" && list.some((f) => vatRelevance(f.ruleId) === "check") ? t.maybeRequired : t[k]
+    return [`${heading}\n${list.map(entry).join("\n")}`]
   })
   const more = ordered.length - listed.length
   const electronic = issuer?.electronicAddress
+  const name = nameOf(read, locale)
   return {
     to: address(issuer?.contact?.email) ?? (electronic?.scheme === "EM" ? address(electronic.value) : undefined) ?? "",
-    subject: t.subject(nameOf(read, locale)),
-    body: [t.start(nameOf(read, locale)), ...(groups.length ? groups : [t.nothing]), ...(more > 0 ? [t.more(more)] : []), t.end].join("\n\n"),
+    subject: t.subject(name),
+    body: [groups.length ? t.start(name) : t.startWithoutErrors(name), ...(groups.length ? groups : [t.nothing]), ...(more > 0 ? [t.more(more)] : []), groups.length ? t.end : t.endWithoutReport].join("\n\n"),
   }
 }
 
@@ -122,15 +132,15 @@ export const mailLink = ({ to, subject, body }: Mail): { readonly href: string; 
 }
 
 /** Everything the check found, as plain text that any program opens. */
-export const reportText = (file: string, read: ReadResult, report: Report, titles: Titles, locale: Locale, today: string) => {
+export const reportText = (file: string, read: ReadResult | undefined, report: Report, titles: Titles, locale: Locale, today: string) => {
   const t = text[locale].report
   const hidden = report.counts.error + report.counts.warning + report.counts.information - report.findings.length
   return [
     t.title,
     [
       `${t.file}: ${inline(file)}`,
-      `${t.invoice}: ${inline(read.invoice.number) || "–"}`,
-      `${t.seller}: ${inline(read.invoice.seller?.name) || "–"}`,
+      `${t.invoice}: ${inline(read?.invoice.number) || "–"}`,
+      `${t.seller}: ${inline(read?.invoice.seller?.name) || "–"}`,
       `${t.checked}: ${formats(locale).date(today)} (beleglint, ${new URL(SITE).host})`,
       ...(report.ruleSet ? [`${t.rules}: ${report.ruleSet.title}, ${report.ruleSet.id}@${report.ruleSet.version}`] : []),
       `${t.result}: ${!report.complete ? t.incomplete : report.valid ? t.valid : t.invalid}`,

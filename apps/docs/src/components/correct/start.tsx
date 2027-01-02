@@ -132,6 +132,11 @@ export function CorrectionStart({ locale }: { locale: Locale }) {
           <h2 ref={title} tabIndex={-1} className={`mt-6 ${heading}`}>
             {question.title[locale]}
           </h2>
+          {question.hint && (
+            <p className="mt-3 max-w-2xl text-fd-muted-foreground">
+              <WithTerms locale={locale}>{question.hint[locale]}</WithTerms>
+            </p>
+          )}
           <ul className="mt-5 grid gap-4">
             {question.options.map((o) => (
               <li key={o.value} className="flex flex-wrap items-center gap-x-4 gap-y-1">

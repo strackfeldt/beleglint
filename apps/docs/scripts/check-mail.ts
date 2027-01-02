@@ -38,11 +38,30 @@ for (const locale of ["en", "de"] as const) {
   const at = ["Umsatzsteuer braucht:", "(BR-DE-8)", "Weitere Fehler:", "(BR-DE-15)"].map((text) => body.indexOf(text))
   assert.ok(at.every((n, i) => n > (at[i - 1] ?? -1)), `${at}\n${body}`)
 }
+// Calculation and other "check" rules can also affect VAT, so they stay out of "Other mistakes".
+{
+  const [read, report] = await open(broken)
+  const { body } = correctionMail(read, report, de, "de")
+  const at = ["können Angaben betreffen", "(BR-CO-16)", "Weitere Fehler:", "(BR-DE-15)"].map((text) => body.indexOf(text))
+  assert.ok(at.every((n, i) => n > (at[i - 1] ?? -1)), `${at}\n${body}`)
+}
 
-// No errors: the sender still needs to know what is wrong.
+// No errors: the sender still needs to know what is wrong, and there is no error report to attach.
 {
   const [read, report] = await open(valid)
-  assert.match(correctionMail(read, report, en, "en").body, /\[Describe here what is wrong\]/)
+  const { body } = correctionMail(read, report, en, "en")
+  assert.match(body, /\[Describe here what is wrong\]/)
+  assert.doesNotMatch(body, /report of the check is attached|found mistakes/)
+}
+
+// File that readInvoice cannot parse, but the validator still reports on (for example with rules chosen by hand).
+{
+  const report = await validate("<Foo/>", { ruleSet: "xrechnung-ubl-invoice" })
+  const mail = correctionMail(undefined, report, en, "en")
+  assert.equal(mail.to, "")
+  assert.equal(mail.subject, "Please correct your invoice")
+  assert.match(mail.body, /technical format:/)
+  assert.match(reportText("broken.xml", undefined, report, en, "en", "2027-01-01"), /Invoice: –/)
 }
 
 // Texts from the file.

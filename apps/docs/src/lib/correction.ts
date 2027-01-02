@@ -42,6 +42,7 @@ export const directPaths = ["resend", "correct", "cancel", "request"] as const s
 
 export interface Question {
   readonly title: Localized
+  readonly hint?: Localized
   readonly options: ReadonlyArray<{ readonly value: string; readonly label: Localized; readonly hint?: Localized }>
 }
 
@@ -71,15 +72,12 @@ export const questions: Record<QuestionId, Question> = {
   },
   required: {
     title: { en: "Does any of this change?", de: "Ändert sich etwas davon?" },
+    hint: {
+      en: "Name or address, tax number or VAT ID, invoice number or date, what was delivered and how much, time of delivery, amounts, VAT.",
+      de: "Name oder Anschrift, Steuernummer oder USt-IdNr., Rechnungsnummer oder -datum, was und wie viel geliefert wurde, Zeitpunkt der Lieferung oder Leistung, Beträge, Umsatzsteuer.",
+    },
     options: [
-      {
-        value: "yes",
-        label: { en: "Yes", de: "Ja" },
-        hint: {
-          en: "Name or address, tax number or VAT ID, invoice number or date, what was delivered and how much, time of delivery, amounts, VAT",
-          de: "Name oder Anschrift, Steuernummer oder USt-IdNr., Rechnungsnummer oder -datum, was und wie viel geliefert wurde, Zeitpunkt der Lieferung oder Leistung, Beträge, Umsatzsteuer",
-        },
-      },
+      { value: "yes", label: { en: "Yes, required VAT data", de: "Ja, eine Pflichtangabe" } },
       { value: "no", label: { en: "No, only something else", de: "Nein, nur etwas anderes" }, hint: { en: "For example the Leitweg-ID, an order number, a contact or the bank details", de: "Zum Beispiel Leitweg-ID, Bestellnummer, Ansprechpartner oder Bankverbindung" } },
       { value: "unsure", label: { en: "I am not sure", de: "Ich bin nicht sicher" } },
     ],

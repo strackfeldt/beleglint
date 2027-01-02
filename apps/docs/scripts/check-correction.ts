@@ -55,7 +55,7 @@ const check = (text: string, locale: "en" | "de", where: string) => {
   else assert.doesNotMatch(text, /\b(und|oder|nicht|der|die|das)\b|„/, `${where}: German in an English text`)
 }
 for (const locale of ["en", "de"] as const) {
-  for (const [id, q] of Object.entries(questions)) for (const text of [q.title, ...q.options.flatMap((o) => [o.label, ...(o.hint ? [o.hint] : [])])]) check(text[locale], locale, id)
+  for (const [id, q] of Object.entries(questions)) for (const text of [q.title, ...(q.hint ? [q.hint] : []), ...q.options.flatMap((o) => [o.label, ...(o.hint ? [o.hint] : [])])]) check(text[locale], locale, id)
   for (const [id, p] of Object.entries(paths)) {
     for (const text of [p.title[locale], p.why[locale], ...p.steps[locale], ...(p.unsettled ? [p.unsettled[locale]] : []), ...p.sources.map((s) => s.name[locale])]) check(text, locale, id)
     for (const text of [p.why[locale], ...p.steps[locale], ...(p.unsettled ? [p.unsettled[locale]] : [])]) {
